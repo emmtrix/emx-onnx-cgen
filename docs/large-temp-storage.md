@@ -23,6 +23,8 @@ branch and documented the heap behavior.
   stack has to hold all temporaries.
 - **Heap, scoped to the uses** (`malloc-scoped`, #814). Each temporary is
   allocated right before its first use and freed right after its last one.
+- **One heap pool with planned offsets** (`malloc-pool`). One allocation per
+  call; each fixed-size temporary gets an offset planned at generation time.
 
 ## Decision
 
@@ -32,6 +34,9 @@ branch and documented the heap behavior.
 - `malloc-scoped` (default): every large temporary on the heap, live only
   across its uses.
 - `malloc`: every large temporary on the heap for the whole call.
+- `malloc-pool`: fixed-size large temporaries at fixed offsets in one heap
+  pool per call (`temp_pool.plan_temp_pool`), runtime-sized ones as in
+  `malloc-scoped`.
 - `static`: fixed-size large temporaries `static`, runtime-sized ones on the
   heap for the whole call.
 
@@ -62,6 +67,20 @@ select `static` or define `EMX_LARGE_TEMPS_ON_STACK`.
   For Qwen2.5-0.5B (int8, 32k context) that is 649 MiB instead of 17.9 GiB.
   The price is more allocator calls in the middle of the computation; a
   failure there aborts the call after part of the work.
+- `malloc-pool` plans the pool from the live ranges of the temporaries
+  (first to last op call that names them, inclusive, so an op's input and
+  output never share memory). Larger temporaries are placed first, each at the
+  lowest offset that is free during its live range, offsets aligned to 16
+  bytes. This greedy placement can need more than the largest set alive at
+  the same time, but it needs one allocator call per model call, and the
+  layout is fixed when the code is generated.
+- For Qwen2.5-0.5B (int8) the pool holds 990 temporaries in 649.2 MiB instead
+  of 655.7 MiB; the two embedding temporaries that are alive for the whole
+  call take 649 MiB of it. A step takes 650 to 690 ms with `malloc-pool`
+  against about 600 ms with `malloc-scoped` and 415 ms with `static`. The cost
+  is the fresh 649 MiB allocation per call: the same layout in a `static`
+  pool takes 400 ms. Aligning offsets and the pool base to 64 bytes made no
+  measurable difference.
 - The uses of a temporary are the op calls that name it. This holds because
   the model function only passes buffers to op functions, which keep no
   pointer to them after returning.
