@@ -2791,6 +2791,7 @@ class CEmitter:
                 *model.output_names,
                 *dim_order,
                 *(temp.name for temp in temp_buffers),
+                *(const.name for const in model.constants),
             },
         )
         lines.extend(
@@ -3148,8 +3149,9 @@ class CEmitter:
             lines.extend(
                 [
                     f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}",
-                    f"    /* {len(pool_sizes)} temporaries in {plan.size} bytes"
-                    f" ({sum(pool_sizes.values())} without sharing) */",
+                    f"    /* pool: {plan.size} bytes for {len(pool_sizes)}"
+                    f" {'temporary' if len(pool_sizes) == 1 else 'temporaries'},"
+                    f" {sum(pool_sizes.values())} without sharing */",
                     f"    unsigned char *{pool_name} = malloc({plan.size});",
                     f"    if ({pool_name} == NULL) {{",
                     "        return;",

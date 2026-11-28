@@ -83,5 +83,5 @@ def plan_temp_pool(requests: Sequence[PoolRequest]) -> PoolPlan:
             offset = max(offset, _align(end))
         placed.append((offset, offset + request.size, request.live))
         offsets[request.name] = offset
-    size = _align(max((end for _, end, _ in placed), default=0))
+    size = max((end for _, end, _ in placed), default=0)
     return PoolPlan(size=size, offsets={r.name: offsets[r.name] for r in requests})

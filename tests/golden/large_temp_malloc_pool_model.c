@@ -134,8 +134,8 @@ _Bool large_temp_malloc_pool_model_load(const char *path) {
 
 void large_temp_malloc_pool_model(const float a[restrict 1][257], float out[restrict 1][257]) {
 #ifndef EMX_LARGE_TEMPS_ON_STACK
-    /* 3 temporaries in 2080 bytes (3084 without sharing) */
-    unsigned char *tmp_pool = malloc(2080);
+    /* pool: 2068 bytes for 3 temporaries, 3084 without sharing */
+    unsigned char *tmp_pool = malloc(2068);
     if (tmp_pool == NULL) {
         return;
     }

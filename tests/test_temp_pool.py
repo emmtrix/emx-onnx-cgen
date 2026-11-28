@@ -26,7 +26,7 @@ def test_disjoint_live_ranges_share_memory() -> None:
         ]
     )
     assert plan.offsets == {"t1": 0, "t2": 0}
-    assert plan.size == 112
+    assert plan.size == 100
 
 
 def test_ranges_meeting_at_one_call_do_not_share_memory() -> None:
@@ -38,7 +38,7 @@ def test_ranges_meeting_at_one_call_do_not_share_memory() -> None:
         ]
     )
     assert plan.offsets == {"t1": 0, "t2": 112}
-    assert plan.size == 224
+    assert plan.size == 212
 
 
 def test_offsets_are_aligned() -> None:
@@ -46,7 +46,8 @@ def test_offsets_are_aligned() -> None:
         [PoolRequest(f"t{index}", 3, LiveRange(0, 0)) for index in range(3)]
     )
     assert all(offset % POOL_ALIGNMENT == 0 for offset in plan.offsets.values())
-    assert plan.size % POOL_ALIGNMENT == 0
+    # The end of the last buffer needs no padding.
+    assert plan.size == 2 * POOL_ALIGNMENT + 3
 
 
 def test_larger_buffers_are_placed_first_and_gaps_are_reused() -> None:

@@ -906,8 +906,8 @@ def test_malloc_pool_places_fixed_size_temps_at_planned_offsets() -> None:
         )
     )
     # One allocation; t3 reuses the memory of t1, which is dead after node 1.
-    assert lines.count("    unsigned char *tmp_pool = malloc(2080);") == 1
-    assert "    /* 3 temporaries in 2080 bytes (3084 without sharing) */" in lines
+    assert lines.count("    unsigned char *tmp_pool = malloc(2068);") == 1
+    assert "    /* pool: 2068 bytes for 3 temporaries, 3084 without sharing */" in lines
     assert "    float (*tmp0_t1)[257] = (void *)(tmp_pool + 0);" in lines
     assert "    float (*tmp1_t2)[257] = (void *)(tmp_pool + 1040);" in lines
     assert "    float (*tmp2_t3)[257] = (void *)(tmp_pool + 0);" in lines
@@ -956,10 +956,8 @@ def test_malloc_pool_runtime_sized_temp_failure_frees_pool() -> None:
 
 def test_malloc_pool_mixed_sizes_match_onnxruntime(tmp_path: Path) -> None:
     model_path = tmp_path / "model.onnx"
-    model = _make_mixed_size_large_temp_model()
-    model.graph.input[0].type.tensor_type.shape.dim[0].dim_value = 3
-    model.graph.output[0].type.tensor_type.shape.dim[0].dim_value = 3
-    onnx.save_model(model, model_path)
+    # N stays dynamic, so one temporary is pooled and one is runtime-sized.
+    onnx.save_model(_make_mixed_size_large_temp_model(), model_path)
     result = cli.run_cli_command(
         [
             "verify",
@@ -982,7 +980,50 @@ def test_malloc_pool_name_avoids_model_names() -> None:
     generated = Compiler(CompilerOptions(large_temp_storage="malloc-pool")).compile(
         model
     )
-    assert "    unsigned char *tmp_pool1 = malloc(2080);" in generated
+    assert "    unsigned char *tmp_pool1 = malloc(2068);" in generated
+
+
+def _make_runtime_sized_string_temp_model() -> onnx.ModelProto:
+    graph = helper.make_graph(
+        [
+            helper.make_node(
+                "StringNormalizer", ["s"], ["t"], case_change_action="UPPER"
+            ),
+            helper.make_node(
+                "StringNormalizer", ["t"], ["out"], case_change_action="LOWER"
+            ),
+        ],
+        "runtime_sized_string_temp_graph",
+        [helper.make_tensor_value_info("s", TensorProto.STRING, ["N"])],
+        [helper.make_tensor_value_info("out", TensorProto.STRING, ["N"])],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 13)])
+    model.ir_version = 7
+    return model
+
+
+def test_runtime_sized_string_heap_temp_holds_whole_strings(tmp_path: Path) -> None:
+    model = _make_runtime_sized_string_temp_model()
+    generated = Compiler(CompilerOptions(large_temp_threshold_bytes=1)).compile(model)
+    # N strings, not N bytes.
+    assert (
+        "    char (*tmp0_t)[EMX_STRING_MAX_LEN] = malloc(sizeof(*tmp0_t) * N);"
+        in generated
+    )
+    model_path = tmp_path / "model.onnx"
+    onnx.save_model(model, model_path)
+    result = cli.run_cli_command(
+        [
+            "verify",
+            str(model_path),
+            "--temp-dir-root",
+            str(tmp_path),
+            "--large-temp-threshold",
+            "1",
+        ]
+    )
+    assert result.exit_code == 0, result.result
+    assert result.result.startswith("OK"), result.result
 
 
 def test_failed_heap_allocation_frees_earlier_temps() -> None:
