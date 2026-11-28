@@ -662,28 +662,29 @@ def test_codegen_golden_mul_add_relu() -> None:
     assert_golden(generated, golden_path)
 
 
-def test_codegen_golden_large_temp_static() -> None:
-    model = _make_large_temp_model()
+@pytest.mark.parametrize("storage", ["static", "malloc", "malloc-scoped"])
+def test_codegen_golden_large_temp_storage(storage: str) -> None:
+    # One model for every storage, so the goldens can be compared side by side.
+    model_name = f"large_temp_{storage.replace('-', '_')}_model"
     compiler = Compiler(
-        CompilerOptions(
-            model_name="large_temp_static_model",
-        )
+        CompilerOptions(model_name=model_name, large_temp_storage=storage)
     )
-    generated = compiler.compile(model)
-    golden_path = Path(__file__).parent / "golden" / "large_temp_static_model.c"
-    assert_golden(generated, golden_path)
+    generated = compiler.compile(_make_large_temp_chain_model(1))
+    assert_golden(generated, Path(__file__).parent / "golden" / f"{model_name}.c")
 
 
 def test_large_temp_threshold_zero_disables_static_storage() -> None:
     model = _make_large_temp_model()
 
-    static_generated = Compiler(CompilerOptions()).compile(model)
-    stack_generated = Compiler(CompilerOptions(large_temp_threshold_bytes=0)).compile(
+    static_generated = Compiler(CompilerOptions(large_temp_storage="static")).compile(
         model
     )
+    stack_generated = Compiler(
+        CompilerOptions(large_temp_threshold_bytes=0, large_temp_storage="static")
+    ).compile(model)
 
-    # The default threshold gives the large fixed-size temporary static
-    # storage; only runtime-sized temporaries use the heap.
+    # Static storage keeps the large fixed-size temporary off the heap; only
+    # runtime-sized temporaries use it.
     assert "    static float tmp0_tmp[1][257];" in static_generated
     assert "malloc(" not in static_generated
     assert "#include <stdlib.h>" not in static_generated
@@ -703,8 +704,19 @@ def test_large_temp_storage_malloc_heap_allocates_fixed_size_temps() -> None:
     assert "float (*tmp0_tmp)[257] = malloc(sizeof(*tmp0_tmp) * 1);" in generated
     assert "free(tmp0_tmp);" in generated
     assert "static float tmp0_tmp" not in generated
-    # The default does not list the setting, so existing outputs are unchanged.
+    # Only a non-default setting is listed in the header.
     assert "large_temp_storage" not in Compiler().compile(_make_large_temp_model())
+
+
+def test_large_temp_storage_defaults_to_malloc_scoped() -> None:
+    model = _make_large_temp_chain_model(1)
+    default = Compiler(CompilerOptions()).compile(model)
+    scoped = Compiler(CompilerOptions(large_temp_storage="malloc-scoped")).compile(
+        model
+    )
+    assert default == scoped
+    assert "static float tmp" not in default
+    assert "#include <stdlib.h>" in default
 
 
 def test_large_temp_storage_rejects_unknown_value() -> None:
@@ -719,10 +731,10 @@ def test_large_temp_storage_malloc_matches_onnxruntime(tmp_path: Path) -> None:
     result = cli.run_cli_command([*verify, "--large-temp-storage", "malloc"])
     assert result.exit_code == 0, result.result
     assert result.result.startswith("OK"), result.result
-    # The option reached code generation: the code differs from the default.
-    default = cli.run_cli_command(verify)
-    assert result.generated_checksum and default.generated_checksum
-    assert result.generated_checksum != default.generated_checksum
+    # The option reached code generation: the code differs from static storage.
+    static = cli.run_cli_command([*verify, "--large-temp-storage", "static"])
+    assert result.generated_checksum and static.generated_checksum
+    assert result.generated_checksum != static.generated_checksum
 
 
 def _make_dynamic_large_temp_model() -> onnx.ModelProto:
@@ -802,7 +814,9 @@ def test_large_temp_storage_malloc_scoped_frees_after_last_use(
 
 def test_failed_heap_allocation_frees_earlier_temps() -> None:
     lines = _model_function_lines(
-        Compiler(CompilerOptions()).compile(_make_large_temp_chain_model("N"))
+        Compiler(CompilerOptions(large_temp_storage="malloc")).compile(
+            _make_large_temp_chain_model("N")
+        )
     )
     start = lines.index("    if (tmp2_t3 == NULL) {")
     assert lines[start : start + 4] == [
@@ -817,7 +831,7 @@ def test_large_temp_storage_malloc_scoped_matches_onnxruntime(tmp_path: Path) ->
     model_path = tmp_path / "model.onnx"
     onnx.save_model(_make_large_temp_chain_model(2), model_path)
     verify = ["verify", str(model_path), "--temp-dir-root", str(tmp_path)]
-    for storage in ("malloc-scoped", "malloc"):
+    for storage in ("malloc-scoped", "malloc", "static"):
         result = cli.run_cli_command([*verify, "--large-temp-storage", storage])
         assert result.exit_code == 0, result.result
         assert result.result.startswith("OK"), result.result

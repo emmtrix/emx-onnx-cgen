@@ -14,6 +14,7 @@ import onnx
 from shared.scalar_types import ScalarType
 
 from .codegen.c_emitter import (
+    DEFAULT_LARGE_TEMP_STORAGE,
     CEmitter,
     ConstTensor,
     LoweredModel,
@@ -139,7 +140,7 @@ class CompilerOptions:
     testbench_output_format: str = "json"
     truncate_weights_after: int | None = None
     large_temp_threshold_bytes: int = 1024
-    large_temp_storage: str = "static"
+    large_temp_storage: str = DEFAULT_LARGE_TEMP_STORAGE
     large_weight_threshold: int = 100 * 1024
     replicate_ort_bugs: bool = False
     sequence_element_shapes: Mapping[str, SequenceElementShapeHint] | None = None
@@ -1196,8 +1197,8 @@ class Compiler:
         codegen_settings.append(
             ("large_temp_threshold", str(self._options.large_temp_threshold_bytes))
         )
-        # Only listed when not the default, so existing outputs stay unchanged.
-        if self._options.large_temp_storage != "static":
+        # Only listed when not the default, like the other optional settings.
+        if self._options.large_temp_storage != DEFAULT_LARGE_TEMP_STORAGE:
             codegen_settings.append(
                 ("large_temp_storage", self._options.large_temp_storage)
             )
