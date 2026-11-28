@@ -26,7 +26,10 @@ from shared.ulp import ulp_intdiff_float
 
 from ._build_info import BUILD_DATE, GIT_VERSION
 from .compiler import Compiler, CompilerOptions
-from .codegen.c_emitter import LARGE_TEMP_STORAGE_CHOICES
+from .codegen.c_emitter import (
+    DEFAULT_LARGE_TEMP_STORAGE,
+    LARGE_TEMP_STORAGE_CHOICES,
+)
 from .codegen.image_decoder_libs import (
     DEFAULT_IMAGE_DECODER_LIBS,
     model_uses_image_decoder,
@@ -1238,8 +1241,8 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="large_temp_threshold_bytes",
         help=(
             "Move temporary buffers larger than this byte threshold off the "
-            "stack: fixed-size ones become static (see --large-temp-storage), "
-            "runtime-sized ones are heap-allocated; smaller buffers stay on "
+            "stack: they are heap-allocated, or static if fixed-size and "
+            "--large-temp-storage static; smaller buffers stay on "
             "the stack (default: 1024; "
             "set to 0 to keep all temporaries on the stack)"
         ),
@@ -1247,7 +1250,7 @@ def _build_parser() -> argparse.ArgumentParser:
     compile_parser.add_argument(
         "--large-temp-storage",
         choices=LARGE_TEMP_STORAGE_CHOICES,
-        default="static",
+        default=DEFAULT_LARGE_TEMP_STORAGE,
         help=(
             "Storage of fixed-size temporaries above --large-temp-threshold: "
             "static (one buffer for the program's lifetime, no allocator), "
@@ -1256,7 +1259,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "each heap temporary, runtime-sized ones included, is allocated "
             "right before its first use and freed right after its last one, "
             "which lowers the peak). Runtime-sized temporaries always use "
-            "malloc (default: static)"
+            "malloc (default: %(default)s)"
         ),
     )
     compile_parser.add_argument(
@@ -1334,8 +1337,8 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="large_temp_threshold_bytes",
         help=(
             "Move temporary buffers larger than this byte threshold off the "
-            "stack: fixed-size ones become static (see --large-temp-storage), "
-            "runtime-sized ones are heap-allocated; smaller buffers stay on "
+            "stack: they are heap-allocated, or static if fixed-size and "
+            "--large-temp-storage static; smaller buffers stay on "
             "the stack (default: 1024; "
             "set to 0 to keep all temporaries on the stack)"
         ),
@@ -1343,7 +1346,7 @@ def _build_parser() -> argparse.ArgumentParser:
     verify_parser.add_argument(
         "--large-temp-storage",
         choices=LARGE_TEMP_STORAGE_CHOICES,
-        default="static",
+        default=DEFAULT_LARGE_TEMP_STORAGE,
         help=(
             "Storage of fixed-size temporaries above --large-temp-threshold: "
             "static (one buffer for the program's lifetime, no allocator), "
@@ -1352,7 +1355,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "each heap temporary, runtime-sized ones included, is allocated "
             "right before its first use and freed right after its last one, "
             "which lowers the peak). Runtime-sized temporaries always use "
-            "malloc (default: static)"
+            "malloc (default: %(default)s)"
         ),
     )
     verify_parser.add_argument(

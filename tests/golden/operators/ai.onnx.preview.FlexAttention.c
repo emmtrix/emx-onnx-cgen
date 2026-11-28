@@ -26,6 +26,7 @@
  */
 
 #include <stdint.h>
+#include <stdlib.h>
 #include <math.h>
 #include <float.h>
 #include <string.h>
@@ -587,36 +588,6 @@ _Bool model_load(const char *path) {
 }
 
 void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][16], const float V[restrict 2][4][6][16], float Y[restrict 2][4][8][16]) {
-#ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp0__flexattn_0_KUnsqueezed[2][4][1][6][16];
-#else
-    static float tmp0__flexattn_0_KUnsqueezed[2][4][1][6][16];
-#endif
-#ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp1__flexattn_0_KExpanded[2][4][1][6][16];
-#else
-    static float tmp1__flexattn_0_KExpanded[2][4][1][6][16];
-#endif
-#ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp2__flexattn_0_KAligned[2][4][6][16];
-#else
-    static float tmp2__flexattn_0_KAligned[2][4][6][16];
-#endif
-#ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp3__flexattn_0_VUnsqueezed[2][4][1][6][16];
-#else
-    static float tmp3__flexattn_0_VUnsqueezed[2][4][1][6][16];
-#endif
-#ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp4__flexattn_0_VExpanded[2][4][1][6][16];
-#else
-    static float tmp4__flexattn_0_VExpanded[2][4][1][6][16];
-#endif
-#ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp5__flexattn_0_VAligned[2][4][6][16];
-#else
-    static float tmp5__flexattn_0_VAligned[2][4][6][16];
-#endif
     int64_t tmp6__flexattn_0_QShapeAll[4];
     int64_t tmp7__flexattn_0_QKHeadSize[1];
     float tmp8__flexattn_0_QKHeadSizeF[1];
@@ -626,51 +597,78 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
     float tmp12__flexattn_0_ScaleFactorSqrtF32[1];
     float tmp13__flexattn_0_ScaleFactorSqrt[1];
 #ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp14__flexattn_0_QScaled[2][4][8][16];
+    float tmp0__flexattn_0_KUnsqueezed[2][4][1][6][16];
 #else
-    static float tmp14__flexattn_0_QScaled[2][4][8][16];
-#endif
-#ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp15__flexattn_0_KScaled[2][4][6][16];
-#else
-    static float tmp15__flexattn_0_KScaled[2][4][6][16];
-#endif
-#ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp16__flexattn_0_KTranspose[2][4][16][6];
-#else
-    static float tmp16__flexattn_0_KTranspose[2][4][16][6];
-#endif
-#ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp17__flexattn_0_Score[2][4][8][6];
-#else
-    static float tmp17__flexattn_0_Score[2][4][8][6];
-#endif
-#ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp18__flexattn_0_SoftmaxCast[2][4][8][6];
-#else
-    static float tmp18__flexattn_0_SoftmaxCast[2][4][8][6];
-#endif
-#ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp19__flexattn_0_ScoreAfterScoreMod[2][4][8][6];
-#else
-    static float tmp19__flexattn_0_ScoreAfterScoreMod[2][4][8][6];
-#endif
-#ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp20__flexattn_0_Prob[2][4][8][6];
-#else
-    static float tmp20__flexattn_0_Prob[2][4][8][6];
-#endif
-#ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp21__flexattn_0_ProbAfterProbMod[2][4][8][6];
-#else
-    static float tmp21__flexattn_0_ProbAfterProbMod[2][4][8][6];
+    float (*tmp0__flexattn_0_KUnsqueezed)[4][1][6][16] = malloc(sizeof(*tmp0__flexattn_0_KUnsqueezed) * 2);
+    if (tmp0__flexattn_0_KUnsqueezed == NULL) {
+        return;
+    }
 #endif
     node0_unsqueeze(K, tmp0__flexattn_0_KUnsqueezed);
+#ifdef EMX_LARGE_TEMPS_ON_STACK
+    float tmp1__flexattn_0_KExpanded[2][4][1][6][16];
+#else
+    float (*tmp1__flexattn_0_KExpanded)[4][1][6][16] = malloc(sizeof(*tmp1__flexattn_0_KExpanded) * 2);
+    if (tmp1__flexattn_0_KExpanded == NULL) {
+        free(tmp0__flexattn_0_KUnsqueezed);
+        return;
+    }
+#endif
     node1_expand(tmp0__flexattn_0_KUnsqueezed, tmp1__flexattn_0_KExpanded);
+#ifndef EMX_LARGE_TEMPS_ON_STACK
+    free(tmp0__flexattn_0_KUnsqueezed);
+#endif
+#ifdef EMX_LARGE_TEMPS_ON_STACK
+    float tmp2__flexattn_0_KAligned[2][4][6][16];
+#else
+    float (*tmp2__flexattn_0_KAligned)[4][6][16] = malloc(sizeof(*tmp2__flexattn_0_KAligned) * 2);
+    if (tmp2__flexattn_0_KAligned == NULL) {
+        free(tmp1__flexattn_0_KExpanded);
+        return;
+    }
+#endif
     node2_reshape(tmp1__flexattn_0_KExpanded, tmp2__flexattn_0_KAligned);
+#ifndef EMX_LARGE_TEMPS_ON_STACK
+    free(tmp1__flexattn_0_KExpanded);
+#endif
+#ifdef EMX_LARGE_TEMPS_ON_STACK
+    float tmp3__flexattn_0_VUnsqueezed[2][4][1][6][16];
+#else
+    float (*tmp3__flexattn_0_VUnsqueezed)[4][1][6][16] = malloc(sizeof(*tmp3__flexattn_0_VUnsqueezed) * 2);
+    if (tmp3__flexattn_0_VUnsqueezed == NULL) {
+        free(tmp2__flexattn_0_KAligned);
+        return;
+    }
+#endif
     node3_unsqueeze(V, tmp3__flexattn_0_VUnsqueezed);
+#ifdef EMX_LARGE_TEMPS_ON_STACK
+    float tmp4__flexattn_0_VExpanded[2][4][1][6][16];
+#else
+    float (*tmp4__flexattn_0_VExpanded)[4][1][6][16] = malloc(sizeof(*tmp4__flexattn_0_VExpanded) * 2);
+    if (tmp4__flexattn_0_VExpanded == NULL) {
+        free(tmp3__flexattn_0_VUnsqueezed);
+        free(tmp2__flexattn_0_KAligned);
+        return;
+    }
+#endif
     node4_expand(tmp3__flexattn_0_VUnsqueezed, tmp4__flexattn_0_VExpanded);
+#ifndef EMX_LARGE_TEMPS_ON_STACK
+    free(tmp3__flexattn_0_VUnsqueezed);
+#endif
+#ifdef EMX_LARGE_TEMPS_ON_STACK
+    float tmp5__flexattn_0_VAligned[2][4][6][16];
+#else
+    float (*tmp5__flexattn_0_VAligned)[4][6][16] = malloc(sizeof(*tmp5__flexattn_0_VAligned) * 2);
+    if (tmp5__flexattn_0_VAligned == NULL) {
+        free(tmp4__flexattn_0_VExpanded);
+        free(tmp2__flexattn_0_KAligned);
+        return;
+    }
+#endif
     node5_reshape(tmp4__flexattn_0_VExpanded, tmp5__flexattn_0_VAligned);
+#ifndef EMX_LARGE_TEMPS_ON_STACK
+    free(tmp4__flexattn_0_VExpanded);
+#endif
     node6_shape(Q, tmp6__flexattn_0_QShapeAll);
     node7_gather(tmp6__flexattn_0_QShapeAll, weight4__flexattn_0_idx3head, tmp7__flexattn_0_QKHeadSize);
     node8_cast(tmp7__flexattn_0_QKHeadSize, tmp8__flexattn_0_QKHeadSizeF);
@@ -679,13 +677,122 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
     node11_identity(tmp10__flexattn_0_CalculatedScale, tmp11__flexattn_0_ScaleFactorF32);
     node12_sqrt(tmp11__flexattn_0_ScaleFactorF32, tmp12__flexattn_0_ScaleFactorSqrtF32);
     node13_cast(tmp12__flexattn_0_ScaleFactorSqrtF32, tmp13__flexattn_0_ScaleFactorSqrt);
+#ifdef EMX_LARGE_TEMPS_ON_STACK
+    float tmp14__flexattn_0_QScaled[2][4][8][16];
+#else
+    float (*tmp14__flexattn_0_QScaled)[4][8][16] = malloc(sizeof(*tmp14__flexattn_0_QScaled) * 2);
+    if (tmp14__flexattn_0_QScaled == NULL) {
+        free(tmp5__flexattn_0_VAligned);
+        free(tmp2__flexattn_0_KAligned);
+        return;
+    }
+#endif
     node14_mul(Q, tmp13__flexattn_0_ScaleFactorSqrt, tmp14__flexattn_0_QScaled);
+#ifdef EMX_LARGE_TEMPS_ON_STACK
+    float tmp15__flexattn_0_KScaled[2][4][6][16];
+#else
+    float (*tmp15__flexattn_0_KScaled)[4][6][16] = malloc(sizeof(*tmp15__flexattn_0_KScaled) * 2);
+    if (tmp15__flexattn_0_KScaled == NULL) {
+        free(tmp14__flexattn_0_QScaled);
+        free(tmp5__flexattn_0_VAligned);
+        free(tmp2__flexattn_0_KAligned);
+        return;
+    }
+#endif
     node15_mul(tmp2__flexattn_0_KAligned, tmp13__flexattn_0_ScaleFactorSqrt, tmp15__flexattn_0_KScaled);
+#ifndef EMX_LARGE_TEMPS_ON_STACK
+    free(tmp2__flexattn_0_KAligned);
+#endif
+#ifdef EMX_LARGE_TEMPS_ON_STACK
+    float tmp16__flexattn_0_KTranspose[2][4][16][6];
+#else
+    float (*tmp16__flexattn_0_KTranspose)[4][16][6] = malloc(sizeof(*tmp16__flexattn_0_KTranspose) * 2);
+    if (tmp16__flexattn_0_KTranspose == NULL) {
+        free(tmp15__flexattn_0_KScaled);
+        free(tmp14__flexattn_0_QScaled);
+        free(tmp5__flexattn_0_VAligned);
+        return;
+    }
+#endif
     node16_transpose(tmp15__flexattn_0_KScaled, tmp16__flexattn_0_KTranspose);
+#ifndef EMX_LARGE_TEMPS_ON_STACK
+    free(tmp15__flexattn_0_KScaled);
+#endif
+#ifdef EMX_LARGE_TEMPS_ON_STACK
+    float tmp17__flexattn_0_Score[2][4][8][6];
+#else
+    float (*tmp17__flexattn_0_Score)[4][8][6] = malloc(sizeof(*tmp17__flexattn_0_Score) * 2);
+    if (tmp17__flexattn_0_Score == NULL) {
+        free(tmp16__flexattn_0_KTranspose);
+        free(tmp14__flexattn_0_QScaled);
+        free(tmp5__flexattn_0_VAligned);
+        return;
+    }
+#endif
     node17_matmul(tmp14__flexattn_0_QScaled, tmp16__flexattn_0_KTranspose, tmp17__flexattn_0_Score);
+#ifndef EMX_LARGE_TEMPS_ON_STACK
+    free(tmp16__flexattn_0_KTranspose);
+    free(tmp14__flexattn_0_QScaled);
+#endif
+#ifdef EMX_LARGE_TEMPS_ON_STACK
+    float tmp18__flexattn_0_SoftmaxCast[2][4][8][6];
+#else
+    float (*tmp18__flexattn_0_SoftmaxCast)[4][8][6] = malloc(sizeof(*tmp18__flexattn_0_SoftmaxCast) * 2);
+    if (tmp18__flexattn_0_SoftmaxCast == NULL) {
+        free(tmp17__flexattn_0_Score);
+        free(tmp5__flexattn_0_VAligned);
+        return;
+    }
+#endif
     node18_cast(tmp17__flexattn_0_Score, tmp18__flexattn_0_SoftmaxCast);
+#ifndef EMX_LARGE_TEMPS_ON_STACK
+    free(tmp17__flexattn_0_Score);
+#endif
+#ifdef EMX_LARGE_TEMPS_ON_STACK
+    float tmp19__flexattn_0_ScoreAfterScoreMod[2][4][8][6];
+#else
+    float (*tmp19__flexattn_0_ScoreAfterScoreMod)[4][8][6] = malloc(sizeof(*tmp19__flexattn_0_ScoreAfterScoreMod) * 2);
+    if (tmp19__flexattn_0_ScoreAfterScoreMod == NULL) {
+        free(tmp18__flexattn_0_SoftmaxCast);
+        free(tmp5__flexattn_0_VAligned);
+        return;
+    }
+#endif
     node19_identity(tmp18__flexattn_0_SoftmaxCast, tmp19__flexattn_0_ScoreAfterScoreMod);
+#ifndef EMX_LARGE_TEMPS_ON_STACK
+    free(tmp18__flexattn_0_SoftmaxCast);
+#endif
+#ifdef EMX_LARGE_TEMPS_ON_STACK
+    float tmp20__flexattn_0_Prob[2][4][8][6];
+#else
+    float (*tmp20__flexattn_0_Prob)[4][8][6] = malloc(sizeof(*tmp20__flexattn_0_Prob) * 2);
+    if (tmp20__flexattn_0_Prob == NULL) {
+        free(tmp19__flexattn_0_ScoreAfterScoreMod);
+        free(tmp5__flexattn_0_VAligned);
+        return;
+    }
+#endif
     node20_softmax(tmp19__flexattn_0_ScoreAfterScoreMod, tmp20__flexattn_0_Prob);
+#ifndef EMX_LARGE_TEMPS_ON_STACK
+    free(tmp19__flexattn_0_ScoreAfterScoreMod);
+#endif
+#ifdef EMX_LARGE_TEMPS_ON_STACK
+    float tmp21__flexattn_0_ProbAfterProbMod[2][4][8][6];
+#else
+    float (*tmp21__flexattn_0_ProbAfterProbMod)[4][8][6] = malloc(sizeof(*tmp21__flexattn_0_ProbAfterProbMod) * 2);
+    if (tmp21__flexattn_0_ProbAfterProbMod == NULL) {
+        free(tmp20__flexattn_0_Prob);
+        free(tmp5__flexattn_0_VAligned);
+        return;
+    }
+#endif
     node21_identity(tmp20__flexattn_0_Prob, tmp21__flexattn_0_ProbAfterProbMod);
+#ifndef EMX_LARGE_TEMPS_ON_STACK
+    free(tmp20__flexattn_0_Prob);
+#endif
     node22_matmul(tmp21__flexattn_0_ProbAfterProbMod, tmp5__flexattn_0_VAligned, Y);
+#ifndef EMX_LARGE_TEMPS_ON_STACK
+    free(tmp21__flexattn_0_ProbAfterProbMod);
+    free(tmp5__flexattn_0_VAligned);
+#endif
 }

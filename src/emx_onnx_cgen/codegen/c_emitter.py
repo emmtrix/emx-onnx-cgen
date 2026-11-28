@@ -263,6 +263,7 @@ LARGE_TEMPS_ON_STACK_MACRO = "EMX_LARGE_TEMPS_ON_STACK"
 # every heap allocation right before the buffer's first use and its free right
 # after the last one, instead of holding all of them for the whole call.
 LARGE_TEMP_STORAGE_CHOICES = ("static", "malloc", "malloc-scoped")
+DEFAULT_LARGE_TEMP_STORAGE = "malloc-scoped"
 
 _C_IDENTIFIER_RE = re.compile(r"[^a-zA-Z0-9_]")
 _C_KEYWORDS = {
@@ -399,7 +400,7 @@ class CEmitter:
         fp16_accumulation_strategy: str = "fp32",
         truncate_weights_after: int | None = None,
         large_temp_threshold_bytes: int = 1024,
-        large_temp_storage: str = "static",
+        large_temp_storage: str = DEFAULT_LARGE_TEMP_STORAGE,
         large_weight_threshold: int = 1024,
         replicate_ort_bugs: bool = False,
         sequence_element_shapes: Mapping[str, SequenceElementShapeHint] | None = None,

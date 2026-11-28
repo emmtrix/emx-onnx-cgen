@@ -17,7 +17,7 @@ It now targets **full standard ONNX opset 26 support** based on **ONNX v1.21.0**
 Key characteristics:
 
 - **Static, compile-time known memory layout** for parameters, activations, and temporaries — no allocator is needed to size buffers
-- **Allocation-free code generation for static shapes**: temporaries above 1024 bytes get `static` storage to avoid stack overflows; only temporaries whose size depends on a runtime dimension use `malloc`/`free`. `--large-temp-threshold 0`, or compiling the generated code with `-DEMX_LARGE_TEMPS_ON_STACK`, keeps all of them on the stack
+- **Large temporaries off the stack**: temporaries above 1024 bytes are heap-allocated right before their first use and freed right after their last one, so only the temporaries alive at the same time take memory. `--large-temp-storage static` gives allocation-free code for static shapes instead (fixed-size temporaries become `static`); `--large-temp-threshold 0`, or compiling the generated code with `-DEMX_LARGE_TEMPS_ON_STACK`, keeps all of them on the stack
 - **Deterministic control flow** (explicit loops, no hidden dispatch or callbacks)
 - **No OS dependencies**, using only standard C headers (for example, `stdint.h` and `stddef.h`)
 - **Single-threaded, non-reentrant execution model**: large temporaries, sequence temporaries and Tokenizer buffers have `static` storage, so a model function must not be entered again while a call of it is running (threads, interrupts, recursion). Calls of different models are independent. Weights loaded with `<model>_load()` must be loaded before the first call
@@ -83,7 +83,7 @@ Typical characteristics:
 
 * No file system or OS required.
 * All weights stored as `static const` arrays in flash/ROM.
-* Deterministic memory usage with no runtime allocation for static shapes (large temporaries are `static`; use `--large-temp-threshold 0` or define `EMX_LARGE_TEMPS_ON_STACK` to keep them on the stack instead).
+* Deterministic memory usage, with no runtime allocation for static shapes when requested (`--large-temp-storage static` makes large temporaries `static`; `--large-temp-threshold 0` or defining `EMX_LARGE_TEMPS_ON_STACK` keeps them on the stack).
 * Suitable for:
   * Microcontrollers
   * Safety-critical firmware
@@ -267,8 +267,8 @@ These options are accepted by both `compile` and `verify`:
 - `--verbose` / `-v`: Enable verbose logging (includes codegen timing).
 - `--truncate-weights-after`: Truncate inline weight initializers after `N` values and insert `...` placeholders.
 - `--large-weight-threshold`: Store weights in a binary file once the cumulative byte size exceeds this threshold (default: `102400`; set to `0` to disable).
-- `--large-temp-threshold`: Move buffers larger than this byte threshold off the stack: fixed-size model temporaries (unless `--large-temp-storage malloc[-scoped]`), sequence temporaries and testbench input/output buffers become `static`, model temporaries whose size depends on a runtime dimension are heap-allocated (via `malloc`/`free`); smaller buffers stay on the stack (default: `1024`; set to `0` to keep all buffers on the stack). The generated code keeps the stack variant of every such buffer behind `#ifdef EMX_LARGE_TEMPS_ON_STACK`, so compiling it with `-DEMX_LARGE_TEMPS_ON_STACK` has the same effect as `--large-temp-threshold 0`.
-- `--large-temp-storage`: Storage of fixed-size model temporaries above `--large-temp-threshold`: `static` (default; reserved for the whole program run, no allocator needed) `malloc` (allocated with `malloc` at the start of every call and released with `free` before it returns, so the memory is only taken while the model runs) or `malloc-scoped` (like `malloc`, but every heap temporary, runtime-sized ones included, is allocated right before its first use and freed right after its last one, so the peak is the largest set of temporaries alive at the same time instead of their sum). Runtime-sized temporaries always use `malloc`; sequence temporaries and testbench buffers stay `static`.
+- `--large-temp-threshold`: Move buffers larger than this byte threshold off the stack: model temporaries are heap-allocated (via `malloc`/`free`) or, with `--large-temp-storage static`, `static` if their size is fixed; sequence temporaries and testbench input/output buffers become `static`; smaller buffers stay on the stack (default: `1024`; set to `0` to keep all buffers on the stack). The generated code keeps the stack variant of every such buffer behind `#ifdef EMX_LARGE_TEMPS_ON_STACK`, so compiling it with `-DEMX_LARGE_TEMPS_ON_STACK` has the same effect as `--large-temp-threshold 0`.
+- `--large-temp-storage`: Storage of fixed-size model temporaries above `--large-temp-threshold`: `malloc-scoped` (default; every heap temporary, runtime-sized ones included, is allocated right before its first use and freed right after its last one, so the peak is the largest set of temporaries alive at the same time), `malloc` (all of them allocated at the start of every call and released before it returns, so the peak is their sum) or `static` (reserved for the whole program run, no allocator needed for static shapes). See `tests/golden/large_temp_<storage>_model.c` for the same model in each storage. Runtime-sized temporaries always use `malloc`; sequence temporaries and testbench buffers stay `static`.
 - `--restrict-arrays` / `--no-restrict-arrays`: Enable or disable `restrict` qualifiers on generated array parameters.
 - `--fp32-accumulation-strategy`: Accumulation strategy for float32 inputs (`simple` uses float32, `fp64` uses double; default: `simple`).
 - `--fp16-accumulation-strategy`: Accumulation strategy for float16 inputs (`simple` uses float16, `fp32` uses float; default: `fp32`).

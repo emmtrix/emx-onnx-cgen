@@ -87,7 +87,7 @@ _Bool <model_name>_load(const char *path) {
 
 // Public entrypoint (mirrors ONNX IO); may include VLA dim args first.
 void <model_name>(const float x[restrict 1][16], float y[restrict 1][16]) {
-    // Temporaries are explicit (locals by default; may become `static` if large).
+    // Temporaries are explicit (locals by default; heap-allocated if large).
     node0_relu(x, y);
 }
 ```
@@ -492,20 +492,21 @@ model entrypoint by default.
 
 Large temporaries:
 
-- If a fixed-size temporary exceeds `--large-temp-threshold`, it is declared
-  `static` inside the entrypoint, to avoid large stack usage without an
-  allocator (see
-  [`tests/golden/large_temp_static_model.c`](../tests/golden/large_temp_static_model.c)).
-  Such buffers stay reserved for the whole program run, one set per model
+- A temporary above `--large-temp-threshold` is heap-allocated by default
+  (`--large-temp-storage malloc-scoped`): right before the first op call that
+  uses it and freed right after the last one, so only the temporaries alive at
+  the same time occupy memory.
+- `--large-temp-storage malloc` allocates all of them at the start of the
+  entrypoint and frees them before returning, so the peak is their sum.
+- `--large-temp-storage static` declares fixed-size ones `static` inside the
+  entrypoint, which needs no allocator. Such buffers stay reserved for the
+  whole program run, one set per model. A temporary whose size depends on a
+  runtime dimension cannot be `static`; it is heap-allocated as with `malloc`.
+- The same model in each storage:
+  [`static`](../tests/golden/large_temp_static_model.c),
+  [`malloc`](../tests/golden/large_temp_malloc_model.c),
+  [`malloc-scoped`](../tests/golden/large_temp_malloc_scoped_model.c)
   (design note: [`large-temp-storage.md`](large-temp-storage.md)).
-  `--large-temp-storage malloc` heap-allocates them instead, like the
-  runtime-sized ones below, so the memory is only taken during a call.
-- A temporary whose size depends on a runtime dimension cannot be `static`;
-  above the threshold it is heap-allocated with `malloc` at the start of the
-  entrypoint and released with `free` before returning.
-- With `--large-temp-storage malloc-scoped`, every heap temporary is instead
-  allocated right before the first op call that uses it and freed right after
-  the last one, so only the temporaries alive at the same time occupy memory.
 - If an allocation fails, the entrypoint frees the temporaries it already
   holds and returns early; the outputs are then incomplete.
 - Sequence temporaries and testbench input/output buffers above the threshold
@@ -530,14 +531,13 @@ Large temporaries:
 
 ### Reentrancy
 
-The generated code is **not reentrant**. Large temporaries, sequence
-temporaries and the buffers of `Tokenizer` have `static` storage, so a model
+The generated code is **not reentrant**. Sequence temporaries, the buffers of
+`Tokenizer`, the state arrays of `--state-pair` and, with
+`--large-temp-storage static`, large temporaries have `static` storage, so a model
 function must not be entered again while a call of it is running: no calls
 from several threads at once, from an interrupt that preempts a call, or
 through recursion. Calls of different models are independent; their symbols
-carry the model name. `--large-temp-storage malloc[-scoped]` takes the model's large
-tensor temporaries off static storage, but sequence temporaries, `Tokenizer`
-buffers and state arrays stay `static`. With `--large-temp-threshold 0` (or
+carry the model name. With `--large-temp-threshold 0` (or
 `EMX_LARGE_TEMPS_ON_STACK`) the temporaries move to the stack, but the code is
 still not guaranteed to be reentrant. Weights read by `<model>_load()` are
 written once before the first call and only read afterwards.
