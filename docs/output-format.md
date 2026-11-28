@@ -498,6 +498,13 @@ Large temporaries:
   the same time occupy memory.
 - `--large-temp-storage malloc` allocates all of them at the start of the
   entrypoint and frees them before returning, so the peak is their sum.
+- `--large-temp-storage malloc-pool` makes one allocation, the pool, at the
+  start of the entrypoint and frees it before returning. Each fixed-size
+  temporary is a pointer to an offset in the pool that is fixed at generation
+  time, declared at the same place as with `malloc-scoped`. Temporaries whose
+  uses do not overlap share memory; a comment in front of the allocation states
+  the pool size and the size without sharing. Runtime-sized temporaries are
+  allocated as with `malloc-scoped`.
 - `--large-temp-storage static` declares fixed-size ones `static` inside the
   entrypoint, which needs no allocator. Such buffers stay reserved for the
   whole program run, one set per model. A temporary whose size depends on a
@@ -505,7 +512,8 @@ Large temporaries:
 - The same model in each storage:
   [`static`](../tests/golden/large_temp_static_model.c),
   [`malloc`](../tests/golden/large_temp_malloc_model.c),
-  [`malloc-scoped`](../tests/golden/large_temp_malloc_scoped_model.c)
+  [`malloc-scoped`](../tests/golden/large_temp_malloc_scoped_model.c),
+  [`malloc-pool`](../tests/golden/large_temp_malloc_pool_model.c)
   (design note: [`large-temp-storage.md`](large-temp-storage.md)).
 - If an allocation fails, the entrypoint frees the temporaries it already
   holds and returns early; the outputs are then incomplete. A NULL from

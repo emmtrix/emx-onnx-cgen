@@ -21,6 +21,7 @@ import sympy
 from onnx import GraphProto
 
 from ..errors import CodegenError, CompilerError
+from .temp_pool import PoolRequest, live_ranges, plan_temp_pool
 from .image_decoder_libs import (
     DEFAULT_IMAGE_DECODER_LIBS,
     IMAGE_DECODER_LIBRARIES,
@@ -262,7 +263,9 @@ LARGE_TEMPS_ON_STACK_MACRO = "EMX_LARGE_TEMPS_ON_STACK"
 # Runtime-sized ones are always heap-allocated. "malloc-scoped" also places
 # every heap allocation right before the buffer's first use and its free right
 # after the last one, instead of holding all of them for the whole call.
-LARGE_TEMP_STORAGE_CHOICES = ("static", "malloc", "malloc-scoped")
+# "malloc-pool" places the fixed-size ones at planned offsets in one heap pool
+# per call (see temp_pool.py); runtime-sized ones are scoped as above.
+LARGE_TEMP_STORAGE_CHOICES = ("static", "malloc", "malloc-scoped", "malloc-pool")
 DEFAULT_LARGE_TEMP_STORAGE = "malloc-scoped"
 
 _C_IDENTIFIER_RE = re.compile(r"[^a-zA-Z0-9_]")
@@ -2599,7 +2602,7 @@ class CEmitter:
             if binding.is_growing
         }
         heap_temp_names: list[str] = []
-        scoped_heap = self._large_temp_storage == "malloc-scoped"
+        scoped_heap = self._large_temp_storage in ("malloc-scoped", "malloc-pool")
         deferred_heap_temps: dict[str, tuple[TempBuffer, str]] = {}
         calls: list[tuple[str, list[str]]] = []
         for temp in temp_buffers:
@@ -2781,7 +2784,18 @@ class CEmitter:
             op_args = [growing_state_args.get(arg, arg) for arg in op_args]
             args = [*dim_order, *op_args]
             calls.append((f"    {op_name}({', '.join(args)});", op_args))
-        lines.extend(self._scoped_heap_call_lines(calls, deferred_heap_temps))
+        pool_name = self._unique_local_name(
+            "tmp_pool",
+            {
+                *model.input_names,
+                *model.output_names,
+                *dim_order,
+                *(temp.name for temp in temp_buffers),
+            },
+        )
+        lines.extend(
+            self._scoped_heap_call_lines(calls, deferred_heap_temps, pool_name)
+        )
         if heap_temp_names:
             lines.append(f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}")
             lines.extend(f"    free({name});" for name in reversed(heap_temp_names))
@@ -3075,46 +3089,88 @@ class CEmitter:
             self._buffer_size_bytes(temp.shape, temp.dtype)
         )
 
+    def _temp_buffer_in_pool(self, temp: TempBuffer) -> bool:
+        """Heap temporaries placed in the ``malloc-pool`` pool.
+
+        Only fixed-size ones: their offsets are planned at generation time.
+        Strings are left out because their element size is a C macro.
+        """
+        return (
+            self._large_temp_storage == "malloc-pool"
+            and not self.dim_names_for(temp.name)
+            and temp.dtype != ScalarType.STRING
+        )
+
+    @staticmethod
+    def _unique_local_name(base: str, taken: set[str]) -> str:
+        name = base
+        index = 0
+        while name in taken:
+            index += 1
+            name = f"{base}{index}"
+        return name
+
     def _scoped_heap_call_lines(
         self,
         calls: Sequence[tuple[str, Sequence[str]]],
         heap_temps: Mapping[str, tuple[TempBuffer, str]],
+        pool_name: str,
     ) -> list[str]:
         """The op calls, with each heap temporary live only across its uses.
 
         A temporary is allocated right before the first call that passes it and
         freed right after the last one. The model function only hands buffers
         to op functions, which keep no pointer beyond the call, so the calls
-        that name a buffer are all of its uses.
+        that name a buffer are all of its uses. Pool temporaries
+        (:meth:`_temp_buffer_in_pool`) are pointers into one allocation made
+        before the first call instead, declared at the same place.
         """
-        first_use: dict[str, int] = {}
-        last_use: dict[str, int] = {}
-        for index, (_, args) in enumerate(calls):
-            for arg in args:
-                if arg in heap_temps:
-                    first_use.setdefault(arg, index)
-                    last_use[arg] = index
+        ranges = live_ranges((args for _, args in calls), heap_temps)
+        pool_sizes = {
+            name: self._buffer_size_bytes(temp.shape, temp.dtype)
+            for name, (temp, _) in heap_temps.items()
+            if name in ranges and self._temp_buffer_in_pool(temp)
+        }
+        plan = plan_temp_pool(
+            [PoolRequest(name, size, ranges[name]) for name, size in pool_sizes.items()]
+        )
         allocate_at: dict[int, list[str]] = {}
         free_at: dict[int, list[str]] = {}
         # Temporary order keeps the output deterministic within one call.
         for name in heap_temps:
-            if name in first_use:
-                allocate_at.setdefault(first_use[name], []).append(name)
-                free_at.setdefault(last_use[name], []).append(name)
+            if name in ranges:
+                allocate_at.setdefault(ranges[name].first, []).append(name)
+                if name not in plan.offsets:
+                    free_at.setdefault(ranges[name].last, []).append(name)
         lines: list[str] = []
         live: list[str] = []
+        if pool_sizes:
+            lines.extend(
+                [
+                    f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}",
+                    f"    /* {len(pool_sizes)} temporaries in {plan.size} bytes"
+                    f" ({sum(pool_sizes.values())} without sharing) */",
+                    f"    unsigned char *{pool_name} = malloc({plan.size});",
+                    f"    if ({pool_name} == NULL) {{",
+                    "        return;",
+                    "    }",
+                    "#endif",
+                ]
+            )
+            live.append(pool_name)
         for index, (call, _) in enumerate(calls):
             for name in allocate_at.get(index, ()):
                 temp, declaration = heap_temps[name]
-                lines.extend(
-                    self._large_temp_alternatives(
-                        [declaration],
-                        self._heap_temp_buffer_lines(
-                            temp, self.dim_names_for(name), release=live
-                        ),
+                if name in plan.offsets:
+                    large_lines = self._pool_temp_buffer_lines(
+                        temp, pool_name, plan.offsets[name]
                     )
-                )
-                live.append(name)
+                else:
+                    large_lines = self._heap_temp_buffer_lines(
+                        temp, self.dim_names_for(name), release=live
+                    )
+                    live.append(name)
+                lines.extend(self._large_temp_alternatives([declaration], large_lines))
             lines.append(call)
             freed = free_at.get(index, ())
             if freed:
@@ -3122,7 +3178,44 @@ class CEmitter:
                 lines.extend(f"    free({name});" for name in reversed(freed))
                 lines.append("#endif")
                 live = [name for name in live if name not in freed]
+        if pool_sizes:
+            lines.extend(
+                [
+                    f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}",
+                    f"    free({pool_name});",
+                    "#endif",
+                ]
+            )
         return lines
+
+    def _pool_temp_buffer_lines(
+        self, temp: TempBuffer, pool_name: str, offset: int
+    ) -> list[str]:
+        decl, _ = self._heap_pointer_parts(temp, {})
+        # Through void *: the offsets are aligned for every element type, and
+        # a direct cast from unsigned char * trips -Wcast-align=strict.
+        return [f"{decl} = (void *)({pool_name} + {offset});"]
+
+    def _heap_pointer_parts(
+        self, temp: TempBuffer, dim_names: Mapping[int, CodegenDim]
+    ) -> tuple[str, str]:
+        """Declarator and row count of a heap temporary.
+
+        The pointer addresses rows of the first axis, so the buffer is indexed
+        like the array it replaces.
+        """
+        shape = self._codegen_shape(temp.shape)
+        shape_exprs = [
+            self._dim_expr(dim_names.get(index, dim)) for index, dim in enumerate(shape)
+        ]
+        suffix = "".join(f"[{expr}]" for expr in shape_exprs[1:])
+        if temp.dtype == ScalarType.STRING:
+            suffix += "[EMX_STRING_MAX_LEN]"
+        c_type = temp.dtype.c_type
+        rows = shape_exprs[0] if shape_exprs else "1"
+        if not suffix:
+            return f"{c_type} *{temp.name}", rows
+        return f"{c_type} (*{temp.name}){suffix}", rows
 
     def _heap_temp_buffer_lines(
         self,
@@ -3133,22 +3226,8 @@ class CEmitter:
     ) -> list[str]:
         """Allocate ``temp``; on failure free ``release`` (already allocated)."""
         dim_names = dim_names or {}
-        shape = self._codegen_shape(temp.shape)
-        shape_exprs = [
-            self._dim_expr(dim_names.get(index, dim)) for index, dim in enumerate(shape)
-        ]
-        suffix = ""
-        if len(shape_exprs) > 1:
-            suffix = "".join(f"[{expr}]" for expr in shape_exprs[1:])
-        if temp.dtype == ScalarType.STRING:
-            suffix += "[EMX_STRING_MAX_LEN]"
-        c_type = temp.dtype.c_type
-        if len(shape_exprs) <= 1:
-            decl = f"{c_type} *{temp.name}"
-            size = f"sizeof(*{temp.name}) * {shape_exprs[0] if shape_exprs else 1}"
-        else:
-            decl = f"{c_type} (*{temp.name}){suffix}"
-            size = f"sizeof(*{temp.name}) * {shape_exprs[0]}"
+        decl, rows = self._heap_pointer_parts(temp, dim_names)
+        size = f"sizeof(*{temp.name}) * {rows}"
         failed = f"{temp.name} == NULL"
         if dim_names:
             # A runtime dim of 0 gives malloc(0), which may return NULL; the
