@@ -731,10 +731,10 @@ def test_large_temp_storage_malloc_matches_onnxruntime(tmp_path: Path) -> None:
     result = cli.run_cli_command([*verify, "--large-temp-storage", "malloc"])
     assert result.exit_code == 0, result.result
     assert result.result.startswith("OK"), result.result
-    # The option reached code generation: the code differs from the default.
-    default = cli.run_cli_command(verify)
-    assert result.generated_checksum and default.generated_checksum
-    assert result.generated_checksum != default.generated_checksum
+    # The option reached code generation: the code differs from static storage.
+    static = cli.run_cli_command([*verify, "--large-temp-storage", "static"])
+    assert result.generated_checksum and static.generated_checksum
+    assert result.generated_checksum != static.generated_checksum
 
 
 def _make_dynamic_large_temp_model() -> onnx.ModelProto:

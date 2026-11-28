@@ -508,7 +508,9 @@ Large temporaries:
   [`malloc-scoped`](../tests/golden/large_temp_malloc_scoped_model.c)
   (design note: [`large-temp-storage.md`](large-temp-storage.md)).
 - If an allocation fails, the entrypoint frees the temporaries it already
-  holds and returns early; the outputs are then incomplete.
+  holds and returns early; the outputs are then incomplete. Ops that ran
+  before may already have updated the state arrays of `--state-pair`, so the
+  state is undefined afterwards and must be reset before the next call.
 - Sequence temporaries and testbench input/output buffers above the threshold
   are declared `static` as well.
 - Setting `--large-temp-threshold 0` keeps all temporaries on the stack.

@@ -16,11 +16,11 @@ It now targets **full standard ONNX opset 26 support** based on **ONNX v1.21.0**
 
 Key characteristics:
 
-- **Static, compile-time known memory layout** for parameters, activations, and temporaries — no allocator is needed to size buffers
+- **Static, compile-time known memory layout** for parameters, activations, and temporaries — every buffer size is known when the code is generated; only the default heap storage of large temporaries needs an allocator (`--large-temp-storage static` avoids it for static shapes)
 - **Large temporaries off the stack**: temporaries above 1024 bytes are heap-allocated right before their first use and freed right after their last one, so only the temporaries alive at the same time take memory. `--large-temp-storage static` gives allocation-free code for static shapes instead (fixed-size temporaries become `static`); `--large-temp-threshold 0`, or compiling the generated code with `-DEMX_LARGE_TEMPS_ON_STACK`, keeps all of them on the stack
 - **Deterministic control flow** (explicit loops, no hidden dispatch or callbacks)
 - **No OS dependencies**, using only standard C headers (for example, `stdint.h` and `stddef.h`)
-- **Single-threaded, non-reentrant execution model**: large temporaries, sequence temporaries and Tokenizer buffers have `static` storage, so a model function must not be entered again while a call of it is running (threads, interrupts, recursion). Calls of different models are independent. Weights loaded with `<model>_load()` must be loaded before the first call
+- **Single-threaded, non-reentrant execution model**: sequence temporaries, Tokenizer buffers, state arrays and, with `--large-temp-storage static`, large temporaries have `static` storage, so a model function must not be entered again while a call of it is running (threads, interrupts, recursion). Calls of different models are independent. Weights loaded with `<model>_load()` must be loaded before the first call
 - **Bitwise-stable code generation** for reproducible builds
 - **Readable, auditable C code** suitable for certification and code reviews
 - **Generated C output format spec:** [`docs/output-format.md`](docs/output-format.md)

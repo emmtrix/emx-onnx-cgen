@@ -48,7 +48,8 @@ select `static` or define `EMX_LARGE_TEMPS_ON_STACK`.
 
 - By default every model with large temporaries needs `malloc`/`free` and
   includes `<stdlib.h>`; a failed allocation returns early with incomplete
-  outputs. `static` avoids both for static-shape models.
+  outputs and, for stateful models, a partly updated state. `static` avoids
+  both for static-shape models.
 - The generated code is not reentrant in any storage
   (`docs/output-format.md`, "Reentrancy"): sequence temporaries, `Tokenizer`
   buffers and state arrays are `static`, and `static` adds the large
