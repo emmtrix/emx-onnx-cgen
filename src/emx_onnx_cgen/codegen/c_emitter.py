@@ -3145,15 +3145,18 @@ class CEmitter:
         c_type = temp.dtype.c_type
         if len(shape_exprs) <= 1:
             decl = f"{c_type} *{temp.name}"
-            alloc = (
-                f"malloc(sizeof(*{temp.name}) * {shape_exprs[0] if shape_exprs else 1})"
-            )
+            size = f"sizeof(*{temp.name}) * {shape_exprs[0] if shape_exprs else 1}"
         else:
             decl = f"{c_type} (*{temp.name}){suffix}"
-            alloc = f"malloc(sizeof(*{temp.name}) * {shape_exprs[0]})"
+            size = f"sizeof(*{temp.name}) * {shape_exprs[0]}"
+        failed = f"{temp.name} == NULL"
+        if dim_names:
+            # A runtime dim of 0 gives malloc(0), which may return NULL; the
+            # empty buffer is never accessed, so that is no failure.
+            failed += f" && {size} != 0"
         return [
-            f"{decl} = {alloc};",
-            f"if ({temp.name} == NULL) {{",
+            f"{decl} = malloc({size});",
+            f"if ({failed}) {{",
             *(f"    free({name});" for name in reversed(release)),
             "    return;",
             "}",

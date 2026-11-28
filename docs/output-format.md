@@ -508,7 +508,8 @@ Large temporaries:
   [`malloc-scoped`](../tests/golden/large_temp_malloc_scoped_model.c)
   (design note: [`large-temp-storage.md`](large-temp-storage.md)).
 - If an allocation fails, the entrypoint frees the temporaries it already
-  holds and returns early; the outputs are then incomplete. Ops that ran
+  holds and returns early; the outputs are then incomplete. A NULL from
+  `malloc` for an empty buffer (a runtime dimension of 0) is no failure. Ops that ran
   before may already have updated the state arrays of `--state-pair`, so the
   state is undefined afterwards and must be reset before the next call.
 - Sequence temporaries and testbench input/output buffers above the threshold

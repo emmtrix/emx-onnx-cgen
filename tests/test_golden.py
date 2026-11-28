@@ -2,6 +2,9 @@ from __future__ import annotations
 
 # NOTE: This file contains only golden codegen tests.
 
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -804,12 +807,92 @@ def test_large_temp_storage_malloc_scoped_frees_after_last_use(
     assert line_of("    free(tmp0_t1);") < line_of("    float (*tmp2_t3)[257]")
     assert line_of("    node3_relu(") < line_of("    free(tmp2_t3);")
     # A failed allocation releases only the buffers that are still live.
-    t3_failure = lines[line_of("    if (tmp2_t3 == NULL) {") :][:3]
-    assert t3_failure == [
-        "    if (tmp2_t3 == NULL) {",
+    t3_failure = lines[line_of("    if (tmp2_t3 == NULL") :][:3]
+    assert t3_failure[1:] == [
         "        free(tmp1_t2);",
         "        return;",
     ]
+
+
+def _make_zero_sized_heap_temp_model() -> onnx.ModelProto:
+    """A runtime-sized heap temporary next to an output that does not use it."""
+    shape: list[str | int] = ["N", 257]
+    graph = helper.make_graph(
+        [
+            helper.make_node("Relu", ["a"], ["t1"]),
+            helper.make_node("Relu", ["t1"], ["out1"]),
+            helper.make_node("Neg", ["b"], ["out2"]),
+        ],
+        "zero_sized_heap_temp_graph",
+        [
+            helper.make_tensor_value_info("a", TensorProto.FLOAT, shape),
+            helper.make_tensor_value_info("b", TensorProto.FLOAT, [4]),
+        ],
+        [
+            helper.make_tensor_value_info("out1", TensorProto.FLOAT, shape),
+            helper.make_tensor_value_info("out2", TensorProto.FLOAT, [4]),
+        ],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 13)])
+    model.ir_version = 7
+    return model
+
+
+# malloc(0) may return NULL; this driver makes it do so.
+_ZERO_SIZE_MALLOC_PRELUDE = """#include <stdio.h>
+#include <stdlib.h>
+static void *null_on_zero_malloc(size_t size) {
+    return size == 0 ? NULL : malloc(size);
+}
+#define malloc(size) null_on_zero_malloc(size)
+"""
+
+_ZERO_SIZE_MALLOC_DRIVER = """
+int main(void) {
+    static float a[1][257];
+    static float out1[1][257];
+    const float b[4] = {1.0f, 2.0f, 3.0f, 4.0f};
+    float out2[4] = {0};
+    model(0, a, b, out1, out2);
+    printf("%g %g %g %g\\n", out2[0], out2[1], out2[2], out2[3]);
+    return 0;
+}
+"""
+
+
+@pytest.mark.parametrize("storage", ["malloc-scoped", "malloc", "static"])
+def test_zero_sized_heap_temp_is_no_allocation_failure(
+    tmp_path: Path, storage: str
+) -> None:
+    compiler_cmd = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
+    if compiler_cmd is None:
+        pytest.skip("C compiler not available (set CC or install gcc/clang)")
+    generated = Compiler(CompilerOptions(large_temp_storage=storage)).compile(
+        _make_zero_sized_heap_temp_model()
+    )
+    assert "if (tmp0_t1 == NULL && sizeof(*tmp0_t1) * N != 0) {" in generated
+    source = tmp_path / "driver.c"
+    source.write_text(
+        _ZERO_SIZE_MALLOC_PRELUDE + generated + _ZERO_SIZE_MALLOC_DRIVER,
+        encoding="utf-8",
+    )
+    exe = tmp_path / "driver"
+    subprocess.run(
+        [compiler_cmd, "-std=c99", str(source), "-o", str(exe), "-lm"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    result = subprocess.run([str(exe)], check=True, capture_output=True, text=True)
+    # With N = 0 the call must still run to the end and write out2.
+    assert result.stdout.split() == ["-1", "-2", "-3", "-4"]
+
+
+def test_fixed_size_heap_temp_checks_only_for_null() -> None:
+    generated = Compiler(CompilerOptions(large_temp_storage="malloc")).compile(
+        _make_large_temp_model()
+    )
+    assert "if (tmp0_tmp == NULL) {" in generated
 
 
 def test_failed_heap_allocation_frees_earlier_temps() -> None:
@@ -818,9 +901,8 @@ def test_failed_heap_allocation_frees_earlier_temps() -> None:
             _make_large_temp_chain_model("N")
         )
     )
-    start = lines.index("    if (tmp2_t3 == NULL) {")
-    assert lines[start : start + 4] == [
-        "    if (tmp2_t3 == NULL) {",
+    start = lines.index("    if (tmp2_t3 == NULL && sizeof(*tmp2_t3) * N != 0) {")
+    assert lines[start + 1 : start + 4] == [
         "        free(tmp1_t2);",
         "        free(tmp0_t1);",
         "        return;",
