@@ -21,30 +21,41 @@ branch and documented the heap behavior.
 - **Stack for everything** (`--large-temp-threshold 0` or
   `EMX_LARGE_TEMPS_ON_STACK`). No allocator and no static storage, but the
   stack has to hold all temporaries.
+- **Heap, scoped to the uses** (`malloc-scoped`, #814). Each temporary is
+  allocated right before its first use and freed right after its last one.
 
 ## Decision
 
-Fixed-size large temporaries are `static` by default; only runtime-sized ones
-use `malloc`/`free` (`CEmitter._temp_buffer_is_static`,
-`CEmitter._temp_buffer_uses_heap`). `--large-temp-storage malloc` selects the
-heap for the fixed-size ones too; `malloc-scoped` additionally allocates each
-heap temporary right before its first use and frees it right after its last
-one (`CEmitter._scoped_heap_call_lines`). The stack variant stays behind
-`EMX_LARGE_TEMPS_ON_STACK`.
+`--large-temp-storage` selects the storage (`CEmitter._temp_buffer_is_static`,
+`CEmitter._temp_buffer_uses_heap`, `CEmitter._scoped_heap_call_lines`):
 
-The primary targets are embedded systems where a model runs in one task and an
-allocator is unwanted. Sequence temporaries and `Tokenizer` buffers already
-have static storage (and the state arrays of `--state-pair`, #811), so the
-generated code was not reentrant anyway.
+- `malloc-scoped` (default): every large temporary on the heap, live only
+  across its uses.
+- `malloc`: every large temporary on the heap for the whole call.
+- `static`: fixed-size large temporaries `static`, runtime-sized ones on the
+  heap for the whole call.
+
+The stack variant stays behind `EMX_LARGE_TEMPS_ON_STACK`.
+
+`static` was the default first (#812): embedded systems that run a model in
+one task need no allocator then. The default became `malloc-scoped` because
+`static` keeps the memory of every large temporary reserved for the program's
+lifetime, and the sum of them is far above the peak: for Qwen2.5-0.5B (int8)
+that is 656 MiB of `.bss` on top of the heap. Targets without an allocator
+select `static` or define `EMX_LARGE_TEMPS_ON_STACK`.
 
 ## Consequences
 
-- The generated code is not reentrant (`docs/output-format.md`, "Reentrancy").
+- By default every model with large temporaries needs `malloc`/`free` and
+  includes `<stdlib.h>`; a failed allocation returns early with incomplete
+  outputs and, for stateful models, a partly updated state. `static` avoids
+  both for static-shape models.
+- The generated code is not reentrant in any storage
+  (`docs/output-format.md`, "Reentrancy"): sequence temporaries, `Tokenizer`
+  buffers and state arrays are `static`, and `static` adds the large
+  temporaries.
 - Static temporaries stay reserved for the program's lifetime, one set per
-  model, instead of being taken only during a call; for large models this
-  moves a lot of memory into `.bss`. Applications that need the memory back
-  between calls use `--large-temp-storage malloc`, or compile with
-  `EMX_LARGE_TEMPS_ON_STACK` and size the stack accordingly.
+  model, instead of being taken only during a call.
 - With `static` and `malloc`, all heap temporaries are allocated at the start
   of the call and freed at its end, so the peak is the sum of all of them.
   `malloc-scoped` brings it down to the largest set alive at the same time.
@@ -54,4 +65,6 @@ generated code was not reentrant anyway.
 - The uses of a temporary are the op calls that name it. This holds because
   the model function only passes buffers to op functions, which keep no
   pointer to them after returning.
-- Static-shape models no longer include `<stdlib.h>` for temporaries.
+- `static` is faster when the allocator is slow: Qwen2.5-0.5B at 256
+  context takes 413 ms per step with `static`, 598 ms with `malloc-scoped` and
+  813 ms with `malloc`.
