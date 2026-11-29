@@ -265,6 +265,8 @@ LARGE_TEMPS_ON_STACK_MACRO = "EMX_LARGE_TEMPS_ON_STACK"
 # after the last one, instead of holding all of them for the whole call.
 # "malloc-pool" places the fixed-size ones at planned offsets in one heap pool
 # per call (see temp_pool.py); runtime-sized ones are scoped as above.
+# "static-pool" uses the same layout in a static array inside the model
+# function, so fixed-size temporaries need no allocator.
 LARGE_TEMP_STORAGE_CHOICES = (
     "static",
     "static-pool",
@@ -3076,7 +3078,8 @@ class CEmitter:
 
         Runtime-sized ones always are; fixed-size ones only with
         ``--large-temp-storage malloc[-scoped]``, otherwise they get static storage
-        (:meth:`_temp_buffer_is_static`) and need no allocator.
+        (:meth:`_temp_buffer_is_static`, :meth:`_temp_buffer_in_static_pool`)
+        and need no allocator.
         """
         if temp.is_sequence:
             return False
