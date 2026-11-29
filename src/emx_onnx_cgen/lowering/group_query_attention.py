@@ -81,6 +81,32 @@ def _seq_dim_param(graph: Graph, name: str) -> str | None:
     return dim_params[2] if len(dim_params) > 2 else None
 
 
+def _seq_axis(graph: Graph, name: str, node: Node) -> int | str | None:
+    """The static length or the dim name of a cache's sequence axis."""
+
+    dim = _value_shape(graph, name, node)[2]
+    return dim if dim >= 0 else _seq_dim_param(graph, name)
+
+
+def _check_separate_seq_axes(
+    graph: Graph, node: Node, past: tuple[str, str], present: tuple[str, str]
+) -> None:
+    # The kernel bounds key and value by the key's length, so both need the
+    # same axis; an unnamed runtime axis has no length to loop to.
+    for key_name, value_name in (past, present):
+        key_axis = _seq_axis(graph, key_name, node)
+        if key_axis is None:
+            raise UnsupportedOpError(
+                f"GroupQueryAttention {key_name} needs a static or named "
+                "sequence axis; name the dimension or export with static shapes"
+            )
+        if _seq_axis(graph, value_name, node) != key_axis:
+            raise ShapeInferenceError(
+                f"GroupQueryAttention {key_name} and {value_name} must have the "
+                "same sequence axis"
+            )
+
+
 def _check_separate_buffers(node: Node, *, spec_quantized: bool, kv_seq: int) -> None:
     if spec_quantized:
         raise UnsupportedOpError(
@@ -349,6 +375,12 @@ def resolve_group_query_attention_spec(
         # followed by the new ones (ORT's non-shared cache, e.g. GenAI exports
         # with past_sequence_length and total_sequence_length).
         _check_separate_buffers(node, spec_quantized=quantized, kv_seq=kv_seq)
+        _check_separate_seq_axes(
+            graph,
+            node,
+            (past_key_name, past_value_name),
+            (present_key_name, present_value_name),
+        )
         present_seq = present_key_shape[2]
         if 0 <= present_seq < past_seq_len:
             raise ShapeInferenceError(

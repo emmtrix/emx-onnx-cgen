@@ -85,6 +85,14 @@ Softmax uses the max-subtraction trick for numerical stability (see
 `past_value`) are supported for incremental autoregressive decoding, and causal
 masking can suppress upper-triangular attention scores.
 
+**com.microsoft.GroupQueryAttention** supports both KV-cache layouts of ONNX
+Runtime. With a shared buffer, past and present have the same static length
+and `seqlens_k` marks the filled part. With separate buffers, present has its
+own length (static or a runtime dim, e.g. `total_sequence_length` of ORT GenAI
+exports) and holds the past tokens followed by the new ones; this layout
+requires named or static sequence axes and does not support a quantized cache,
+`do_rotary` or `softcap` (apply `RotaryEmbedding` before the op).
+
 **RotaryEmbedding** applies
 [Rotary Position Embeddings (RoPE)](https://arxiv.org/abs/2104.09864) by
 rotating consecutive pairs of dimensions in the head representation using

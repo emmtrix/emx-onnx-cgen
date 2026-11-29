@@ -1,5 +1,16 @@
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     const {{ acc_type }} scale = {{ acc_scale_literal }};
+    /* A runtime present length of 0 leaves no key to attend to. */
+    if ({{ present_len }} < 1) {
+        for (idx_t b = 0; b < {{ batch }}; ++b) {
+            for (idx_t qi = 0; qi < {{ q_seq }}; ++qi) {
+                for (idx_t x = 0; x < {{ num_heads * v_head_size }}; ++x) {
+                    {{ output }}[b][qi][x] = {{ zero_literal }};
+                }
+            }
+        }
+        return;
+    }
     for (idx_t b = 0; b < {{ batch }}; ++b) {
 {% if seqlens_rank == 1 %}
         int total = (int){{ seqlens_k }}[b] + 1;
@@ -50,6 +61,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 {{ acc_type }} max_score = {{ acc_min_literal }};
                 for (int ki = 0; ki < attend; ++ki) {
                     {{ acc_type }} score = {{ acc_zero_literal }};
+                    /* query and output pack the heads into their last axis. */
                     for (idx_t d = 0; d < {{ qk_head_size }}; ++d) {
                         score += {{ acc_cast }}{{ query }}[b][qi][qh * {{ qk_head_size }} + d] * {{ acc_cast }}{{ present_key }}[b][kv_head][ki][d];
                     }

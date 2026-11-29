@@ -5769,6 +5769,17 @@ def test_group_query_attention_separate_buffers_match_onnxruntime(
         np.testing.assert_allclose(actual, reference, rtol=1e-5, atol=1e-6)
 
 
+def test_group_query_attention_rejects_mismatched_cache_axes() -> None:
+    # Unnamed input dims get distinct names (past_key_dim_2, past_value_dim_2),
+    # so key and value could differ in length at runtime.
+    model = _make_gqa_separate_buffers_model(batch=1, seq=1, past=4, present=5)
+    for value_info in model.graph.input:
+        if value_info.name in {"past_key", "past_value"}:
+            value_info.type.tensor_type.shape.dim[2].Clear()
+    with pytest.raises(ShapeInferenceError, match="same sequence axis"):
+        Compiler().compile(model)
+
+
 @pytest.mark.parametrize(
     ("attrs", "match"),
     [({"do_rotary": 1}, "do_rotary"), ({"softcap": 2.0}, "softcap")],
