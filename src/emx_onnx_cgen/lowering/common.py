@@ -1301,8 +1301,7 @@ def ensure_output_like_input(
     output_shape = value_shape(graph, output, node)
     if output_shape != shape:
         raise ShapeInferenceError(
-            f"{node.op_type} output {output} shape must be {shape}, "
-            f"got {output_shape}"
+            f"{node.op_type} output {output} shape must be {shape}, got {output_shape}"
         )
 
 

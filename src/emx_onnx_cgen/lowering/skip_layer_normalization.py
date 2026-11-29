@@ -111,7 +111,7 @@ def _lower_skip_normalization(
         beta_shape = value_shape(graph, beta_name, node)
         if beta_shape != (hidden_size,):
             raise ShapeInferenceError(
-                f"{op_type} beta shape {beta_shape} must be " f"({hidden_size},)"
+                f"{op_type} beta shape {beta_shape} must be ({hidden_size},)"
             )
 
     bias_shape: tuple[int, ...] | None = None
@@ -122,7 +122,7 @@ def _lower_skip_normalization(
         bias_shape = value_shape(graph, bias_name, node)
         if bias_shape != (hidden_size,):
             raise ShapeInferenceError(
-                f"{op_type} bias shape {bias_shape} must be " f"({hidden_size},)"
+                f"{op_type} bias shape {bias_shape} must be ({hidden_size},)"
             )
 
     if skip_input_bias_add_name is not None:
