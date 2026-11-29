@@ -355,7 +355,10 @@ state is then a global pointer, indexed like the array,
 `float (*model_state_past_key_values_0_key)[8][40960][128];`, that
 `model_load()` points at a zeroed allocation and `model_unload()` frees.
 Call `model_load()` before `model_state_reset()` and the first call; without
-it the model function returns without doing anything.
+it the model function returns without doing anything. Indexing the state works
+as before, but `sizeof(model_state_x)` is now the size of a pointer; one state
+takes `rows * sizeof(*model_state_x)` bytes, the rows being the first extent of
+the array type that the comment of the declaration gives.
 
 The state has static storage, so a model with state pairs is **not
 reentrant**: one program runs one sequence of it at a time, and calls must not

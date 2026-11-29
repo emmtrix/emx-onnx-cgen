@@ -392,6 +392,54 @@ def test_testbench_declarations_include_state_api() -> None:
     assert "void model(const float k_row[restrict 2][1][3], " in declarations
 
 
+def test_heap_state_separate_testbench_builds_and_runs(tmp_path: Path) -> None:
+    """--testbench-file declares the heap state pointers and _unload."""
+
+    compiler_cmd = cli._resolve_compiler(None)
+    if compiler_cmd is None:
+        pytest.skip("No C compiler available")
+    model_path = tmp_path / "model.onnx"
+    onnx.save_model(_make_kv_cache_model(), model_path)
+    out_path = tmp_path / "model.c"
+    # main() writes the files; run_cli_command only returns the model source.
+    exit_code = cli.main(
+        [
+            "compile",
+            str(model_path),
+            str(out_path),
+            "--state-pair",
+            "past_k=new_k",
+            "--state-storage",
+            "malloc",
+            "--testbench-file",
+            str(tmp_path / "tb.c"),
+        ]
+    )
+    assert exit_code == 0
+    testbench = (tmp_path / "tb.c").read_text(encoding="utf-8")
+    assert "extern float (*model_state_past_k)[8][3];" in testbench
+    assert "void model_unload(void);" in testbench
+    exe_path = tmp_path / "tb"
+    subprocess.run(
+        [
+            *compiler_cmd,
+            "-std=c99",
+            "-Wall",
+            "-Werror",
+            str(out_path),
+            str(tmp_path / "tb.c"),
+            "-o",
+            str(exe_path),
+            "-lm",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    run = subprocess.run([str(exe_path)], capture_output=True, text=True)
+    assert run.returncode == 0, run
+
+
 @pytest.mark.parametrize(
     ("model_factory", "pair", "message"),
     [

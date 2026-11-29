@@ -405,6 +405,73 @@ def test_group_query_attention_growing_state_matches_onnxruntime(
         )
 
 
+_HEAP_ALLOCATION_DRIVER = r"""
+static int calloc_calls;
+static int calloc_fail_at;
+static void *counting_calloc(size_t count, size_t size) {
+    return ++calloc_calls == calloc_fail_at ? NULL : calloc(count, size);
+}
+#define calloc counting_calloc
+"""
+
+_HEAP_ALLOCATION_MAIN = r"""
+int main(void) {
+    float q[1][1][32] = {{{0}}};
+    float k[1][1][16] = {{{0}}};
+    float v[1][1][16] = {{{0}}};
+    int64_t mask[1][1] = {{1}};
+    float out[1][1][32];
+    out[0][0][0] = 7.0f;
+    /* Without state the model does nothing. */
+    model(0, q, k, v, mask, out);
+    if (out[0][0][0] != 7.0f) return 1;
+    /* The second allocation fails: no state is left allocated. */
+    calloc_fail_at = 2;
+    if (model_load("")) return 2;
+    if (model_state_past_k != NULL || model_state_past_v != NULL) return 3;
+    model_state_reset();
+    calloc_fail_at = 0;
+    if (!model_load("")) return 4;
+    if (model_state_past_k == NULL || model_state_past_v == NULL) return 5;
+    float (*kept)[2][8][8] = model_state_past_k;
+    if (!model_load("") || model_state_past_k != kept) return 6;
+    model(0, q, k, v, mask, out);
+    if (out[0][0][0] == 7.0f) return 7;
+    model_unload();
+    if (model_state_past_k != NULL || model_state_past_v != NULL) return 8;
+    model_unload();
+    return 0;
+}
+"""
+
+
+def test_heap_state_is_allocated_all_or_nothing(tmp_path: Path) -> None:
+    compiler_cmd = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
+    if compiler_cmd is None:
+        pytest.skip("C compiler not available (set CC or install gcc/clang)")
+    generated = Compiler(_gqa_options(state_storage="malloc")).compile(
+        _gqa_kv_cache_model()
+    )
+    source = tmp_path / "driver.c"
+    # stdlib.h first, so the macro only renames the calls in the model.
+    source.write_text(
+        "#include <stdlib.h>\n"
+        + _HEAP_ALLOCATION_DRIVER
+        + generated
+        + _HEAP_ALLOCATION_MAIN,
+        encoding="utf-8",
+    )
+    exe = tmp_path / "driver"
+    subprocess.run(
+        [compiler_cmd, "-std=c99", "-O1", str(source), "-o", str(exe), "-lm"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    result = subprocess.run([str(exe)], capture_output=True)
+    assert result.returncode == 0, result
+
+
 def test_group_query_attention_can_append_to_the_key_cache_only() -> None:
     generated = Compiler(_gqa_options(value_pair=False)).compile(_gqa_kv_cache_model())
     signature = next(
