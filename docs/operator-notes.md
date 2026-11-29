@@ -85,14 +85,24 @@ Softmax uses the max-subtraction trick for numerical stability (see
 `past_value`) are supported for incremental autoregressive decoding, and causal
 masking can suppress upper-triangular attention scores.
 
-**com.microsoft.GroupQueryAttention** supports both KV-cache layouts of ONNX
-Runtime. With a shared buffer, past and present have the same static length
-and `seqlens_k` marks the filled part. With separate buffers, present has its
-own length (static or a runtime dim, e.g. `total_sequence_length` of ORT GenAI
-exports) and holds the past tokens followed by the new ones; this layout
-requires named or static sequence axes and does not support a quantized cache,
-`do_rotary` or `softcap` (apply `RotaryEmbedding` before the op). Such a
-present can be a growing state of its past (`--state-pair`, see
+**com.microsoft.GroupQueryAttention** follows the ONNX Runtime CPU kernel
+(checked against ORT 1.27, `tests/test_group_query_attention.py`). For batch
+entry `b`, `total = seqlens_k[b] + 1`; the past tokens are the first
+`total - new_tokens` rows of past (all `total` rows when key/value are empty),
+present holds them followed by the new tokens and zeros, and query `i` sits at
+position `total - query_length + i` and attends causally. Past and present
+may have the same length (ORT's shared buffer) or present may be longer
+(past + new tokens, e.g. `total_sequence_length` of ORT GenAI exports); both
+are the same computation, with static or named runtime sequence axes.
+Supported: `do_rotary` (interleaved or not, with or without `position_ids`;
+a position beyond the cos/sin cache uses its last row, where ORT reports an
+error),
+`softcap`, `local_window_size` (the last `w` keys up to the query's
+position), `smooth_softmax`, `scale` and int8/int4 caches (`k_quant_type`
+per tensor or per channel, values rounded to nearest even and saturated,
+int4 packed two per byte with an offset of 8, attention on the dequantized
+values). Not supported: packed QKV, `attention_bias`, `head_sink` and
+`qk_output`. present can be a growing state of its past (`--state-pair`, see
 [state aliasing](state-aliasing.md)); the kernel then only writes the new rows.
 
 **RotaryEmbedding** applies

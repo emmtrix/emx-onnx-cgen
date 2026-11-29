@@ -170,7 +170,7 @@ A pair whose shapes differ only on one dynamic axis, where the output's
 - The writer must append to the input (`OpBase.appends_to_state`); its
   variant from `OpBase.with_state_prefix` only writes the new rows. Two ops
   qualify: `Concat(past, new..., axis=growth_axis)` (`ConcatOp.in_place_prefix`)
-  and `com.microsoft.GroupQueryAttention` with separate past/present buffers
+  and `com.microsoft.GroupQueryAttention` (present longer than past)
   for `past_key -> present_key` and `past_value -> present_value`
   (`in_place_key`/`in_place_value`: past_* is no parameter, the kernel keeps
   the rows before `seqlens_k + 1 - new tokens` and writes the rest). The input
