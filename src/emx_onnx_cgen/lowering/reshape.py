@@ -309,9 +309,12 @@ def _resolve_target_shape(
             output_dims[unknown_index] = 0
         else:
             if input_product is None:
-                if (
-                    _dynamic_dim_count(input_shape) == 1
-                    and _known_shape_product(input_shape) == known_product
+                # With one runtime input dim the -1 is that dim scaled by the
+                # known sizes (Reshape(x[1, s, 2048], [0, -1, 128]) has 16 * s
+                # rows, and back); symbolic shape inference names it.
+                known_input = _known_shape_product(input_shape)
+                if _dynamic_dim_count(input_shape) == 1 and (
+                    known_input % known_product == 0 or known_product % known_input == 0
                 ):
                     output_dims[unknown_index] = -1
                 else:
@@ -333,8 +336,13 @@ def _resolve_target_shape(
             "Reshape cannot preserve more than one dynamic dimension without "
             "explicit shape concretization"
         )
-    elif _known_shape_product(output_shape) != _known_shape_product(input_shape):
-        raise _reshape_mismatch_error(node, input_shape, output_shape)
+    else:
+        # The runtime dim may absorb a factor of the static sizes on either
+        # side ([1, s, 2048] <-> [1, 16 * s, 128]).
+        known_in = _known_shape_product(input_shape)
+        known_out = _known_shape_product(output_shape)
+        if known_in % known_out != 0 and known_out % known_in != 0:
+            raise _reshape_mismatch_error(node, input_shape, output_shape)
     return output_shape
 
 

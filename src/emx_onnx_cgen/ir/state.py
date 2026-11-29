@@ -29,10 +29,12 @@ class StateBinding:
     After state aliasing, every op refers to the buffer by ``input_name``;
     ``output_name`` only remains as the name of the graph output.
 
-    A *growing* pair (a KV cache appended with ``Concat``) keeps both names:
-    the input is the first ``n`` rows of the buffer along ``growth_axis`` and
-    the output the first ``n + growth`` rows. ``shape`` is then the storage
-    shape with the capacity on ``growth_axis``.
+    A *growing* pair (a KV cache appended with ``Concat`` or
+    GroupQueryAttention) keeps both names: the input is the first ``n`` rows of
+    the buffer along ``growth_axis`` and the output the first ``n + k`` rows,
+    where ``k`` is a constant or a bounded dim (the tokens of a prefill);
+    ``growth`` is the largest ``k``. ``shape`` is then the storage shape with
+    the capacity on ``growth_axis``.
     """
 
     input_name: str

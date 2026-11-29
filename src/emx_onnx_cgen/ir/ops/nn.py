@@ -835,7 +835,12 @@ class MatMulIntegerOp(MatMulLikeOpBase):
                 ("output", self.output),
             ]
         )
-        output_shape = CEmitterCompat.codegen_shape(self.output_shape)
+        # Batch and row axes may be runtime dims (sequence_length of a prefill).
+        output_dims = emitter.dim_names_for(self.output)
+        output_shape = tuple(
+            str(dim) if not isinstance(dim, int) else max(dim, 1)
+            for dim in CEmitterCompat.shape_dim_exprs(self.output_shape, output_dims)
+        )
         output_loop_vars = CEmitterCompat.loop_vars(output_shape)
         output_index_expr = f"{params['output']}" + "".join(
             f"[{var}]" for var in output_loop_vars
@@ -868,11 +873,15 @@ class MatMulIntegerOp(MatMulLikeOpBase):
             input0_batch_shape=self.input0_batch_shape,
             input1_batch_shape=self.input1_batch_shape,
         )
-        input0_suffix = emitter.param_array_suffix(self.input0_shape)
-        input1_suffix = emitter.param_array_suffix(self.input1_shape)
+        input0_suffix = emitter.param_array_suffix(
+            self.input0_shape, emitter.dim_names_for(self.input0)
+        )
+        input1_suffix = emitter.param_array_suffix(
+            self.input1_shape, emitter.dim_names_for(self.input1)
+        )
         input0_zero_suffix = emitter.param_array_suffix(self.input0_zero_shape or ())
         input1_zero_suffix = emitter.param_array_suffix(self.input1_zero_shape or ())
-        output_suffix = emitter.param_array_suffix(self.output_shape)
+        output_suffix = emitter.param_array_suffix(self.output_shape, output_dims)
         param_decls = emitter.build_param_decls(
             [
                 (params["input0"], self.input0_dtype.c_type, input0_suffix, True),
@@ -3674,9 +3683,12 @@ class GroupQueryAttentionOp(RenderableOpBase):
             ]
         )
 
-        def seq_expr(name: str | None, shape: tuple[int, ...]) -> str:
+        def axis_expr(name: str | None, shape: tuple[int, ...], axis: int) -> str:
             dims = CEmitterCompat.shape_dim_exprs(shape, emitter.dim_names_for(name))
-            return str(dims[2])
+            return str(dims[axis])
+
+        def seq_expr(name: str | None, shape: tuple[int, ...]) -> str:
+            return axis_expr(name, shape, 2)
 
         acc_cast = "" if acc_dtype == self.dtype else f"({acc_type})"
         fn = emitter.scalar_fn
@@ -3696,6 +3708,12 @@ class GroupQueryAttentionOp(RenderableOpBase):
                     else "0"
                 ),
                 present_len=seq_expr(self.present_key, present_key_shape),
+                q_len=axis_expr(
+                    self.query, (p.batch, p.q_seq, p.num_heads * p.head_size), 1
+                ),
+                kv_len=axis_expr(
+                    self.key, (p.batch, p.kv_seq, p.kv_num_heads * p.head_size), 1
+                ),
                 acc_type=acc_type,
                 acc_cast=acc_cast,
                 out_cast="" if acc_dtype == self.dtype else f"({c_type})",
@@ -4150,6 +4168,16 @@ class RotaryEmbeddingOp(RenderableOpBase):
     # True when position_ids has shape (1,) and is broadcast to all positions.
     position_ids_broadcast: bool
 
+    def _seq_len_expr(self, emitter: Emitter) -> str | int:
+        # The token axis may be a runtime dim (sequence_length of a prefill).
+        if self.seq_len >= 0:
+            return self.seq_len
+        axis = 1 if self.input_rank == 3 else 2
+        dims = CEmitterCompat.shape_dim_exprs(
+            self.input_shape, emitter.dim_names_for(self.input0)
+        )
+        return str(dims[axis])
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -4171,7 +4199,9 @@ class RotaryEmbeddingOp(RenderableOpBase):
         cos_suffix = emitter.param_array_suffix(self.cos_shape)
         sin_suffix = emitter.param_array_suffix(self.sin_shape)
         position_suffix = (
-            emitter.param_array_suffix(self.position_ids_shape)
+            emitter.param_array_suffix(
+                self.position_ids_shape, emitter.dim_names_for(self.position_ids)
+            )
             if self.position_ids_shape is not None
             else ""
         )
@@ -4214,7 +4244,7 @@ class RotaryEmbeddingOp(RenderableOpBase):
                 position_suffix=position_suffix,
                 output_suffix=output_suffix,
                 batch=self.batch,
-                seq_len=self.seq_len,
+                seq_len=self._seq_len_expr(emitter),
                 num_heads=self.num_heads,
                 head_size=self.head_size,
                 rotary_dim=self.rotary_dim,
@@ -7324,7 +7354,12 @@ class SkipLayerNormalizationOp(RenderableOpBase):
                 ("skip_input_bias_add_output", self.skip_input_bias_add_output),
             ]
         )
-        shape = CEmitterCompat.codegen_shape(self.shape)
+        # Leading axes may be runtime dims (sequence_length of a prefill).
+        dim_names = emitter.dim_names_for(self.input0)
+        shape = tuple(
+            str(dim) if not isinstance(dim, int) else max(dim, 1)
+            for dim in CEmitterCompat.shape_dim_exprs(self.shape, dim_names)
+        )
         loop_vars = CEmitterCompat.loop_vars(shape)
         # Normalization is always along the last dimension
         prefix_loop_vars = loop_vars[:-1]
@@ -7344,10 +7379,12 @@ class SkipLayerNormalizationOp(RenderableOpBase):
         beta_index_var = norm_loop_var
         bias_index_var = norm_loop_var
 
-        input_suffix = emitter.param_array_suffix(shape)
-        output_suffix = emitter.param_array_suffix(shape)
+        input_suffix = emitter.param_array_suffix(self.shape, dim_names)
+        output_suffix = emitter.param_array_suffix(
+            self.shape, emitter.dim_names_for(self.output)
+        )
         skip_suffix = emitter.param_array_suffix(
-            CEmitterCompat.codegen_shape(self.skip_shape)
+            self.skip_shape, emitter.dim_names_for(self.skip)
         )
         gamma_suffix = emitter.param_array_suffix(
             CEmitterCompat.codegen_shape(self.gamma_shape)
@@ -7987,7 +8024,12 @@ class RMSNormalizationOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        shape = CEmitterCompat.codegen_shape(self.shape)
+        # Leading (non-normalized) axes may be runtime dims, e.g. sequence_length.
+        dim_names = emitter.dim_names_for(self.input0)
+        shape = tuple(
+            str(dim) if not isinstance(dim, int) else max(dim, 1)
+            for dim in CEmitterCompat.shape_dim_exprs(self.shape, dim_names)
+        )
         loop_vars = CEmitterCompat.loop_vars(shape)
         prefix_loop_vars = loop_vars[: self.axis]
         norm_loop_vars = loop_vars[self.axis :]
@@ -7995,8 +8037,10 @@ class RMSNormalizationOp(RenderableOpBase):
             "0" if dim == 1 else var
             for dim, var in zip(self.scale_shape, norm_loop_vars)
         ]
-        input_suffix = emitter.param_array_suffix(shape)
-        output_suffix = emitter.param_array_suffix(shape)
+        input_suffix = emitter.param_array_suffix(self.shape, dim_names)
+        output_suffix = emitter.param_array_suffix(
+            self.shape, emitter.dim_names_for(self.output)
+        )
         scale_suffix = emitter.param_array_suffix(self.scale_shape)
         param_decls = emitter.build_param_decls(
             [

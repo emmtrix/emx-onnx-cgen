@@ -65,11 +65,24 @@ def _seq_dim_param(graph: Graph, name: str) -> str | None:
     return dim_params[2] if len(dim_params) > 2 else None
 
 
+def _axis(graph: Graph, name: str, node: Node, axis: int) -> int | str | None:
+    """The static length or the dim name of ``name``'s ``axis``."""
+
+    dim = _value_shape(graph, name, node)[axis]
+    if dim >= 0:
+        return dim
+    try:
+        value = graph.find_value(name)
+    except KeyError:
+        return None
+    dim_params = getattr(value.type, "dim_params", ())
+    return dim_params[axis] if len(dim_params) > axis else None
+
+
 def _seq_axis(graph: Graph, name: str, node: Node) -> int | str | None:
     """The static length or the dim name of a cache's sequence axis."""
 
-    dim = _value_shape(graph, name, node)[2]
-    return dim if dim >= 0 else _seq_dim_param(graph, name)
+    return _axis(graph, name, node, 2)
 
 
 def _cache_seq_len(graph: Graph, node: Node, key_name: str, value_name: str) -> int:
@@ -243,15 +256,22 @@ def resolve_group_query_attention_spec(
         raise ShapeInferenceError(
             "GroupQueryAttention key/value sequence lengths must match"
         )
-    if kv_seq not in {0, q_seq}:
+    if batch < 0:
+        raise UnsupportedOpError(
+            "GroupQueryAttention needs a static batch size; pin it with --input-dim"
+        )
+    # The sequence lengths may be runtime dims (prefill), named like the
+    # cache lengths; key/value then need the query's dim.
+    q_axis = _axis(graph, node.inputs[0], node, 1)
+    kv_axis = _axis(graph, node.inputs[1], node, 1)
+    if q_axis is None or kv_axis is None:
+        raise UnsupportedOpError(
+            "GroupQueryAttention needs static or named query/key sequence axes"
+        )
+    if kv_axis not in {0, q_axis} or _axis(graph, node.inputs[2], node, 1) != kv_axis:
         raise ShapeInferenceError(
             "GroupQueryAttention key/value need the query's sequence length "
             "(or 0 to attend to the past cache only)"
-        )
-    if min(batch, q_seq, kv_seq) < 0:
-        raise UnsupportedOpError(
-            "GroupQueryAttention needs static batch and sequence lengths for "
-            "query/key/value; pin them with --input-dim"
         )
     if q_hidden % num_heads != 0:
         raise ShapeInferenceError(

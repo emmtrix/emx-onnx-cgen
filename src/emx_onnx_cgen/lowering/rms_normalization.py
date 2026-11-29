@@ -73,7 +73,13 @@ def _lower_rms_normalization(graph: Graph, node: Node) -> RMSNormalizationOp:
     stash_type = int(node.attrs.get("stash_type", 1))
     if stash_type != 1:
         raise UnsupportedOpError(f"{op_type} supports stash_type=1 only")
-    outer = shape_product(input_shape[:axis]) if axis > 0 else 1
+    if any(dim < 0 for dim in normalized_shape):
+        raise UnsupportedOpError(
+            f"{op_type} needs static normalized axes, got {normalized_shape}"
+        )
+    leading = input_shape[:axis]
+    # Leading axes may be runtime dims (the kernel loops to their names).
+    outer = shape_product(leading) if all(dim >= 0 for dim in leading) else -1
     inner = shape_product(normalized_shape)
     return RMSNormalizationOp(
         input0=node.inputs[0],

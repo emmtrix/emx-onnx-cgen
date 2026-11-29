@@ -462,8 +462,9 @@ class _SymbolicEvaluator:
         if not (start and limit and delta):
             return None
         start_v, limit_v, delta_v = start[0], limit[0], delta[0]
-        if delta_v == 1 and start_v == 0:
-            length = limit_v
+        if delta_v == 1:
+            # Also for a symbolic start: Range(past, past + seq) has length seq.
+            length = sympy.expand(limit_v - start_v)
         elif delta_v.is_Integer and start_v.is_Integer:
             length = sympy.ceiling((limit_v - start_v) / delta_v)
         else:
@@ -799,6 +800,11 @@ def _declared_symbolic_shape(
     tensor_type = value_info.type.tensor_type
     if not tensor_type.HasField("shape"):
         return None
+    symbols = {
+        symbol
+        for expression in dim_param_symbols.values()
+        for symbol in expression.free_symbols
+    }
     dims: list = []
     for dim in tensor_type.shape.dim:
         if dim.HasField("dim_value"):
@@ -806,7 +812,12 @@ def _declared_symbolic_shape(
         elif dim.dim_param in dim_param_symbols:
             dims.append(dim_param_symbols[dim.dim_param])
         else:
-            return None
+            # An internal dim named by an expression of interface dims
+            # (16*sequence_length, see infer_dim_param_shapes).
+            expression = parse_dim_param(dim.dim_param) if dim.dim_param else None
+            if expression is None or not expression.free_symbols <= symbols:
+                return None
+            dims.append(expression)
     return tuple(dims)
 
 
@@ -854,6 +865,13 @@ def infer_dim_param_shapes(
     for name, expression in sorted(dim_params.items()):
         by_expression.setdefault(sympy.expand(expression), name)
     evaluator = _SymbolicEvaluator(graph, dim_param_symbols=dim_params)
+    # Identifiers among the interface dims (past_sequence_length, ...).
+    symbols = {
+        symbol
+        for expression in dim_params.values()
+        for symbol in expression.free_symbols
+    }
+    named = dict(dim_params)
     bounds = {
         sympy.Symbol(name, integer=True, nonnegative=True): int(bound)
         for name, bound in (upper_bounds or {}).items()
@@ -867,7 +885,7 @@ def infer_dim_param_shapes(
         unknown = [
             index
             for index, dim in enumerate(dims)
-            if not dim.HasField("dim_value") and dim.dim_param not in dim_params
+            if not dim.HasField("dim_value") and dim.dim_param not in named
         ]
         if not unknown:
             continue
@@ -885,13 +903,32 @@ def infer_dim_param_shapes(
                     changed = True
                 continue
             name = by_expression.get(expression)
-            if name is not None:
+            if name is None and _is_dim_expression(expression, symbols):
+                # e.g. 16*sequence_length behind a Reshape(x, [0, -1, 128]):
+                # a polynomial of interface dims, spelled as a derived dim.
+                name = str(expression)
+                by_expression[expression] = name
+                named[name] = expression
+            if name is not None and dims[index].dim_param != name:
                 dims[index].ClearField("dim_value")
                 dims[index].dim_param = name
                 changed = True
     if changed:
-        _drop_stale_internal_shapes(graph, dim_params)
+        _drop_stale_internal_shapes(graph, named)
     return model, changed
+
+
+def _is_dim_expression(expression: sympy.Expr, symbols: set[sympy.Symbol]) -> bool:
+    """Whether a dimension may be named by its expression of interface dims."""
+
+    if expression.is_Integer or not expression.free_symbols <= symbols:
+        return False
+    # Undecided Min/Max (e.g. Min(3, n + 1)) or a ceiling are no dims to name.
+    generators = sorted(symbols, key=str)
+    if not expression.is_polynomial(*generators):
+        return False
+    polynomial = sympy.Poly(expression, *generators)
+    return all(coefficient.is_Integer for coefficient in polynomial.coeffs())
 
 
 def _drop_stale_internal_shapes(

@@ -134,11 +134,26 @@ def _tensor_info(value_info: onnx.ValueInfoProto) -> TensorInfo | None:
     for dim in tensor_type.shape.dim:
         if dim.HasField("dim_value"):
             dims.append(dim.dim_value)
-        elif dim.dim_param:
+        elif dim.dim_param and not dim.dim_param.startswith("unk__"):
             dims.append(dim.dim_param)
         else:
+            # ONNX names dims it cannot infer unk__N; they carry no information.
             dims.append(None)
     return TensorInfo(tensor_type.elem_type, tuple(dims))
+
+
+def _complete(info: TensorInfo | None) -> bool:
+    return info is not None and None not in info.dims
+
+
+def _better(info: TensorInfo, current: TensorInfo | None) -> bool:
+    """Whether ``info`` knows more dims than the recorded ``current``."""
+
+    if current is None:
+        return True
+    return len(info.dims) == len(current.dims) and sum(
+        dim is None for dim in info.dims
+    ) < sum(dim is None for dim in current.dims)
 
 
 def _value_info(name: str, info: TensorInfo) -> onnx.ValueInfoProto:
@@ -151,6 +166,7 @@ def _known_types(graph: onnx.GraphProto) -> dict[str, TensorInfo]:
         info = _tensor_info(value_info)
         if info is not None:
             known.setdefault(value_info.name, info)
+    # Note: an entry with unknown dims (None) can be improved by a rule.
     for initializer in graph.initializer:
         known.setdefault(
             initializer.name,
@@ -181,12 +197,11 @@ def infer_contrib_shapes(
         rule = rules.get((domain, node.op_type))
         if rule is None:
             continue
-        missing = [name for name in node.output if name and name not in known]
-        if not missing:
+        if all(_complete(known.get(name)) for name in node.output if name):
             continue
         inputs = [known.get(name) if name else None for name in node.input]
         for name, info in zip(node.output, rule(node, inputs)):
-            if not name or name in known or info is None:
+            if not name or info is None or not _better(info, known.get(name)):
                 continue
             entry = declared.get(name)
             if entry is not None:
@@ -196,3 +211,28 @@ def infer_contrib_shapes(
             known[name] = info
             added = True
     return model, added
+
+
+def drop_unknown_value_info(model: onnx.ModelProto) -> onnx.ModelProto:
+    """Remove value_info of ONNX ops whose shape has unknown dims.
+
+    ONNX shape inference keeps an existing ``unk__N`` dim instead of what it
+    could infer now, so after a contrib output got a better type the values
+    behind it must be re-inferred. Outputs of ops without an ONNX schema are
+    kept: only the rules here can type them.
+    """
+
+    graph = model.graph
+    producers = {output: node for node in graph.node for output in node.output}
+    stale = []
+    for value_info in graph.value_info:
+        info = _tensor_info(value_info)
+        producer = producers.get(value_info.name)
+        if info is None or producer is None or None not in info.dims:
+            continue
+        domain = "" if producer.domain in ("", "ai.onnx") else producer.domain
+        if onnx.defs.has(producer.op_type, domain):
+            stale.append(value_info)
+    for value_info in stale:
+        graph.value_info.remove(value_info)
+    return model
