@@ -3,9 +3,14 @@ from __future__ import annotations
 from ..ir.ops import RMSNormalizationOp
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
-from ..validation import ensure_output_shape_matches_input
 from ..validation import normalize_axis
-from .common import node_dtype, optional_name, shape_product, value_shape
+from .common import (
+    ensure_output_like_input,
+    node_dtype,
+    optional_name,
+    shape_product,
+    value_shape,
+)
 from .registry import register_lowering
 
 
@@ -53,14 +58,13 @@ def lower_simplified_layer_normalization(
 def _lower_rms_normalization(graph: Graph, node: Node) -> RMSNormalizationOp:
     op_type = node.op_type
     output_name = node.outputs[0]
-    op_dtype = node_dtype(graph, node, *node.inputs, output_name)
+    op_dtype = node_dtype(graph, node, *node.inputs)
     if not op_dtype.is_float:
         raise UnsupportedOpError(
             f"{op_type} supports float16, float, and double inputs only"
         )
     input_shape = value_shape(graph, node.inputs[0], node)
-    output_shape = value_shape(graph, output_name, node)
-    ensure_output_shape_matches_input(node, input_shape, output_shape)
+    ensure_output_like_input(graph, node, output_name, op_dtype, input_shape)
     axis = normalize_axis(int(node.attrs.get("axis", -1)), input_shape, node)
     normalized_shape = input_shape[axis:]
     scale_shape = value_shape(graph, node.inputs[1], node)

@@ -3,7 +3,14 @@ from __future__ import annotations
 from ..ir.ops import SkipLayerNormalizationOp
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
-from .common import node_dtype, optional_name, shape_product, value_dtype, value_shape
+from .common import (
+    ensure_output_like_input,
+    node_dtype,
+    optional_name,
+    shape_product,
+    value_dtype,
+    value_shape,
+)
 from .registry import register_lowering
 
 
@@ -73,9 +80,7 @@ def _lower_skip_normalization(
                 "it is only used for training, remove it from the model"
             )
 
-    relevant_inputs = [n for n in [input_name, skip_name, gamma_name] if n]
-    relevant_outputs = [n for n in [output_name] if n]
-    op_dtype = node_dtype(graph, node, *relevant_inputs, *relevant_outputs)
+    op_dtype = node_dtype(graph, node, input_name, skip_name, gamma_name)
     if not op_dtype.is_float:
         raise UnsupportedOpError(
             f"{op_type} supports float16, float, and double inputs only"
@@ -85,12 +90,7 @@ def _lower_skip_normalization(
     if len(input_shape) < 2:
         raise UnsupportedOpError(f"{op_type} input must have at least 2 dimensions")
 
-    output_shape = value_shape(graph, output_name, node)
-    if output_shape != input_shape:
-        raise ShapeInferenceError(
-            f"{op_type} output shape {output_shape} must match "
-            f"input shape {input_shape}"
-        )
+    ensure_output_like_input(graph, node, output_name, op_dtype, input_shape)
 
     hidden_size = input_shape[-1]
 
@@ -126,12 +126,9 @@ def _lower_skip_normalization(
             )
 
     if skip_input_bias_add_name is not None:
-        add_out_shape = value_shape(graph, skip_input_bias_add_name, node)
-        if add_out_shape != input_shape:
-            raise ShapeInferenceError(
-                f"{op_type} skip_input_bias_add_output shape "
-                f"{add_out_shape} must match input shape {input_shape}"
-            )
+        ensure_output_like_input(
+            graph, node, skip_input_bias_add_name, op_dtype, input_shape
+        )
 
     epsilon = float(node.attrs.get("epsilon", 1e-12))
     outer = shape_product(input_shape[:-1])

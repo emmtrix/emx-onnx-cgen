@@ -9894,6 +9894,40 @@ def test_simplified_layer_normalization_matches_onnxruntime(
     _run_testbench_compare(model)
 
 
+def test_untyped_simplified_norm_outputs_get_the_input_type() -> None:
+    """ONNX shape inference leaves outputs of ORT contrib ops untyped."""
+
+    hidden = [2, 3, 4]
+    nodes = [
+        helper.make_node("SimplifiedLayerNormalization", ["in0", "scale"], ["n0"]),
+        helper.make_node(
+            "SkipSimplifiedLayerNormalization",
+            ["n0", "in0", "scale"],
+            ["n1", "", "", "sum"],
+            domain="com.microsoft",
+        ),
+        helper.make_node("Add", ["n1", "sum"], ["out"]),
+    ]
+    graph = helper.make_graph(
+        nodes,
+        "untyped_norm_outputs",
+        [
+            helper.make_tensor_value_info("in0", TensorProto.FLOAT, hidden),
+            helper.make_tensor_value_info("scale", TensorProto.FLOAT, [4]),
+        ],
+        [helper.make_tensor_value_info("out", TensorProto.FLOAT, hidden)],
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid("", 14),
+            helper.make_operatorsetid("com.microsoft", 1),
+        ],
+    )
+    model.ir_version = 7
+    _run_testbench_compare(model)
+
+
 def test_simplified_layer_normalization_rejects_inv_std_output() -> None:
     model = _make_simplified_layer_normalization_model(
         input_shape=[2, 3, 4], with_inv_std_output=True
