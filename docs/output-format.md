@@ -514,7 +514,13 @@ Large temporaries:
   so they need no allocator and the pool stays reserved for the whole program
   run. Large fixed-size string temporaries stay out of the pool and are
   `static` arrays; runtime-sized temporaries are allocated as with
-  `malloc-scoped`.
+  `malloc-scoped`. The pool is an `unsigned char` array aligned to 64 bytes
+  with `EMX_POOL_ALIGN`. The generated code defines it, unless it is already
+  defined, as `_Alignas(64)` for C11, `__attribute__((aligned(64)))` for
+  gcc and clang, or `__declspec(align(64))` for MSVC, and stops with
+  `#error` for other compilers. For those, define `EMX_POOL_ALIGN` to the
+  compiler's alignment specifier for 64 bytes (it is placed between `static`
+  and the element type).
 - The same model in each storage:
   [`static`](../tests/golden/large_temp_static_model.c),
   [`static-pool`](../tests/golden/large_temp_static_pool_model.c),

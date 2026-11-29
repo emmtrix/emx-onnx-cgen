@@ -49,6 +49,19 @@
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
+#ifndef EMX_LARGE_TEMPS_ON_STACK
+#ifndef EMX_POOL_ALIGN
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#define EMX_POOL_ALIGN _Alignas(64)
+#elif defined(__GNUC__) || defined(__clang__)
+#define EMX_POOL_ALIGN __attribute__((aligned(64)))
+#elif defined(_MSC_VER)
+#define EMX_POOL_ALIGN __declspec(align(64))
+#else
+#error "define EMX_POOL_ALIGN to align a static array to 64 bytes"
+#endif
+#endif
+#endif
 
 static inline float ref_scalar_f32_relu(float a) {
     return a < 0.0f ? 0.0f : a;
@@ -134,8 +147,7 @@ _Bool large_temp_static_pool_model_load(const char *path) {
 void large_temp_static_pool_model(const float a[restrict 1][257], float out[restrict 1][257]) {
 #ifndef EMX_LARGE_TEMPS_ON_STACK
     /* pool: 2068 bytes for 3 temporaries, 3084 without sharing */
-    static double tmp_pool_storage[259];
-    unsigned char *tmp_pool = (unsigned char *)tmp_pool_storage;
+    static EMX_POOL_ALIGN unsigned char tmp_pool[2068];
 #endif
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp0_t1[1][257];

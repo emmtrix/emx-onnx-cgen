@@ -41,9 +41,14 @@ branch and documented the heap behavior.
   pool per call (`temp_pool.plan_temp_pool`), runtime-sized ones as in
   `malloc-scoped`.
 - `static-pool`: fixed-size large temporaries at fixed offsets in one `static`
-  array inside the model function, runtime-sized ones as in `malloc-scoped`.
-  Fixed-size strings stay out of the pool, as with `malloc-pool`, and are
-  `static` arrays.
+  `unsigned char` array inside the model function, runtime-sized ones as in
+  `malloc-scoped`. Fixed-size strings stay out of the pool, as with
+  `malloc-pool`, and are `static` arrays. C99 has no alignment specifier, so
+  the array is aligned to 64 bytes with `EMX_POOL_ALIGN`: `_Alignas` for C11,
+  the gcc/clang or MSVC extension otherwise, unless the user defines it. An
+  unknown compiler stops with `#error` instead of getting a pool that may
+  start at any address. A `double` array would align without extensions, but
+  only to 8 bytes.
 - `static`: fixed-size large temporaries `static`, runtime-sized ones on the
   heap for the whole call.
 
@@ -90,19 +95,20 @@ select `static` or `static-pool`, or define `EMX_LARGE_TEMPS_ON_STACK`.
   measurable difference.
 - `static-pool` keeps that layout in a `static` array of 649.2 MiB. With
   `static` the same temporaries take 655.7 MiB of `.bss`. A Qwen2.5-0.5B
-  (int8, 256 context) step takes 393 to 407 ms with `static-pool`, 372 to
-  410 ms with `static` and 566 to 588 ms with `malloc-scoped` (three
-  alternating runs of 20 steps each, identical logits). gcc sees the pool as
+  (int8, 256 context) step takes 375 to 394 ms with `static-pool` and 384 to
+  417 ms with `static` (three alternating runs of 20 steps each, identical
+  logits); `malloc-scoped` takes 566 to 588 ms. A `double` pool, aligned to
+  8 bytes only, took 404 to 409 ms in the same runs. gcc sees the pool as
   one known object and can therefore tell the inputs and outputs of the
   inlined op functions apart, which it cannot do for a pool behind a heap
   pointer.
-- The pool of `static-pool` is declared as a `double` array, and its slots
-  are accessed as the element types of the temporaries placed in them. Strict
-  C99 allows that only for memory without a declared type (6.5p7), as with
-  `malloc-pool`. The generated code relies on the C compiler treating the
-  pool like heap memory: the array is only used through its address, never
-  accessed as `double`, so all accesses go through pointers, as they do in a
-  heap pool, where a store may change the type of the memory. With gcc 14
+- The pool of `static-pool` is declared as an `unsigned char` array, and its
+  slots are accessed as the element types of the temporaries placed in them.
+  Strict C99 allows that only for memory without a declared type (6.5p7), as
+  with `malloc-pool`. The generated code relies on the C compiler treating
+  the pool like heap memory: the array is only used through its address,
+  never accessed as `unsigned char`, so all accesses go through pointers, as
+  they do in a heap pool, where a store may change the type of the memory. With gcc 14
   both pools give the same results, in the corpus (`-O1`) and for Qwen
   (`-O3`, identical logits).
 - The uses of a temporary are the op calls that name it. This holds because

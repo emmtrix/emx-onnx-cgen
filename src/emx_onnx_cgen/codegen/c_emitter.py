@@ -259,6 +259,11 @@ _LSTM_ACTIVATION_SPECS: dict[int, tuple[ScalarFunction, int]] = {
 # --large-temp-threshold moves to the heap or to static storage back on the stack.
 LARGE_TEMPS_ON_STACK_MACRO = "EMX_LARGE_TEMPS_ON_STACK"
 
+# Alignment specifier of the static-pool array. Users may define it themselves
+# for compilers the generated fallback chain does not know.
+POOL_ALIGN_MACRO = "EMX_POOL_ALIGN"
+POOL_ALIGNMENT_BYTES = 64
+
 # Where fixed-size tensor temporaries above --large-temp-threshold live.
 # Runtime-sized ones are always heap-allocated. "malloc-scoped" also places
 # every heap allocation right before the buffer's first use and its free right
@@ -1552,6 +1557,14 @@ class CEmitter:
                 tensor_dim_names.get(temp.name),
             )
         }
+        pool_align_define = (
+            [self._emit_pool_align_define()]
+            if any(
+                self._temp_buffer_in_static_pool(temp, tensor_dim_names.get(temp.name))
+                for temp in temp_buffers.values()
+            )
+            else []
+        )
         operator_fns = self._emit_operator_functions(model, resolved_ops)
         wrapper_fn = self._emit_model_wrapper(
             model,
@@ -1627,6 +1640,7 @@ class CEmitter:
             self._emit_node_function_define(),
             self._emit_string_max_len_define(),
             self._emit_sequence_max_len_define(),
+            *pool_align_define,
         ]
         float8_typedefs = CEmitter._emit_float8_typedefs(
             {
@@ -1788,6 +1802,14 @@ class CEmitter:
                 tensor_dim_names.get(temp.name),
             )
         }
+        pool_align_define = (
+            [self._emit_pool_align_define()]
+            if any(
+                self._temp_buffer_in_static_pool(temp, tensor_dim_names.get(temp.name))
+                for temp in temp_buffers.values()
+            )
+            else []
+        )
         operator_fns = self._emit_operator_functions(model, resolved_ops)
         wrapper_fn = self._emit_model_wrapper(
             model,
@@ -1863,6 +1885,7 @@ class CEmitter:
             self._emit_node_function_define(),
             self._emit_string_max_len_define(),
             self._emit_sequence_max_len_define(),
+            *pool_align_define,
         ]
         float8_typedefs = CEmitter._emit_float8_typedefs(
             {
@@ -2429,6 +2452,30 @@ class CEmitter:
         )
 
     @staticmethod
+    def _emit_pool_align_define() -> str:
+        # C99 has no alignment specifier; take C11's or a compiler extension.
+        # Without one the pool could start at any address, so fail loudly.
+        alignment = POOL_ALIGNMENT_BYTES
+        return "\n".join(
+            (
+                f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}",
+                f"#ifndef {POOL_ALIGN_MACRO}",
+                "#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L",
+                f"#define {POOL_ALIGN_MACRO} _Alignas({alignment})",
+                "#elif defined(__GNUC__) || defined(__clang__)",
+                f"#define {POOL_ALIGN_MACRO} __attribute__((aligned({alignment})))",
+                "#elif defined(_MSC_VER)",
+                f"#define {POOL_ALIGN_MACRO} __declspec(align({alignment}))",
+                "#else",
+                f'#error "define {POOL_ALIGN_MACRO} to align a static array'
+                f' to {alignment} bytes"',
+                "#endif",
+                "#endif",
+                "#endif",
+            )
+        )
+
+    @staticmethod
     def _emit_sequence_max_len_define() -> str:
         return "\n".join(
             (
@@ -2805,10 +2852,7 @@ class CEmitter:
             *(temp.name for temp in temp_buffers),
             *(const.name for const in model.constants),
         }
-        # The static pool also declares <pool>_storage.
-        pool_name = self._unique_local_name(
-            "tmp_pool", taken | {name.removesuffix("_storage") for name in taken}
-        )
+        pool_name = self._unique_local_name("tmp_pool", taken)
         lines.extend(
             self._scoped_heap_call_lines(calls, deferred_heap_temps, pool_name)
         )
@@ -3247,13 +3291,7 @@ class CEmitter:
 
     @staticmethod
     def _static_pool_lines(pool_name: str, size: int) -> list[str]:
-        storage = f"{pool_name}_storage"
-        # C99 has no alignas; double elements align the pool for every tensor
-        # element type. The byte pointer keeps the offsets in bytes.
-        return [
-            f"    static double {storage}[{-(-size // 8)}];",
-            f"    unsigned char *{pool_name} = (unsigned char *){storage};",
-        ]
+        return [f"    static {POOL_ALIGN_MACRO} unsigned char {pool_name}[{size}];"]
 
     def _pool_temp_buffer_lines(
         self, temp: TempBuffer, pool_name: str, offset: int
