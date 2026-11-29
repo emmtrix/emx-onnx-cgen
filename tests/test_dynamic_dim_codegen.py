@@ -127,6 +127,51 @@ def _tensor_named_like_dim_model() -> onnx.ModelProto:
     )
 
 
+def _mask_reduce_sum_model() -> onnx.ModelProto:
+    """``ReduceSum(attention_mask)`` over the dynamic axis, as GQA exports do."""
+
+    axes = numpy_helper.from_array(np.array([1], dtype=np.int64), "axes")
+    return _make_model(
+        [helper.make_node("ReduceSum", ["mask", "axes"], ["lengths"], keepdims=1)],
+        [helper.make_tensor_value_info("mask", TensorProto.INT64, [1, "n"])],
+        [helper.make_tensor_value_info("lengths", TensorProto.INT64, [1, 1])],
+        [axes],
+    )
+
+
+def _reduce_mean_dynamic_axis_model() -> onnx.ModelProto:
+    """``ReduceMean`` divides by the runtime length of the reduced axis."""
+
+    return _make_model(
+        [helper.make_node("ReduceMean", ["x"], ["y"], axes=[1], keepdims=0)],
+        [_float("x", [2, "n"])],
+        [_float("y", [2])],
+    )
+
+
+def _reduce_mean_derived_dim_model() -> onnx.ModelProto:
+    """``ReduceMean`` over ``n + 1`` and a static axis: the count is a product."""
+
+    return _make_model(
+        [
+            helper.make_node("Relu", ["n_input"], ["n_output"]),
+            helper.make_node("ReduceMean", ["x"], ["y"], axes=[1, 2], keepdims=0),
+        ],
+        [_float("n_input", ["n"]), _float("x", [2, "n + 1", 3])],
+        [_float("n_output", ["n"]), _float("y", [2])],
+    )
+
+
+def _reduce_max_keeps_dynamic_axis_model() -> onnx.ModelProto:
+    """``ReduceMax`` over a static axis keeps the dynamic one in the output."""
+
+    return _make_model(
+        [helper.make_node("ReduceMax", ["x"], ["y"], axes=[0], keepdims=1)],
+        [_float("x", [3, "n"])],
+        [_float("y", [1, "n"])],
+    )
+
+
 _MODELS = {
     "kv_cache_concat": (_kv_cache_concat_model, [{"p": 1}, {"p": 5}]),
     "colliding_dim_names": (
@@ -138,6 +183,19 @@ _MODELS = {
     "repeat_kv_expand": (_repeat_kv_expand_model, [{"n": 2}, {"n": 7}]),
     "mask_from_shape": (_mask_from_shape_model, [{"n": 1}, {"n": 5}]),
     "where_with_scalar": (_where_with_scalar_model, [{"n": 3}, {"n": 6}]),
+    "mask_reduce_sum": (_mask_reduce_sum_model, [{"n": 1}, {"n": 7}]),
+    "reduce_mean_dynamic_axis": (
+        _reduce_mean_dynamic_axis_model,
+        [{"n": 1}, {"n": 5}],
+    ),
+    "reduce_mean_derived_dim": (
+        _reduce_mean_derived_dim_model,
+        [{"n": 0, "n + 1": 1}, {"n": 3, "n + 1": 4}],
+    ),
+    "reduce_max_keeps_dynamic_axis": (
+        _reduce_max_keeps_dynamic_axis_model,
+        [{"n": 2}, {"n": 6}],
+    ),
 }
 
 

@@ -508,7 +508,11 @@ def _resolve_reduce_spec(graph: Graph, node: Node) -> _ReduceSpec | None:
             raise ShapeInferenceError(
                 f"{node.op_type} output shape must be {output_shape}, got {expected_output_shape}"
             )
-    reduce_count = _shape_product(tuple(input_shape[axis] for axis in axes))
+    reduced_dims = tuple(input_shape[axis] for axis in axes)
+    # None for a runtime-sized axis: ReduceMean then divides by its dim name.
+    reduce_count = (
+        _shape_product(reduced_dims) if all(dim >= 0 for dim in reduced_dims) else None
+    )
     return _ReduceSpec(
         axes=axes,
         axes_input=None,
