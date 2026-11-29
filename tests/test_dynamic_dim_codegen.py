@@ -127,6 +127,65 @@ def _tensor_named_like_dim_model() -> onnx.ModelProto:
     )
 
 
+def _gqa_separate_kv_cache_model() -> onnx.ModelProto:
+    """ORT GenAI decode step: GQA with past and present of different lengths.
+
+    The lengths come from the attention mask as in the exports: ``total`` is a
+    scalar from ``Shape``, ``seqlens_k`` is ``total - 1``.
+    """
+
+    batch, heads, kv_heads, head = 1, 4, 2, 8
+    one = numpy_helper.from_array(np.array(1, dtype=np.int64), "one")
+    axes = numpy_helper.from_array(np.array([0], dtype=np.int64), "axes")
+    nodes = [
+        helper.make_node("Shape", ["mask"], ["mask_shape"]),
+        helper.make_node("Gather", ["mask_shape", "one"], ["total64"], axis=0),
+        helper.make_node("Cast", ["total64"], ["total"], to=TensorProto.INT32),
+        helper.make_node("Sub", ["total64", "one"], ["last64"]),
+        helper.make_node("Unsqueeze", ["last64", "axes"], ["last64_1d"]),
+        helper.make_node("Cast", ["last64_1d"], ["seqlens"], to=TensorProto.INT32),
+        helper.make_node(
+            "GroupQueryAttention",
+            ["q", "k", "v", "past_k", "past_v", "seqlens", "total"],
+            ["out", "present_k", "present_v"],
+            domain="com.microsoft",
+            num_heads=heads,
+            kv_num_heads=kv_heads,
+        ),
+    ]
+    cache = [batch, kv_heads, "past", head]
+    present = [batch, kv_heads, "total_sequence_length", head]
+    graph = helper.make_graph(
+        nodes,
+        "gqa_separate_kv_cache",
+        [
+            _float("q", [batch, 1, heads * head]),
+            _float("k", [batch, 1, kv_heads * head]),
+            _float("v", [batch, 1, kv_heads * head]),
+            _float("past_k", cache),
+            _float("past_v", cache),
+            helper.make_tensor_value_info(
+                "mask", TensorProto.INT64, [batch, "total_sequence_length"]
+            ),
+        ],
+        [
+            _float("out", [batch, 1, heads * head]),
+            _float("present_k", present),
+            _float("present_v", present),
+        ],
+        [one, axes],
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid("", 14),
+            helper.make_operatorsetid("com.microsoft", 1),
+        ],
+    )
+    model.ir_version = 8
+    return model
+
+
 _MODELS = {
     "kv_cache_concat": (_kv_cache_concat_model, [{"p": 1}, {"p": 5}]),
     "colliding_dim_names": (
@@ -138,6 +197,13 @@ _MODELS = {
     "repeat_kv_expand": (_repeat_kv_expand_model, [{"n": 2}, {"n": 7}]),
     "mask_from_shape": (_mask_from_shape_model, [{"n": 1}, {"n": 5}]),
     "where_with_scalar": (_where_with_scalar_model, [{"n": 3}, {"n": 6}]),
+    "gqa_separate_kv_cache": (
+        _gqa_separate_kv_cache_model,
+        [
+            {"past": 0, "total_sequence_length": 1},
+            {"past": 5, "total_sequence_length": 6},
+        ],
+    ),
 }
 
 
@@ -153,6 +219,20 @@ def test_generated_code_has_no_placeholder_dims(case: str) -> None:
 def test_verify_against_onnxruntime(case: str, tmp_path: Path) -> None:
     builder, dim_sets = _MODELS[case]
     verify_for_dims(builder(), tmp_path, dim_sets)
+
+
+def test_kernel_parameter_does_not_shadow_a_dim_parameter() -> None:
+    # The GQA input total_sequence_length and the dim of that name meet in one
+    # kernel signature.
+    generated = Compiler(CompilerOptions()).compile(_gqa_separate_kv_cache_model())
+    signature = next(
+        line
+        for line in generated.splitlines()
+        if line.startswith("EMX_NODE_FN void") and "groupqueryattention" in line
+    )
+    assert "int total_sequence_length," in signature
+    assert "const int32_t total_sequence_length_1[1]" in signature
+    assert "present_key[1][2][total_sequence_length][8]" in signature
 
 
 def test_derived_dim_is_an_expression_of_its_parameter() -> None:

@@ -3474,7 +3474,11 @@ class GroupQueryAttentionOp(RenderableOpBase):
     k_hidden_size: int
     v_hidden_size: int
     kv_seq: int
+    # Sequence length of present (and, with a shared buffer, of past).
     max_seq_len: int
+    past_seq_len: int
+    # past and present are separate buffers (ORT's non-shared KV cache).
+    separate_buffers: bool
     scale: float
     head_group_size: int
     seqlens_rank: int
@@ -3502,6 +3506,8 @@ class GroupQueryAttentionOp(RenderableOpBase):
         return {"#include <math.h>"}
 
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
+        if self.separate_buffers:
+            return self._emit_separate_buffers(emitter, ctx)
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
@@ -3716,6 +3722,168 @@ class GroupQueryAttentionOp(RenderableOpBase):
                 seqlens_rows=self.seqlens_rows,
                 seqlens_cols=self.seqlens_cols,
                 boundary_zero_on_cache_limit=boundary_zero_on_cache_limit,
+            )
+            .rstrip()
+        )
+        return emitter.with_node_comment(model, ctx.op_index, rendered)
+
+    def _emit_separate_buffers(self, emitter: Emitter, ctx: EmitContext) -> str:
+        """present = past tokens + new tokens; the lengths may be runtime dims."""
+
+        state = emitter.require_emit_state()
+        model = state.model
+        op_name = emitter.op_function_name(model, ctx.op_index)
+        c_type = self.dtype.c_type
+        acc_dtype = emitter.accumulation_dtype(self.dtype)
+        acc_type = acc_dtype.c_type
+        params = emitter.shared_param_map(
+            [
+                ("query", self.query),
+                ("key", self.key),
+                ("value", self.value),
+                ("past_key", self.past_key),
+                ("past_value", self.past_value),
+                ("seqlens_k", self.seqlens_k),
+                ("total_sequence_length", self.total_sequence_length),
+                ("output", self.output),
+                ("present_key", self.present_key),
+                ("present_value", self.present_value),
+            ]
+        )
+        past_dims = emitter.dim_names_for(self.past_key)
+        present_dims = emitter.dim_names_for(self.present_key)
+        past_key_shape = (
+            self.batch,
+            self.kv_num_heads,
+            self.past_seq_len,
+            self.qk_head_size,
+        )
+        past_value_shape = past_key_shape[:3] + (self.v_head_size,)
+        present_key_shape = (
+            self.batch,
+            self.kv_num_heads,
+            self.max_seq_len,
+            self.qk_head_size,
+        )
+        present_value_shape = present_key_shape[:3] + (self.v_head_size,)
+        seqlens_shape = (
+            (self.seqlens_rows,)
+            if self.seqlens_rank == 1
+            else (self.seqlens_rows, self.seqlens_cols)
+        )
+        i32 = ScalarType.I32.c_type
+        param_decls = emitter.build_param_decls(
+            [
+                (
+                    params["query"],
+                    c_type,
+                    emitter.param_array_suffix(
+                        (self.batch, self.q_seq, self.q_hidden_size)
+                    ),
+                    True,
+                ),
+                (
+                    params["key"],
+                    c_type,
+                    emitter.param_array_suffix(
+                        (self.batch, self.kv_seq, self.k_hidden_size)
+                    ),
+                    True,
+                ),
+                (
+                    params["value"],
+                    c_type,
+                    emitter.param_array_suffix(
+                        (self.batch, self.kv_seq, self.v_hidden_size)
+                    ),
+                    True,
+                ),
+                (
+                    params["past_key"],
+                    c_type,
+                    emitter.param_array_suffix(past_key_shape, past_dims),
+                    True,
+                ),
+                (
+                    params["past_value"],
+                    c_type,
+                    emitter.param_array_suffix(
+                        past_value_shape, emitter.dim_names_for(self.past_value)
+                    ),
+                    True,
+                ),
+                (
+                    params["seqlens_k"],
+                    i32,
+                    emitter.param_array_suffix(seqlens_shape),
+                    True,
+                ),
+                (
+                    params["total_sequence_length"],
+                    i32,
+                    emitter.param_array_suffix((1,)),
+                    True,
+                ),
+                (
+                    params["output"],
+                    c_type,
+                    emitter.param_array_suffix(self.computed_output_shape(emitter)),
+                    False,
+                ),
+                (
+                    params["present_key"],
+                    c_type,
+                    emitter.param_array_suffix(present_key_shape, present_dims),
+                    False,
+                ),
+                (
+                    params["present_value"],
+                    c_type,
+                    emitter.param_array_suffix(
+                        present_value_shape, emitter.dim_names_for(self.present_value)
+                    ),
+                    False,
+                ),
+            ]
+        )
+        acc_cast = "" if acc_dtype == self.dtype else f"({acc_type})"
+        rendered = (
+            state.templates["group_query_attention_separate"]
+            .render(
+                op_name=op_name,
+                params=param_decls,
+                query=params["query"],
+                key=params["key"],
+                value=params["value"],
+                past_key=params["past_key"],
+                past_value=params["past_value"],
+                seqlens_k=params["seqlens_k"],
+                output=params["output"],
+                present_key=params["present_key"],
+                present_value=params["present_value"],
+                batch=self.batch,
+                q_seq=self.q_seq,
+                kv_seq=self.kv_seq,
+                num_heads=self.num_heads,
+                kv_num_heads=self.kv_num_heads,
+                qk_head_size=self.qk_head_size,
+                v_head_size=self.v_head_size,
+                head_group_size=self.head_group_size,
+                seqlens_rank=self.seqlens_rank,
+                seqlens_rows=self.seqlens_rows,
+                past_len=CEmitterCompat.shape_dim_exprs(past_key_shape, past_dims)[2],
+                present_len=CEmitterCompat.shape_dim_exprs(
+                    present_key_shape, present_dims
+                )[2],
+                acc_type=acc_type,
+                acc_cast=acc_cast,
+                out_cast="" if acc_dtype == self.dtype else f"({c_type})",
+                zero_literal=self.dtype.zero_literal,
+                acc_zero_literal=emitter.format_literal(acc_dtype, 0),
+                acc_min_literal=acc_dtype.min_literal,
+                acc_scale_literal=emitter.format_floating(self.scale, acc_dtype),
+                exp_fn=emitter.scalar_fn(ScalarFunction.EXP, acc_dtype),
+                max_fn=emitter.scalar_fn(ScalarFunction.MAXIMUM, acc_dtype),
             )
             .rstrip()
         )
