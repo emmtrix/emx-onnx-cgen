@@ -101,7 +101,10 @@ error),
 position), `smooth_softmax`, `scale` and int8/int4 caches (`k_quant_type`
 per tensor or per channel, values rounded to nearest even and saturated,
 int4 packed two per byte with an offset of 8, attention on the dequantized
-values). Not supported: packed QKV, `attention_bias`, `head_sink` and
+values) and `attention_bias` (added to the scaled and soft-capped scores
+before the softmax, `[1 or batch, 1 or num_heads, query length, present
+length]`; ORT GenAI exports pass the padding mask as `(1 - mask) * -FLT_MAX`
+this way, e.g. Gemma 3). Not supported: packed QKV, `head_sink` and
 `qk_output`. present can be a growing state of its past (`--state-pair`, see
 [state aliasing](state-aliasing.md)); the kernel then only writes the new rows.
 

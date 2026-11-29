@@ -2,7 +2,8 @@
 
 One kernel covers both cache layouts (past and present of the same length, or
 present = past + new tokens), new tokens or none, prompts and decode steps,
-rotary embedding, softcap, local windows, smooth softmax and int8/int4 caches.
+rotary embedding, softcap, local windows, smooth softmax, attention_bias and
+int8/int4 caches.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import pytest
 from onnx import TensorProto, helper
 
 from emx_onnx_cgen.compiler import Compiler
-from emx_onnx_cgen.errors import UnsupportedOpError
+from emx_onnx_cgen.errors import ShapeInferenceError, UnsupportedOpError
 from test_ops import _compile_and_run_testbench, decode_testbench_array
 
 _HEADS, _KV_HEADS = 4, 2
@@ -36,6 +37,8 @@ class Case:
     bits: int = 0
     per_channel: bool = False
     dtype: int = TensorProto.FLOAT
+    # attention_bias batch and head extents (1 broadcasts); None: no bias.
+    bias: tuple[int, int] | None = None
 
     @property
     def total(self) -> int:
@@ -111,6 +114,29 @@ CASES = {
     "int4_per_channel": Case(
         seq=2, kv_seq=2, past=6, present=6, bits=4, per_channel=True
     ),
+    "attention_bias": Case(bias=(1, 1)),
+    # ORT requires the bias' key axis to be total_sequence_length (= present).
+    "attention_bias_per_batch_and_head": Case(
+        batch=2, past=4, present=5, seqlens=(4, 2), bias=(2, _HEADS)
+    ),
+    "attention_bias_prompt_window_softcap": Case(
+        seq=6,
+        kv_seq=6,
+        past=0,
+        present=6,
+        seqlens=(5,),
+        attrs={"local_window_size": 2, "softcap": 2.0},
+        bias=(1, _HEADS),
+    ),
+    # As in Gemma 3: rotary, a local window and a padding-mask bias.
+    "attention_bias_rotary_window": Case(
+        past=6,
+        present=7,
+        seqlens=(6,),
+        head=16,
+        attrs={"do_rotary": 1, "local_window_size": 3},
+        bias=(1, 1),
+    ),
 }
 
 
@@ -143,6 +169,15 @@ def _model(case: Case) -> onnx.ModelProto:
                 info("position_ids", TensorProto.INT64, [case.batch, case.seq])
             )
             names.append("position_ids")
+    if case.bias is not None:
+        inputs.append(
+            info(
+                "attention_bias",
+                case.dtype,
+                [*case.bias, case.seq, case.present],
+            )
+        )
+        names += [""] * (10 - len(names)) + ["attention_bias"]
     attrs = dict(case.attrs)
     if case.bits:
         scales = kv_heads * head if case.per_channel else 1
@@ -207,6 +242,11 @@ def _inputs(case: Case, model: onnx.ModelProto) -> dict[str, np.ndarray]:
             values[name] = (np.cos if name == "cos_cache" else np.sin)(angles).astype(
                 float_type
             )
+        elif name == "attention_bias":
+            bias = rng.standard_normal(shape).astype(float_type)
+            # A padding mask as ORT GenAI exports build it: -FLT_MAX.
+            bias[..., 0] = np.finfo(float_type).min
+            values[name] = bias
         elif name in {"k_scale", "v_scale"}:
             values[name] = rng.uniform(0.02, 0.2, size=shape).astype(np.float32)
         elif elem == TensorProto.INT8:
@@ -246,9 +286,15 @@ def test_group_query_attention_matches_onnxruntime(name: str) -> None:
             )
 
 
-@pytest.mark.parametrize(("index", "name"), [(10, "attention_bias"), (11, "head_sink")])
+@pytest.mark.parametrize(
+    ("index", "name", "error"),
+    [
+        (10, "attention_bias must be 4D", ShapeInferenceError),
+        (11, "head_sink", UnsupportedOpError),
+    ],
+)
 def test_group_query_attention_rejects_unsupported_inputs(
-    index: int, name: str
+    index: int, name: str, error: type[Exception]
 ) -> None:
     model = _model(Case())
     node = model.graph.node[0]
@@ -256,5 +302,14 @@ def test_group_query_attention_rejects_unsupported_inputs(
     model.graph.input.append(
         helper.make_tensor_value_info("extra", TensorProto.FLOAT, [1])
     )
-    with pytest.raises(UnsupportedOpError, match=name):
+    with pytest.raises(error, match=name):
+        Compiler().compile(model)
+
+
+def test_group_query_attention_bias_needs_the_present_length() -> None:
+    # A bias over fewer keys than present would be read past its end.
+    model = _model(Case(bias=(1, 1)))
+    bias = next(v for v in model.graph.input if v.name == "attention_bias")
+    bias.type.tensor_type.shape.dim[3].dim_value = 4
+    with pytest.raises(UnsupportedOpError, match="present length"):
         Compiler().compile(model)

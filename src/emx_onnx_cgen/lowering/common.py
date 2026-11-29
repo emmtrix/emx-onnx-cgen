@@ -883,6 +883,22 @@ def _expand_shape(
     return tuple(result)
 
 
+class _ShapeSearch(set):
+    """The values on the current search path, plus the shapes found so far.
+
+    The search walks producers and consumers; the residual stream of a decoder
+    reaches a value over exponentially many paths, so each value is resolved
+    once per query. A value blocked by the path (a cycle) is cached as
+    unknown although another path might know it; the query then misses that
+    hint. Not caching such results brings the exponential search back
+    (Gemma 3 prefill: over 5 minutes instead of 13 s).
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.memo: dict[str, tuple[int, ...] | None] = {}
+
+
 def _resolve_value_shape(
     graph: Graph | GraphContext,
     name: str,
@@ -891,9 +907,27 @@ def _resolve_value_shape(
     _visited: set[str] | None = None,
 ) -> tuple[int, ...] | None:
     if _visited is None:
-        _visited = set()
+        _visited = _ShapeSearch()
+    if not isinstance(_visited, _ShapeSearch):
+        if name in _visited:
+            return None
+        return _resolve_value_shape_uncached(graph, name, node, _visited=_visited)
+    if name in _visited.memo:
+        return _visited.memo[name]
     if name in _visited:
         return None
+    result = _resolve_value_shape_uncached(graph, name, node, _visited=_visited)
+    _visited.memo[name] = result
+    return result
+
+
+def _resolve_value_shape_uncached(
+    graph: Graph | GraphContext,
+    name: str,
+    node: Node | None,
+    *,
+    _visited: set[str],
+) -> tuple[int, ...] | None:
     _visited.add(name)
     try:
         value = graph.find_value(name)

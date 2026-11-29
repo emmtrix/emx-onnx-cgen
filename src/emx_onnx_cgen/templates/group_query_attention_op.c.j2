@@ -161,6 +161,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% if p.softcap > 0 %}
                     score_ = {{ acc_softcap }} * {{ tanh_fn }}(score_ / {{ acc_softcap }});
 {% endif %}
+{% if n.attention_bias %}
+                    score_ += {{ acc_cast }}{{ n.attention_bias }}[{{ 'b_' if p.bias_batch > 1 else '0' }}][{{ 'qh_' if p.bias_heads > 1 else '0' }}][qi_][ki_];
+{% endif %}
                     scores_[ki_] = score_;
                     max_score_ = {{ max_fn }}(max_score_, score_);
                 }

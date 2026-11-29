@@ -15,6 +15,9 @@ import math
 
 from shared.scalar_types import ScalarType
 
+import sympy
+
+from ..dim_params import parse_dim_param
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import GroupQueryAttentionOp, GroupQueryAttentionParams
@@ -152,11 +155,10 @@ def _check_unsupported(node: Node) -> None:
         )
     if int(node.attrs.get("qk_output", 0)) != 0:
         raise UnsupportedOpError("GroupQueryAttention qk_output is not supported")
-    for index, name in ((10, "attention_bias"), (11, "head_sink")):
-        if _optional_name(node.inputs, index) is not None:
-            raise UnsupportedOpError(
-                f"GroupQueryAttention input {index} ({name}) is not supported"
-            )
+    if _optional_name(node.inputs, 11) is not None:
+        raise UnsupportedOpError(
+            "GroupQueryAttention input 11 (head_sink) is not supported"
+        )
     if len(node.inputs) < 7 or len(node.outputs) < 3:
         raise UnsupportedOpError(
             "GroupQueryAttention needs inputs query..total_sequence_length and "
@@ -423,6 +425,10 @@ def resolve_group_query_attention_spec(
             "do_rotary=1"
         )
 
+    bias_batch, bias_heads = _attention_bias_broadcast(
+        graph, node, dtype, batch, num_heads, q_axis
+    )
+
     softcap = float(node.attrs.get("softcap", 0.0))
     if softcap < 0:
         raise ShapeInferenceError("GroupQueryAttention softcap must be >= 0")
@@ -459,7 +465,66 @@ def resolve_group_query_attention_spec(
         cache_dtype=cache_dtype,
         k_scale_size=k_scale_size,
         v_scale_size=v_scale_size,
+        bias_batch=bias_batch,
+        bias_heads=bias_heads,
     )
+
+
+def _same_dim(first: int | str | None, second: int | str | None) -> bool:
+    """Equal static sizes, or dim_params naming the same expression."""
+
+    if first is None or second is None:
+        return False
+    if isinstance(first, int) or isinstance(second, int):
+        return first == second
+    if first == second:
+        return True
+    left, right = parse_dim_param(first), parse_dim_param(second)
+    return left is not None and right is not None and sympy.expand(left - right) == 0
+
+
+def _attention_bias_broadcast(
+    graph: Graph,
+    node: Node,
+    dtype: ScalarType,
+    batch: int,
+    num_heads: int,
+    q_axis: int | str,
+) -> tuple[int, int]:
+    """Batch and head extents of attention_bias (0, 0 without one).
+
+    ORT adds attention_bias[b][h][q][k] to the scaled (and soft-capped)
+    scores; its batch and head axes may be 1 to broadcast. Its key axis must
+    be the present length, so every key position the kernel visits has an
+    entry.
+    """
+
+    bias = _optional_name(node.inputs, 10)
+    if bias is None:
+        return 0, 0
+    shape = _value_shape(graph, bias, node)
+    if len(shape) != 4:
+        raise ShapeInferenceError(
+            f"GroupQueryAttention attention_bias must be 4D, got {list(shape)}"
+        )
+    if shape[0] not in {1, batch} or shape[1] not in {1, num_heads}:
+        raise ShapeInferenceError(
+            f"GroupQueryAttention attention_bias shape {list(shape)} must be "
+            f"[1 or {batch}, 1 or {num_heads}, sequence_length, total_length]"
+        )
+    present = node.outputs[1]
+    if not _same_dim(_axis(graph, bias, node, 2), q_axis) or not _same_dim(
+        _axis(graph, bias, node, 3), _axis(graph, present, node, 2)
+    ):
+        raise UnsupportedOpError(
+            "GroupQueryAttention attention_bias needs the query length and the "
+            f"present length as its last axes, got {list(shape)}"
+        )
+    if _value_dtype(graph, bias, node) != dtype:
+        raise UnsupportedOpError(
+            "GroupQueryAttention attention_bias must have the query dtype"
+        )
+    return shape[0], shape[1]
 
 
 @register_lowering("GroupQueryAttention", domains=(MICROSOFT_DOMAIN,))
@@ -483,6 +548,7 @@ def lower_group_query_attention(graph: Graph, node: Node) -> GroupQueryAttention
         cos_cache=_optional_name(node.inputs, 7) if spec.do_rotary else None,
         sin_cache=_optional_name(node.inputs, 8) if spec.do_rotary else None,
         position_ids=_optional_name(node.inputs, 9) if spec.do_rotary else None,
+        attention_bias=_optional_name(node.inputs, 10),
         k_scale=_optional_name(node.inputs, 12) if spec.quant_bits else None,
         v_scale=_optional_name(node.inputs, 13) if spec.quant_bits else None,
         output=output,

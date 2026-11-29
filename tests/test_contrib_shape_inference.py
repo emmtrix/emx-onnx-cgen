@@ -109,6 +109,59 @@ def test_rules_keep_symbolic_dims() -> None:
     ] == ["batch", "seq", 6]
 
 
+@pytest.mark.parametrize(
+    ("data_type", "bits", "data_dims", "expected"),
+    [
+        # 8 bit: one value per byte (Gemma 3 embedding).
+        (TensorProto.UINT8, 8, (262, 640), ("batch", "seq", 640)),
+        # 4 bit packed two per byte: twice as long on the quantize axis.
+        (TensorProto.UINT8, 4, (262, 320), ("batch", "seq", 640)),
+    ],
+)
+def test_gather_block_quantized_rule_keeps_symbolic_dims(
+    data_type: int, bits: int, data_dims: tuple, expected: tuple
+) -> None:
+    from emx_onnx_cgen.contrib_shape_inference import _RULES
+
+    node = helper.make_node(
+        "GatherBlockQuantized",
+        ["data", "ids", "scales"],
+        ["y"],
+        domain="com.microsoft",
+        bits=bits,
+        block_size=32,
+        gather_axis=0,
+        quantize_axis=1,
+    )
+    rule = _RULES[("com.microsoft", "GatherBlockQuantized")]
+    data = TensorInfo(data_type, data_dims)
+    ids = TensorInfo(TensorProto.INT64, ("batch", "seq"))
+    scales = TensorInfo(TensorProto.FLOAT, (262, 20))
+    assert rule(node, [data, ids, scales]) == [TensorInfo(TensorProto.FLOAT, expected)]
+
+
+def test_gather_block_quantized_defaults_match_onnxruntime() -> None:
+    """No attributes: bits 4, block_size 128, quantize_axis 1 as in ORT."""
+
+    rng = np.random.default_rng(0)
+    data = numpy_helper.from_array(
+        rng.integers(0, 255, size=(10, 64), dtype=np.uint8), "data"
+    )
+    scales = numpy_helper.from_array(
+        rng.uniform(0.01, 0.1, size=(10, 1)).astype(np.float32), "scales"
+    )
+    node = helper.make_node(
+        "GatherBlockQuantized", ["data", "ids", "scales"], ["g"], domain="com.microsoft"
+    )
+    model = _model(
+        [node, helper.make_node("Relu", ["g"], ["y"])],
+        [helper.make_tensor_value_info("ids", TensorProto.INT64, [1, 3])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, None)],
+        [data, scales],
+    )
+    _run_testbench_compare(model)
+
+
 def test_group_query_attention_rule_types_the_attention_output() -> None:
     node = helper.make_node(
         "GroupQueryAttention",
@@ -199,6 +252,34 @@ def test_types_flow_through_alternating_contrib_and_onnx_ops() -> None:
         [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 3, 4])],
         [helper.make_tensor_value_info("y", TensorProto.FLOAT, None)],
         [gamma],
+    )
+    _run_testbench_compare(model)
+
+
+def test_types_flow_through_many_contrib_onnx_alternations() -> None:
+    """Each layer alternates contrib and ONNX ops, as in a decoder.
+
+    Every round of ONNX inference and contrib rules gets one stage further;
+    30 stages need more rounds than the old fixed limit (4 rounds in each of
+    the 5 inference passes of the import).
+    """
+
+    nodes = []
+    value = "x"
+    for stage in range(30):
+        gelu, transposed = f"g{stage}", f"t{stage}"
+        nodes.append(
+            helper.make_node("FastGelu", [value], [gelu], domain="com.microsoft")
+        )
+        nodes.append(
+            helper.make_node("Transpose", [gelu], [transposed], perm=[0, 2, 1])
+        )
+        value = transposed
+    nodes.append(helper.make_node("Relu", [value], ["y"]))
+    model = _model(
+        nodes,
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 3, 4])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, None)],
     )
     _run_testbench_compare(model)
 

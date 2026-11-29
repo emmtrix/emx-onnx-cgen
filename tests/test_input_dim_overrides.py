@@ -134,6 +134,54 @@ def test_apply_clears_stale_dynamic_value_info() -> None:
     assert "fixed" in remaining
 
 
+def test_apply_keeps_declared_contrib_shapes() -> None:
+    # A contrib op's declared output is its only type; pinning rewrites the
+    # dim on every axis, so a declaration named by interface dims stays.
+    # Schema ops are re-inferred, as are unk__ and unnamed dims.
+    x = helper.make_tensor_value_info("x", TensorProto.FLOAT, ["batch", "seq", 3])
+    out = helper.make_tensor_value_info("out", TensorProto.FLOAT, ["batch", "seq", 3])
+    nodes = [
+        helper.make_node("FastGelu", ["x"], ["inner"], domain="com.microsoft"),
+        helper.make_node("FastGelu", ["inner"], ["derived"], domain="com.microsoft"),
+        helper.make_node("FastGelu", ["derived"], ["unknown"], domain="com.microsoft"),
+        helper.make_node("Relu", ["unknown"], ["onnx_op"]),
+        helper.make_node("Relu", ["onnx_op"], ["out"]),
+    ]
+    graph = helper.make_graph(nodes, "g", [x], [out])
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_opsetid("", 18),
+            helper.make_opsetid("com.microsoft", 1),
+        ],
+    )
+    model.graph.value_info.extend(
+        [
+            helper.make_tensor_value_info(
+                "inner", TensorProto.FLOAT, ["batch", "seq", 3]
+            ),
+            helper.make_tensor_value_info(
+                "derived", TensorProto.FLOAT, ["batch", "seq + 1", 3]
+            ),
+            helper.make_tensor_value_info(
+                "unknown", TensorProto.FLOAT, [1, "unk__0", 3]
+            ),
+            helper.make_tensor_value_info(
+                "onnx_op", TensorProto.FLOAT, ["batch", "seq", 3]
+            ),
+        ]
+    )
+    apply_input_dim_overrides(model, parse_input_dim_overrides(["batch=1", "seq<=8"]))
+    remaining = {
+        vi.name: [
+            dim.dim_value if dim.HasField("dim_value") else dim.dim_param
+            for dim in vi.type.tensor_type.shape.dim
+        ]
+        for vi in model.graph.value_info
+    }
+    assert remaining == {"inner": [1, "seq", 3], "derived": [1, "seq + 1", 3]}
+
+
 def test_apply_noop_without_overrides() -> None:
     model = _relu_model(input_dims=["batch", 3], output_dims=["batch", 3])
     assert apply_input_dim_overrides(model, parse_input_dim_overrides([])) == []

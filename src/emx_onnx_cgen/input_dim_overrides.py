@@ -286,13 +286,67 @@ def _alias_dim_param(model: onnx.ModelProto, dim_param: str, expression: str) ->
                 dim.dim_param = expression
 
 
-def _is_value_info_fully_static(value_info: onnx.ValueInfoProto) -> bool:
+def _keeps_declared_shape(
+    value_info: onnx.ValueInfoProto,
+    identifiers: set[str],
+    producers: dict[str, onnx.NodeProto],
+) -> bool:
+    """Whether an intermediate shape is kept after the overrides.
+
+    Fully static shapes stay. Otherwise only the outputs of ops ONNX has no
+    schema for (contrib ops) keep theirs, as the export's declaration is
+    their only type: pinning and aliasing rewrite a dim_param on every axis,
+    so a dim named by the remaining interface dims (or an expression of them)
+    still holds. Everything else is re-inferred from the new inputs.
+    """
+
     if value_info.type.WhichOneof("value") != "tensor_type":
         return False
     tensor_type = value_info.type.tensor_type
+    if tensor_type.HasField("shape") and all(
+        dim.HasField("dim_value") for dim in tensor_type.shape.dim
+    ):
+        return True
+    producer = producers.get(value_info.name)
+    if producer is None or onnx.defs.has(producer.op_type, producer.domain or ""):
+        return False
+    return _is_named_by(value_info, identifiers)
+
+
+def _is_named_by(value_info: onnx.ValueInfoProto, identifiers: set[str]) -> bool:
+    """Every dynamic dim is an expression of ``identifiers`` (no unk__)."""
+
+    tensor_type = value_info.type.tensor_type
     if not tensor_type.HasField("shape"):
         return False
-    return all(dim.HasField("dim_value") for dim in tensor_type.shape.dim)
+    for dim in tensor_type.shape.dim:
+        if dim.HasField("dim_value"):
+            continue
+        if not dim.dim_param or dim.dim_param.startswith("unk__"):
+            return False
+        expression = parse_dim_param(dim.dim_param)
+        if (
+            expression is None
+            or not {symbol.name for symbol in expression.free_symbols} <= identifiers
+        ):
+            return False
+    return True
+
+
+def _interface_identifiers(model: onnx.ModelProto) -> set[str]:
+    """Identifiers in the dynamic dims of the graph inputs."""
+
+    identifiers: set[str] = set()
+    for value_info in model.graph.input:
+        if value_info.type.WhichOneof("value") != "tensor_type":
+            continue
+        for dim in value_info.type.tensor_type.shape.dim:
+            if dim.HasField("dim_value") or not dim.dim_param:
+                continue
+            expression = parse_dim_param(dim.dim_param)
+            if expression is not None:
+                identifiers.update(symbol.name for symbol in expression.free_symbols)
+    return identifiers
 
 
 def apply_input_dim_overrides(
@@ -377,7 +431,13 @@ def apply_input_dim_overrides(
     # Drop now-stale dynamic intermediate shapes so shape inference recomputes
     # them from the freshly concrete inputs.
     graph = model.graph
-    kept = [vi for vi in graph.value_info if _is_value_info_fully_static(vi)]
+    identifiers = _interface_identifiers(model)
+    producers = {output: node for node in graph.node for output in node.output}
+    kept = [
+        vi
+        for vi in graph.value_info
+        if _keeps_declared_shape(vi, identifiers, producers)
+    ]
     if len(kept) != len(graph.value_info):
         del graph.value_info[:]
         graph.value_info.extend(kept)

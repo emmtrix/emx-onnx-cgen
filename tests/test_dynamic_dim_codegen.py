@@ -127,11 +127,15 @@ def _tensor_named_like_dim_model() -> onnx.ModelProto:
     )
 
 
-def _gqa_separate_kv_cache_model() -> onnx.ModelProto:
+def _gqa_separate_kv_cache_model(
+    *, bias: bool = False, total: str = "total_sequence_length"
+) -> onnx.ModelProto:
     """ORT GenAI decode step: GQA with past and present of different lengths.
 
     The lengths come from the attention mask as in the exports: ``total`` is a
-    scalar from ``Shape``, ``seqlens_k`` is ``total - 1``.
+    scalar from ``Shape``, ``seqlens_k`` is ``total - 1``. With ``bias``, an
+    attention_bias [1, 1, 1, total] as Gemma 3 passes its padding mask; its
+    key axis is spelled ``past + 1`` and present's ``past+1``.
     """
 
     batch, heads, kv_heads, head = 1, 4, 2, 8
@@ -146,7 +150,8 @@ def _gqa_separate_kv_cache_model() -> onnx.ModelProto:
         helper.make_node("Cast", ["last64_1d"], ["seqlens"], to=TensorProto.INT32),
         helper.make_node(
             "GroupQueryAttention",
-            ["q", "k", "v", "past_k", "past_v", "seqlens", "total"],
+            ["q", "k", "v", "past_k", "past_v", "seqlens", "total"]
+            + (["", "", "", "bias"] if bias else []),
             ["out", "present_k", "present_v"],
             domain="com.microsoft",
             num_heads=heads,
@@ -154,7 +159,7 @@ def _gqa_separate_kv_cache_model() -> onnx.ModelProto:
         ),
     ]
     cache = [batch, kv_heads, "past", head]
-    present = [batch, kv_heads, "total_sequence_length", head]
+    present = [batch, kv_heads, "past+1" if bias else total, head]
     graph = helper.make_graph(
         nodes,
         "gqa_separate_kv_cache",
@@ -165,8 +170,9 @@ def _gqa_separate_kv_cache_model() -> onnx.ModelProto:
             _float("past_k", cache),
             _float("past_v", cache),
             helper.make_tensor_value_info(
-                "mask", TensorProto.INT64, [batch, "total_sequence_length"]
+                "mask", TensorProto.INT64, [batch, "past + 1" if bias else total]
             ),
+            *([_float("bias", [batch, 1, 1, "past + 1"])] if bias else []),
         ],
         [
             _float("out", [batch, 1, heads * head]),
@@ -413,6 +419,13 @@ _MODELS = {
     "rotary_runtime_tokens": (_rotary_runtime_tokens_model, [{"s": 1}, {"s": 4}]),
     "gather_last_token": (_gather_last_token_model, [{"s": 2}, {"s": 5}]),
     "range_from_past": (_range_from_past_model, [{"p": 0, "s": 2}, {"p": 3, "s": 4}]),
+    "gqa_attention_bias_runtime_total": (
+        lambda: _gqa_separate_kv_cache_model(bias=True),
+        [
+            {"past": 0, "past + 1": 1, "past+1": 1},
+            {"past": 5, "past + 1": 6, "past+1": 6},
+        ],
+    ),
     "gqa_separate_kv_cache": (
         _gqa_separate_kv_cache_model,
         [
