@@ -313,8 +313,9 @@ def resolve_group_query_attention_spec(
         )
     cache_v_head = cache_head if quant_bits else v_head_size
 
-    past_key, past_value = _optional_name(node.inputs, 3), _optional_name(
-        node.inputs, 4
+    past_key, past_value = (
+        _optional_name(node.inputs, 3),
+        _optional_name(node.inputs, 4),
     )
     if (past_key is None) != (past_value is None):
         raise UnsupportedOpError(
@@ -354,8 +355,9 @@ def resolve_group_query_attention_spec(
         )
 
     do_rotary = int(node.attrs.get("do_rotary", 0)) != 0
-    cos_cache, sin_cache = _optional_name(node.inputs, 7), _optional_name(
-        node.inputs, 8
+    cos_cache, sin_cache = (
+        _optional_name(node.inputs, 7),
+        _optional_name(node.inputs, 8),
     )
     position_ids = _optional_name(node.inputs, 9)
     rotary_half = cos_rows = pos_rows = pos_cols = 0
