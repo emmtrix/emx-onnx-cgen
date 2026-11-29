@@ -42,8 +42,9 @@ branch and documented the heap behavior.
 - `malloc-pool`: fixed-size large temporaries at fixed offsets in one global
   heap pool (`temp_pool.plan_temp_pool`) that `<model>_load()` allocates and
   `<model>_unload()` frees, runtime-sized ones as in `malloc-scoped`. Without
-  a pool (no successful `_load`, or after `_unload`) the model function
-  returns without doing anything.
+  a pool (`_load` never called or its allocation failed, or after `_unload`)
+  the model function returns without doing anything; a failed weight read
+  keeps the pool.
 - `static-pool`: fixed-size large temporaries at fixed offsets in one `static`
   `unsigned char` array inside the model function, runtime-sized ones as in
   `malloc-scoped`. Fixed-size strings stay out of the pool, as with

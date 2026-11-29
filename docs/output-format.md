@@ -516,9 +516,11 @@ Large temporaries:
   the pool that is fixed at generation time, declared at the same place as
   with `malloc-scoped`. Temporaries whose uses do not overlap share memory; a
   comment in front of the pool states its size and the size without sharing.
-  Without a pool (no successful `_load`, or after `_unload`) the entrypoint
-  returns without doing anything. Runtime-sized temporaries are allocated as
-  with `malloc-scoped`.
+  Without a pool (`_load` never called or its allocation failed, or after
+  `_unload`) the entrypoint returns without doing anything. A `_load` that
+  fails reading the weights keeps the pool, so the entrypoint still runs, as
+  without `malloc-pool`. Runtime-sized temporaries are allocated as with
+  `malloc-scoped`.
 - `--large-temp-storage static` declares fixed-size ones `static` inside the
   entrypoint, which needs no allocator. Such buffers stay reserved for the
   whole program run, one set per model. A temporary whose size depends on a
