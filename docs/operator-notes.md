@@ -90,7 +90,10 @@ masking can suppress upper-triangular attention scores.
 rotating consecutive pairs of dimensions in the head representation using
 precomputed cos/sin tables. Only the first `rotary_dim` elements are rotated;
 the remainder is passed through unchanged. Interleaved and non-interleaved
-layouts for element pairs are both supported.
+layouts for element pairs are both supported. For a 3D input,
+`com.microsoft.RotaryEmbedding` with `num_heads` 0 or missing takes the head
+size from the cos/sin cache (2 × its width), as ONNX Runtime does; with
+`rotary_embedding_dim` set, `num_heads` is then required.
 
 ## Spatial Sampling (Resize, GridSample, RoiAlign)
 
