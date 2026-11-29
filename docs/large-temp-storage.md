@@ -25,6 +25,9 @@ branch and documented the heap behavior.
   allocated right before its first use and freed right after its last one.
 - **One heap pool with planned offsets** (`malloc-pool`). One allocation per
   call; each fixed-size temporary gets an offset planned at generation time.
+- **One static pool with planned offsets** (`static-pool`). The same layout in
+  a `static` array: no allocator, and memory shared like in the heap pool,
+  but reserved for the program's lifetime.
 
 ## Decision
 
@@ -37,6 +40,10 @@ branch and documented the heap behavior.
 - `malloc-pool`: fixed-size large temporaries at fixed offsets in one heap
   pool per call (`temp_pool.plan_temp_pool`), runtime-sized ones as in
   `malloc-scoped`.
+- `static-pool`: fixed-size large temporaries at fixed offsets in one `static`
+  array inside the model function, runtime-sized ones as in `malloc-scoped`.
+  Fixed-size strings stay out of the pool, as with `malloc-pool`, and are
+  `static` arrays.
 - `static`: fixed-size large temporaries `static`, runtime-sized ones on the
   heap for the whole call.
 

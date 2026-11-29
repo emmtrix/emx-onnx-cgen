@@ -666,7 +666,7 @@ def test_codegen_golden_mul_add_relu() -> None:
 
 
 @pytest.mark.parametrize(
-    "storage", ["static", "malloc", "malloc-scoped", "malloc-pool"]
+    "storage", ["static", "static-pool", "malloc", "malloc-scoped", "malloc-pool"]
 )
 def test_codegen_golden_large_temp_storage(storage: str) -> None:
     # One model for every storage, so the goldens can be compared side by side.
@@ -863,7 +863,7 @@ int main(void) {
 
 
 @pytest.mark.parametrize(
-    "storage", ["malloc-scoped", "malloc", "static", "malloc-pool"]
+    "storage", ["malloc-scoped", "malloc", "static", "malloc-pool", "static-pool"]
 )
 def test_zero_sized_heap_temp_is_no_allocation_failure(
     tmp_path: Path, storage: str
@@ -983,6 +983,92 @@ def test_malloc_pool_name_avoids_model_names() -> None:
     assert "    unsigned char *tmp_pool1 = malloc(2068);" in generated
 
 
+def test_static_pool_places_fixed_size_temps_without_allocator() -> None:
+    generated = Compiler(CompilerOptions(large_temp_storage="static-pool")).compile(
+        _make_large_temp_chain_model(1)
+    )
+    assert "malloc(" not in generated
+    assert "free(" not in generated
+    assert "#include <stdlib.h>" not in generated
+    lines = _model_function_lines(generated)
+    # The layout of malloc-pool: 2068 bytes are 259 doubles.
+    assert "    /* pool: 2068 bytes for 3 temporaries, 3084 without sharing */" in lines
+    assert "    static double tmp_pool_storage[259];" in lines
+    assert "    unsigned char *tmp_pool = (unsigned char *)tmp_pool_storage;" in lines
+    assert "    float (*tmp0_t1)[257] = (void *)(tmp_pool + 0);" in lines
+    assert "    float (*tmp1_t2)[257] = (void *)(tmp_pool + 1040);" in lines
+    assert "    float (*tmp2_t3)[257] = (void *)(tmp_pool + 0);" in lines
+
+
+def test_static_pool_runtime_sized_temp_is_scoped_heap() -> None:
+    lines = _model_function_lines(
+        Compiler(CompilerOptions(large_temp_storage="static-pool")).compile(
+            _make_mixed_size_large_temp_model()
+        )
+    )
+    assert "    float (*tmp0_fixed)[257] = (void *)(tmp_pool + 0);" in lines
+    start = lines.index(
+        "    if (tmp1_runtime == NULL && sizeof(*tmp1_runtime) * N != 0) {"
+    )
+    # The static pool is never freed.
+    assert lines[start + 1] == "        return;"
+    assert [line for line in lines if "free(" in line] == ["    free(tmp1_runtime);"]
+
+
+def test_static_pool_mixed_sizes_match_onnxruntime(tmp_path: Path) -> None:
+    model_path = tmp_path / "model.onnx"
+    onnx.save_model(_make_mixed_size_large_temp_model(), model_path)
+    result = cli.run_cli_command(
+        [
+            "verify",
+            str(model_path),
+            "--temp-dir-root",
+            str(tmp_path),
+            "--large-temp-storage",
+            "static-pool",
+        ]
+    )
+    assert result.exit_code == 0, result.result
+    assert result.result.startswith("OK"), result.result
+
+
+def test_static_pool_names_avoid_model_names() -> None:
+    model = _make_large_temp_chain_model(1)
+    model.graph.input[0].name = "tmp_pool_storage"
+    model.graph.node[0].input[0] = "tmp_pool_storage"
+    model.graph.node[2].input[1] = "tmp_pool_storage"
+    generated = Compiler(CompilerOptions(large_temp_storage="static-pool")).compile(
+        model
+    )
+    assert "    static double tmp_pool1_storage[259];" in generated
+    assert "    unsigned char *tmp_pool1 = (unsigned char *)tmp_pool1_storage;" in (
+        generated
+    )
+
+
+def test_static_pool_keeps_fixed_size_strings_static() -> None:
+    graph = helper.make_graph(
+        [
+            helper.make_node("StringConcat", ["x", "y"], ["t"]),
+            helper.make_node("StringConcat", ["t", "y"], ["out"]),
+        ],
+        "fixed_size_string_temp_graph",
+        [
+            helper.make_tensor_value_info("x", TensorProto.STRING, [3]),
+            helper.make_tensor_value_info("y", TensorProto.STRING, [1]),
+        ],
+        [helper.make_tensor_value_info("out", TensorProto.STRING, [3])],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 20)])
+    model.ir_version = 9
+    generated = Compiler(
+        CompilerOptions(large_temp_storage="static-pool", large_temp_threshold_bytes=1)
+    ).compile(model)
+    # The element size of strings is a C macro, so they stay out of the pool.
+    assert "    static char tmp0_t[3][EMX_STRING_MAX_LEN];" in generated
+    assert "tmp_pool" not in generated
+
+
 def _make_runtime_sized_string_temp_model() -> onnx.ModelProto:
     graph = helper.make_graph(
         [
@@ -1044,7 +1130,7 @@ def test_large_temp_storage_malloc_scoped_matches_onnxruntime(tmp_path: Path) ->
     model_path = tmp_path / "model.onnx"
     onnx.save_model(_make_large_temp_chain_model(2), model_path)
     verify = ["verify", str(model_path), "--temp-dir-root", str(tmp_path)]
-    for storage in ("malloc-scoped", "malloc", "static", "malloc-pool"):
+    for storage in ("malloc-scoped", "malloc", "static", "malloc-pool", "static-pool"):
         result = cli.run_cli_command([*verify, "--large-temp-storage", storage])
         assert result.exit_code == 0, result.result
         assert result.result.startswith("OK"), result.result
@@ -1150,7 +1236,12 @@ def test_large_temps_on_stack_macro_matches_threshold_zero(
 
 @pytest.mark.parametrize(
     ("storage", "first_dim"),
-    [("malloc-scoped", "N"), ("malloc-scoped", 1), ("malloc-pool", 1)],
+    [
+        ("malloc-scoped", "N"),
+        ("malloc-scoped", 1),
+        ("malloc-pool", 1),
+        ("static-pool", 1),
+    ],
 )
 def test_large_temps_on_stack_macro_with_scoped_declarations(
     storage: str, first_dim: str | int
