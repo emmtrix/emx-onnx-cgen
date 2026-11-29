@@ -6,14 +6,14 @@ from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import AdamOp
 from .common import value_dtype, value_shape
-from .registry import register_lowering
+from .registry import TRAINING_DOMAIN, register_lowering
 
 
 def _is_scalar_shape(shape: tuple[int, ...]) -> bool:
     return shape == () or shape == (1,)
 
 
-@register_lowering("Adam")
+@register_lowering("Adam", domains=(TRAINING_DOMAIN,))
 def lower_adam(graph: Graph, node: Node) -> AdamOp:
     if len(node.inputs) < 6:
         raise UnsupportedOpError("Adam must have at least 6 inputs")

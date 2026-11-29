@@ -804,7 +804,12 @@ def _static_shape_if_known(
     *,
     _visited: set[str],
 ) -> tuple[int, ...] | None:
-    value = graph.find_value(name)
+    try:
+        value = graph.find_value(name)
+    except KeyError:
+        # An untyped value (e.g. the output of a contrib op that ONNX shape
+        # inference does not know) gives no shape hint.
+        return None
     if not isinstance(value.type, TensorType):
         return None
     resolved = _resolve_value_shape(graph, name, node, _visited=_visited)

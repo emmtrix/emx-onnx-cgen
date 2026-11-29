@@ -11,8 +11,7 @@ from ..ir.ops import MatMulNBitsOp
 from .common import _find_initializer
 from .common import value_dtype as _value_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
-
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 _SUPPORTED_BITS = {2, 4, 8}
 
@@ -117,7 +116,7 @@ def _validate_canonical_g_idx(
             )
 
 
-@register_lowering("MatMulNBits")
+@register_lowering("MatMulNBits", domains=(MICROSOFT_DOMAIN,))
 def lower_matmul_nbits(graph: Graph, node: Node) -> MatMulNBitsOp:
     if len(node.inputs) < 3 or len(node.outputs) != 1:
         raise UnsupportedOpError(

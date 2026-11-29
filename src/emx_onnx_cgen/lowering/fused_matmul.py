@@ -5,7 +5,7 @@ from ..ir.context import GraphContext
 from ..ir.model import Graph, Node
 from ..ir.ops import FusedMatMulOp
 from .common import value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
 def _apply_transpositions(
@@ -54,7 +54,7 @@ def _broadcast_batch_shape(
     return tuple(reversed(result))
 
 
-@register_lowering("FusedMatMul")
+@register_lowering("FusedMatMul", domains=(MICROSOFT_DOMAIN,))
 def lower_fused_matmul(graph: Graph, node: Node) -> FusedMatMulOp:
     if len(node.inputs) != 2 or len(node.outputs) != 1:
         raise UnsupportedOpError("FusedMatMul must have 2 inputs and 1 output")

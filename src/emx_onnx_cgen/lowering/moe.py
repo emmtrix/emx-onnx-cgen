@@ -4,12 +4,12 @@ from ..errors import UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import MoEOp
 from .common import node_dtype, optional_name, value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 _MOE_ACTIVATIONS = frozenset({"swiglu", "relu", "gelu", "silu", "identity"})
 
 
-@register_lowering("MoE")
+@register_lowering("MoE", domains=(MICROSOFT_DOMAIN,))
 def lower_moe(graph: Graph, node: Node) -> MoEOp:
     # Inputs:
     # 0: input          [batch, model_dim]

@@ -8,10 +8,10 @@ from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from .common import value_dtype as _value_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("DynamicQuantizeMatMul")
+@register_lowering("DynamicQuantizeMatMul", domains=(MICROSOFT_DOMAIN,))
 def lower_dynamic_quantize_matmul(graph: Graph, node: Node) -> DynamicQuantizeMatMulOp:
     if len(node.inputs) != 5 or len(node.outputs) != 1:
         raise UnsupportedOpError(

@@ -7,10 +7,10 @@ from ..ir.model import Graph, Node
 from ..ir.ops import WordConvEmbeddingOp
 from .common import value_dtype as _value_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("WordConvEmbedding")
+@register_lowering("WordConvEmbedding", domains=(MICROSOFT_DOMAIN,))
 def lower_word_conv_embedding(graph: Graph, node: Node) -> WordConvEmbeddingOp:
     if len(node.inputs) != 4 or len(node.outputs) != 1:
         raise UnsupportedOpError(

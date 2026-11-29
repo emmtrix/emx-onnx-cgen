@@ -15,7 +15,7 @@ from .lstm import (
     _expect_shape,
 )
 from .recurrent_direction import resolve_direction
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 if TYPE_CHECKING:
     from ..ir.ops import DynamicQuantizeLstmOp
@@ -292,7 +292,7 @@ def resolve_dynamic_quantize_lstm_spec(
     )
 
 
-@register_lowering("DynamicQuantizeLSTM")
+@register_lowering("DynamicQuantizeLSTM", domains=(MICROSOFT_DOMAIN,))
 def lower_dynamic_quantize_lstm(
     graph: Graph,
     node: Node,

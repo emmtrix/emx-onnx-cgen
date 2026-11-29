@@ -8,10 +8,10 @@ from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import DecoderMaskedMHAOp
 from .common import node_dtype, optional_name, value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("DecoderMaskedMultiHeadAttention")
+@register_lowering("DecoderMaskedMultiHeadAttention", domains=(MICROSOFT_DOMAIN,))
 def lower_decoder_masked_mha(graph: Graph, node: Node) -> DecoderMaskedMHAOp:
     # Inputs:
     # 0: query  [batch, 1, hidden]

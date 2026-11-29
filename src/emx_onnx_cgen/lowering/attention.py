@@ -12,7 +12,7 @@ from .common import node_dtype as _node_dtype
 from .common import optional_name as _optional_name
 from .common import value_dtype as _value_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import DEFAULT_DOMAIN, MICROSOFT_DOMAIN, register_lowering
 
 
 @dataclass(frozen=True)
@@ -365,7 +365,13 @@ def _is_ms_attention(node: Node) -> bool:
     return "num_heads" in node.attrs and "q_num_heads" not in node.attrs
 
 
-@register_lowering("Attention")
+@register_lowering(
+    "Attention",
+    domains=(
+        DEFAULT_DOMAIN,
+        MICROSOFT_DOMAIN,
+    ),
+)
 def lower_attention(graph: Graph, node: Node) -> AttentionOp:
     if _is_ms_attention(node):
         from .ms_attention import lower_ms_attention

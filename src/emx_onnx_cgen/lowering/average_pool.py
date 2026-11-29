@@ -9,7 +9,7 @@ from ..ir.ops import AveragePoolOp, QLinearAveragePoolOp, QLinearGlobalAveragePo
 from ..ir.context import GraphContext
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
 @dataclass(frozen=True)
@@ -363,7 +363,7 @@ def _ensure_scale_dtype(dtype: ScalarType, label: str) -> None:
         )
 
 
-@register_lowering("QLinearAveragePool")
+@register_lowering("QLinearAveragePool", domains=(MICROSOFT_DOMAIN,))
 def lower_qlinear_average_pool(graph: Graph, node: Node) -> QLinearAveragePoolOp:
     if len(node.inputs) != 5 or len(node.outputs) != 1:
         raise UnsupportedOpError("QLinearAveragePool must have 5 inputs and 1 output")
@@ -535,7 +535,7 @@ def lower_global_average_pool(graph: Graph, node: Node) -> AveragePoolOp:
     )
 
 
-@register_lowering("QLinearGlobalAveragePool")
+@register_lowering("QLinearGlobalAveragePool", domains=(MICROSOFT_DOMAIN,))
 def lower_qlinear_global_average_pool(
     graph: Graph, node: Node
 ) -> QLinearGlobalAveragePoolOp:
