@@ -174,7 +174,9 @@ A pair whose shapes differ only on one dynamic axis, where the output's
   for `past_key -> present_key` and `past_value -> present_value`
   (`in_place_key`/`in_place_value`: past_* is no parameter, the kernel keeps
   the rows before `seqlens_k + 1 - new tokens` and writes the rest). The input
-  may be read anywhere, since appending never changes its rows.
+  may be read anywhere, since appending never changes its rows; only after a
+  GroupQueryAttention writer it may not, because a `seqlens_k` shorter than
+  the buffer rewrites rows of it (`OpBase.keeps_state_input`).
 - ORT GenAI exports give present its own dim (`total_sequence_length`), so
   the pair does not look like `n -> n + 1`. `--input-dim
   total_sequence_length=past_sequence_length+1` states the relation: every

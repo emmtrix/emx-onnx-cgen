@@ -482,7 +482,10 @@ When adding support for a new operator:
    growing state (a KV cache appended with Concat) is a buffer declared with
    its capacity and read up to its length; only ops listed in
    `_CAPACITY_VIEW_READERS` (`state_aliasing.py`) may read it, so add a kernel
-   there once it indexes that input with one subscript per axis. If an
+   there once it indexes that input with one subscript per axis. An op that
+   appends to a growing state (Concat, GroupQueryAttention) implements
+   `OpBase.appends_to_state` and `OpBase.with_state_prefix` (and
+   `OpBase.keeps_state_input` if it may rewrite rows of the state input). If an
    integer input is used as an index without a bounds check, declare its
    valid range in `OpBase.index_input_bounds` so testbenches stay in bounds;
    ops that only copy values report their data input in

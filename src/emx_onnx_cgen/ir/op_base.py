@@ -222,6 +222,14 @@ class OpBase(ABC):
         """The variant that keeps the prefix rows of ``state_outputs`` in place."""
         return self
 
+    def keeps_state_input(self) -> bool:
+        """Whether appending leaves every row of the state input unchanged.
+
+        If not (GroupQueryAttention rewrites the rows from ``seqlens_k`` on),
+        no op after the writer may read the state input.
+        """
+        return True
+
     def input_fields_reading(self, name: str) -> tuple[str, ...] | None:
         """Return the input fields that pass ``name`` to the kernel.
 

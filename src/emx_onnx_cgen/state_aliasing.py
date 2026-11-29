@@ -345,6 +345,15 @@ def _check_growing_legality(model: LoweredModel, binding: StateBinding) -> int:
             "as such a Concat (or a GroupQueryAttention with separate "
             "past/present), or pin the length with --input-dim."
         )
+    if not writer.keeps_state_input():
+        for index in range(writer_index + 1, len(model.ops)):
+            if binding.input_name in model.ops[index].input_names:
+                raise StateAliasingError(
+                    f"{label}: {_describe_node(model, index)} reads "
+                    f"{binding.input_name!r} after {_describe_node(model, writer_index)}, "
+                    "which may rewrite rows of it in the shared buffer. Hint: "
+                    "read the state output instead, or remove the pair."
+                )
     for index, op in enumerate(model.ops):
         if index != writer_index and binding.input_name in op.output_names:
             raise StateAliasingError(

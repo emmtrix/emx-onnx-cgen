@@ -275,12 +275,12 @@ def _gqa_kv_cache_model() -> onnx.ModelProto:
     return model
 
 
-def _gqa_options() -> CompilerOptions:
+def _gqa_options(*, value_pair: bool = True) -> CompilerOptions:
+    pairs = [StatePair("past_k", "present_k")]
+    if value_pair:
+        pairs.append(StatePair("past_v", "present_v"))
     return CompilerOptions(
-        state_pairs=(
-            StatePair("past_k", "present_k"),
-            StatePair("past_v", "present_v"),
-        ),
+        state_pairs=tuple(pairs),
         dim_param_upper_bounds={"p": _CAPACITY_BOUND},
     )
 
@@ -379,3 +379,58 @@ def test_group_query_attention_growing_state_matches_onnxruntime(
         np.testing.assert_allclose(
             np.array(got[step], dtype=np.float32), out.reshape(-1), rtol=1e-5, atol=1e-6
         )
+
+
+def test_group_query_attention_can_append_to_the_key_cache_only() -> None:
+    generated = Compiler(_gqa_options(value_pair=False)).compile(_gqa_kv_cache_model())
+    signature = next(
+        line
+        for line in generated.splitlines()
+        if line.startswith("EMX_NODE_FN void") and "groupqueryattention" in line
+    )
+    assert "past_key" not in signature
+    assert "const float past_value[1][2][p][8]" in signature
+    call = next(
+        line for line in generated.splitlines() if "_groupqueryattention(p, " in line
+    )
+    assert call.count("model_state_past_k") == 1
+    assert ", past_v, " in call
+
+
+def test_group_query_attention_state_input_not_read_after_the_writer() -> None:
+    # GQA may rewrite rows of past from seqlens_k on, so a later reader of
+    # past_k would see the new rows.
+    model = _gqa_kv_cache_model()
+    model.graph.node.append(helper.make_node("Relu", ["past_k"], ["past_relu"]))
+    model.graph.output.append(_float("past_relu", [1, 2, "p", 8]))
+    with pytest.raises(StateAliasingError, match="may rewrite rows of it"):
+        Compiler(_gqa_options()).compile(model)
+
+
+def test_cli_alias_makes_a_genai_cache_a_growing_state(tmp_path: Path) -> None:
+    from emx_onnx_cgen import cli
+
+    # The export's own present length t, related to p only by the alias.
+    model = _gqa_kv_cache_model()
+    for value_info in [*model.graph.input, *model.graph.output]:
+        for dim in value_info.type.tensor_type.shape.dim:
+            if dim.dim_param == "p + 1":
+                dim.dim_param = "t"
+    onnx.save(model, tmp_path / "model.onnx")
+    result = cli.run_cli_command(
+        [
+            "compile",
+            str(tmp_path / "model.onnx"),
+            str(tmp_path / "model.c"),
+            "--input-dim",
+            "p<=7",
+            "--input-dim",
+            "t=p+1",
+            "--state-pair",
+            "past_k=present_k,past_v=present_v",
+        ]
+    )
+    assert result.exit_code == 0, result.result
+    generated = result.generated
+    assert "float model_state_past_k[1][2][8][8];" in generated
+    assert "const int64_t mask[restrict 1][(p + 1)]" in generated

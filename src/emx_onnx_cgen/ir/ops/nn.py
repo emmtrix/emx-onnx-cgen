@@ -3532,6 +3532,11 @@ class GroupQueryAttentionOp(RenderableOpBase):
             in_place_value=self.present_value in state_outputs,
         )
 
+    def keeps_state_input(self) -> bool:
+        # Rows from seqlens_k + 1 - new tokens on are rewritten, which can be
+        # rows of past when seqlens_k is shorter than the buffer.
+        return False
+
     def call_args(self) -> tuple[str, ...]:
         dropped = {
             name
