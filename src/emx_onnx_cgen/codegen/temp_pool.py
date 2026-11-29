@@ -1,9 +1,10 @@
 """Static placement of fixed-size temporaries in one heap pool.
 
-``--large-temp-storage malloc-pool`` allocates a single pool per call and
-points every large fixed-size temporary at a fixed offset in it. Temporaries
-whose live ranges do not overlap share memory, so the pool is the peak of the
-temporaries alive at the same time rather than their sum.
+``--large-temp-storage malloc-pool`` allocates a single pool once, in
+``<model>_load()``, and points every large fixed-size temporary at a fixed
+offset in it. Temporaries whose live ranges do not overlap share memory, so
+the pool is the peak of the temporaries alive at the same time rather than
+their sum.
 """
 
 from __future__ import annotations
@@ -38,6 +39,8 @@ class PoolRequest:
 class PoolPlan:
     size: int
     offsets: Mapping[str, int]
+    # Bytes the temporaries would need without sharing memory.
+    unshared_size: int
 
 
 def live_ranges(
@@ -84,4 +87,8 @@ def plan_temp_pool(requests: Sequence[PoolRequest]) -> PoolPlan:
         placed.append((offset, offset + request.size, request.live))
         offsets[request.name] = offset
     size = max((end for _, end, _ in placed), default=0)
-    return PoolPlan(size=size, offsets={r.name: offsets[r.name] for r in requests})
+    return PoolPlan(
+        size=size,
+        offsets={r.name: offsets[r.name] for r in requests},
+        unshared_size=sum(r.size for r in requests),
+    )

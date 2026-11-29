@@ -125,15 +125,16 @@ int main(int argc, char **argv) {
 
 When `--testbench-file <path>` is set, the testbench is emitted into a separate
 translation unit instead of being appended to `<out>.c`. The separate file does
-not include `<out>.c`; it contains forward declarations for `<model_name>()`
-and `<model_name>_load()` and can be compiled and linked together with the main
-output C file.
+not include `<out>.c`; it contains forward declarations for `<model_name>()`,
+`<model_name>_load()` and, with `malloc-pool`, `<model_name>_unload()` and
+can be compiled and linked together with the main output C file.
 
 ## Public C API
 
 The public interface is intentionally small:
 
 - `_Bool <model_name>_load(const char *path);`
+- `void <model_name>_unload(void);` (only with `--large-temp-storage malloc-pool`)
 - `void <model_name>(...inputs..., ...outputs...);`
 
 ### Example: Typical Call-Site
@@ -172,11 +173,22 @@ The loader exists even if the model has no external weights.
   returns success.
 - If external weights are used (`<model_name>.bin`), the loader reads weights
   from the given file path and initializes the generated weight arrays.
+- With `--large-temp-storage malloc-pool`, the loader also allocates the pool
+  of the large temporaries and returns 0 if that fails. The model must then
+  be loaded before its first call even without external weights. Loading
+  again keeps the pool.
 
 Design intent:
 
 - Keep the "bring-up" surface minimal and auditable.
 - Make weight initialization explicit, deterministic, and testable.
+
+### `<model_name>_unload`
+
+Emitted with `--large-temp-storage malloc-pool` only. It frees the pool that
+`<model_name>_load()` allocated, also after a `_load` that failed reading the
+weights. Calling it again, or without a pool, does nothing. The entrypoint
+must not run while it is called.
 
 ### `<model_name>` entrypoint
 
@@ -498,13 +510,17 @@ Large temporaries:
   the same time occupy memory.
 - `--large-temp-storage malloc` allocates all of them at the start of the
   entrypoint and frees them before returning, so the peak is their sum.
-- `--large-temp-storage malloc-pool` makes one allocation, the pool, at the
-  start of the entrypoint and frees it before returning. Each fixed-size
-  temporary is a pointer to an offset in the pool that is fixed at generation
-  time, declared at the same place as with `malloc-scoped`. Temporaries whose
-  uses do not overlap share memory; a comment in front of the allocation states
-  the pool size and the size without sharing. Runtime-sized temporaries are
-  allocated as with `malloc-scoped`.
+- `--large-temp-storage malloc-pool` puts the fixed-size ones into one
+  global pool, `<model_name>_tmp_pool`, that `<model_name>_load()` allocates
+  and `<model_name>_unload()` frees. Each of them is a pointer to an offset in
+  the pool that is fixed at generation time, declared at the same place as
+  with `malloc-scoped`. Temporaries whose uses do not overlap share memory; a
+  comment in front of the pool states its size and the size without sharing.
+  Without a pool (`_load` never called or its allocation failed, or after
+  `_unload`) the entrypoint returns without doing anything. A `_load` that
+  fails reading the weights keeps the pool, so the entrypoint still runs, as
+  without `malloc-pool`. Runtime-sized temporaries are allocated as with
+  `malloc-scoped`.
 - `--large-temp-storage static` declares fixed-size ones `static` inside the
   entrypoint, which needs no allocator. Such buffers stay reserved for the
   whole program run, one set per model. A temporary whose size depends on a
@@ -558,7 +574,8 @@ Large temporaries:
 The generated code is **not reentrant**. Sequence temporaries, the buffers of
 `Tokenizer`, the state arrays of `--state-pair` and, with
 `--large-temp-storage static` or `static-pool`, large temporaries have
-`static` storage, so a model function must not be entered again while a call of it is running: no calls
+`static` storage, and `--large-temp-storage malloc-pool` keeps the large
+temporaries in one global pool, so a model function must not be entered again while a call of it is running: no calls
 from several threads at once, from an interrupt that preempts a call, or
 through recursion. Calls of different models are independent; their symbols
 carry the model name. With `--large-temp-threshold 0` (or

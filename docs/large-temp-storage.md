@@ -23,8 +23,10 @@ branch and documented the heap behavior.
   stack has to hold all temporaries.
 - **Heap, scoped to the uses** (`malloc-scoped`, #814). Each temporary is
   allocated right before its first use and freed right after its last one.
-- **One heap pool with planned offsets** (`malloc-pool`). One allocation per
-  call; each fixed-size temporary gets an offset planned at generation time.
+- **One heap pool with planned offsets** (`malloc-pool`). Each fixed-size
+  temporary gets an offset planned at generation time. The pool was first
+  allocated on every call (#817); it is now allocated once by
+  `<model>_load()` and freed by `<model>_unload()`.
 - **One static pool with planned offsets** (`static-pool`). The same layout in
   a `static` array: no allocator, and memory shared like in the heap pool,
   but reserved for the program's lifetime.
@@ -37,9 +39,12 @@ branch and documented the heap behavior.
 - `malloc-scoped` (default): every large temporary on the heap, live only
   across its uses.
 - `malloc`: every large temporary on the heap for the whole call.
-- `malloc-pool`: fixed-size large temporaries at fixed offsets in one heap
-  pool per call (`temp_pool.plan_temp_pool`), runtime-sized ones as in
-  `malloc-scoped`.
+- `malloc-pool`: fixed-size large temporaries at fixed offsets in one global
+  heap pool (`temp_pool.plan_temp_pool`) that `<model>_load()` allocates and
+  `<model>_unload()` frees, runtime-sized ones as in `malloc-scoped`. Without
+  a pool (`_load` never called or its allocation failed, or after `_unload`)
+  the model function returns without doing anything; a failed weight read
+  keeps the pool.
 - `static-pool`: fixed-size large temporaries at fixed offsets in one `static`
   `unsigned char` array inside the model function, runtime-sized ones as in
   `malloc-scoped`. Fixed-size strings stay out of the pool, as with
@@ -69,8 +74,8 @@ select `static` or `static-pool`, or define `EMX_LARGE_TEMPS_ON_STACK`.
   `static-pool` avoid both for static-shape models.
 - The generated code is not reentrant in any storage
   (`docs/output-format.md`, "Reentrancy"): sequence temporaries, `Tokenizer`
-  buffers and state arrays are `static`, and `static` and `static-pool` add
-  the large temporaries.
+  buffers and state arrays are `static`, `static` and `static-pool` add the
+  large temporaries and `malloc-pool` the global pool.
 - Static temporaries stay reserved for the program's lifetime, one set per
   model, instead of being taken only during a call.
 - With `static` and `malloc`, all heap temporaries are allocated at the start
@@ -88,11 +93,17 @@ select `static` or `static-pool`, or define `EMX_LARGE_TEMPS_ON_STACK`.
   layout is fixed when the code is generated.
 - For Qwen2.5-0.5B (int8) the pool holds 990 temporaries in 649.2 MiB instead
   of 655.7 MiB; the two embedding temporaries that are alive for the whole
-  call take 649 MiB of it. A step takes 650 to 690 ms with `malloc-pool`
-  against about 600 ms with `malloc-scoped` and 415 ms with `static`. The cost
-  is the fresh 649 MiB allocation per call: the same layout in a `static`
-  pool takes 400 ms. Aligning offsets and the pool base to 64 bytes made no
-  measurable difference.
+  call take 649 MiB of it. With the pool allocated on every call (#817) a step
+  took 650 to 690 ms; allocated once in `<model>_load()` it takes 550 to
+  600 ms, as with `malloc-scoped`, against 415 ms with `static`. Aligning
+  offsets and the pool base to 64 bytes made no measurable difference.
+- The rest of the gap to `static` is aliasing, not the memory: the ops are
+  `static inline`, and with the pool behind a global pointer gcc cannot tell
+  that the input and output of an op do not overlap. The same layout in a
+  `static` array takes 380 to 410 ms; a `.bss` pool whose address gcc cannot
+  see takes 520 to 575 ms. `restrict` on the array parameters of the op
+  functions brings the heap pool to 405 to 445 ms; `malloc-scoped` stays at
+  600 ms with it, because there the per-call allocations cost the time.
 - `static-pool` keeps that layout in a `static` array of 649.2 MiB. With
   `static` the same temporaries take 655.7 MiB of `.bss`. A Qwen2.5-0.5B
   (int8, 256 context) step takes 375 to 394 ms with `static-pool` and 384 to

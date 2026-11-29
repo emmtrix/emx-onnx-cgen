@@ -901,22 +901,71 @@ def test_fixed_size_heap_temp_checks_only_for_null() -> None:
 
 
 def test_malloc_pool_places_fixed_size_temps_at_planned_offsets() -> None:
-    lines = _model_function_lines(
-        Compiler(CompilerOptions(large_temp_storage="malloc-pool")).compile(
-            _make_large_temp_chain_model(1)
-        )
+    generated = Compiler(CompilerOptions(large_temp_storage="malloc-pool")).compile(
+        _make_large_temp_chain_model(1)
     )
-    # One allocation; t3 reuses the memory of t1, which is dead after node 1.
-    assert lines.count("    unsigned char *tmp_pool = malloc(2068);") == 1
-    assert "    /* pool: 2068 bytes for 3 temporaries, 3084 without sharing */" in lines
-    assert "    float (*tmp0_t1)[257] = (void *)(tmp_pool + 0);" in lines
-    assert "    float (*tmp1_t2)[257] = (void *)(tmp_pool + 1040);" in lines
-    assert "    float (*tmp2_t3)[257] = (void *)(tmp_pool + 0);" in lines
+    # One allocation in model_load; t3 reuses the memory of t1, which is dead
+    # after node 1.
+    assert generated.count("malloc(") == 1
+    assert "        model_tmp_pool = malloc(2068);" in generated
+    assert "/* pool: 2068 bytes for 3 temporaries, 3084 without sharing */" in (
+        generated.splitlines()
+    )
+    lines = _model_function_lines(generated)
+    assert "    float (*tmp0_t1)[257] = (void *)(model_tmp_pool + 0);" in lines
+    assert "    float (*tmp1_t2)[257] = (void *)(model_tmp_pool + 1040);" in lines
+    assert "    float (*tmp2_t3)[257] = (void *)(model_tmp_pool + 0);" in lines
     # Declared at the first use, as with malloc-scoped.
     assert lines.index("    node0_relu(a, tmp0_t1);") < lines.index(
-        "    float (*tmp1_t2)[257] = (void *)(tmp_pool + 1040);"
+        "    float (*tmp1_t2)[257] = (void *)(model_tmp_pool + 1040);"
     )
-    assert [line for line in lines if "free(" in line] == ["    free(tmp_pool);"]
+    assert not [line for line in lines if "free(" in line]
+
+
+_POOL_LIFETIME_DRIVER = """
+#include <stdio.h>
+static float a[1][257];
+static float out[1][257];
+static void run(void) {
+    out[0][0] = 7.0f;
+    model(a, out);
+    printf("%g ", out[0][0]);
+}
+int main(void) {
+    a[0][0] = -1.0f;
+    run();
+    if (!model_load("unused") || !model_load("unused")) {
+        return 1;
+    }
+    run();
+    model_unload();
+    run();
+    model_unload();
+    return 0;
+}
+"""
+
+
+def test_malloc_pool_lives_from_load_to_unload(tmp_path: Path) -> None:
+    compiler_cmd = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
+    if compiler_cmd is None:
+        pytest.skip("C compiler not available (set CC or install gcc/clang)")
+    generated = Compiler(CompilerOptions(large_temp_storage="malloc-pool")).compile(
+        _make_large_temp_chain_model(1)
+    )
+    source = tmp_path / "driver.c"
+    source.write_text(generated + _POOL_LIFETIME_DRIVER, encoding="utf-8")
+    exe = tmp_path / "driver"
+    subprocess.run(
+        [compiler_cmd, "-std=c99", str(source), "-o", str(exe), "-lm"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    result = subprocess.run([str(exe)], check=True, capture_output=True, text=True)
+    # Without a pool the call does nothing; between load and unload it runs
+    # (relu(-relu(a) + a) is 0). A second load or unload is harmless.
+    assert result.stdout.split() == ["7", "0", "7"]
 
 
 def _make_mixed_size_large_temp_model() -> onnx.ModelProto:
@@ -939,20 +988,18 @@ def _make_mixed_size_large_temp_model() -> onnx.ModelProto:
     return model
 
 
-def test_malloc_pool_runtime_sized_temp_failure_frees_pool() -> None:
+def test_malloc_pool_runtime_sized_temp_failure_keeps_pool() -> None:
     lines = _model_function_lines(
         Compiler(CompilerOptions(large_temp_storage="malloc-pool")).compile(
             _make_mixed_size_large_temp_model()
         )
     )
-    assert "    float (*tmp0_fixed)[257] = (void *)(tmp_pool + 0);" in lines
+    assert "    float (*tmp0_fixed)[257] = (void *)(model_tmp_pool + 0);" in lines
     start = lines.index(
         "    if (tmp1_runtime == NULL && sizeof(*tmp1_runtime) * N != 0) {"
     )
-    assert lines[start + 1 : start + 3] == [
-        "        free(tmp_pool);",
-        "        return;",
-    ]
+    # The pool belongs to model_load/model_unload, not to the call.
+    assert lines[start + 1] == "        return;"
 
 
 def test_malloc_pool_mixed_sizes_match_onnxruntime(tmp_path: Path) -> None:
@@ -974,14 +1021,58 @@ def test_malloc_pool_mixed_sizes_match_onnxruntime(tmp_path: Path) -> None:
 
 
 def test_malloc_pool_name_avoids_model_names() -> None:
+    # A parameter named like the pool global would shadow it in the model
+    # function, so the parameter is renamed.
     model = _make_large_temp_chain_model(1)
-    model.graph.input[0].name = "tmp_pool"
-    model.graph.node[0].input[0] = "tmp_pool"
-    model.graph.node[2].input[1] = "tmp_pool"
+    model.graph.input[0].name = "model_tmp_pool"
+    model.graph.node[0].input[0] = "model_tmp_pool"
+    model.graph.node[2].input[1] = "model_tmp_pool"
     generated = Compiler(CompilerOptions(large_temp_storage="malloc-pool")).compile(
         model
     )
-    assert "    unsigned char *tmp_pool1 = malloc(2068);" in generated
+    assert "static unsigned char *model_tmp_pool;" in generated
+    signature = next(
+        line for line in generated.splitlines() if line.startswith("void model(")
+    )
+    assert "model_tmp_pool[" not in signature
+
+
+def test_malloc_pool_dim_name_avoids_pool_global() -> None:
+    model = _make_mixed_size_large_temp_model()
+    model.graph.input[0].type.tensor_type.shape.dim[0].dim_param = "model_tmp_pool"
+    model.graph.output[0].type.tensor_type.shape.dim[0].dim_param = "model_tmp_pool"
+    generated = Compiler(CompilerOptions(large_temp_storage="malloc-pool")).compile(
+        model
+    )
+    assert "(void *)(model_tmp_pool + 0)" in generated
+    signature = next(
+        line for line in generated.splitlines() if line.startswith("void model(")
+    )
+    assert signature.startswith("void model(int model_tmp_pool_dim, ")
+
+
+@pytest.mark.parametrize("name", ["model_load", "model_unload"])
+def test_malloc_pool_testbench_calls_are_not_shadowed(
+    tmp_path: Path, name: str
+) -> None:
+    compiler_cmd = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
+    if compiler_cmd is None:
+        pytest.skip("C compiler not available (set CC or install gcc/clang)")
+    model = _make_large_temp_chain_model(1)
+    model.graph.input[0].name = name
+    model.graph.node[0].input[0] = name
+    model.graph.node[2].input[1] = name
+    generated = Compiler(
+        CompilerOptions(large_temp_storage="malloc-pool", emit_testbench=True)
+    ).compile(model)
+    source = tmp_path / "model.c"
+    source.write_text(generated, encoding="utf-8")
+    subprocess.run(
+        [compiler_cmd, "-std=c99", "-c", str(source), "-o", str(tmp_path / "m.o")],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
 
 
 def test_static_pool_places_fixed_size_temps_without_allocator() -> None:
@@ -1333,8 +1424,14 @@ def test_large_temps_on_stack_macro_with_scoped_declarations(
         _select_large_temp_variant(scoped, on_stack=True)
     )
     assert on_stack != _without_threshold_traces(unbounded)
-    assert sorted(on_stack.splitlines()) == sorted(
-        _without_threshold_traces(unbounded).splitlines()
+    on_stack_lines = on_stack.splitlines()
+    if storage == "malloc-pool":
+        # The stack variant keeps an empty model_unload.
+        start = on_stack_lines.index("void model_unload(void) {")
+        assert on_stack_lines[start + 1] == "}"
+        del on_stack_lines[start : start + 2]
+    assert sorted(filter(None, on_stack_lines)) == sorted(
+        filter(None, _without_threshold_traces(unbounded).splitlines())
     )
 
 
