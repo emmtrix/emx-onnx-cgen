@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): f8931f45293251858e37e104cdfe3c4b5abe438c5f8434fc87a730dcc34aa9f6
  * Model name: model
  * Graph name: test

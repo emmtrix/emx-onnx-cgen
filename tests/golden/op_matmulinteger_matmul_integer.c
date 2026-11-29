@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 14 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 14 bytes
  * Model checksum (sha256): 2972e3e735f93cf7cb164e5f1508eda2d6714c198f193b7cf688f41ad6f856a6
  * Model name: model
  * Graph name: matmulinteger_graph

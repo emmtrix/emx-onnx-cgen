@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 6fd97cc542e535956b87139dba1ee854b36e56b75f3e0352c8e2fd2e1dab6c6b
  * Model name: model
  * Graph name: test_melweightmatrix

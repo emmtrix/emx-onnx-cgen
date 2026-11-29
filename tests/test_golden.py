@@ -18,6 +18,7 @@ from onnx.reference import ReferenceEvaluator
 from emx_onnx_cgen import Compiler, cli
 from emx_onnx_cgen.codegen.c_emitter import CEmitter
 from emx_onnx_cgen.errors import CodegenError
+from emx_onnx_cgen.codegen.memory_report import without_memory_section
 from emx_onnx_cgen.compiler import CompilerOptions
 from emx_onnx_cgen.sequence_shape_hints import parse_sequence_element_shape_hints
 from golden_utils import assert_golden
@@ -1341,9 +1342,11 @@ def _select_large_temp_variant(source: str, *, on_stack: bool) -> str:
 
 
 def _without_threshold_traces(source: str) -> str:
+    # The memory report tells where the temporaries live, which is what the
+    # threshold changes.
     return "\n".join(
         line
-        for line in source.splitlines()
+        for line in without_memory_section(source).splitlines()
         if "large_temp_threshold:" not in line
         and "large_temp_storage:" not in line
         and line != "#include <stdlib.h>"

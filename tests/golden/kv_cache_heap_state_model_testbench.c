@@ -10,6 +10,11 @@
  *   large_temp_threshold: 1024
  *   state_storage: malloc
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: 192 bytes in 1 array (heap)
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 192 bytes
+ *   total: 384 bytes
  * Model checksum (sha256): 5a2b4fa9a1b71d82cdaaed67eb931763ce4cffdbc80a98d22e1f0a3320d9d83e
  * Model name: kv_cache_heap_state_model
  * Graph name: state_graph

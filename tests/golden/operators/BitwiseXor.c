@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): d102ce3fb748c507555993301f7880e3514c8379d22601ff2a5a5d179d1da92d
  * Model name: model
  * Graph name: test_bitwise_xor_i32_2d

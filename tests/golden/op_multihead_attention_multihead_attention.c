@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 6e4975caa3f85c3d396a70c68fe69af9ec085174c6a524f3dd943c1f49e4b8f6
  * Model name: model
  * Graph name: multihead_attention_graph

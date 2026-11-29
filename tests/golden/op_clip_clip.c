@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 8 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 8 bytes
  * Model checksum (sha256): c9b78b6a12a4d74d14f8562d4e2e5e9b2269b5832df7666018329c7638b05470
  * Model name: model
  * Graph name: clip_graph

@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 3f314b47ac331789f37be72b7053a4d1d5f4ea04802d15da3a721eea6c1a0a43
  * Model name: model
  * Graph name: test_dequantizelinear_e5m2

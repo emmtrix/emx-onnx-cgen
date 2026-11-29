@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 16 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 16 bytes
  * Model checksum (sha256): 07a1d1bab00a343fde3f3afc2937d1e27f48f0e768cb0a8ffc695668d1923318
  * Model name: model
  * Graph name: dft_graph

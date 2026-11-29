@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): b443af123faaf82e5b0cfa7e4d14dccc679f58b38f312688f4eb2d408a157ae8
  * Model name: model
  * Graph name: test_ai_onnx_ml_label_encoder_string_int_no_default

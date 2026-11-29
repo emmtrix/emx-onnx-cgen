@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): b162788f5ad09e9721bf5fee92232dd3d011da5b9944dcfb92cae4b0598d4b14
  * Model name: string_normalizer_model
  * Graph name: string_normalizer_graph

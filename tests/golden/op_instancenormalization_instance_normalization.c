@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): bd216e293bfa55e5b3d02f938ffc3e9e800a21c7c7b9e95da4083943be9f4d8b
  * Model name: model
  * Graph name: instancenormalization_graph

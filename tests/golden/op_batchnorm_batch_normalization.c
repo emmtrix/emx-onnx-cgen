@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 48 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 48 bytes
  * Model checksum (sha256): ea374829ef5f717d4e0f3a5368f05a822acbdc8dc140fc9fb7511c3cf1c0d5b0
  * Model name: model
  * Graph name: batchnorm_graph

@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 16 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 16 bytes
  * Model checksum (sha256): 64d377b84cafa5584d133ba44f9aa688b5dc41c11bbe2d15d6284b672b511f77
  * Model name: model
  * Graph name: deform_conv_graph

@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): ef7ad6a1649c61dd99010deea4a13d38923197f959cbda921d7dc573fc29b353
  * Model name: model
  * Graph name: softmax_cross_entropy_loss_graph

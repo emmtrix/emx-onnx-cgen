@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 67f3f12288b948b7699da725aef6b40cc7e828fa063e3db3b3762461bcd1536c
  * Model name: model
  * Graph name: test_castlike_INT2_to_INT8
