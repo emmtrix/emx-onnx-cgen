@@ -1,9 +1,12 @@
 {
   "error": "OK (max ULP 0)",
-  "command_line": "verify --model-base-dir emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_Prompt_CPU_run0 model.onnx --test-data-dir test_data_set_0",
-  "verification_mode": "Data/Data",
+  "command_line": "verify --model-base-dir emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_Prompt_CPU_run0 model.onnx --test-data-dir test_data_set_0 --test-data-inputs-only",
+  "extra_cli_args": [
+    "--test-data-inputs-only"
+  ],
+  "verification_mode": "Data/ORT",
   "operators": [
     "com.microsoft.GroupQueryAttention"
   ],
-  "generated_checksum": "3575dbe667c97e2280eb8b0527df5ed24181aa889a4bcd97c58f7b4097f42c1e"
+  "generated_checksum": "339e5b1eb3fec1aa5c16b52b54ebe15f83b82cd5885b7feefaf4d2f99f4273e0"
 }

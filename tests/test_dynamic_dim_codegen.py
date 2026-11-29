@@ -127,6 +127,268 @@ def _tensor_named_like_dim_model() -> onnx.ModelProto:
     )
 
 
+def _gqa_separate_kv_cache_model() -> onnx.ModelProto:
+    """ORT GenAI decode step: GQA with past and present of different lengths.
+
+    The lengths come from the attention mask as in the exports: ``total`` is a
+    scalar from ``Shape``, ``seqlens_k`` is ``total - 1``.
+    """
+
+    batch, heads, kv_heads, head = 1, 4, 2, 8
+    one = numpy_helper.from_array(np.array(1, dtype=np.int64), "one")
+    axes = numpy_helper.from_array(np.array([0], dtype=np.int64), "axes")
+    nodes = [
+        helper.make_node("Shape", ["mask"], ["mask_shape"]),
+        helper.make_node("Gather", ["mask_shape", "one"], ["total64"], axis=0),
+        helper.make_node("Cast", ["total64"], ["total"], to=TensorProto.INT32),
+        helper.make_node("Sub", ["total64", "one"], ["last64"]),
+        helper.make_node("Unsqueeze", ["last64", "axes"], ["last64_1d"]),
+        helper.make_node("Cast", ["last64_1d"], ["seqlens"], to=TensorProto.INT32),
+        helper.make_node(
+            "GroupQueryAttention",
+            ["q", "k", "v", "past_k", "past_v", "seqlens", "total"],
+            ["out", "present_k", "present_v"],
+            domain="com.microsoft",
+            num_heads=heads,
+            kv_num_heads=kv_heads,
+        ),
+    ]
+    cache = [batch, kv_heads, "past", head]
+    present = [batch, kv_heads, "total_sequence_length", head]
+    graph = helper.make_graph(
+        nodes,
+        "gqa_separate_kv_cache",
+        [
+            _float("q", [batch, 1, heads * head]),
+            _float("k", [batch, 1, kv_heads * head]),
+            _float("v", [batch, 1, kv_heads * head]),
+            _float("past_k", cache),
+            _float("past_v", cache),
+            helper.make_tensor_value_info(
+                "mask", TensorProto.INT64, [batch, "total_sequence_length"]
+            ),
+        ],
+        [
+            _float("out", [batch, 1, heads * head]),
+            _float("present_k", present),
+            _float("present_v", present),
+        ],
+        [one, axes],
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid("", 14),
+            helper.make_operatorsetid("com.microsoft", 1),
+        ],
+    )
+    model.ir_version = 8
+    return model
+
+
+def _mask_reduce_sum_model() -> onnx.ModelProto:
+    """``ReduceSum(attention_mask)`` over the dynamic axis, as GQA exports do."""
+
+    axes = numpy_helper.from_array(np.array([1], dtype=np.int64), "axes")
+    return _make_model(
+        [helper.make_node("ReduceSum", ["mask", "axes"], ["lengths"], keepdims=1)],
+        [helper.make_tensor_value_info("mask", TensorProto.INT64, [1, "n"])],
+        [helper.make_tensor_value_info("lengths", TensorProto.INT64, [1, 1])],
+        [axes],
+    )
+
+
+def _reduce_mean_dynamic_axis_model() -> onnx.ModelProto:
+    """``ReduceMean`` divides by the runtime length of the reduced axis."""
+
+    return _make_model(
+        [helper.make_node("ReduceMean", ["x"], ["y"], axes=[1], keepdims=0)],
+        [_float("x", [2, "n"])],
+        [_float("y", [2])],
+    )
+
+
+def _reduce_mean_derived_dim_model() -> onnx.ModelProto:
+    """``ReduceMean`` over ``n + 1`` and a static axis: the count is a product."""
+
+    return _make_model(
+        [
+            helper.make_node("Relu", ["n_input"], ["n_output"]),
+            helper.make_node("ReduceMean", ["x"], ["y"], axes=[1, 2], keepdims=0),
+        ],
+        [_float("n_input", ["n"]), _float("x", [2, "n + 1", 3])],
+        [_float("n_output", ["n"]), _float("y", [2])],
+    )
+
+
+def _reduce_max_keeps_dynamic_axis_model() -> onnx.ModelProto:
+    """``ReduceMax`` over a static axis keeps the dynamic one in the output."""
+
+    return _make_model(
+        [helper.make_node("ReduceMax", ["x"], ["y"], axes=[0], keepdims=1)],
+        [_float("x", [3, "n"])],
+        [_float("y", [1, "n"])],
+    )
+
+
+def _reduce_shifts_dynamic_axis_model() -> onnx.ModelProto:
+    """``keepdims=0`` moves the dynamic axis of an intermediate tensor to axis 0."""
+
+    return _make_model(
+        [
+            helper.make_node("ReduceMax", ["x"], ["reduced"], axes=[0], keepdims=0),
+            helper.make_node("Relu", ["reduced"], ["y"]),
+        ],
+        [_float("x", [3, "n"])],
+        [_float("y", ["n"])],
+    )
+
+
+def _reshape_splits_heads_model() -> onnx.ModelProto:
+    """Reshape(x[1, s, 8], [0, -1, 4]) has 2 * s rows; a RMS norm per head."""
+
+    to_heads = numpy_helper.from_array(np.array([0, -1, 4], dtype=np.int64), "heads")
+    back = numpy_helper.from_array(np.array([0, -1, 8], dtype=np.int64), "back")
+    return _make_model(
+        [
+            helper.make_node("Reshape", ["x", "heads"], ["per_head"]),
+            helper.make_node("Relu", ["per_head"], ["relu"]),
+            helper.make_node("Reshape", ["relu", "back"], ["y"]),
+        ],
+        [_float("x", [1, "s", 8])],
+        [_float("y", [1, "s", 8])],
+        [to_heads, back],
+    )
+
+
+def _contrib_model(nodes, inputs, outputs, initializers=()) -> onnx.ModelProto:
+    graph = helper.make_graph(
+        nodes, "prefill_graph", inputs, outputs, list(initializers)
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid("", 14),
+            helper.make_operatorsetid("com.microsoft", 1),
+        ],
+    )
+    model.ir_version = 8
+    return model
+
+
+def _rms_norms_over_runtime_rows_model() -> onnx.ModelProto:
+    """Prefill: the norms of every token, with s tokens."""
+
+    scale = numpy_helper.from_array(np.linspace(0.5, 1.5, 8, dtype=np.float32), "scale")
+    return _contrib_model(
+        [
+            helper.make_node("SimplifiedLayerNormalization", ["x", "scale"], ["n"]),
+            helper.make_node(
+                "SkipSimplifiedLayerNormalization",
+                ["n", "x", "scale"],
+                ["y", "", "", "sum"],
+                domain="com.microsoft",
+            ),
+        ],
+        [_float("x", [1, "s", 8])],
+        [_float("y", [1, "s", 8]), _float("sum", [1, "s", 8])],
+        [scale],
+    )
+
+
+def _quantized_matmul_over_runtime_rows_model() -> onnx.ModelProto:
+    """DynamicQuantizeLinear + MatMulInteger as in int8 decoder exports."""
+
+    weight = numpy_helper.from_array(
+        np.arange(-16, 16, dtype=np.int8).reshape(8, 4), "weight"
+    )
+    zero = numpy_helper.from_array(np.array(0, dtype=np.int8), "weight_zero")
+    return _make_model(
+        [
+            helper.make_node("DynamicQuantizeLinear", ["x"], ["xq", "xs", "xz"]),
+            helper.make_node(
+                "MatMulInteger", ["xq", "weight", "xz", "weight_zero"], ["acc"]
+            ),
+            helper.make_node("Cast", ["acc"], ["accf"], to=TensorProto.FLOAT),
+            helper.make_node("Mul", ["accf", "xs"], ["y"]),
+        ],
+        [_float("x", [1, "s", 8])],
+        [_float("y", [1, "s", 4])],
+        [weight, zero],
+    )
+
+
+def _embedding_runtime_tokens_model() -> onnx.ModelProto:
+    table = numpy_helper.from_array(
+        np.arange(40, dtype=np.float32).reshape(10, 4), "table"
+    )
+    return _make_model(
+        [helper.make_node("Gather", ["table", "ids"], ["y"], axis=0)],
+        [helper.make_tensor_value_info("ids", TensorProto.INT64, [1, "s"])],
+        [_float("y", [1, "s", 4])],
+        [table],
+    )
+
+
+def _rotary_runtime_tokens_model() -> onnx.ModelProto:
+    """com.microsoft.RotaryEmbedding over s tokens (position_ids [1, s])."""
+
+    angles = np.linspace(0.0, 2.0, 32, dtype=np.float32).reshape(8, 4)
+    cos = numpy_helper.from_array(np.cos(angles), "cos")
+    sin = numpy_helper.from_array(np.sin(angles), "sin")
+    return _contrib_model(
+        [
+            helper.make_node(
+                "RotaryEmbedding",
+                ["x", "positions", "cos", "sin"],
+                ["y"],
+                domain="com.microsoft",
+                num_heads=2,
+            )
+        ],
+        [
+            _float("x", [1, "s", 16]),
+            helper.make_tensor_value_info("positions", TensorProto.INT64, [1, "s"]),
+        ],
+        [_float("y", [1, "s", 16])],
+        [cos, sin],
+    )
+
+
+def _range_from_past_model() -> onnx.ModelProto:
+    """Positions Range(p, p + s): length s although the start is symbolic."""
+
+    index = numpy_helper.from_array(np.array(1, dtype=np.int64), "index")
+    one = numpy_helper.from_array(np.array(1, dtype=np.int64), "one")
+    return _make_model(
+        [
+            helper.make_node("Shape", ["past"], ["past_shape"]),
+            helper.make_node("Gather", ["past_shape", "index"], ["start"], axis=0),
+            helper.make_node("Shape", ["x"], ["x_shape"]),
+            helper.make_node("Gather", ["x_shape", "index"], ["count"], axis=0),
+            helper.make_node("Add", ["start", "count"], ["limit"]),
+            helper.make_node("Range", ["start", "limit", "one"], ["positions"]),
+            helper.make_node("Cast", ["positions"], ["pf"], to=TensorProto.FLOAT),
+            helper.make_node("Add", ["x", "pf"], ["y"]),
+        ],
+        [_float("past", [1, "p"]), _float("x", [1, "s"])],
+        [_float("y", [1, "s"])],
+        [index, one],
+    )
+
+
+def _gather_last_token_model() -> onnx.ModelProto:
+    """Gather(x[1, s, 4], [-1], axis=1): a negative index on a runtime axis."""
+
+    last = numpy_helper.from_array(np.array([-1], dtype=np.int64), "last")
+    return _make_model(
+        [helper.make_node("Gather", ["x", "last"], ["y"], axis=1)],
+        [_float("x", [1, "s", 4])],
+        [_float("y", [1, 1, 4])],
+        [last],
+    )
+
+
 _MODELS = {
     "kv_cache_concat": (_kv_cache_concat_model, [{"p": 1}, {"p": 5}]),
     "colliding_dim_names": (
@@ -138,6 +400,43 @@ _MODELS = {
     "repeat_kv_expand": (_repeat_kv_expand_model, [{"n": 2}, {"n": 7}]),
     "mask_from_shape": (_mask_from_shape_model, [{"n": 1}, {"n": 5}]),
     "where_with_scalar": (_where_with_scalar_model, [{"n": 3}, {"n": 6}]),
+    "reshape_splits_heads": (_reshape_splits_heads_model, [{"s": 1}, {"s": 3}]),
+    "rms_norms_over_runtime_rows": (
+        _rms_norms_over_runtime_rows_model,
+        [{"s": 1}, {"s": 4}],
+    ),
+    "quantized_matmul_over_runtime_rows": (
+        _quantized_matmul_over_runtime_rows_model,
+        [{"s": 1}, {"s": 4}],
+    ),
+    "embedding_runtime_tokens": (_embedding_runtime_tokens_model, [{"s": 1}, {"s": 5}]),
+    "rotary_runtime_tokens": (_rotary_runtime_tokens_model, [{"s": 1}, {"s": 4}]),
+    "gather_last_token": (_gather_last_token_model, [{"s": 2}, {"s": 5}]),
+    "range_from_past": (_range_from_past_model, [{"p": 0, "s": 2}, {"p": 3, "s": 4}]),
+    "gqa_separate_kv_cache": (
+        _gqa_separate_kv_cache_model,
+        [
+            {"past": 0, "total_sequence_length": 1},
+            {"past": 5, "total_sequence_length": 6},
+        ],
+    ),
+    "mask_reduce_sum": (_mask_reduce_sum_model, [{"n": 1}, {"n": 7}]),
+    "reduce_mean_dynamic_axis": (
+        _reduce_mean_dynamic_axis_model,
+        [{"n": 1}, {"n": 5}],
+    ),
+    "reduce_mean_derived_dim": (
+        _reduce_mean_derived_dim_model,
+        [{"n": 0, "n + 1": 1}, {"n": 3, "n + 1": 4}],
+    ),
+    "reduce_shifts_dynamic_axis": (
+        _reduce_shifts_dynamic_axis_model,
+        [{"n": 1}, {"n": 5}],
+    ),
+    "reduce_max_keeps_dynamic_axis": (
+        _reduce_max_keeps_dynamic_axis_model,
+        [{"n": 2}, {"n": 6}],
+    ),
 }
 
 
@@ -155,11 +454,26 @@ def test_verify_against_onnxruntime(case: str, tmp_path: Path) -> None:
     verify_for_dims(builder(), tmp_path, dim_sets)
 
 
+def test_kernel_parameter_does_not_shadow_a_dim_parameter() -> None:
+    # The GQA input total_sequence_length and the dim of that name meet in one
+    # kernel signature.
+    generated = Compiler(CompilerOptions()).compile(_gqa_separate_kv_cache_model())
+    signature = next(
+        line
+        for line in generated.splitlines()
+        if line.startswith("EMX_NODE_FN void") and "groupqueryattention" in line
+    )
+    assert "int total_sequence_length," in signature
+    assert "const int32_t total_sequence_length_1[1]" in signature
+    assert "present_key[1][2][total_sequence_length][8]" in signature
+
+
 def test_derived_dim_is_an_expression_of_its_parameter() -> None:
     # `p + 1` depends on the parameter `p`, so it has no parameter of its own.
+    # `p` is also a kernel local, so its C name is `p_dim`.
     generated = Compiler(CompilerOptions()).compile(_kv_cache_concat_model())
-    assert "void model(int p, const float past[restrict 2][p][3]," in generated
-    assert "float present[restrict 2][(p + 1)][3])" in generated
+    assert "void model(int p_dim, const float past[restrict 2][p_dim][3]," in generated
+    assert "float present[restrict 2][(p_dim + 1)][3])" in generated
 
 
 def test_dim_param_that_is_no_identifier_is_sanitized() -> None:
@@ -174,7 +488,7 @@ def test_dim_param_that_is_no_identifier_is_sanitized() -> None:
 
 def test_negative_runtime_dims_are_rejected() -> None:
     generated = Compiler(CompilerOptions()).compile(_attention_matmul_model())
-    assert "    if (n < 0) {\n        return;\n    }" in generated
+    assert "    if (n_dim < 0) {\n        return;\n    }" in generated
 
 
 def test_derived_dim_uses_the_renamed_parameter() -> None:
@@ -229,3 +543,24 @@ def test_static_element_of_a_partly_dynamic_shape_resolves() -> None:
     graph = import_onnx(model)
     assert _shape_values_from_input(graph, "width", None) == [6]
     assert _shape_values_from_input(graph, "batch", None) is None
+
+
+def test_reshape_of_a_runtime_dim_keeps_the_static_sizes() -> None:
+    # [s, 4] -> [8] is only valid for s = 2, and [s, 6] -> [s, 3] never.
+    for target, output in (([8], [8]), ([0, 3], ["s", 3])):
+        shape = numpy_helper.from_array(np.array(target, dtype=np.int64), "shape")
+        model = _make_model(
+            [helper.make_node("Reshape", ["x", "shape"], ["y"])],
+            [_float("x", ["s", 4 if target == [8] else 6])],
+            [_float("y", output)],
+            [shape],
+        )
+        with pytest.raises(ShapeInferenceError):
+            Compiler(CompilerOptions()).compile(model)
+
+
+def test_rotary_position_ids_need_the_token_dim() -> None:
+    model = _rotary_runtime_tokens_model()
+    model.graph.input[1].type.tensor_type.shape.dim[1].dim_param = "t"
+    with pytest.raises(ShapeInferenceError, match="token dim"):
+        Compiler(CompilerOptions()).compile(model)

@@ -1,9 +1,12 @@
 {
   "error": "OK (max abs diff 0, max ULP 0)",
-  "command_line": "verify --model-base-dir emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT8_LargeHead_Prompt_run0 model.onnx --test-data-dir test_data_set_0",
-  "verification_mode": "Data/Data",
+  "command_line": "verify --model-base-dir emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT8_LargeHead_Prompt_run0 model.onnx --test-data-dir test_data_set_0 --test-data-inputs-only",
+  "extra_cli_args": [
+    "--test-data-inputs-only"
+  ],
+  "verification_mode": "Data/ORT",
   "operators": [
     "com.microsoft.GroupQueryAttention"
   ],
-  "generated_checksum": "757aff932636b090abe59b9c812ed2aecd95c53b9d0e4db641cd9141b215ccfc"
+  "generated_checksum": "12a7fd33e2d9bf7d554b07589fbd8a44362ad9c0857c40c95b9232d8516434de"
 }

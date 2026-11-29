@@ -13,7 +13,7 @@ from .common import (
     value_dtype as _value_dtype,
     value_shape as _value_shape,
 )
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 # Valid data dtypes for GatherBlockQuantized.
 # UINT8 with bits=4 is the "packed nibble" case (2 quantized values per byte).
@@ -55,7 +55,7 @@ def _normalize_quantize_axis(axis: int, rank: int) -> int:
     return axis
 
 
-@register_lowering("GatherBlockQuantized")
+@register_lowering("GatherBlockQuantized", domains=(MICROSOFT_DOMAIN,))
 def lower_gather_block_quantized(graph: Graph, node: Node) -> GatherBlockQuantizedOp:
     if len(node.inputs) not in {3, 4} or len(node.outputs) != 1:
         raise UnsupportedOpError(

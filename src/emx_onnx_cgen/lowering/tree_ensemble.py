@@ -11,7 +11,7 @@ from ..errors import UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import TreeEnsembleOp
 from ..lowering.common import value_dtype, value_shape
-from .registry import register_lowering
+from .registry import ONNX_ML_DOMAIN, register_lowering
 
 _SUPPORTED_MODES = {0, 1, 2, 3, 4, 5, 6}
 
@@ -85,7 +85,7 @@ def _build_membership_values(
     return tuple(compact_values), tuple(starts), tuple(ends)
 
 
-@register_lowering("TreeEnsemble")
+@register_lowering("TreeEnsemble", domains=(ONNX_ML_DOMAIN,))
 def lower_tree_ensemble(graph: Graph, node: Node) -> TreeEnsembleOp:
     if len(node.inputs) != 1 or len(node.outputs) != 1:
         raise UnsupportedOpError(f"{node.op_type} expects 1 input and 1 output")

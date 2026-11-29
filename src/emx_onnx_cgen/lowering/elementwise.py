@@ -15,7 +15,11 @@ from ..lowering.common import (
     value_dtype,
     value_shape,
 )
-from ..lowering.registry import register_lowering, register_lowering_if_missing
+from ..lowering.registry import (
+    ONNX_ML_DOMAIN,
+    register_lowering,
+    register_lowering_if_missing,
+)
 from ..ops import (
     BINARY_OP_TYPES,
     COMPARE_FUNCTIONS,
@@ -247,7 +251,7 @@ def lower_hardsigmoid(graph: Graph, node: Node) -> UnaryOp:
     )
 
 
-@register_lowering("Binarizer")
+@register_lowering("Binarizer", domains=(ONNX_ML_DOMAIN,))
 def lower_binarizer(graph: Graph, node: Node) -> UnaryOp:
     if len(node.inputs) != 1 or len(node.outputs) != 1:
         raise UnsupportedOpError("Binarizer must have 1 input and 1 output")

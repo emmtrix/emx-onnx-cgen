@@ -5,9 +5,10 @@ from dataclasses import dataclass
 import math
 from math import prod
 from pathlib import Path
+import functools
 import re
 import struct
-from typing import Mapping, Sequence
+from typing import Iterable, Mapping, Sequence
 
 from jinja2 import (
     Environment,
@@ -20,6 +21,7 @@ import numpy as np
 import sympy
 from onnx import GraphProto
 
+from ..dim_params import parse_dim_param
 from ..errors import CodegenError, CompilerError
 from .temp_pool import PoolPlan, PoolRequest, live_ranges, plan_temp_pool
 from .image_decoder_libs import (
@@ -259,13 +261,26 @@ _LSTM_ACTIVATION_SPECS: dict[int, tuple[ScalarFunction, int]] = {
 # --large-temp-threshold moves to the heap or to static storage back on the stack.
 LARGE_TEMPS_ON_STACK_MACRO = "EMX_LARGE_TEMPS_ON_STACK"
 
+# Alignment specifier of the static-pool array. Users may define it themselves
+# for compilers the generated fallback chain does not know.
+POOL_ALIGN_MACRO = "EMX_POOL_ALIGN"
+POOL_ALIGNMENT_BYTES = 64
+
 # Where fixed-size tensor temporaries above --large-temp-threshold live.
 # Runtime-sized ones are always heap-allocated. "malloc-scoped" also places
 # every heap allocation right before the buffer's first use and its free right
 # after the last one, instead of holding all of them for the whole call.
 # "malloc-pool" places the fixed-size ones at planned offsets in one heap pool
 # per call (see temp_pool.py); runtime-sized ones are scoped as above.
-LARGE_TEMP_STORAGE_CHOICES = ("static", "malloc", "malloc-scoped", "malloc-pool")
+# "static-pool" uses the same layout in a static array inside the model
+# function, so fixed-size temporaries need no allocator.
+LARGE_TEMP_STORAGE_CHOICES = (
+    "static",
+    "static-pool",
+    "malloc",
+    "malloc-scoped",
+    "malloc-pool",
+)
 DEFAULT_LARGE_TEMP_STORAGE = "malloc-scoped"
 
 _C_IDENTIFIER_RE = re.compile(r"[^a-zA-Z0-9_]")
@@ -386,11 +401,34 @@ class _EmitState:
     scalar_registry: ScalarFunctionRegistry
     fft_kernel_registry: FFTKernelRegistry
     dim_args: str
+    # Names of the dim parameters every kernel takes first.
+    dim_names: frozenset[str]
     tensor_dim_names: Mapping[str, Mapping[int, CodegenDim]]
     sequence_shape_hints: Mapping[str, SequenceElementShapeHint]
     sequence_dim_max_sizes: Mapping[str, int]
     op_context: OpContext
     value_name_map: Mapping[str, str]
+
+
+_TEMPLATE_LOCAL_DECLARATION = re.compile(
+    r"\b(?:idx_t|int|float|double|size_t|unsigned|_Bool|bool|char|\w+_t)\s+\**\s*"
+    r"([A-Za-z_][A-Za-z0-9_]*)\s*(?:=|;|\[|,)"
+)
+_TEMPLATE_TAG = re.compile(r"\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\}", re.S)
+
+
+@functools.lru_cache(maxsize=1)
+def kernel_local_names() -> frozenset[str]:
+    """C identifiers that the kernel templates declare as locals.
+
+    Dim parameters must not use these names (see ``_build_variable_dim_names``).
+    """
+
+    names: set[str] = set()
+    for template in (Path(__file__).resolve().parent.parent / "templates").glob("*.j2"):
+        text = _TEMPLATE_TAG.sub(" ", template.read_text(encoding="utf-8"))
+        names.update(_TEMPLATE_LOCAL_DECLARATION.findall(text))
+    return frozenset(names)
 
 
 class CEmitter:
@@ -517,7 +555,11 @@ class CEmitter:
     def _shared_param_map(
         self, params: Sequence[tuple[str, str | None]]
     ) -> dict[str, str | None]:
-        used: set[str] = set()
+        # Kernels take the dim parameters first; a tensor parameter must not
+        # shadow one (GQA's total_sequence_length input vs. the dim of that name).
+        used: set[str] = (
+            set(self._emit_state.dim_names) if self._emit_state is not None else set()
+        )
         mapped: dict[str, str | None] = {}
         name_map: dict[str, str] = {}
         for key, name in params:
@@ -1512,6 +1554,7 @@ class CEmitter:
             scalar_registry=scalar_registry,
             fft_kernel_registry=fft_kernel_registry,
             dim_args=dim_args,
+            dim_names=frozenset(dim_order),
             tensor_dim_names=tensor_dim_names,
             sequence_shape_hints=sequence_shape_hints,
             sequence_dim_max_sizes=sequence_dim_max_sizes,
@@ -1546,6 +1589,9 @@ class CEmitter:
                 tensor_dim_names.get(temp.name),
             )
         }
+        pool_align_define = self._pool_align_defines(
+            temp_buffers.values(), tensor_dim_names
+        )
         operator_fns = self._emit_operator_functions(model, resolved_ops)
         wrapper_fn, pool_plan = self._emit_model_wrapper(
             model,
@@ -1621,6 +1667,7 @@ class CEmitter:
             self._emit_node_function_define(),
             self._emit_string_max_len_define(),
             self._emit_sequence_max_len_define(),
+            *pool_align_define,
         ]
         float8_typedefs = CEmitter._emit_float8_typedefs(
             {
@@ -1749,6 +1796,7 @@ class CEmitter:
             scalar_registry=scalar_registry,
             fft_kernel_registry=fft_kernel_registry,
             dim_args=dim_args,
+            dim_names=frozenset(dim_order),
             tensor_dim_names=tensor_dim_names,
             sequence_shape_hints=sequence_shape_hints,
             sequence_dim_max_sizes=sequence_dim_max_sizes,
@@ -1783,6 +1831,9 @@ class CEmitter:
                 tensor_dim_names.get(temp.name),
             )
         }
+        pool_align_define = self._pool_align_defines(
+            temp_buffers.values(), tensor_dim_names
+        )
         operator_fns = self._emit_operator_functions(model, resolved_ops)
         wrapper_fn, pool_plan = self._emit_model_wrapper(
             model,
@@ -1858,6 +1909,7 @@ class CEmitter:
             self._emit_node_function_define(),
             self._emit_string_max_len_define(),
             self._emit_sequence_max_len_define(),
+            *pool_align_define,
         ]
         float8_typedefs = CEmitter._emit_float8_typedefs(
             {
@@ -1987,6 +2039,7 @@ class CEmitter:
             scalar_registry=scalar_registry,
             fft_kernel_registry=fft_kernel_registry,
             dim_args=dim_args,
+            dim_names=frozenset(dim_order),
             tensor_dim_names=tensor_dim_names,
             sequence_shape_hints=sequence_shape_hints,
             sequence_dim_max_sizes=sequence_dim_max_sizes,
@@ -2423,6 +2476,47 @@ class CEmitter:
             )
         )
 
+    def _pool_align_defines(
+        self,
+        temp_buffers: Iterable[TempBuffer],
+        tensor_dim_names: Mapping[str, Mapping[int, CodegenDim]],
+    ) -> list[str]:
+        """The ``EMX_POOL_ALIGN`` definition, if a static pool is emitted.
+
+        Every temporary is the output of an op call, so each one that belongs
+        in the static pool gets a place in it.
+        """
+        if any(
+            self._temp_buffer_in_static_pool(temp, tensor_dim_names.get(temp.name))
+            for temp in temp_buffers
+        ):
+            return [self._emit_pool_align_define()]
+        return []
+
+    @staticmethod
+    def _emit_pool_align_define() -> str:
+        # C99 has no alignment specifier; take C11's or a compiler extension.
+        # Without one the pool could start at any address, so fail loudly.
+        alignment = POOL_ALIGNMENT_BYTES
+        return "\n".join(
+            (
+                f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}",
+                f"#ifndef {POOL_ALIGN_MACRO}",
+                "#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L",
+                f"#define {POOL_ALIGN_MACRO} _Alignas({alignment})",
+                "#elif defined(__GNUC__) || defined(__clang__)",
+                f"#define {POOL_ALIGN_MACRO} __attribute__((aligned({alignment})))",
+                "#elif defined(_MSC_VER)",
+                f"#define {POOL_ALIGN_MACRO} __declspec(align({alignment}))",
+                "#else",
+                f'#error "define {POOL_ALIGN_MACRO} to align a static array'
+                f' to {alignment} bytes"',
+                "#endif",
+                "#endif",
+                "#endif",
+            )
+        )
+
     @staticmethod
     def _emit_sequence_max_len_define() -> str:
         return "\n".join(
@@ -2605,7 +2699,11 @@ class CEmitter:
             if binding.is_growing
         }
         heap_temp_names: list[str] = []
-        scoped_heap = self._large_temp_storage in ("malloc-scoped", "malloc-pool")
+        scoped_heap = self._large_temp_storage in (
+            "malloc-scoped",
+            "malloc-pool",
+            "static-pool",
+        )
         deferred_heap_temps: dict[str, tuple[TempBuffer, str]] = {}
         calls: list[tuple[str, list[str]]] = []
         for temp in temp_buffers:
@@ -2642,7 +2740,9 @@ class CEmitter:
                     )
             else:
                 declaration = f"{c_type} {temp.name}{self._param_array_suffix(temp.shape, dim_names, dtype=temp.dtype)};"
-                if self._temp_buffer_uses_heap(temp, dim_names):
+                if self._temp_buffer_uses_heap(
+                    temp, dim_names
+                ) or self._temp_buffer_in_static_pool(temp, dim_names):
                     if scoped_heap:
                         deferred_heap_temps[temp.name] = (temp, declaration)
                         continue
@@ -2787,8 +2887,19 @@ class CEmitter:
             op_args = [growing_state_args.get(arg, arg) for arg in op_args]
             args = [*dim_order, *op_args]
             calls.append((f"    {op_name}({', '.join(args)});", op_args))
+        if self._large_temp_storage == "static-pool":
+            taken = {
+                *model.input_names,
+                *model.output_names,
+                *dim_order,
+                *(temp.name for temp in temp_buffers),
+                *(const.name for const in model.constants),
+            }
+            pool_name = self._unique_local_name("tmp_pool", taken)
+        else:
+            pool_name = self._temp_pool_name(model)
         call_lines, pool_plan = self._scoped_heap_call_lines(
-            calls, deferred_heap_temps, self._temp_pool_name(model)
+            calls, deferred_heap_temps, pool_name
         )
         lines.extend(call_lines)
         if heap_temp_names:
@@ -3091,11 +3202,12 @@ class CEmitter:
 
         Runtime-sized ones always are; fixed-size ones only with
         ``--large-temp-storage malloc[-scoped]``, otherwise they get static storage
-        (:meth:`_temp_buffer_is_static`) and need no allocator.
+        (:meth:`_temp_buffer_is_static`, :meth:`_temp_buffer_in_static_pool`)
+        and need no allocator.
         """
         if temp.is_sequence:
             return False
-        if not dim_names and self._large_temp_storage == "static":
+        if not dim_names and self._large_temp_storage in ("static", "static-pool"):
             return False
         return self._exceeds_temp_threshold(
             self._buffer_size_bytes(
@@ -3106,29 +3218,64 @@ class CEmitter:
             )
         )
 
-    def _temp_buffer_is_static(
-        self,
-        temp: TempBuffer,
-        dim_names: Mapping[int, CodegenDim] | None = None,
+    def _is_large_fixed_temp(
+        self, temp: TempBuffer, dim_names: Mapping[int, CodegenDim] | None
     ) -> bool:
-        """Large fixed-size tensor temporaries; they make the model non-reentrant."""
-        if temp.is_sequence or dim_names or self._large_temp_storage != "static":
+        if temp.is_sequence or dim_names:
             return False
         return self._exceeds_temp_threshold(
             self._buffer_size_bytes(temp.shape, temp.dtype)
         )
 
+    def _temp_buffer_is_static(
+        self,
+        temp: TempBuffer,
+        dim_names: Mapping[int, CodegenDim] | None = None,
+    ) -> bool:
+        """Large fixed-size tensor temporaries with their own ``static`` array.
+
+        All of them with ``static``; with ``static-pool`` only strings, which
+        stay out of the pool. They make the model non-reentrant.
+        """
+        storage = self._large_temp_storage
+        if storage != "static" and not (
+            storage == "static-pool" and temp.dtype == ScalarType.STRING
+        ):
+            return False
+        return self._is_large_fixed_temp(temp, dim_names)
+
+    def _temp_buffer_in_static_pool(
+        self,
+        temp: TempBuffer,
+        dim_names: Mapping[int, CodegenDim] | None = None,
+    ) -> bool:
+        """Large fixed-size temporaries in the ``static-pool`` pool."""
+        return (
+            self._large_temp_storage == "static-pool"
+            and temp.dtype != ScalarType.STRING
+            and self._is_large_fixed_temp(temp, dim_names)
+        )
+
     def _temp_buffer_in_pool(self, temp: TempBuffer) -> bool:
-        """Heap temporaries placed in the ``malloc-pool`` pool.
+        """Temporaries placed in the ``malloc-pool`` or ``static-pool`` pool.
 
         Only fixed-size ones: their offsets are planned at generation time.
         Strings are left out because their element size is a C macro.
         """
         return (
-            self._large_temp_storage == "malloc-pool"
+            self._large_temp_storage in ("malloc-pool", "static-pool")
             and not self.dim_names_for(temp.name)
             and temp.dtype != ScalarType.STRING
         )
+
+    @staticmethod
+    def _unique_local_name(base: str, taken: set[str]) -> str:
+        name = base
+        index = 0
+        while name in taken:
+            index += 1
+            name = f"{base}{index}"
+        return name
 
     def _scoped_heap_call_lines(
         self,
@@ -3142,9 +3289,10 @@ class CEmitter:
         freed right after the last one. The model function only hands buffers
         to op functions, which keep no pointer beyond the call, so the calls
         that name a buffer are all of its uses. Pool temporaries
-        (:meth:`_temp_buffer_in_pool`) are pointers into the global pool
-        ``pool_name`` instead, declared at the same place; the returned plan
-        sizes it for ``<model>_load()``.
+        (:meth:`_temp_buffer_in_pool`) are pointers into one pool instead,
+        declared at the same place: the global pool ``pool_name`` that
+        ``<model>_load()`` allocates with ``malloc-pool`` (the returned plan
+        sizes it), a ``static`` array with ``static-pool``.
         """
         ranges = live_ranges((args for _, args in calls), heap_temps)
         pool_sizes = {
@@ -3165,14 +3313,26 @@ class CEmitter:
                     free_at.setdefault(ranges[name].last, []).append(name)
         lines: list[str] = []
         live: list[str] = []
+        static_pool = self._large_temp_storage == "static-pool"
         if pool_sizes:
-            # Without a successful <model>_load() there is no pool.
+            # malloc-pool: without a successful <model>_load() there is no pool.
             lines.extend(
                 [
                     f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}",
-                    f"    if ({pool_name} == NULL) {{",
-                    "        return;",
-                    "    }",
+                    *(
+                        [
+                            f"    /* pool: {plan.size} bytes for {len(pool_sizes)}"
+                            f" {'temporary' if len(pool_sizes) == 1 else 'temporaries'},"
+                            f" {plan.unshared_size} without sharing */",
+                            *self._static_pool_lines(pool_name, plan.size),
+                        ]
+                        if static_pool
+                        else [
+                            f"    if ({pool_name} == NULL) {{",
+                            "        return;",
+                            "    }",
+                        ]
+                    ),
                     "#endif",
                 ]
             )
@@ -3197,6 +3357,10 @@ class CEmitter:
                 lines.append("#endif")
                 live = [name for name in live if name not in freed]
         return lines, plan
+
+    @staticmethod
+    def _static_pool_lines(pool_name: str, size: int) -> list[str]:
+        return [f"    static {POOL_ALIGN_MACRO} unsigned char {pool_name}[{size}];"]
 
     def _pool_temp_buffer_lines(
         self, temp: TempBuffer, pool_name: str, offset: int
@@ -3541,14 +3705,24 @@ class CEmitter:
             params = self._shared_param_map(
                 [("input0", op.input0), ("output", op.output)]
             )
-            output_shape = CEmitter._codegen_shape(output_shape_raw)
+            input_dim_names = self.dim_names_for(op.input0)
+            output_dim_names = self.dim_names_for(op.output)
+            output_shape = tuple(
+                CEmitter._dim_expr(dim)
+                for dim in CEmitter._codegen_shape(
+                    CEmitter._shape_dim_exprs(output_shape_raw, output_dim_names)
+                )
+            )
             output_loop_vars = CEmitter._loop_vars(output_shape)
             if not input_shape:
                 reduce_loop_vars = ("r0",)
                 reduce_dims = (1,)
             else:
                 reduce_loop_vars = tuple(f"r{idx}" for idx in range(len(axes)))
-                reduce_dims = tuple(input_shape[axis] for axis in axes)
+                reduce_dims = tuple(
+                    CEmitter._dim_expr(input_dim_names.get(axis, input_shape[axis]))
+                    for axis in axes
+                )
             if not input_shape:
                 input_indices = [reduce_loop_vars[0]]
             elif op.keepdims:
@@ -3594,7 +3768,11 @@ class CEmitter:
                 init_literal = CEmitter._format_literal(acc_dtype, 0)
                 update_expr = f"acc += {value_expr};"
             elif op.reduce_kind == "mean":
-                count_literal = CEmitter._format_literal(acc_dtype, op.reduce_count)
+                count_literal = (
+                    CEmitter._format_literal(acc_dtype, op.reduce_count)
+                    if op.reduce_count is not None
+                    else f"({acc_dtype.c_type})({' * '.join(reduce_dims)})"
+                )
                 init_literal = CEmitter._format_literal(acc_dtype, 0)
                 update_expr = f"acc += {value_expr};"
                 final_expr = f"acc / {count_literal}"
@@ -3627,8 +3805,8 @@ class CEmitter:
                 update_expr = f"acc += {value_expr} * {value_expr};"
             else:
                 raise CodegenError(f"Unsupported reduce kind {op.reduce_kind}")
-            input_suffix = self._param_array_suffix(input_shape)
-            output_suffix = self._param_array_suffix(output_shape_raw)
+            input_suffix = self._param_array_suffix(input_shape, input_dim_names)
+            output_suffix = self._param_array_suffix(output_shape_raw, output_dim_names)
             param_decls = self._build_param_decls(
                 [
                     (params["input0"], c_type, input_suffix, True),
@@ -4001,9 +4179,11 @@ class CEmitter:
         reserved_names.update(
             name for name in model.output_optional_names if name is not None
         )
-        # Dim parameters must not shadow the globals the model function uses.
+        # Dim parameters must not shadow the globals the model function uses,
+        # and every kernel takes them: a kernel local of the same name (a loop
+        # variable s against a dim s) would shadow it too.
         reserved_names.update(self._model_global_names(model.name))
-        used_names = set(reserved_names)
+        used_names = set(reserved_names) | kernel_local_names()
         dim_aliases: dict[str, str] = {}
         spellings = spell_dim_params(
             dim_name
@@ -4183,6 +4363,29 @@ class CEmitter:
         _remember_symbol_dims(model.input_types, input_dim_names)
         _remember_symbol_dims(model.output_types, output_dim_names)
 
+        def _derived_dim(dim_param: str) -> CodegenDim | None:
+            # An internal dim named by an expression of interface dims
+            # (16*sequence_length behind a Reshape), spelled like derived dims.
+            expression = parse_dim_param(dim_param)
+            if expression is None or not expression.free_symbols:
+                return None
+            sizes = {}
+            c_names = {}
+            for symbol in expression.free_symbols:
+                dim_ref = symbol_dims.get(symbol.name)
+                if dim_ref is None or not dim_ref.name.isidentifier():
+                    return None
+                sizes[symbol] = dim_ref.expected_size
+                # The parameter may be renamed in C (s -> s_dim).
+                c_names[symbol] = sympy.Symbol(dim_ref.name)
+            size = expression.subs(sizes)
+            dim_ref = CodegenDim(
+                f"({sympy.ccode(expression.subs(c_names))})",
+                max(int(size), 0) if size.is_Integer else 10,
+            )
+            symbol_dims[dim_param] = dim_ref
+            return dim_ref
+
         for index, name in enumerate(model.input_names):
             if index in input_dim_names:
                 dim_names[name] = dict(input_dim_names[index])
@@ -4197,11 +4400,13 @@ class CEmitter:
             tensor_type = _tensor_type(value.type)
             if tensor_type is None:
                 continue
-            tensor_dim_names = {
-                axis: symbol_dims[dim_param]
-                for axis, dim_param in enumerate(tensor_type.dim_params)
-                if dim_param and dim_param in symbol_dims
-            }
+            tensor_dim_names = {}
+            for axis, dim_param in enumerate(tensor_type.dim_params):
+                if not dim_param:
+                    continue
+                dim_ref = symbol_dims.get(dim_param) or _derived_dim(dim_param)
+                if dim_ref is not None:
+                    tensor_dim_names[axis] = dim_ref
             if not tensor_dim_names:
                 continue
             mapped_name = (
@@ -5178,7 +5383,7 @@ class CEmitter:
     def _temp_pool_definition_lines(
         self, model: LoweredModel, pool_plan: PoolPlan
     ) -> list[str]:
-        if not pool_plan.offsets:
+        if self._large_temp_storage != "malloc-pool" or not pool_plan.offsets:
             return []
         count = len(pool_plan.offsets)
         return [
@@ -5194,7 +5399,7 @@ class CEmitter:
     def _temp_pool_allocation_lines(
         self, model: LoweredModel, pool_plan: PoolPlan
     ) -> list[str]:
-        if not pool_plan.offsets:
+        if self._large_temp_storage != "malloc-pool" or not pool_plan.offsets:
             return []
         pool = self._temp_pool_name(model)
         # A repeated _load keeps the pool it already has.

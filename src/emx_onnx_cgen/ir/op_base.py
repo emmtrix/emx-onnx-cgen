@@ -206,6 +206,30 @@ class OpBase(ABC):
         """Whether the op is a no-op because its input and output are one buffer."""
         return False
 
+    def appends_to_state(
+        self, state_input: str, state_output: str, axis: int, rank: int
+    ) -> bool:
+        """Whether ``state_output`` is ``state_input`` with rows appended on ``axis``.
+
+        Such an op can write a growing state (docs/state-aliasing.md): both
+        names share one buffer whose first rows already hold ``state_input``,
+        and :meth:`with_state_prefix` returns the variant that only writes the
+        appended rows. ``axis`` is non-negative, ``rank`` the rank of the state.
+        """
+        return False
+
+    def with_state_prefix(self, state_outputs: frozenset[str]) -> "OpBase":
+        """The variant that keeps the prefix rows of ``state_outputs`` in place."""
+        return self
+
+    def keeps_state_input(self) -> bool:
+        """Whether appending leaves every row of the state input unchanged.
+
+        If not (GroupQueryAttention rewrites the rows from ``seqlens_k`` on),
+        no op after the writer may read the state input.
+        """
+        return True
+
     def input_fields_reading(self, name: str) -> tuple[str, ...] | None:
         """Return the input fields that pass ``name`` to the kernel.
 
@@ -429,7 +453,16 @@ class GatherLikeOpBase(RenderableOpBase):
             ]
         )
         output_shape_raw = emitter.ctx_shape(self._gather_output())
-        output_shape = CEmitterCompat.codegen_shape(output_shape_raw)
+        # Axes may be runtime dims (e.g. the token axis of an embedding lookup).
+        output_dims = emitter.dim_names_for(self._gather_output())
+        output_shape = (
+            tuple(
+                str(dim) if not isinstance(dim, int) else max(dim, 1)
+                for dim in CEmitterCompat.shape_dim_exprs(output_shape_raw, output_dims)
+            )
+            if output_shape_raw
+            else ()
+        )
         loop_vars = CEmitterCompat.loop_vars(output_shape_raw)
         render_output_shape = output_shape if output_shape else (1,)
         render_loop_vars = loop_vars if loop_vars else ("i0",)
@@ -448,9 +481,12 @@ class GatherLikeOpBase(RenderableOpBase):
             *output_loop_vars[axis + indices_rank :],
         ]
         data_shape = emitter.ctx_shape(self._gather_data())
-        data_suffix = emitter.param_array_suffix(data_shape)
-        indices_suffix = emitter.param_array_suffix(indices_shape)
-        output_suffix = emitter.param_array_suffix(output_shape_raw)
+        data_dims = emitter.dim_names_for(self._gather_data())
+        data_suffix = emitter.param_array_suffix(data_shape, data_dims)
+        indices_suffix = emitter.param_array_suffix(
+            indices_shape, emitter.dim_names_for(self._gather_indices())
+        )
+        output_suffix = emitter.param_array_suffix(output_shape_raw, output_dims)
         indices_dtype = emitter.ctx_dtype(self._gather_indices())
         param_decls = emitter.build_param_decls(
             [
@@ -477,7 +513,8 @@ class GatherLikeOpBase(RenderableOpBase):
                 loop_vars=render_loop_vars,
                 indices_indices=indices_indices,
                 data_indices=data_indices,
-                axis_dim=data_shape[axis],
+                # A negative index counts from the end of a runtime axis too.
+                axis_dim=CEmitterCompat.shape_dim_exprs(data_shape, data_dims)[axis],
             )
             .rstrip()
         )

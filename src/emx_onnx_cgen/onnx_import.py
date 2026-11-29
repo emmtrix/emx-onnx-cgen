@@ -9,6 +9,7 @@ from onnx.reference import ReferenceEvaluator
 
 from shared.scalar_types import ScalarType
 
+from .contrib_shape_inference import drop_unknown_value_info, infer_contrib_shapes
 from .dtypes import scalar_type_from_onnx
 from .errors import ShapeInferenceError, UnsupportedOpError
 from .symbolic_shapes import infer_dim_param_shapes, infer_symbolic_shapes
@@ -2178,6 +2179,23 @@ def _propagate_shapes_backward(model: onnx.ModelProto) -> tuple[onnx.ModelProto,
 
 
 def _maybe_infer_shapes(model: onnx.ModelProto) -> onnx.ModelProto:
+    """ONNX shape inference, alternated with the contrib-op rules.
+
+    ONNX inference stops at contrib ops (no schema); typing their outputs lets
+    it continue behind them, which can type further contrib ops.
+    """
+
+    model = _onnx_infer_shapes(model)
+    for _ in range(_MAX_SHAPE_FOLD_ROUNDS):
+        model, typed = infer_contrib_shapes(model)
+        if not typed:
+            break
+        # Re-infer what the improved contrib types make known.
+        model = _onnx_infer_shapes(drop_unknown_value_info(model))
+    return model
+
+
+def _onnx_infer_shapes(model: onnx.ModelProto) -> onnx.ModelProto:
     if not _needs_shape_inference(model):
         return model
     try:

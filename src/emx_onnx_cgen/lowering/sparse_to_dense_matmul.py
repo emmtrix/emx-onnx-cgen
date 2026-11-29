@@ -6,7 +6,7 @@ from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import SparseToDenseMatMulOp
 from .common import node_dtype, value_dtype, value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 _SUPPORTED_DTYPES = {
     ScalarType.F32,
@@ -18,7 +18,7 @@ _SUPPORTED_DTYPES = {
 }
 
 
-@register_lowering("SparseToDenseMatMul")
+@register_lowering("SparseToDenseMatMul", domains=(MICROSOFT_DOMAIN,))
 def lower_sparse_to_dense_matmul(graph: Graph, node: Node) -> SparseToDenseMatMulOp:
     # Sparse graph inputs are expanded before import (see sparse_inputs), so A
     # arrives as COO values [nnz] and indices [nnz, 2].

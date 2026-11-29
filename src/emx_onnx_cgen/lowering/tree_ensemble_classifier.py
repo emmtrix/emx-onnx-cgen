@@ -8,8 +8,7 @@ from ..errors import UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import TreeEnsembleClassifierOp
 from ..lowering.common import value_dtype, value_shape
-from .registry import register_lowering
-
+from .registry import ONNX_ML_DOMAIN, register_lowering
 
 _MODE_IDS = {
     "BRANCH_LEQ": 0,
@@ -59,7 +58,7 @@ def _require_attrs(node: Node, names: Iterable[str]) -> dict[str, object]:
     return attrs
 
 
-@register_lowering("TreeEnsembleClassifier")
+@register_lowering("TreeEnsembleClassifier", domains=(ONNX_ML_DOMAIN,))
 def lower_tree_ensemble_classifier(
     graph: Graph, node: Node
 ) -> TreeEnsembleClassifierOp:

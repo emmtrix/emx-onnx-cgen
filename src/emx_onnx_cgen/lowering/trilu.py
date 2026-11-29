@@ -8,7 +8,7 @@ from ..ir.ops import TriluOp
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Initializer, Node
 from ..lowering.common import optional_name, value_dtype, value_shape
-from .registry import register_lowering
+from .registry import DEFAULT_DOMAIN, MICROSOFT_DOMAIN, register_lowering
 
 
 def _find_initializer(graph: Graph, name: str) -> Initializer | None:
@@ -31,7 +31,13 @@ def _read_k_initializer(initializer: Initializer, node: Node) -> int:
     return int(data[0])
 
 
-@register_lowering("Trilu")
+@register_lowering(
+    "Trilu",
+    domains=(
+        DEFAULT_DOMAIN,
+        MICROSOFT_DOMAIN,
+    ),
+)
 def lower_trilu(graph: Graph, node: Node) -> TriluOp:
     if len(node.inputs) not in {1, 2} or len(node.outputs) != 1:
         raise UnsupportedOpError("Trilu must have 1 or 2 inputs and 1 output")

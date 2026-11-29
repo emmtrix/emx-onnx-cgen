@@ -4,10 +4,10 @@ from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import BiasGeluOp, FastGeluOp
 from .common import node_dtype, optional_name, value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("FastGelu")
+@register_lowering("FastGelu", domains=(MICROSOFT_DOMAIN,))
 def lower_fast_gelu(graph: Graph, node: Node) -> FastGeluOp:
     if len(node.inputs) < 1 or len(node.outputs) != 1:
         raise UnsupportedOpError("FastGelu must have at least 1 input and 1 output")
@@ -40,7 +40,7 @@ def lower_fast_gelu(graph: Graph, node: Node) -> FastGeluOp:
     )
 
 
-@register_lowering("BiasGelu")
+@register_lowering("BiasGelu", domains=(MICROSOFT_DOMAIN,))
 def lower_bias_gelu(graph: Graph, node: Node) -> BiasGeluOp:
     if len(node.inputs) != 2 or len(node.outputs) != 1:
         raise UnsupportedOpError("BiasGelu must have 2 inputs and 1 output")

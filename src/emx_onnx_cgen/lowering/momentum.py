@@ -6,14 +6,14 @@ from ..ir.ops import MomentumOp
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from .common import value_dtype, value_shape
-from .registry import register_lowering
+from .registry import TRAINING_DOMAIN, register_lowering
 
 
 def _is_scalar_shape(shape: tuple[int, ...]) -> bool:
     return shape == () or shape == (1,)
 
 
-@register_lowering("Momentum")
+@register_lowering("Momentum", domains=(TRAINING_DOMAIN,))
 def lower_momentum(graph: Graph, node: Node) -> MomentumOp:
     if len(node.inputs) < 5:
         raise UnsupportedOpError("Momentum must have at least 5 inputs")

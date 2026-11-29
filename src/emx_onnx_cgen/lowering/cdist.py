@@ -5,13 +5,13 @@ from shared.scalar_types import ScalarType
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.ops import CDistOp
 from ..ir.model import Graph, Node
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 _SUPPORTED_DTYPES = {ScalarType.F32, ScalarType.F64}
 _SUPPORTED_METRICS = {"euclidean", "sqeuclidean"}
 
 
-@register_lowering("CDist")
+@register_lowering("CDist", domains=(MICROSOFT_DOMAIN,))
 def lower_cdist(graph: Graph, node: Node) -> CDistOp:
     """Lower com.microsoft::CDist to CDistOp."""
     if len(node.inputs) != 2 or len(node.outputs) != 1:

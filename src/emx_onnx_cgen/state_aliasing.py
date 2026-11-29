@@ -28,7 +28,7 @@ from .codegen.c_emitter import LoweredModel
 from .dim_params import parse_dim_param
 from .errors import CodegenError
 from .ir.model import TensorType
-from .ir.ops import ConcatOp, ExpandOp, MatMulOp, ReshapeOp, ShapeOp, TransposeOp
+from .ir.ops import ExpandOp, MatMulOp, ReshapeOp, ShapeOp, TransposeOp
 from .ir.state import StateBinding, StatePair
 
 STATE_PAIRS_METADATA_KEY = "emx_onnx_cgen.state_pairs"
@@ -115,7 +115,7 @@ def apply_state_aliasing(
     Every op that writes or reads the output is rewritten to use the input
     name, so the emitter sees one value per state buffer. A growing pair
     (``present = Concat(past, new)``, see :func:`_growing_binding`) keeps both
-    names; its Concat only writes the new rows.
+    names; its writer only writes the new rows.
     """
     if not pairs:
         return model
@@ -127,10 +127,11 @@ def apply_state_aliasing(
     subgraph_reads = tuple(
         _subgraph_references(info.attrs.values()) for info in model.node_infos
     )
-    growing_writers: set[int] = set()
+    growing_writers: dict[int, set[str]] = {}
     for binding in bindings:
         if binding.is_growing:
-            growing_writers.add(_check_growing_legality(model, binding))
+            writer_index = _check_growing_legality(model, binding)
+            growing_writers.setdefault(writer_index, set()).add(binding.output_name)
         else:
             _check_alias_legality(model, binding, subgraph_reads)
     rename = {
@@ -140,7 +141,7 @@ def apply_state_aliasing(
     }
     ops = tuple(
         (
-            dataclasses.replace(op, in_place_prefix=True)
+            op.with_state_prefix(frozenset(growing_writers[index]))
             if index in growing_writers
             else op
         ).remap_names(rename)
@@ -255,9 +256,11 @@ def _growing_binding(
     """A pair whose output is the input grown along one dynamic axis.
 
     ``past[..., n, ...] -> present[..., n + k, ...]`` (a KV cache appended
-    with Concat) shares one buffer whose capacity on that axis is the upper
-    bound of ``n`` plus ``k``; the input is its first ``n`` rows, the output
-    its first ``n + k``. Returns ``None`` if the shapes do not have this form.
+    with Concat or GroupQueryAttention; ``k`` a constant or a bounded dim such
+    as ``sequence_length``) shares one buffer whose capacity on that axis is
+    the upper bound of ``n`` plus the largest ``k``; the input is its first
+    ``n`` rows, the output its first ``n + k``. Returns ``None`` if the
+    shapes do not have this form.
     """
 
     if len(input_shape) != len(output_shape):
@@ -280,7 +283,8 @@ def _growing_binding(
     if not isinstance(length, sympy.Symbol) or grown is None:
         return None
     growth = sympy.expand(grown - length)
-    if not growth.is_Integer or int(growth) < 1:
+    max_growth = _max_growth(growth, length, upper_bounds)
+    if max_growth is None:
         return None
     for other in range(len(input_shape)):
         if other != axis and (input_shape[other] < 0 or input_params[other]):
@@ -299,23 +303,51 @@ def _growing_binding(
     if dtype == ScalarType.STRING:
         raise StateAliasingError(f"{label}: string tensors are not supported")
     storage = list(input_shape)
-    storage[axis] = bound + int(growth)
+    storage[axis] = bound + max_growth
     return StateBinding(
         input_name=pair.input_name,
         output_name=pair.output_name,
         shape=tuple(storage),
         dtype=dtype,
         growth_axis=axis,
-        growth=int(growth),
+        growth=max_growth,
     )
 
 
-def _check_growing_legality(model: LoweredModel, binding: StateBinding) -> int:
-    """Index of the Concat that appends to a growing state; reject others.
+def _max_growth(
+    growth: sympy.Expr, length: sympy.Symbol, upper_bounds: Mapping[str, int]
+) -> int | None:
+    """The largest number of rows a call appends, or None if not a growth.
 
-    The output must be ``Concat(input, new..., axis=growth_axis)`` and nothing
-    else may write it. The input stays readable everywhere: appending never
-    changes its rows.
+    ``n -> n + 1`` appends one row; a prefill appends ``sequence_length`` rows
+    (``n -> n + s``), bounded by ``--input-dim s<=N``. The growth must not
+    depend on ``n`` and must be a polynomial with non-negative integer
+    coefficients of bounded dims, so its maximum is at the bounds.
+    """
+
+    if growth.is_Integer:
+        return int(growth) if int(growth) >= 1 else None
+    symbols = growth.free_symbols
+    if length in symbols or not growth.is_polynomial(*symbols):
+        return None
+    if any(symbol.name not in upper_bounds for symbol in symbols):
+        return None
+    polynomial = sympy.Poly(growth, *sorted(symbols, key=str))
+    if any(not c.is_Integer or c < 0 for c in polynomial.coeffs()):
+        return None
+    maximum = growth.subs(
+        {symbol: int(upper_bounds[symbol.name]) for symbol in symbols}
+    )
+    return int(maximum) if int(maximum) >= 1 else None
+
+
+def _check_growing_legality(model: LoweredModel, binding: StateBinding) -> int:
+    """Index of the op that appends to a growing state; reject others.
+
+    The output must be written by an op that appends to the input
+    (``OpBase.appends_to_state``: ``Concat(input, new..., axis=growth_axis)``,
+    or GroupQueryAttention's present cache), and nothing else may write it.
+    The input stays readable everywhere: appending never changes its rows.
     """
 
     label = f"State pair {binding.input_name}={binding.output_name}"
@@ -332,20 +364,26 @@ def _check_growing_legality(model: LoweredModel, binding: StateBinding) -> int:
     writer_index = writers[0]
     writer = model.ops[writer_index]
     rank = len(binding.shape)
-    if not (
-        isinstance(writer, ConcatOp)
-        and writer.inputs
-        and writer.inputs[0] == binding.input_name
-        and binding.input_name not in writer.inputs[1:]
-        and writer.axis % rank == binding.growth_axis
+    if not writer.appends_to_state(
+        binding.input_name, binding.output_name, binding.growth_axis, rank
     ):
         raise StateAliasingError(
             f"{label}: {_describe_node(model, writer_index)} writes "
             f"{binding.output_name!r}, but a growing state must be "
             f"Concat({binding.input_name}, ..., axis={binding.growth_axis}) so "
             "that only the new rows are written. Hint: export the cache update "
-            "as such a Concat, or pin the length with --input-dim."
+            "as such a Concat (or a GroupQueryAttention with separate "
+            "past/present), or pin the length with --input-dim."
         )
+    if not writer.keeps_state_input():
+        for index in range(writer_index + 1, len(model.ops)):
+            if binding.input_name in model.ops[index].input_names:
+                raise StateAliasingError(
+                    f"{label}: {_describe_node(model, index)} reads "
+                    f"{binding.input_name!r} after {_describe_node(model, writer_index)}, "
+                    "which may rewrite rows of it in the shared buffer. Hint: "
+                    "read the state output instead, or remove the pair."
+                )
     for index, op in enumerate(model.ops):
         if index != writer_index and binding.input_name in op.output_names:
             raise StateAliasingError(

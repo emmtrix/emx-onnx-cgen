@@ -8,7 +8,7 @@ from ..ir.ops import LinearAttentionOp
 from .common import node_dtype as _node_dtype
 from .common import optional_name as _optional_name
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import DEFAULT_DOMAIN, MICROSOFT_DOMAIN, register_lowering
 
 _SUPPORTED_UPDATE_RULES = {"linear", "gated", "delta", "gated_delta"}
 
@@ -21,7 +21,13 @@ def _decode_update_rule(value: object) -> str:
     raise UnsupportedOpError("Unsupported op LinearAttention")
 
 
-@register_lowering("LinearAttention")
+@register_lowering(
+    "LinearAttention",
+    domains=(
+        DEFAULT_DOMAIN,
+        MICROSOFT_DOMAIN,
+    ),
+)
 def lower_linear_attention(graph: Graph, node: Node) -> LinearAttentionOp:
     if not 3 <= len(node.inputs) <= 6:
         raise UnsupportedOpError("Unsupported op LinearAttention")

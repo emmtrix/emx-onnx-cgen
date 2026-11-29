@@ -5,10 +5,10 @@ from ..ir.model import Graph, Node
 from ..ir.ops import MaxpoolWithMaskOp
 from .common import node_dtype, value_shape
 from .maxpool import resolve_maxpool_spec
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("MaxpoolWithMask")
+@register_lowering("MaxpoolWithMask", domains=(MICROSOFT_DOMAIN,))
 def lower_maxpool_with_mask(graph: Graph, node: Node) -> MaxpoolWithMaskOp:
     if len(node.inputs) != 2 or len(node.outputs) != 1:
         raise UnsupportedOpError(

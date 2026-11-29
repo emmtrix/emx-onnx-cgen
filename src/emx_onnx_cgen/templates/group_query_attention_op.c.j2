@@ -1,237 +1,193 @@
+{#- com.microsoft.GroupQueryAttention, ONNX Runtime CPU semantics.
+    n: parameter names; p: GroupQueryAttentionParams. Query, key, value and
+    output pack the heads into their last axis (ONNX layout), so they are
+    indexed as [b][token][head * head_size + d]. An int4 cache packs two
+    values per byte (low nibble first), stored as value + 8. -#}
+{% macro rotate(vec, pos_expr) %}
+{% if p.do_rotary %}
+{
+    /* Positions beyond the cache use its last row (ORT reports an error). */
+    int rpos_ = {{ imin }}({{ imax }}({{ pos_expr }}, 0), {{ p.cos_cache_rows - 1 }});
+    for (idx_t r_ = 0; r_ < {{ p.rotary_half }}; ++r_) {
+        {{ acc_type }} c_ = {{ acc_cast }}{{ n.cos_cache }}[rpos_][r_];
+        {{ acc_type }} s_ = {{ acc_cast }}{{ n.sin_cache }}[rpos_][r_];
+{% if p.rotary_interleaved %}
+        {{ acc_type }} x1_ = {{ vec }}[2 * r_];
+        {{ acc_type }} x2_ = {{ vec }}[2 * r_ + 1];
+        {{ vec }}[2 * r_] = x1_ * c_ - x2_ * s_;
+        {{ vec }}[2 * r_ + 1] = x1_ * s_ + x2_ * c_;
+{% else %}
+        {{ acc_type }} x1_ = {{ vec }}[r_];
+        {{ acc_type }} x2_ = {{ vec }}[r_ + {{ p.rotary_half }}];
+        {{ vec }}[r_] = x1_ * c_ - x2_ * s_;
+        {{ vec }}[r_ + {{ p.rotary_half }}] = x2_ * c_ + x1_ * s_;
+{% endif %}
+    }
+}
+{% endif %}
+{%- endmacro %}
+{% macro token_pos(index, fallback) %}
+{%- if n.position_ids %}(int){{ n.position_ids }}[b_][{{ index }}]{% else %}{{ fallback }}{% endif -%}
+{% endmacro %}
+{% macro fill(present, past, in_place, head) %}
+{% if in_place %}
+            /* present shares the state buffer with past: rows < past_len_ hold it. */
+            for (idx_t s_ = past_len_; s_ < {{ present_len }}; ++s_) {
+                for (idx_t d_ = 0; d_ < {{ head }}; ++d_) {
+                    {{ present }}[b_][h_][s_][d_] = {{ cache_zero }};
+                }
+            }
+{% else %}
+            for (idx_t s_ = 0; s_ < {{ present_len }}; ++s_) {
+                for (idx_t d_ = 0; d_ < {{ head }}; ++d_) {
+{% if has_past %}
+                    {{ present }}[b_][h_][s_][d_] = ((int)s_ < past_len_) ? {{ past }}[b_][h_][s_][d_] : {{ cache_zero }};
+{% else %}
+                    {{ present }}[b_][h_][s_][d_] = {{ cache_zero }};
+{% endif %}
+                }
+            }
+{% endif %}
+{%- endmacro %}
+{#- Per-channel scales are packed like key/value: [kv_head * head_size + d]. -#}
+{% macro scale_at(scale, kv_head, d) -%}
+{{ scale }}[{{ kv_head ~ ' * ' ~ p.head_size ~ ' + ' ~ d if p.k_scale_size > 1 else '0' }}]
+{%- endmacro %}
+{% macro store(present, row, scale, head) %}
+{% if p.quant_bits == 0 %}
+                for (idx_t d_ = 0; d_ < {{ head }}; ++d_) {
+                    {{ present }}[b_][h_][past_len_ + i_][d_] = {{ out_cast }}{{ row }}[d_];
+                }
+{% elif p.quant_bits == 8 %}
+                for (idx_t d_ = 0; d_ < {{ head }}; ++d_) {
+                    {{ acc_type }} q_ = {{ round_fn }}({{ row }}[d_] / {{ acc_cast }}{{ scale_at(scale, 'h_', 'd_') }});
+                    {{ present }}[b_][h_][past_len_ + i_][d_] = ({{ cache_type }}){{ min_fn }}({{ max_fn }}(q_, {{ quant_lo }}), {{ quant_hi }});
+                }
+{% else %}
+                for (idx_t j_ = 0; j_ < {{ head // 2 }}; ++j_) {
+                    {{ acc_type }} lo_ = {{ round_fn }}({{ row }}[2 * j_] / {{ acc_cast }}{{ scale_at(scale, 'h_', '2 * j_') }});
+                    {{ acc_type }} hi_ = {{ round_fn }}({{ row }}[2 * j_ + 1] / {{ acc_cast }}{{ scale_at(scale, 'h_', '(2 * j_ + 1)') }});
+                    int lo_q_ = (int){{ min_fn }}({{ max_fn }}(lo_, {{ quant_lo }}), {{ quant_hi }}) + 8;
+                    int hi_q_ = (int){{ min_fn }}({{ max_fn }}(hi_, {{ quant_lo }}), {{ quant_hi }}) + 8;
+                    {{ present }}[b_][h_][past_len_ + i_][j_] = ({{ cache_type }})(lo_q_ | (hi_q_ << 4));
+                }
+{% endif %}
+{%- endmacro %}
+{#- One cache element; an int4 cache is unpacked into a row by load(). -#}
+{% macro element(present, row, scale) -%}
+{%- if p.quant_bits == 0 -%}
+{{ acc_cast }}{{ present }}[b_][kv_head_][ki_][d_]
+{%- elif p.quant_bits == 8 -%}
+({{ acc_type }}){{ present }}[b_][kv_head_][ki_][d_] * {{ acc_cast }}{{ scale_at(scale, 'kv_head_', 'd_') }}
+{%- else -%}
+{{ row }}[d_]
+{%- endif -%}
+{%- endmacro %}
+{% macro load(present, row, kv_head, s, scale, head) %}
+{% if p.quant_bits == 4 %}
+                    {{ acc_type }} {{ row }}[{{ head }}];
+                    for (idx_t j_ = 0; j_ < {{ head // 2 }}; ++j_) {
+                        int packed_ = (int){{ present }}[b_][{{ kv_head }}][{{ s }}][j_];
+                        {{ row }}[2 * j_] = ({{ acc_type }})((packed_ & 15) - 8) * {{ acc_cast }}{{ scale_at(scale, kv_head, '2 * j_') }};
+                        {{ row }}[2 * j_ + 1] = ({{ acc_type }})((packed_ >> 4) - 8) * {{ acc_cast }}{{ scale_at(scale, kv_head, '(2 * j_ + 1)') }};
+                    }
+{% endif %}
+{%- endmacro %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
-{% if not quantized %}
-    const {{ acc_type }} scale = {{ acc_scale_literal }};
-{% endif %}
-
-    int max_total_seq = (int){{ total_sequence_length }}[0];
-    if (max_total_seq < 1) {
-        max_total_seq = 1;
+    const {{ acc_type }} scale_ = {{ acc_scale }};
+    /* A runtime present length of 0 leaves no key to attend to. */
+    if ({{ present_len }} < 1) {
+        for (idx_t b_ = 0; b_ < {{ p.batch }}; ++b_) {
+            for (idx_t qi_ = 0; qi_ < {{ q_len }}; ++qi_) {
+                for (idx_t x_ = 0; x_ < {{ p.num_heads * p.v_head_size }}; ++x_) {
+                    {{ n.output }}[b_][qi_][x_] = {{ zero_literal }};
+                }
+            }
+        }
+        return;
     }
-    if (max_total_seq > {{ max_seq_len }}) {
-        max_total_seq = {{ max_seq_len }};
-    }
-
-    for (int b = 0; b < {{ batch }}; ++b) {
-{% if seqlens_rank == 1 %}
-        int cur_pos = (int){{ seqlens_k }}[b];
-{% elif seqlens_rows == batch %}
-        int cur_pos = (int){{ seqlens_k }}[b][0];
+    for (idx_t b_ = 0; b_ < {{ p.batch }}; ++b_) {
+{% if p.seqlens_rank == 1 %}
+        int total_ = (int){{ n.seqlens_k }}[b_] + 1;
+{% elif p.seqlens_rows == p.batch %}
+        int total_ = (int){{ n.seqlens_k }}[b_][0] + 1;
 {% else %}
-        int cur_pos = (int){{ seqlens_k }}[0][b];
+        int total_ = (int){{ n.seqlens_k }}[0][b_] + 1;
 {% endif %}
-        if (cur_pos < 0) {
-            cur_pos = 0;
-        }
-        if (cur_pos >= max_total_seq) {
-            cur_pos = max_total_seq - 1;
-        }
-{% if kv_seq == 0 %}
-{% if boundary_zero_on_cache_limit %}
-        if (cur_pos >= max_total_seq - 1) {
-            for (int h = 0; h < {{ kv_num_heads }}; ++h) {
-                for (int s = 0; s < {{ max_seq_len }}; ++s) {
-                    for (int d = 0; d < {{ qk_head_size }}; ++d) {
-                        {{ present_key }}[b][h][s][d] = {{ present_zero_literal }};
-                    }
-                    for (int d = 0; d < {{ v_head_size }}; ++d) {
-                        {{ present_value }}[b][h][s][d] = {{ present_zero_literal }};
-                    }
+        /* seqlens_k is a runtime value: keep every cache access in bounds. */
+        total_ = {{ imax }}({{ imin }}(total_, {{ present_len }}), 0);
+        int past_len_ = {{ imin }}({{ imax }}(total_ - {{ kv_len }}, 0), {{ past_len }});
+        for (idx_t h_ = 0; h_ < {{ p.kv_num_heads }}; ++h_) {
+{{ fill(n.present_key, n.past_key, in_place_key, p.cache_head) }}
+{{ fill(n.present_value, n.past_value, in_place_value, p.cache_v_head) }}
+            for (idx_t i_ = 0; i_ < {{ kv_len }} && past_len_ + (int)i_ < {{ present_len }}; ++i_) {
+                {{ acc_type }} krow_[{{ p.head_size }}];
+                {{ acc_type }} vrow_[{{ p.v_head_size }}];
+                for (idx_t d_ = 0; d_ < {{ p.head_size }}; ++d_) {
+                    krow_[d_] = {{ acc_cast }}{{ n.key }}[b_][i_][h_ * {{ p.head_size }} + d_];
                 }
-            }
-            for (int qi = 0; qi < {{ q_seq }}; ++qi) {
-                for (int qh = 0; qh < {{ num_heads }}; ++qh) {
-                    for (int d = 0; d < {{ v_head_size }}; ++d) {
-                        {{ output }}[b][qi][qh * {{ v_head_size }} + d] = {{ zero_literal }};
-                    }
+                for (idx_t d_ = 0; d_ < {{ p.v_head_size }}; ++d_) {
+                    vrow_[d_] = {{ acc_cast }}{{ n.value }}[b_][i_][h_ * {{ p.v_head_size }} + d_];
                 }
-            }
-            continue;
-        }
-{% endif %}
-        int total_seq = cur_pos + 1;
-
-        for (int h = 0; h < {{ kv_num_heads }}; ++h) {
-            for (int s = 0; s < {{ max_seq_len }}; ++s) {
-                for (int d = 0; d < {{ qk_head_size }}; ++d) {
-                    {{ present_key }}[b][h][s][d] = (s < total_seq) ? {{ past_key }}[b][h][s][d] : {{ present_zero_literal }};
-                }
-                for (int d = 0; d < {{ v_head_size }}; ++d) {
-                    {{ present_value }}[b][h][s][d] = (s < total_seq) ? {{ past_value }}[b][h][s][d] : {{ present_zero_literal }};
-                }
+{{ rotate("krow_", token_pos("i_", "past_len_ + (int)i_")) }}
+{{ store(n.present_key, "krow_", n.k_scale, p.head_size) }}
+{{ store(n.present_value, "vrow_", n.v_scale, p.v_head_size) }}
             }
         }
-
-        for (int qi = 0; qi < {{ q_seq }}; ++qi) {
-            // Causal mask: query qi occupies absolute position
-            // (total_seq - q_seq + qi) and attends to keys up to and including
-            // that position.
-            int attend = total_seq - {{ q_seq }} + qi + 1;
-            if (attend < 1) {
-                attend = 1;
-            }
-            for (int qh = 0; qh < {{ num_heads }}; ++qh) {
-                int kv_head = qh / {{ head_group_size }};
-
-                {{ acc_type }} q[{{ qk_head_size }}];
-                for (int d = 0; d < {{ qk_head_size }}; ++d) {
-                    q[d] = {{ acc_cast }}{{ query }}[b][qi][qh * {{ qk_head_size }} + d];
-                }
-
-                {{ acc_type }} scores[{{ max_seq_len }}];
-                {{ acc_type }} max_score = {{ acc_min_literal }};
-                for (int ki = 0; ki < attend; ++ki) {
-                    {{ acc_type }} score = {{ acc_zero_literal }};
-                    for (int d = 0; d < {{ qk_head_size }}; ++d) {
-                        score += q[d] * {{ acc_cast }}{{ present_key }}[b][kv_head][ki][d];
-                    }
-                    score *= scale;
-                    scores[ki] = score;
-                    if (score > max_score) {
-                        max_score = score;
-                    }
-                }
-
-                {{ acc_type }} sum_exp = {{ acc_zero_literal }};
-                for (int ki = 0; ki < attend; ++ki) {
-                    scores[ki] = {{ exp_fn }}(scores[ki] - max_score);
-                    sum_exp += scores[ki];
-                }
-                for (int ki = 0; ki < attend; ++ki) {
-                    scores[ki] /= sum_exp;
-                }
-
-                for (int d = 0; d < {{ v_head_size }}; ++d) {
-                    {{ acc_type }} acc = {{ acc_zero_literal }};
-                    for (int ki = 0; ki < attend; ++ki) {
-                        acc += scores[ki] * {{ acc_cast }}{{ present_value }}[b][kv_head][ki][d];
-                    }
-                    {{ output }}[b][qi][qh * {{ v_head_size }} + d] = {{ out_cast }}acc;
-                }
-            }
-        }
-{% elif quantized %}
-        // Quantized KV cache (int8/uint8, optionally int4-packed). Only the
-        // ONNX Runtime boundary-zero reference behavior is implemented so far;
-        // a full numeric dequantized-attention kernel is a follow-up.
-        for (int h = 0; h < {{ kv_num_heads }}; ++h) {
-            for (int s = 0; s < {{ max_seq_len }}; ++s) {
-                for (int d = 0; d < {{ cache_qk_head }}; ++d) {
-                    {{ present_key }}[b][h][s][d] = {{ present_zero_literal }};
-                }
-                for (int d = 0; d < {{ cache_v_head }}; ++d) {
-                    {{ present_value }}[b][h][s][d] = {{ present_zero_literal }};
-                }
-            }
-        }
-        for (int qi = 0; qi < {{ q_seq }}; ++qi) {
-            for (int qh = 0; qh < {{ num_heads }}; ++qh) {
-                for (int d = 0; d < {{ v_head_size }}; ++d) {
-                    {{ output }}[b][qi][qh * {{ v_head_size }} + d] = {{ zero_literal }};
-                }
-            }
-        }
+        for (idx_t qi_ = 0; qi_ < {{ q_len }}; ++qi_) {
+            /* Causal: query qi_ sits at position total_ - q_seq + qi_. */
+            int pos_ = {{ imax }}({{ imin }}(total_ - {{ q_len }} + (int)qi_, {{ present_len }} - 1), 0);
+{% if p.local_window_size > 0 %}
+            int first_ = {{ imax }}(pos_ - {{ p.local_window_size - 1 }}, 0);
 {% else %}
-{% if boundary_zero_on_cache_limit %}
-        if (cur_pos >= max_total_seq - 1) {
-            for (int h = 0; h < {{ kv_num_heads }}; ++h) {
-                for (int s = 0; s < {{ max_seq_len }}; ++s) {
-                    for (int d = 0; d < {{ qk_head_size }}; ++d) {
-                        {{ present_key }}[b][h][s][d] = {{ present_zero_literal }};
-                    }
-                    for (int d = 0; d < {{ v_head_size }}; ++d) {
-                        {{ present_value }}[b][h][s][d] = {{ present_zero_literal }};
-                    }
-                }
-            }
-            for (int qi = 0; qi < {{ q_seq }}; ++qi) {
-                for (int qh = 0; qh < {{ num_heads }}; ++qh) {
-                    for (int d = 0; d < {{ v_head_size }}; ++d) {
-                        {{ output }}[b][qi][qh * {{ v_head_size }} + d] = {{ zero_literal }};
-                    }
-                }
-            }
-            continue;
-        }
+            int first_ = 0;
 {% endif %}
-        int total_seq = cur_pos + 1;
-
-        for (int h = 0; h < {{ kv_num_heads }}; ++h) {
-            for (int s = 0; s < {{ max_seq_len }}; ++s) {
-                for (int d = 0; d < {{ qk_head_size }}; ++d) {
-{% if past_key %}
-                    {{ present_key }}[b][h][s][d] = {{ past_key }}[b][h][s][d];
+            for (idx_t qh_ = 0; qh_ < {{ p.num_heads }}; ++qh_) {
+                idx_t kv_head_ = qh_ / {{ p.num_heads // p.kv_num_heads }};
+                {{ acc_type }} qrow_[{{ p.head_size }}];
+                for (idx_t d_ = 0; d_ < {{ p.head_size }}; ++d_) {
+                    qrow_[d_] = {{ acc_cast }}{{ n.query }}[b_][qi_][qh_ * {{ p.head_size }} + d_];
+                }
+{{ rotate("qrow_", token_pos("qi_", "pos_")) }}
+                {{ acc_type }} scores_[{{ present_len }}];
+                {{ acc_type }} max_score_ = {{ acc_min }};
+                for (int ki_ = first_; ki_ <= pos_; ++ki_) {
+{{ load(n.present_key, "kd_", "kv_head_", "ki_", n.k_scale, p.head_size) }}
+                    {{ acc_type }} score_ = {{ acc_zero }};
+                    for (idx_t d_ = 0; d_ < {{ p.head_size }}; ++d_) {
+                        score_ += qrow_[d_] * {{ element(n.present_key, "kd_", n.k_scale) }};
+                    }
+                    score_ *= scale_;
+{% if p.softcap > 0 %}
+                    score_ = {{ acc_softcap }} * {{ tanh_fn }}(score_ / {{ acc_softcap }});
+{% endif %}
+                    scores_[ki_] = score_;
+                    max_score_ = {{ max_fn }}(max_score_, score_);
+                }
+{% if p.smooth_softmax %}
+                /* smooth softmax: an extra logit 0 in the denominator. */
+                {{ acc_type }} sum_exp_ = {{ exp_fn }}(-max_score_);
 {% else %}
-                    {{ present_key }}[b][h][s][d] = {{ present_zero_literal }};
+                {{ acc_type }} sum_exp_ = {{ acc_zero }};
 {% endif %}
+                for (int ki_ = first_; ki_ <= pos_; ++ki_) {
+                    scores_[ki_] = {{ exp_fn }}(scores_[ki_] - max_score_);
+                    sum_exp_ += scores_[ki_];
                 }
-                for (int d = 0; d < {{ v_head_size }}; ++d) {
-{% if past_value %}
-                    {{ present_value }}[b][h][s][d] = {{ past_value }}[b][h][s][d];
-{% else %}
-                    {{ present_value }}[b][h][s][d] = {{ present_zero_literal }};
-{% endif %}
+                {{ acc_type }} acc_[{{ p.v_head_size }}];
+                for (idx_t d_ = 0; d_ < {{ p.v_head_size }}; ++d_) {
+                    acc_[d_] = {{ acc_zero }};
+                }
+                for (int ki_ = first_; ki_ <= pos_; ++ki_) {
+{{ load(n.present_value, "vd_", "kv_head_", "ki_", n.v_scale, p.v_head_size) }}
+                    for (idx_t d_ = 0; d_ < {{ p.v_head_size }}; ++d_) {
+                        acc_[d_] += scores_[ki_] * {{ element(n.present_value, "vd_", n.v_scale) }};
+                    }
+                }
+                for (idx_t d_ = 0; d_ < {{ p.v_head_size }}; ++d_) {
+                    {{ n.output }}[b_][qi_][qh_ * {{ p.v_head_size }} + d_] = {{ out_cast }}(acc_[d_] / sum_exp_);
                 }
             }
         }
-
-        for (int h = 0; h < {{ kv_num_heads }}; ++h) {
-            for (int d = 0; d < {{ qk_head_size }}; ++d) {
-                {{ present_key }}[b][h][cur_pos][d] = {{ key }}[b][0][h * {{ qk_head_size }} + d];
-            }
-            for (int d = 0; d < {{ v_head_size }}; ++d) {
-                {{ present_value }}[b][h][cur_pos][d] = {{ value }}[b][0][h * {{ v_head_size }} + d];
-            }
-            for (int s = total_seq; s < {{ max_seq_len }}; ++s) {
-                for (int d = 0; d < {{ qk_head_size }}; ++d) {
-                    {{ present_key }}[b][h][s][d] = {{ present_zero_literal }};
-                }
-                for (int d = 0; d < {{ v_head_size }}; ++d) {
-                    {{ present_value }}[b][h][s][d] = {{ present_zero_literal }};
-                }
-            }
-        }
-
-        for (int qi = 0; qi < {{ q_seq }}; ++qi) {
-            for (int qh = 0; qh < {{ num_heads }}; ++qh) {
-                int kv_head = qh / {{ head_group_size }};
-
-                {{ acc_type }} q[{{ qk_head_size }}];
-                for (int d = 0; d < {{ qk_head_size }}; ++d) {
-                    q[d] = {{ acc_cast }}{{ query }}[b][qi][qh * {{ qk_head_size }} + d];
-                }
-
-                {{ acc_type }} scores[{{ max_seq_len }}];
-                {{ acc_type }} max_score = {{ acc_min_literal }};
-                for (int ki = 0; ki < total_seq; ++ki) {
-                    {{ acc_type }} score = {{ acc_zero_literal }};
-                    for (int d = 0; d < {{ qk_head_size }}; ++d) {
-                        score += q[d] * {{ acc_cast }}{{ present_key }}[b][kv_head][ki][d];
-                    }
-                    score *= scale;
-                    scores[ki] = score;
-                    if (score > max_score) {
-                        max_score = score;
-                    }
-                }
-
-                {{ acc_type }} sum_exp = {{ acc_zero_literal }};
-                for (int ki = 0; ki < total_seq; ++ki) {
-                    scores[ki] = {{ exp_fn }}(scores[ki] - max_score);
-                    sum_exp += scores[ki];
-                }
-                for (int ki = 0; ki < total_seq; ++ki) {
-                    scores[ki] /= sum_exp;
-                }
-
-                for (int d = 0; d < {{ v_head_size }}; ++d) {
-                    {{ acc_type }} acc = {{ acc_zero_literal }};
-                    for (int ki = 0; ki < total_seq; ++ki) {
-                        acc += scores[ki] * {{ acc_cast }}{{ present_value }}[b][kv_head][ki][d];
-                    }
-                    {{ output }}[b][qi][qh * {{ v_head_size }} + d] = {{ out_cast }}acc;
-                }
-            }
-        }
-{% endif %}
     }
 }

@@ -3372,6 +3372,7 @@ def _make_qlinearadd_model() -> onnx.ModelProto:
             "y_zero_point",
         ],
         outputs=[output.name],
+        domain="com.microsoft",
     )
     graph = helper.make_graph(
         [node],
@@ -3390,7 +3391,10 @@ def _make_qlinearadd_model() -> onnx.ModelProto:
     model = helper.make_model(
         graph,
         producer_name="onnx2c",
-        opset_imports=[helper.make_operatorsetid("", 10)],
+        opset_imports=[
+            helper.make_operatorsetid("", 10),
+            helper.make_operatorsetid("com.microsoft", 1),
+        ],
     )
     model.ir_version = 7
     return model
@@ -4200,41 +4204,41 @@ def _make_skip_layer_normalization_model(
     with_bias: bool = False,
     with_skip_output: bool = False,
     epsilon: float = 1e-12,
+    simplified: bool = False,
+    dtype: int = TensorProto.FLOAT,
 ) -> onnx.ModelProto:
+    """SkipLayerNormalization, or with ``simplified`` its RMS variant.
+
+    SkipSimplifiedLayerNormalization has no beta input; its bias is input 3.
+    """
     hidden_size = input_shape[-1]
-    input_info = helper.make_tensor_value_info("input", TensorProto.FLOAT, input_shape)
-    skip_info = helper.make_tensor_value_info("skip", TensorProto.FLOAT, skip_shape)
-    gamma_info = helper.make_tensor_value_info(
-        "gamma", TensorProto.FLOAT, [hidden_size]
-    )
+    input_info = helper.make_tensor_value_info("input", dtype, input_shape)
+    skip_info = helper.make_tensor_value_info("skip", dtype, skip_shape)
+    gamma_info = helper.make_tensor_value_info("gamma", dtype, [hidden_size])
     inputs_info = [input_info, skip_info, gamma_info]
     node_inputs = ["input", "skip", "gamma"]
     if with_beta:
-        beta_info = helper.make_tensor_value_info(
-            "beta", TensorProto.FLOAT, [hidden_size]
-        )
+        beta_info = helper.make_tensor_value_info("beta", dtype, [hidden_size])
         inputs_info.append(beta_info)
         node_inputs.append("beta")
-    else:
+    elif not simplified:
         node_inputs.append("")
     if with_bias:
-        bias_info = helper.make_tensor_value_info(
-            "bias", TensorProto.FLOAT, [hidden_size]
-        )
+        bias_info = helper.make_tensor_value_info("bias", dtype, [hidden_size])
         inputs_info.append(bias_info)
         node_inputs.append("bias")
-    output = helper.make_tensor_value_info("output", TensorProto.FLOAT, input_shape)
+    output = helper.make_tensor_value_info("output", dtype, input_shape)
     node_outputs = ["output"]
     if with_skip_output:
         node_outputs.extend(["", "", "skip_add_output"])
     outputs_info = [output]
     if with_skip_output:
         skip_add_out = helper.make_tensor_value_info(
-            "skip_add_output", TensorProto.FLOAT, input_shape
+            "skip_add_output", dtype, input_shape
         )
         outputs_info.append(skip_add_out)
     node = helper.make_node(
-        "SkipLayerNormalization",
+        "SkipSimplifiedLayerNormalization" if simplified else "SkipLayerNormalization",
         inputs=node_inputs,
         outputs=node_outputs,
         domain="com.microsoft",
@@ -4253,6 +4257,51 @@ def _make_skip_layer_normalization_model(
             helper.make_operatorsetid("", 17),
             helper.make_operatorsetid("com.microsoft", 1),
         ],
+    )
+    model.ir_version = 7
+    return model
+
+
+def _make_simplified_layer_normalization_model(
+    *,
+    input_shape: list[int],
+    axis: int = -1,
+    epsilon: float | None = None,
+    with_inv_std_output: bool = False,
+    dtype: int = TensorProto.FLOAT,
+) -> onnx.ModelProto:
+    """ONNX Runtime's SimplifiedLayerNormalization (default domain, opset 1)."""
+
+    axis_index = axis if axis >= 0 else axis + len(input_shape)
+    attrs: dict[str, object] = {"axis": axis}
+    if epsilon is not None:
+        attrs["epsilon"] = epsilon
+    outputs = ["out", "inv_std_var"] if with_inv_std_output else ["out"]
+    node = helper.make_node(
+        "SimplifiedLayerNormalization", ["in0", "scale"], outputs, **attrs
+    )
+    output_infos = [helper.make_tensor_value_info("out", dtype, input_shape)]
+    if with_inv_std_output:
+        output_infos.append(
+            helper.make_tensor_value_info(
+                "inv_std_var",
+                dtype,
+                [*input_shape[:axis_index], *([1] * (len(input_shape) - axis_index))],
+            )
+        )
+    graph = helper.make_graph(
+        [node],
+        "simplified_layer_norm_graph",
+        [
+            helper.make_tensor_value_info("in0", dtype, input_shape),
+            helper.make_tensor_value_info("scale", dtype, input_shape[axis_index:]),
+        ],
+        output_infos,
+    )
+    model = helper.make_model(
+        graph,
+        producer_name="emx-onnx-cgen",
+        opset_imports=[helper.make_operatorsetid("", 14)],
     )
     model.ir_version = 7
     return model
@@ -4694,6 +4743,7 @@ def _average_pool_output_shape_auto_pad(
 def _tensorproto_to_dtype(elem_type: int) -> np.dtype:
     mapping = {
         TensorProto.FLOAT: np.float32,
+        TensorProto.FLOAT16: np.float16,
         TensorProto.DOUBLE: np.float64,
         TensorProto.INT64: np.int64,
         TensorProto.INT32: np.int32,
@@ -4871,6 +4921,94 @@ def test_rotary_embedding_ort_compare() -> None:
         model,
         skip_substrings=("NOT_IMPLEMENTED", "RotaryEmbedding"),
     )
+
+
+def _make_ms_rotary_embedding_model(
+    *, input_shape: list[int], half_dim: int, attrs: dict[str, int]
+) -> onnx.ModelProto:
+    """``com.microsoft.RotaryEmbedding`` with position_ids and 2D caches."""
+
+    seq_len = input_shape[1] if len(input_shape) == 3 else input_shape[2]
+    node = helper.make_node(
+        "RotaryEmbedding",
+        ["x", "position_ids", "cos_cache", "sin_cache"],
+        ["y"],
+        domain="com.microsoft",
+        **attrs,
+    )
+    graph = helper.make_graph(
+        [node],
+        "ms_rotary_embedding",
+        [
+            helper.make_tensor_value_info("x", TensorProto.FLOAT, input_shape),
+            helper.make_tensor_value_info(
+                "position_ids", TensorProto.INT64, [input_shape[0], seq_len]
+            ),
+            helper.make_tensor_value_info(
+                "cos_cache", TensorProto.FLOAT, [8, half_dim]
+            ),
+            helper.make_tensor_value_info(
+                "sin_cache", TensorProto.FLOAT, [8, half_dim]
+            ),
+        ],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, input_shape)],
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid("", 17),
+            helper.make_operatorsetid("com.microsoft", 1),
+        ],
+    )
+    model.ir_version = 8
+    return model
+
+
+@pytest.mark.parametrize(
+    ("input_shape", "attrs"),
+    [
+        ([1, 2, 16], {"num_heads": 0}),
+        ([1, 2, 16], {}),
+        ([1, 2, 16], {"num_heads": 0, "interleaved": 1}),
+        ([1, 2, 2, 8], {"num_heads": 0}),
+    ],
+    ids=["3d_num_heads_0", "3d_no_num_heads", "3d_interleaved", "4d_num_heads_0"],
+)
+def test_ms_rotary_embedding_without_num_heads_matches_onnxruntime(
+    input_shape: list[int], attrs: dict[str, int]
+) -> None:
+    # ORT GenAI exports write num_heads=0; ORT takes head_size = 2 * cache width.
+    model = _make_ms_rotary_embedding_model(
+        input_shape=input_shape, half_dim=4, attrs=attrs
+    )
+    seq_len = input_shape[1] if len(input_shape) == 3 else input_shape[2]
+    rng = np.random.default_rng(0)
+    inputs = {
+        "x": rng.normal(size=input_shape).astype(np.float32),
+        "position_ids": np.array([[3, 5][:seq_len]], dtype=np.int64),
+        "cos_cache": rng.normal(size=(8, 4)).astype(np.float32),
+        "sin_cache": rng.normal(size=(8, 4)).astype(np.float32),
+    }
+    session = ort.InferenceSession(
+        model.SerializeToString(), providers=["CPUExecutionProvider"]
+    )
+    (expected,) = session.run(None, inputs)
+    payload = _compile_and_run_testbench(model, testbench_inputs=inputs)
+    output = decode_testbench_array(
+        payload["outputs"]["y"]["data"], np.float32
+    ).reshape(input_shape)
+    np.testing.assert_allclose(output, expected, rtol=1e-5, atol=1e-6)
+
+
+def test_ms_rotary_embedding_partial_rotation_requires_num_heads() -> None:
+    # ORT: "num_heads must be provided if rotary_embedding_dim is specified".
+    model = _make_ms_rotary_embedding_model(
+        input_shape=[1, 2, 16],
+        half_dim=2,
+        attrs={"num_heads": 0, "rotary_embedding_dim": 4},
+    )
+    with pytest.raises(UnsupportedOpError, match="rotary_embedding_dim is set"):
+        Compiler().compile(model)
 
 
 def test_selu_custom_attributes_testbench_compare() -> None:
@@ -5515,206 +5653,106 @@ def test_group_query_attention_empty_kv_prompt_causal_testbench_compare() -> Non
     _run_gqa_testbench_compare(model)
 
 
-def _assert_gqa_testbench_all_zero(
-    model: onnx.ModelProto, inputs: dict[str, np.ndarray]
-) -> None:
-    """Compile+run the GQA testbench and assert every output is all zeros.
+def _make_gqa_separate_buffers_model(
+    *,
+    batch: int,
+    seq: int,
+    past: int,
+    present: int,
+    attrs: dict[str, object] | None = None,
+) -> onnx.ModelProto:
+    """GQA whose present is past followed by the new tokens (static lengths)."""
 
-    The rotary and quantized-KV artifact models only ever exercise the cache
-    boundary, where ONNX Runtime's reference outputs are all zeros; runtime
-    ``seqlens_k`` at ``max_seq_len - 1`` triggers the same boundary handling in
-    the generated C.
-    """
+    heads, kv_heads, head = 4, 2, 8
+    node = helper.make_node(
+        "GroupQueryAttention",
+        ["query", "key", "value", "past_key", "past_value", "seqlens_k", "total"],
+        ["output", "present_key", "present_value"],
+        domain="com.microsoft",
+        num_heads=heads,
+        kv_num_heads=kv_heads,
+        **(attrs or {}),
+    )
+
+    def tensor(name: str, dtype: int, shape: list[int]) -> onnx.ValueInfoProto:
+        return helper.make_tensor_value_info(name, dtype, shape)
+
+    graph = helper.make_graph(
+        [node],
+        "gqa_separate_buffers",
+        [
+            tensor("query", TensorProto.FLOAT, [batch, seq, heads * head]),
+            tensor("key", TensorProto.FLOAT, [batch, seq, kv_heads * head]),
+            tensor("value", TensorProto.FLOAT, [batch, seq, kv_heads * head]),
+            tensor("past_key", TensorProto.FLOAT, [batch, kv_heads, past, head]),
+            tensor("past_value", TensorProto.FLOAT, [batch, kv_heads, past, head]),
+            tensor("seqlens_k", TensorProto.INT32, [batch]),
+            tensor("total", TensorProto.INT32, []),
+        ],
+        [
+            tensor("output", TensorProto.FLOAT, [batch, seq, heads * head]),
+            tensor("present_key", TensorProto.FLOAT, [batch, kv_heads, present, head]),
+            tensor(
+                "present_value", TensorProto.FLOAT, [batch, kv_heads, present, head]
+            ),
+        ],
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid("", 17),
+            helper.make_operatorsetid("com.microsoft", 1),
+        ],
+    )
+    model.ir_version = 8
+    return model
+
+
+@pytest.mark.parametrize(
+    ("batch", "seq", "past", "seqlens"),
+    [(1, 1, 4, [4]), (2, 1, 4, [4, 2]), (1, 2, 3, [4]), (1, 3, 0, [2])],
+    ids=["decode", "padded_batch", "chunk", "prompt"],
+)
+def test_group_query_attention_separate_buffers_match_onnxruntime(
+    batch: int, seq: int, past: int, seqlens: list[int]
+) -> None:
+    present = past + seq
+    model = _make_gqa_separate_buffers_model(
+        batch=batch, seq=seq, past=past, present=present
+    )
+    rng = np.random.default_rng(0)
+    inputs = {
+        "query": rng.standard_normal((batch, seq, 32)).astype(np.float32),
+        "key": rng.standard_normal((batch, seq, 16)).astype(np.float32),
+        "value": rng.standard_normal((batch, seq, 16)).astype(np.float32),
+        "past_key": rng.standard_normal((batch, 2, past, 8)).astype(np.float32),
+        "past_value": rng.standard_normal((batch, 2, past, 8)).astype(np.float32),
+        "seqlens_k": np.array(seqlens, dtype=np.int32),
+        "total": np.array(present, dtype=np.int32),
+    }
+    session = ort.InferenceSession(
+        model.SerializeToString(), providers=["CPUExecutionProvider"]
+    )
+    expected = dict(
+        zip(["output", "present_key", "present_value"], session.run(None, inputs))
+    )
     payload = _compile_and_run_testbench(model, testbench_inputs=inputs)
-    outputs_payload = payload.get("outputs", {})
-    for output_info in model.graph.output:
-        output_payload = outputs_payload.get(output_info.name)
-        if output_payload is None:
-            raise AssertionError(f"Missing output {output_info.name} in testbench data")
-        dtype = _tensorproto_to_dtype(output_info.type.tensor_type.elem_type)
-        data = decode_testbench_array(output_payload["data"], dtype)
-        np.testing.assert_array_equal(data, np.zeros_like(data))
+    for name, reference in expected.items():
+        actual = decode_testbench_array(
+            payload["outputs"][name]["data"], np.float32
+        ).reshape(reference.shape)
+        np.testing.assert_allclose(actual, reference, rtol=1e-5, atol=1e-6)
 
 
-def _make_gqa_rotary_boundary_model() -> onnx.ModelProto:
-    num_heads, kv_num_heads, head_size, max_seq_len = 1, 1, 8, 4
-    hidden = num_heads * head_size
-    rotary_half = head_size // 2
-    inputs_info = [
-        helper.make_tensor_value_info("query", TensorProto.FLOAT, [1, 1, hidden]),
-        helper.make_tensor_value_info("key", TensorProto.FLOAT, [1, 1, hidden]),
-        helper.make_tensor_value_info("value", TensorProto.FLOAT, [1, 1, hidden]),
-        helper.make_tensor_value_info(
-            "past_key", TensorProto.FLOAT, [1, kv_num_heads, max_seq_len, head_size]
-        ),
-        helper.make_tensor_value_info(
-            "past_value", TensorProto.FLOAT, [1, kv_num_heads, max_seq_len, head_size]
-        ),
-        helper.make_tensor_value_info("seqlens_k", TensorProto.INT32, [1]),
-        helper.make_tensor_value_info("total_sequence_length", TensorProto.INT32, [1]),
-        helper.make_tensor_value_info(
-            "cos_cache", TensorProto.FLOAT, [max_seq_len, rotary_half]
-        ),
-        helper.make_tensor_value_info(
-            "sin_cache", TensorProto.FLOAT, [max_seq_len, rotary_half]
-        ),
-    ]
-    node = helper.make_node(
-        "GroupQueryAttention",
-        inputs=[
-            "query",
-            "key",
-            "value",
-            "past_key",
-            "past_value",
-            "seqlens_k",
-            "total_sequence_length",
-            "cos_cache",
-            "sin_cache",
-        ],
-        outputs=["output", "present_key", "present_value"],
-        domain="com.microsoft",
-        num_heads=num_heads,
-        kv_num_heads=kv_num_heads,
-        do_rotary=1,
-        local_window_size=-1,
-    )
-    outputs = [
-        helper.make_tensor_value_info("output", TensorProto.FLOAT, [1, 1, hidden]),
-        helper.make_tensor_value_info(
-            "present_key", TensorProto.FLOAT, [1, kv_num_heads, max_seq_len, head_size]
-        ),
-        helper.make_tensor_value_info(
-            "present_value",
-            TensorProto.FLOAT,
-            [1, kv_num_heads, max_seq_len, head_size],
-        ),
-    ]
-    graph = helper.make_graph([node], "gqa_rotary", inputs_info, outputs)
-    model = helper.make_model(
-        graph,
-        opset_imports=[
-            helper.make_operatorsetid("", 13),
-            helper.make_operatorsetid("com.microsoft", 1),
-        ],
-    )
-    model.ir_version = 7
-    return model
-
-
-def _make_gqa_quantized_boundary_model(*, per_channel: bool) -> onnx.ModelProto:
-    num_heads, kv_num_heads, head_size, max_seq_len = 2, 1, 8, 4
-    q_hidden = num_heads * head_size
-    kv_hidden = kv_num_heads * head_size
-    scale_size = head_size if per_channel else 1
-    inputs_info = [
-        helper.make_tensor_value_info(
-            "query", TensorProto.FLOAT, [1, max_seq_len, q_hidden]
-        ),
-        helper.make_tensor_value_info(
-            "key", TensorProto.FLOAT, [1, max_seq_len, kv_hidden]
-        ),
-        helper.make_tensor_value_info(
-            "value", TensorProto.FLOAT, [1, max_seq_len, kv_hidden]
-        ),
-        helper.make_tensor_value_info(
-            "past_key", TensorProto.INT8, [1, kv_num_heads, max_seq_len, head_size]
-        ),
-        helper.make_tensor_value_info(
-            "past_value", TensorProto.INT8, [1, kv_num_heads, max_seq_len, head_size]
-        ),
-        helper.make_tensor_value_info("seqlens_k", TensorProto.INT32, [1]),
-        helper.make_tensor_value_info("total_sequence_length", TensorProto.INT32, [1]),
-        helper.make_tensor_value_info("k_scale", TensorProto.FLOAT, [scale_size]),
-        helper.make_tensor_value_info("v_scale", TensorProto.FLOAT, [scale_size]),
-    ]
-    node = helper.make_node(
-        "GroupQueryAttention",
-        inputs=[
-            "query",
-            "key",
-            "value",
-            "past_key",
-            "past_value",
-            "seqlens_k",
-            "total_sequence_length",
-            "",
-            "",
-            "",
-            "",
-            "",
-            "k_scale",
-            "v_scale",
-        ],
-        outputs=["output", "present_key", "present_value"],
-        domain="com.microsoft",
-        num_heads=num_heads,
-        kv_num_heads=kv_num_heads,
-        local_window_size=-1,
-        k_quant_type="PER_CHANNEL" if per_channel else "PER_TENSOR",
-        v_quant_type="PER_CHANNEL" if per_channel else "PER_TENSOR",
-        kv_cache_bit_width=8,
-    )
-    outputs = [
-        helper.make_tensor_value_info(
-            "output", TensorProto.FLOAT, [1, max_seq_len, q_hidden]
-        ),
-        helper.make_tensor_value_info(
-            "present_key", TensorProto.INT8, [1, kv_num_heads, max_seq_len, head_size]
-        ),
-        helper.make_tensor_value_info(
-            "present_value", TensorProto.INT8, [1, kv_num_heads, max_seq_len, head_size]
-        ),
-    ]
-    graph = helper.make_graph([node], "gqa_quantized", inputs_info, outputs)
-    model = helper.make_model(
-        graph,
-        opset_imports=[
-            helper.make_operatorsetid("", 13),
-            helper.make_operatorsetid("com.microsoft", 1),
-        ],
-    )
-    model.ir_version = 7
-    return model
-
-
-def test_group_query_attention_rotary_boundary_zeroes_output() -> None:
-    model = _make_gqa_rotary_boundary_model()
-    rng = np.random.default_rng(0)
-    inputs = {
-        "query": rng.standard_normal((1, 1, 8)).astype(np.float32),
-        "key": rng.standard_normal((1, 1, 8)).astype(np.float32),
-        "value": rng.standard_normal((1, 1, 8)).astype(np.float32),
-        "past_key": rng.standard_normal((1, 1, 4, 8)).astype(np.float32),
-        "past_value": rng.standard_normal((1, 1, 4, 8)).astype(np.float32),
-        # seqlens_k == max_seq_len - 1 -> cache boundary.
-        "seqlens_k": np.array([3], dtype=np.int32),
-        "total_sequence_length": np.array([4], dtype=np.int32),
-        "cos_cache": np.ones((4, 4), dtype=np.float32),
-        "sin_cache": np.zeros((4, 4), dtype=np.float32),
-    }
-    _assert_gqa_testbench_all_zero(model, inputs)
-
-
-@pytest.mark.parametrize("per_channel", [False, True])
-def test_group_query_attention_quantized_boundary_zeroes_output(
-    per_channel: bool,
-) -> None:
-    model = _make_gqa_quantized_boundary_model(per_channel=per_channel)
-    rng = np.random.default_rng(0)
-    scale_size = 8 if per_channel else 1
-    inputs = {
-        "query": rng.standard_normal((1, 4, 16)).astype(np.float32),
-        "key": rng.standard_normal((1, 4, 8)).astype(np.float32),
-        "value": rng.standard_normal((1, 4, 8)).astype(np.float32),
-        "past_key": rng.integers(-8, 8, size=(1, 1, 4, 8), dtype=np.int8),
-        "past_value": rng.integers(-8, 8, size=(1, 1, 4, 8), dtype=np.int8),
-        "seqlens_k": np.array([3], dtype=np.int32),
-        "total_sequence_length": np.array([4], dtype=np.int32),
-        "k_scale": np.full((scale_size,), 0.02, dtype=np.float32),
-        "v_scale": np.full((scale_size,), 0.02, dtype=np.float32),
-    }
-    _assert_gqa_testbench_all_zero(model, inputs)
+def test_group_query_attention_rejects_mismatched_cache_axes() -> None:
+    # Unnamed input dims get distinct names (past_key_dim_2, past_value_dim_2),
+    # so key and value could differ in length at runtime.
+    model = _make_gqa_separate_buffers_model(batch=1, seq=1, past=4, present=5)
+    for value_info in model.graph.input:
+        if value_info.name in {"past_key", "past_value"}:
+            value_info.type.tensor_type.shape.dim[2].Clear()
+    with pytest.raises(ShapeInferenceError, match="same sequence axis"):
+        Compiler().compile(model)
 
 
 def _run_ort_compare_or_skip(
@@ -5784,7 +5822,9 @@ def _encode_string_testbench_input(array: np.ndarray) -> np.ndarray:
     return encoded
 
 
-def _run_testbench_compare(model: onnx.ModelProto) -> None:
+def _run_testbench_compare(
+    model: onnx.ModelProto, *, rtol: float = 1e-4, atol: float = 1e-5
+) -> None:
     initializer_names = {init.name for init in model.graph.initializer}
     rng = np.random.default_rng(0)
     inputs: dict[str, np.ndarray] = {}
@@ -5811,8 +5851,8 @@ def _run_testbench_compare(model: onnx.ModelProto) -> None:
             np.testing.assert_allclose(
                 output_data,
                 ort_output,
-                rtol=1e-4,
-                atol=1e-5,
+                rtol=rtol,
+                atol=atol,
             )
         else:
             np.testing.assert_array_equal(output_data, ort_output)
@@ -6224,7 +6264,7 @@ def test_murmur_hash3_lowering_int32() -> None:
     )
     graph = import_onnx(model)
     load_lowering_registry()
-    lowering = get_lowering("MurmurHash3")
+    lowering = get_lowering("MurmurHash3", "com.microsoft")
     from shared.scalar_types import ScalarType
 
     op = lowering(graph, graph.nodes[0])
@@ -6245,7 +6285,7 @@ def test_murmur_hash3_lowering_rejects_unsupported_dtype() -> None:
     )
     graph = import_onnx(model)
     load_lowering_registry()
-    lowering = get_lowering("MurmurHash3")
+    lowering = get_lowering("MurmurHash3", "com.microsoft")
     with pytest.raises(UnsupportedOpError):
         lowering(graph, graph.nodes[0])
 
@@ -7536,7 +7576,7 @@ def test_lower_convinteger_per_channel_zero_point() -> None:
 def test_lower_qlinearadd() -> None:
     model = _make_qlinearadd_model()
     graph = import_onnx(model)
-    op = get_lowering("QLinearAdd")(graph, graph.nodes[0])
+    op = get_lowering("QLinearAdd", "com.microsoft")(graph, graph.nodes[0])
     assert op.input0_dtype == ScalarType.U8
     assert op.input1_dtype == ScalarType.U8
     assert op.dtype == ScalarType.U8
@@ -7549,7 +7589,7 @@ def test_lower_qlinearadd_no_output_shape() -> None:
     del model.graph.value_info[:]
     del model.graph.output[:]
     graph = import_onnx(model)
-    op = get_lowering("QLinearAdd")(graph, graph.nodes[0])
+    op = get_lowering("QLinearAdd", "com.microsoft")(graph, graph.nodes[0])
     assert op.input0_dtype == ScalarType.U8
     assert op.input1_dtype == ScalarType.U8
     assert op.dtype == ScalarType.U8
@@ -7559,7 +7599,7 @@ def test_lower_qlinearadd_no_output_shape() -> None:
 def test_lower_qlinearsoftmax() -> None:
     model = _make_qlinearsoftmax_model()
     graph = import_onnx(model)
-    op = get_lowering("QLinearSoftmax")(graph, graph.nodes[0])
+    op = get_lowering("QLinearSoftmax", "com.microsoft")(graph, graph.nodes[0])
     assert op.input_dtype == ScalarType.U8
     assert op.dtype == ScalarType.U8
     assert op.axis == 2
@@ -7648,7 +7688,7 @@ def _make_qgemm_model(k: int, bias: int | None) -> onnx.ModelProto:
 )
 def test_lower_qgemm_accumulator_type(k: int, bias: int | None, acc_type: str) -> None:
     graph = import_onnx(_make_qgemm_model(k, bias))
-    op = get_lowering("QGemm")(graph, graph.nodes[0])
+    op = get_lowering("QGemm", "com.microsoft")(graph, graph.nodes[0])
     assert op.acc_type == acc_type
 
 
@@ -7891,7 +7931,7 @@ def test_lower_shape_missing_value() -> None:
 def test_lower_adam_builds_spec() -> None:
     model = _make_adam_model(tensor_shape=[2, 3], tensor_count=2)
     graph = import_onnx(model)
-    lowering = get_lowering("Adam")
+    lowering = get_lowering("Adam", "ai.onnx.preview.training")
     assert lowering is not None
     op = lowering(graph, graph.nodes[0])
     assert isinstance(op, AdamOp)
@@ -9155,7 +9195,7 @@ def test_lower_causal_conv_with_state() -> None:
         activation="swish",
     )
     graph = import_onnx(model)
-    op = get_lowering("CausalConvWithState")(graph, graph.nodes[0])
+    op = get_lowering("CausalConvWithState", "com.microsoft")(graph, graph.nodes[0])
     assert op.bias == "bias"
     assert op.past_state == "past_state"
     assert op.kernel_size == 3
@@ -9167,7 +9207,7 @@ def test_lower_causal_conv_with_state_omits_optional_inputs() -> None:
     model = _make_causal_conv_with_state_model()
     graph = import_onnx(model)
     assert len(graph.nodes[0].inputs) == 2
-    op = get_lowering("CausalConvWithState")(graph, graph.nodes[0])
+    op = get_lowering("CausalConvWithState", "com.microsoft")(graph, graph.nodes[0])
     assert op.bias is None
     assert op.past_state is None
 
@@ -9176,7 +9216,7 @@ def test_lower_causal_conv_with_state_bias_only() -> None:
     model = _make_causal_conv_with_state_model(with_bias=True)
     graph = import_onnx(model)
     assert len(graph.nodes[0].inputs) == 3
-    op = get_lowering("CausalConvWithState")(graph, graph.nodes[0])
+    op = get_lowering("CausalConvWithState", "com.microsoft")(graph, graph.nodes[0])
     assert op.bias == "bias"
     assert op.past_state is None
 
@@ -9222,7 +9262,7 @@ def test_qlinearadd_codegen_smoke() -> None:
 def test_lower_qlinearconcat() -> None:
     model = _make_qlinearconcat_model(n_inputs=2, axis=1)
     graph = import_onnx(model)
-    op = get_lowering("QLinearConcat")(graph, graph.nodes[0])
+    op = get_lowering("QLinearConcat", "com.microsoft")(graph, graph.nodes[0])
     assert op.dtype == ScalarType.U8
     assert op.axis == 1
     assert len(op.inputs) == 2
@@ -9232,7 +9272,7 @@ def test_lower_qlinearconcat() -> None:
 def test_lower_qlinearconcat_int8() -> None:
     model = _make_qlinearconcat_model(dtype=TensorProto.INT8, n_inputs=3, axis=2)
     graph = import_onnx(model)
-    op = get_lowering("QLinearConcat")(graph, graph.nodes[0])
+    op = get_lowering("QLinearConcat", "com.microsoft")(graph, graph.nodes[0])
     assert op.dtype == ScalarType.I8
     assert op.axis == 2
     assert len(op.inputs) == 3
@@ -9760,6 +9800,197 @@ def test_skip_layer_normalization_run_matches_numpy() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "options",
+    [
+        {},
+        {"with_bias": True},
+        {"with_bias": True, "with_skip_output": True},
+        {"skip_shape": [1, 3, 4]},
+        {"input_shape": [3, 4], "skip_shape": [3, 4], "epsilon": 1e-6},
+    ],
+    ids=["plain", "bias", "skip_output", "broadcast_skip", "token_count"],
+)
+def test_skip_simplified_layer_normalization_matches_onnxruntime(
+    options: dict[str, object],
+) -> None:
+    shapes = {"input_shape": [2, 3, 4], "skip_shape": [2, 3, 4]}
+    model = _make_skip_layer_normalization_model(
+        **{**shapes, **options}, with_beta=False, simplified=True
+    )
+    _run_testbench_compare(model)
+
+
+_NORM_DTYPE_TOLERANCES = {
+    "float16": (TensorProto.FLOAT16, 2e-3, 2e-3),
+    "double": (TensorProto.DOUBLE, 1e-10, 1e-12),
+}
+
+
+# ORT's SkipSimplifiedLayerNormalization schema accepts float and float16 only.
+@pytest.mark.parametrize("dtype_name", ["float16"])
+def test_skip_simplified_layer_normalization_dtypes_match_onnxruntime(
+    dtype_name: str,
+) -> None:
+    dtype, rtol, atol = _NORM_DTYPE_TOLERANCES[dtype_name]
+    model = _make_skip_layer_normalization_model(
+        input_shape=[2, 3, 64],
+        skip_shape=[2, 3, 64],
+        with_beta=False,
+        with_bias=True,
+        simplified=True,
+        dtype=dtype,
+    )
+    _run_testbench_compare(model, rtol=rtol, atol=atol)
+
+
+@pytest.mark.parametrize("dtype_name", sorted(_NORM_DTYPE_TOLERANCES))
+def test_simplified_layer_normalization_dtypes_match_onnxruntime(
+    dtype_name: str,
+) -> None:
+    dtype, rtol, atol = _NORM_DTYPE_TOLERANCES[dtype_name]
+    model = _make_simplified_layer_normalization_model(
+        input_shape=[2, 3, 64], dtype=dtype
+    )
+    _run_testbench_compare(model, rtol=rtol, atol=atol)
+
+
+def test_simplified_layer_normalization_fp16_sums_squares_in_float() -> None:
+    # The sum of squares exceeds the fp16 maximum (65504); ORT stashes in float.
+    model = _make_simplified_layer_normalization_model(
+        input_shape=[2, 1024], dtype=TensorProto.FLOAT16
+    )
+    rng = np.random.default_rng(0)
+    inputs = {
+        "in0": (rng.normal(size=(2, 1024)) * 16).astype(np.float16),
+        "scale": rng.normal(size=(1024,)).astype(np.float16),
+    }
+    session = ort.InferenceSession(
+        model.SerializeToString(), providers=["CPUExecutionProvider"]
+    )
+    (expected,) = session.run(None, inputs)
+    payload = _compile_and_run_testbench(model, testbench_inputs=inputs)
+    output = decode_testbench_array(
+        payload["outputs"]["out"]["data"], np.float16
+    ).reshape(2, 1024)
+    np.testing.assert_allclose(output, expected, rtol=2e-3, atol=2e-3)
+
+
+def test_skip_simplified_layer_normalization_rejects_a_fifth_input() -> None:
+    model = _make_skip_layer_normalization_model(
+        input_shape=[2, 3, 4],
+        skip_shape=[2, 3, 4],
+        with_beta=False,
+        with_bias=True,
+        simplified=True,
+    )
+    model.graph.node[0].input.append("bias")
+    with pytest.raises(UnsupportedOpError, match="at most 4 inputs"):
+        Compiler().compile(model)
+
+
+def test_skip_simplified_layer_normalization_run_matches_numpy() -> None:
+    model = _make_skip_layer_normalization_model(
+        input_shape=[2, 3, 4],
+        skip_shape=[2, 3, 4],
+        with_beta=False,
+        with_bias=True,
+        simplified=True,
+    )
+    rng = np.random.default_rng(0)
+    data = rng.normal(size=(2, 3, 4)).astype(np.float32)
+    skip = rng.normal(size=(2, 3, 4)).astype(np.float32)
+    gamma = rng.normal(size=(4,)).astype(np.float32)
+    bias = rng.normal(size=(4,)).astype(np.float32)
+    payload = _compile_and_run_testbench(
+        model,
+        testbench_inputs={"input": data, "skip": skip, "gamma": gamma, "bias": bias},
+    )
+    output_data = decode_testbench_array(
+        payload["outputs"]["output"]["data"], np.float32
+    ).reshape(2, 3, 4)
+    x = data.astype(np.float64) + skip.astype(np.float64) + bias
+    mean_square = np.mean(x * x, axis=-1, keepdims=True)
+    expected = x / np.sqrt(mean_square + 1e-12) * gamma
+    np.testing.assert_allclose(
+        output_data, expected.astype(np.float32), rtol=1e-4, atol=1e-5
+    )
+
+
+@pytest.mark.parametrize("op_type", ["SkipLayerNormalization", "SkipSimplified"])
+def test_skip_layer_normalization_rejects_training_outputs(op_type: str) -> None:
+    simplified = op_type == "SkipSimplified"
+    model = _make_skip_layer_normalization_model(
+        input_shape=[2, 3, 4],
+        skip_shape=[2, 3, 4],
+        with_beta=False,
+        simplified=simplified,
+    )
+    node = model.graph.node[0]
+    node.output.extend(["mean"])
+    model.graph.output.append(
+        helper.make_tensor_value_info("mean", TensorProto.FLOAT, [2, 3, 1])
+    )
+    with pytest.raises(UnsupportedOpError, match=r"output 1 \(mean\)"):
+        Compiler().compile(model)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{}, {"axis": 1, "epsilon": 1e-6}, {"input_shape": [2, 8]}],
+    ids=["last_axis", "two_axes", "rank2"],
+)
+def test_simplified_layer_normalization_matches_onnxruntime(
+    options: dict[str, object],
+) -> None:
+    model = _make_simplified_layer_normalization_model(
+        **{"input_shape": [2, 3, 4], **options}
+    )
+    _run_testbench_compare(model)
+
+
+def test_untyped_simplified_norm_outputs_get_the_input_type() -> None:
+    """ONNX shape inference leaves outputs of ORT contrib ops untyped."""
+
+    hidden = [2, 3, 4]
+    nodes = [
+        helper.make_node("SimplifiedLayerNormalization", ["in0", "scale"], ["n0"]),
+        helper.make_node(
+            "SkipSimplifiedLayerNormalization",
+            ["n0", "in0", "scale"],
+            ["n1", "", "", "sum"],
+            domain="com.microsoft",
+        ),
+        helper.make_node("Add", ["n1", "sum"], ["out"]),
+    ]
+    graph = helper.make_graph(
+        nodes,
+        "untyped_norm_outputs",
+        [
+            helper.make_tensor_value_info("in0", TensorProto.FLOAT, hidden),
+            helper.make_tensor_value_info("scale", TensorProto.FLOAT, [4]),
+        ],
+        [helper.make_tensor_value_info("out", TensorProto.FLOAT, hidden)],
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid("", 14),
+            helper.make_operatorsetid("com.microsoft", 1),
+        ],
+    )
+    model.ir_version = 7
+    _run_testbench_compare(model)
+
+
+def test_simplified_layer_normalization_rejects_inv_std_output() -> None:
+    model = _make_simplified_layer_normalization_model(
+        input_shape=[2, 3, 4], with_inv_std_output=True
+    )
+    with pytest.raises(UnsupportedOpError, match="inv_std_var"):
+        Compiler().compile(model)
+
+
 def test_softmax_uses_legacy_axis_semantics_before_opset13() -> None:
     model = _make_operator_model(
         op_type="Softmax",
@@ -9874,7 +10105,7 @@ def test_lower_binarizer_accepts_custom_threshold() -> None:
     graph = import_onnx(model)
     load_lowering_registry()
 
-    op = get_lowering("Binarizer")(graph, graph.nodes[0])
+    op = get_lowering("Binarizer", "ai.onnx.ml")(graph, graph.nodes[0])
 
     assert op.function == ScalarFunction.BINARIZER
     assert op.params == pytest.approx((0.25,))
@@ -9892,7 +10123,7 @@ def test_lower_binarizer_rejects_unsupported_dtype() -> None:
     with pytest.raises(
         UnsupportedOpError, match="only supports float, int32, and int64"
     ):
-        get_lowering("Binarizer")(graph, graph.nodes[0])
+        get_lowering("Binarizer", "ai.onnx.ml")(graph, graph.nodes[0])
 
 
 def test_array_feature_extractor_lowering() -> None:
@@ -9903,7 +10134,7 @@ def test_array_feature_extractor_lowering() -> None:
     )
     graph = import_onnx(model)
     load_lowering_registry()
-    lowering = get_lowering("ArrayFeatureExtractor")
+    lowering = get_lowering("ArrayFeatureExtractor", "ai.onnx.ml")
     op = lowering(graph, graph.nodes[0])
     assert op.data == "in0"
     assert op.indices == "in1"

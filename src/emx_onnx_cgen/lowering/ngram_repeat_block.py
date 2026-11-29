@@ -5,10 +5,10 @@ from shared.scalar_types import ScalarType
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.ops import NGramRepeatBlockOp
 from ..ir.model import Graph, Node
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("NGramRepeatBlock")
+@register_lowering("NGramRepeatBlock", domains=(MICROSOFT_DOMAIN,))
 def lower_ngram_repeat_block(graph: Graph, node: Node) -> NGramRepeatBlockOp:
     if len(node.inputs) != 2 or len(node.outputs) != 1:
         raise UnsupportedOpError("NGramRepeatBlock must have 2 inputs and 1 output")

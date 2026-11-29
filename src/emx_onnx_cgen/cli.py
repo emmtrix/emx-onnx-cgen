@@ -1109,7 +1109,10 @@ def _build_parser() -> argparse.ArgumentParser:
                 "code uses a static shape instead of a runtime parameter. Repeatable. "
                 "Use a dim parameter name (--input-dim batch=1) to fix every axis "
                 "carrying that name, or an input position (--input-dim images:0=1) "
-                "to fix a single axis."
+                "to fix a single axis. NAME<=N keeps the dimension dynamic with an "
+                "upper bound; NAME=EXPRESSION makes it an expression of other "
+                "dynamic input dimensions "
+                "(--input-dim total_sequence_length=past_sequence_length+1)."
             ),
         )
 
@@ -1262,7 +1265,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "<model>_load() and freed by <model>_unload(); fixed-size "
             "temporaries get planned offsets in it and share memory when "
             "their uses do not overlap, runtime-sized ones are handled as in "
-            "malloc-scoped). Runtime-sized temporaries always use "
+            "malloc-scoped) or static-pool (like malloc-pool, but the pool is "
+            "a static array, so fixed-size temporaries need no allocator). "
+            "Runtime-sized temporaries always use "
             "malloc (default: %(default)s)"
         ),
     )
@@ -1362,7 +1367,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "<model>_load() and freed by <model>_unload(); fixed-size "
             "temporaries get planned offsets in it and share memory when "
             "their uses do not overlap, runtime-sized ones are handled as in "
-            "malloc-scoped). Runtime-sized temporaries always use "
+            "malloc-scoped) or static-pool (like malloc-pool, but the pool is "
+            "a static array, so fixed-size temporaries need no allocator). "
+            "Runtime-sized temporaries always use "
             "malloc (default: %(default)s)"
         ),
     )

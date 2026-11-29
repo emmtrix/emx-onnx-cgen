@@ -16,6 +16,7 @@ from onnx import TensorProto, helper
 from onnx.reference import ReferenceEvaluator
 
 from emx_onnx_cgen import Compiler, cli
+from emx_onnx_cgen.codegen.c_emitter import CEmitter
 from emx_onnx_cgen.errors import CodegenError
 from emx_onnx_cgen.compiler import CompilerOptions
 from emx_onnx_cgen.sequence_shape_hints import parse_sequence_element_shape_hints
@@ -666,7 +667,7 @@ def test_codegen_golden_mul_add_relu() -> None:
 
 
 @pytest.mark.parametrize(
-    "storage", ["static", "malloc", "malloc-scoped", "malloc-pool"]
+    "storage", ["static", "static-pool", "malloc", "malloc-scoped", "malloc-pool"]
 )
 def test_codegen_golden_large_temp_storage(storage: str) -> None:
     # One model for every storage, so the goldens can be compared side by side.
@@ -863,7 +864,7 @@ int main(void) {
 
 
 @pytest.mark.parametrize(
-    "storage", ["malloc-scoped", "malloc", "static", "malloc-pool"]
+    "storage", ["malloc-scoped", "malloc", "static", "malloc-pool", "static-pool"]
 )
 def test_zero_sized_heap_temp_is_no_allocation_failure(
     tmp_path: Path, storage: str
@@ -1074,6 +1075,153 @@ def test_malloc_pool_testbench_calls_are_not_shadowed(
     )
 
 
+def test_static_pool_places_fixed_size_temps_without_allocator() -> None:
+    generated = Compiler(CompilerOptions(large_temp_storage="static-pool")).compile(
+        _make_large_temp_chain_model(1)
+    )
+    assert "malloc(" not in generated
+    assert "free(" not in generated
+    assert "#include <stdlib.h>" not in generated
+    lines = _model_function_lines(generated)
+    # The layout of malloc-pool.
+    assert "    /* pool: 2068 bytes for 3 temporaries, 3084 without sharing */" in lines
+    assert "    static EMX_POOL_ALIGN unsigned char tmp_pool[2068];" in lines
+    assert "#ifndef EMX_POOL_ALIGN" in generated
+    assert "    float (*tmp0_t1)[257] = (void *)(tmp_pool + 0);" in lines
+    assert "    float (*tmp1_t2)[257] = (void *)(tmp_pool + 1040);" in lines
+    assert "    float (*tmp2_t3)[257] = (void *)(tmp_pool + 0);" in lines
+
+
+def test_static_pool_runtime_sized_temp_is_scoped_heap() -> None:
+    lines = _model_function_lines(
+        Compiler(CompilerOptions(large_temp_storage="static-pool")).compile(
+            _make_mixed_size_large_temp_model()
+        )
+    )
+    assert "    float (*tmp0_fixed)[257] = (void *)(tmp_pool + 0);" in lines
+    start = lines.index(
+        "    if (tmp1_runtime == NULL && sizeof(*tmp1_runtime) * N != 0) {"
+    )
+    # The static pool is never freed.
+    assert lines[start + 1] == "        return;"
+    assert [line for line in lines if "free(" in line] == ["    free(tmp1_runtime);"]
+
+
+def test_static_pool_mixed_sizes_match_onnxruntime(tmp_path: Path) -> None:
+    model_path = tmp_path / "model.onnx"
+    onnx.save_model(_make_mixed_size_large_temp_model(), model_path)
+    result = cli.run_cli_command(
+        [
+            "verify",
+            str(model_path),
+            "--temp-dir-root",
+            str(tmp_path),
+            "--large-temp-storage",
+            "static-pool",
+        ]
+    )
+    assert result.exit_code == 0, result.result
+    assert result.result.startswith("OK"), result.result
+
+
+def test_static_pool_names_avoid_model_names() -> None:
+    model = _make_large_temp_chain_model(1)
+    model.graph.input[0].name = "tmp_pool"
+    model.graph.node[0].input[0] = "tmp_pool"
+    model.graph.node[2].input[1] = "tmp_pool"
+    generated = Compiler(CompilerOptions(large_temp_storage="static-pool")).compile(
+        model
+    )
+    assert "    static EMX_POOL_ALIGN unsigned char tmp_pool1[2068];" in generated
+
+
+def test_static_pool_without_pool_defines_no_align_macro() -> None:
+    generated = Compiler(
+        CompilerOptions(large_temp_storage="static-pool", large_temp_threshold_bytes=0)
+    ).compile(_make_large_temp_chain_model(1))
+    assert "EMX_POOL_ALIGN" not in generated
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        pytest.param(["-std=c99"], id="c99-attribute"),
+        pytest.param(["-std=c11"], id="c11-alignas"),
+        pytest.param(["-std=c99", "-DEMX_POOL_ALIGN="], id="user-defined"),
+        pytest.param(["-std=c99", "-DEMX_LARGE_TEMPS_ON_STACK"], id="stack"),
+    ],
+)
+def test_static_pool_align_macro_compiles(tmp_path: Path, flags: list[str]) -> None:
+    result = _compile_static_pool_model(tmp_path, flags)
+    assert result.returncode == 0, result.stderr
+
+
+def test_static_pool_without_known_align_syntax_fails(tmp_path: Path) -> None:
+    compiler = shutil.which("gcc")
+    if compiler is None:
+        pytest.skip("gcc not available")
+    # Only the define block: system headers do not cope with -U__GNUC__.
+    source = tmp_path / "align.c"
+    source.write_text(
+        CEmitter._emit_pool_align_define()
+        + "\nstatic EMX_POOL_ALIGN unsigned char pool[64];\n",
+        encoding="utf-8",
+    )
+    # A C99 compiler that is neither gcc/clang nor MSVC.
+    result = subprocess.run(
+        [compiler, "-std=c99", "-U__GNUC__", "-U__clang__", "-E", str(source)],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "define EMX_POOL_ALIGN to align a static array to 64 bytes" in (
+        result.stderr
+    )
+
+
+def _compile_static_pool_model(
+    tmp_path: Path, flags: list[str]
+) -> subprocess.CompletedProcess[str]:
+    compiler = shutil.which("gcc")
+    if compiler is None:
+        pytest.skip("gcc not available")
+    source = tmp_path / "model.c"
+    source.write_text(
+        Compiler(CompilerOptions(large_temp_storage="static-pool")).compile(
+            _make_large_temp_chain_model(1)
+        ),
+        encoding="utf-8",
+    )
+    return subprocess.run(
+        [compiler, *flags, "-Wall", "-Werror", "-c", str(source), "-o", os.devnull],
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_static_pool_keeps_fixed_size_strings_static() -> None:
+    graph = helper.make_graph(
+        [
+            helper.make_node("StringConcat", ["x", "y"], ["t"]),
+            helper.make_node("StringConcat", ["t", "y"], ["out"]),
+        ],
+        "fixed_size_string_temp_graph",
+        [
+            helper.make_tensor_value_info("x", TensorProto.STRING, [3]),
+            helper.make_tensor_value_info("y", TensorProto.STRING, [1]),
+        ],
+        [helper.make_tensor_value_info("out", TensorProto.STRING, [3])],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 20)])
+    model.ir_version = 9
+    generated = Compiler(
+        CompilerOptions(large_temp_storage="static-pool", large_temp_threshold_bytes=1)
+    ).compile(model)
+    # The element size of strings is a C macro, so they stay out of the pool.
+    assert "    static char tmp0_t[3][EMX_STRING_MAX_LEN];" in generated
+    assert "tmp_pool" not in generated
+
+
 def _make_runtime_sized_string_temp_model() -> onnx.ModelProto:
     graph = helper.make_graph(
         [
@@ -1135,7 +1283,7 @@ def test_large_temp_storage_malloc_scoped_matches_onnxruntime(tmp_path: Path) ->
     model_path = tmp_path / "model.onnx"
     onnx.save_model(_make_large_temp_chain_model(2), model_path)
     verify = ["verify", str(model_path), "--temp-dir-root", str(tmp_path)]
-    for storage in ("malloc-scoped", "malloc", "static", "malloc-pool"):
+    for storage in ("malloc-scoped", "malloc", "static", "malloc-pool", "static-pool"):
         result = cli.run_cli_command([*verify, "--large-temp-storage", storage])
         assert result.exit_code == 0, result.result
         assert result.result.startswith("OK"), result.result
@@ -1158,21 +1306,37 @@ def _make_sequence_temp_model() -> onnx.ModelProto:
 
 
 def _select_large_temp_variant(source: str, *, on_stack: bool) -> str:
-    """Resolve the EMX_LARGE_TEMPS_ON_STACK conditionals like the C preprocessor."""
+    """Resolve the EMX_LARGE_TEMPS_ON_STACK conditionals like the C preprocessor.
+
+    Other conditionals and their lines are kept as they are.
+    """
     kept: list[str] = []
-    active: list[bool] = []
+    # One entry per open conditional, None for the other ones.
+    active: list[bool | None] = []
+
+    def visible() -> bool:
+        return all(state is not False for state in active)
+
     for line in source.splitlines():
         if line in {
             "#ifdef EMX_LARGE_TEMPS_ON_STACK",
             "#ifndef EMX_LARGE_TEMPS_ON_STACK",
         }:
             active.append(on_stack == line.startswith("#ifdef"))
-        elif active and line == "#else":
+            continue
+        own = bool(active) and active[-1] is not None
+        if own and line == "#else":
             active[-1] = not active[-1]
-        elif active and line == "#endif":
+            continue
+        if own and line == "#endif":
             active.pop()
-        elif all(active):
+            continue
+        if visible():
             kept.append(line)
+        if line.startswith("#if"):
+            active.append(None)
+        elif line == "#endif":
+            active.pop()
     return "\n".join(kept)
 
 
@@ -1241,7 +1405,12 @@ def test_large_temps_on_stack_macro_matches_threshold_zero(
 
 @pytest.mark.parametrize(
     ("storage", "first_dim"),
-    [("malloc-scoped", "N"), ("malloc-scoped", 1), ("malloc-pool", 1)],
+    [
+        ("malloc-scoped", "N"),
+        ("malloc-scoped", 1),
+        ("malloc-pool", 1),
+        ("static-pool", 1),
+    ],
 )
 def test_large_temps_on_stack_macro_with_scoped_declarations(
     storage: str, first_dim: str | int
