@@ -28,7 +28,8 @@ def _num_heads_attr(node: Node) -> int | None:
     """The ``num_heads`` attribute, ``None`` if it is not set.
 
     ``com.microsoft.RotaryEmbedding`` defaults it to 0, and ORT GenAI exports
-    write that 0 explicitly; ORT then derives the head size from the cache.
+    write that 0 explicitly; for 3D inputs ORT then derives the head size
+    from the cache.
     """
 
     value = node.attrs.get("num_heads")
