@@ -377,7 +377,6 @@ def _range_from_past_model() -> onnx.ModelProto:
     )
 
 
-
 def _gather_last_token_model() -> onnx.ModelProto:
     """Gather(x[1, s, 4], [-1], axis=1): a negative index on a runtime axis."""
 
