@@ -126,7 +126,8 @@ int main(int argc, char **argv) {
 When `--testbench-file <path>` is set, the testbench is emitted into a separate
 translation unit instead of being appended to `<out>.c`. The separate file does
 not include `<out>.c`; it contains forward declarations for `<model_name>()`,
-`<model_name>_load()` and, with `malloc-pool`, `<model_name>_unload()` and
+`<model_name>_load()` and, with `malloc-pool` or `--state-storage malloc`,
+`<model_name>_unload()` and
 can be compiled and linked together with the main output C file.
 
 ## Public C API
@@ -134,7 +135,8 @@ can be compiled and linked together with the main output C file.
 The public interface is intentionally small:
 
 - `_Bool <model_name>_load(const char *path);`
-- `void <model_name>_unload(void);` (only with `--large-temp-storage malloc-pool`)
+- `void <model_name>_unload(void);` (only with `--large-temp-storage malloc-pool`
+  or `--state-storage malloc`)
 - `void <model_name>(...inputs..., ...outputs...);`
 
 ### Example: Typical Call-Site
@@ -177,6 +179,9 @@ The loader exists even if the model has no external weights.
   of the large temporaries and returns 0 if that fails. The model must then
   be loaded before its first call even without external weights. Loading
   again keeps the pool.
+- With `--state-storage malloc`, the loader also allocates the state arrays
+  (zeroed, all of them or none) and returns 0 if that fails. Loading again
+  keeps the state.
 
 Design intent:
 
@@ -185,10 +190,12 @@ Design intent:
 
 ### `<model_name>_unload`
 
-Emitted with `--large-temp-storage malloc-pool` only. It frees the pool that
-`<model_name>_load()` allocated, also after a `_load` that failed reading the
-weights. Calling it again, or without a pool, does nothing. The entrypoint
-must not run while it is called.
+Emitted with `--large-temp-storage malloc-pool` or `--state-storage malloc`
+only. It frees the pool and the heap state that `<model_name>_load()`
+allocated, also after a `_load` that failed reading the weights. Calling it
+again, or without a pool or state, does nothing. The entrypoint must not run
+while it is called. Without heap state, the entrypoint and
+`<model_name>_state_reset()` return without doing anything.
 
 ### `<model_name>` entrypoint
 

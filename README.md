@@ -286,6 +286,7 @@ These options are accepted by both `compile` and `verify`:
 
 - `--state-pair INPUT=OUTPUT`: Short-circuit a graph input with a graph output of the same shape and dtype, e.g. a KV cache (`--state-pair past_k_0=new_k_0`). A cache that grows by `Concat` or `com.microsoft.GroupQueryAttention` (`past[..., n, ...] -> present[..., n + 1, ...]`, or `n + s` for a prefill with `--input-dim s<=S`) is supported too when `n` has an upper bound (`--input-dim n<=N`); its buffer then has capacity `N + 1` (`N + S`). Repeatable or comma-separated; replaces the pairs from the model metadata key `emx_onnx_cgen.state_pairs` (same syntax). See [Persistent state (KV cache)](#persistent-state-kv-cache).
 - `--no-state-pairs`: Ignore the state pairs declared in the model metadata and keep separate input/output buffers.
+- `--state-storage`: Storage of the state arrays: `static` (default; global arrays) or `malloc` (global pointers to zeroed heap buffers that `<model>_load()` allocates and `<model>_unload()` frees, for states too large for static data, e.g. a KV cache above the 2 GB a Windows executable can hold). See [Persistent state (KV cache)](#persistent-state-kv-cache).
 - `--state-steps`: Number of consecutive model calls the testbench of a model with state pairs runs (default: `3`). Only affects the testbench.
 
 ### Persistent state (KV cache)
@@ -345,6 +346,19 @@ for (int64_t pos = 0; pos < n; ++pos) {
     model(...);                         /* reads and updates model_state_past_k_0 */
 }
 ```
+
+The state arrays are `static` globals by default. A state too large for
+static data (Qwen3-0.6B with its full 40960-token context has 9.4 GB of KV
+cache, more than the 2 GB of static data a Windows executable can hold, even
+with `-mcmodel=large`) goes on the heap with `--state-storage malloc`: each
+state is then a global pointer, indexed like the array,
+`float (*model_state_past_key_values_0_key)[8][40960][128];`, that
+`model_load()` points at a zeroed allocation and `model_unload()` frees.
+Call `model_load()` before `model_state_reset()` and the first call; without
+it the model function returns without doing anything. Indexing the state works
+as before, but `sizeof(model_state_x)` is now the size of a pointer; one state
+takes `rows * sizeof(*model_state_x)` bytes, the rows being the first extent of
+the array type that the comment of the declaration gives.
 
 The state has static storage, so a model with state pairs is **not
 reentrant**: one program runs one sequence of it at a time, and calls must not

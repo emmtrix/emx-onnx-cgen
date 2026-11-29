@@ -116,6 +116,9 @@ _DRIVER = r"""
 #include <stdio.h>
 
 int main(void) {
+    if (!model_load("")) {
+        return 2;
+    }
     model_state_reset();
     for (int step = 0; step < STEPS; ++step) {
         int p = step;
@@ -154,6 +157,9 @@ int main(void) {
         printf("]]");
     }
     printf("\n");
+#ifdef HEAP_STATE
+    model_unload();
+#endif
     return 0;
 }
 """
@@ -275,14 +281,23 @@ def _gqa_kv_cache_model() -> onnx.ModelProto:
     return model
 
 
-def _gqa_options(*, value_pair: bool = True) -> CompilerOptions:
+def _gqa_options(
+    *, value_pair: bool = True, state_storage: str = "static"
+) -> CompilerOptions:
     pairs = [StatePair("past_k", "present_k")]
     if value_pair:
         pairs.append(StatePair("past_v", "present_v"))
     return CompilerOptions(
         state_pairs=tuple(pairs),
         dim_param_upper_bounds={"p": _CAPACITY_BOUND},
+        state_storage=state_storage,
     )
+
+
+def _driver_source(generated: str, state_storage: str, defines: str) -> str:
+    # The drivers load first; with heap state they also unload at the end.
+    heap = "#define HEAP_STATE\n" if state_storage == "malloc" else ""
+    return generated + "\n" + heap + defines
 
 
 def test_group_query_attention_appends_to_growing_state() -> None:
@@ -306,6 +321,9 @@ _GQA_DRIVER = r"""
 #include <stdio.h>
 
 int main(void) {
+    if (!model_load("")) {
+        return 2;
+    }
     model_state_reset();
     for (int step = 0; step < STEPS; ++step) {
         int p = step;
@@ -329,22 +347,28 @@ int main(void) {
         printf("]");
     }
     printf("\n");
+#ifdef HEAP_STATE
+    model_unload();
+#endif
     return 0;
 }
 """
 
 
+@pytest.mark.parametrize("state_storage", ["static", "malloc"])
 def test_group_query_attention_growing_state_matches_onnxruntime(
-    tmp_path: Path,
+    tmp_path: Path, state_storage: str
 ) -> None:
     compiler_cmd = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
     if compiler_cmd is None:
         pytest.skip("C compiler not available (set CC or install gcc/clang)")
     model = _gqa_kv_cache_model()
-    generated = Compiler(_gqa_options()).compile(model)
+    generated = Compiler(_gqa_options(state_storage=state_storage)).compile(model)
     source = tmp_path / "driver.c"
     source.write_text(
-        generated + f"\n#define STEPS {_STEPS}\n" + _GQA_DRIVER, encoding="utf-8"
+        _driver_source(generated, state_storage, f"#define STEPS {_STEPS}\n")
+        + _GQA_DRIVER,
+        encoding="utf-8",
     )
     exe = tmp_path / "driver"
     subprocess.run(
@@ -379,6 +403,73 @@ def test_group_query_attention_growing_state_matches_onnxruntime(
         np.testing.assert_allclose(
             np.array(got[step], dtype=np.float32), out.reshape(-1), rtol=1e-5, atol=1e-6
         )
+
+
+_HEAP_ALLOCATION_DRIVER = r"""
+static int calloc_calls;
+static int calloc_fail_at;
+static void *counting_calloc(size_t count, size_t size) {
+    return ++calloc_calls == calloc_fail_at ? NULL : calloc(count, size);
+}
+#define calloc counting_calloc
+"""
+
+_HEAP_ALLOCATION_MAIN = r"""
+int main(void) {
+    float q[1][1][32] = {{{0}}};
+    float k[1][1][16] = {{{0}}};
+    float v[1][1][16] = {{{0}}};
+    int64_t mask[1][1] = {{1}};
+    float out[1][1][32];
+    out[0][0][0] = 7.0f;
+    /* Without state the model does nothing. */
+    model(0, q, k, v, mask, out);
+    if (out[0][0][0] != 7.0f) return 1;
+    /* The second allocation fails: no state is left allocated. */
+    calloc_fail_at = 2;
+    if (model_load("")) return 2;
+    if (model_state_past_k != NULL || model_state_past_v != NULL) return 3;
+    model_state_reset();
+    calloc_fail_at = 0;
+    if (!model_load("")) return 4;
+    if (model_state_past_k == NULL || model_state_past_v == NULL) return 5;
+    float (*kept)[2][8][8] = model_state_past_k;
+    if (!model_load("") || model_state_past_k != kept) return 6;
+    model(0, q, k, v, mask, out);
+    if (out[0][0][0] == 7.0f) return 7;
+    model_unload();
+    if (model_state_past_k != NULL || model_state_past_v != NULL) return 8;
+    model_unload();
+    return 0;
+}
+"""
+
+
+def test_heap_state_is_allocated_all_or_nothing(tmp_path: Path) -> None:
+    compiler_cmd = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
+    if compiler_cmd is None:
+        pytest.skip("C compiler not available (set CC or install gcc/clang)")
+    generated = Compiler(_gqa_options(state_storage="malloc")).compile(
+        _gqa_kv_cache_model()
+    )
+    source = tmp_path / "driver.c"
+    # stdlib.h first, so the macro only renames the calls in the model.
+    source.write_text(
+        "#include <stdlib.h>\n"
+        + _HEAP_ALLOCATION_DRIVER
+        + generated
+        + _HEAP_ALLOCATION_MAIN,
+        encoding="utf-8",
+    )
+    exe = tmp_path / "driver"
+    subprocess.run(
+        [compiler_cmd, "-std=c99", "-O1", str(source), "-o", str(exe), "-lm"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    result = subprocess.run([str(exe)], capture_output=True)
+    assert result.returncode == 0, result
 
 
 def test_group_query_attention_can_append_to_the_key_cache_only() -> None:
@@ -459,6 +550,9 @@ _PREFILL_DRIVER = r"""
 
 int main(void) {
     static const int lengths[STEPS] = {3, 1, 1, 2, 1};
+    if (!model_load("")) {
+        return 2;
+    }
     model_state_reset();
     int p = 0;
     for (int step = 0; step < STEPS; ++step) {
@@ -484,13 +578,17 @@ int main(void) {
         p += s;
     }
     printf("\n");
+#ifdef HEAP_STATE
+    model_unload();
+#endif
     return 0;
 }
 """
 
 
+@pytest.mark.parametrize("state_storage", ["static", "malloc"])
 def test_group_query_attention_prefill_grows_state_by_sequence_length(
-    tmp_path: Path,
+    tmp_path: Path, state_storage: str
 ) -> None:
     compiler_cmd = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
     if compiler_cmd is None:
@@ -502,14 +600,22 @@ def test_group_query_attention_prefill_grows_state_by_sequence_length(
             StatePair("past_v", "present_v"),
         ),
         dim_param_upper_bounds={"p": 7, "s": 4},
+        state_storage=state_storage,
     )
     generated = Compiler(options).compile(model)
     # Capacity: the largest p plus the largest s.
-    assert "float model_state_past_k[1][2][11][8];" in generated
+    if state_storage == "malloc":
+        assert "float (*model_state_past_k)[2][11][8];" in generated
+        assert "model_state_past_k = calloc(1, sizeof(*model_state_past_k));" in (
+            generated
+        )
+    else:
+        assert "float model_state_past_k[1][2][11][8];" in generated
     lengths = [3, 1, 1, 2, 1]
     source = tmp_path / "driver.c"
     source.write_text(
-        generated + f"\n#define STEPS {len(lengths)}\n" + _PREFILL_DRIVER,
+        _driver_source(generated, state_storage, f"#define STEPS {len(lengths)}\n")
+        + _PREFILL_DRIVER,
         encoding="utf-8",
     )
     exe = tmp_path / "driver"

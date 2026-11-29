@@ -106,6 +106,19 @@ that cannot select single variables in the linker has to place the whole
 object file of the model. The arrays require static state shapes, which a
 fixed-size cache has anyway.
 
+With `--state-storage malloc` each array is a global pointer to a zeroed
+heap allocation instead, declared with the rows of the first axis:
+`float (*model_state_past_k_0)[128][24];` is indexed and passed to the kernels
+like `float model_state_past_k_0[4][128][24]`. `<model>_load()` allocates all
+of them or none (`calloc`, freed again by `<model>_state_free()` on a
+failure), `<model>_unload()` frees them, and the model function and
+`<model>_state_reset()` return early without them. This is for states larger
+than static data may be: a Windows (PE/COFF) executable holds at most 2 GB, so
+Qwen3-0.6B with the full 40960-token context (9.4 GB of KV cache) does not
+link with static arrays, whatever the code model. A heap allocation per pair
+was chosen over one block: the arrays keep their own names and types, and
+`sizeof(*model_state_x)` is the size of one row block.
+
 `model_state_reset()` zero-fills every array; the caller can also write
 initial values into them directly. A state input whose array name is taken
 (e.g. an input `reset` against `<model>_state_reset`) gets a numeric suffix;
