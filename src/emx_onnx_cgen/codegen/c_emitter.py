@@ -2932,7 +2932,11 @@ class CEmitter:
 
     @staticmethod
     def _unload_name(model: LoweredModel) -> str:
-        return f"{model.name}_unload"
+        return CEmitter._unload_name_for(model.name)
+
+    @staticmethod
+    def _unload_name_for(model_name: str) -> str:
+        return f"{model_name}_unload"
 
     @staticmethod
     def _temp_pool_name(model: LoweredModel) -> str:
@@ -2946,12 +2950,17 @@ class CEmitter:
     def _model_global_names(self, model_name: str) -> set[str]:
         """Globals derived from the model name that no model value may use.
 
-        The model function sees them, so a parameter or local of the same name
-        would shadow them.
+        The model function uses the pool and the testbench calls the load and
+        unload functions; a parameter or local of the same name would shadow
+        them.
         """
-        if self._large_temp_storage != "malloc-pool":
-            return set()
-        return {self._temp_pool_name_for(model_name)}
+        names = {f"{model_name}_load"}
+        if self._has_unload():
+            names |= {
+                self._temp_pool_name_for(model_name),
+                self._unload_name_for(model_name),
+            }
+        return names
 
     @staticmethod
     def _state_reset_name(model: LoweredModel) -> str:
@@ -3992,6 +4001,8 @@ class CEmitter:
         reserved_names.update(
             name for name in model.output_optional_names if name is not None
         )
+        # Dim parameters must not shadow the globals the model function uses.
+        reserved_names.update(self._model_global_names(model.name))
         used_names = set(reserved_names)
         dim_aliases: dict[str, str] = {}
         spellings = spell_dim_params(

@@ -1036,6 +1036,44 @@ def test_malloc_pool_name_avoids_model_names() -> None:
     assert "model_tmp_pool[" not in signature
 
 
+def test_malloc_pool_dim_name_avoids_pool_global() -> None:
+    model = _make_mixed_size_large_temp_model()
+    model.graph.input[0].type.tensor_type.shape.dim[0].dim_param = "model_tmp_pool"
+    model.graph.output[0].type.tensor_type.shape.dim[0].dim_param = "model_tmp_pool"
+    generated = Compiler(CompilerOptions(large_temp_storage="malloc-pool")).compile(
+        model
+    )
+    assert "(void *)(model_tmp_pool + 0)" in generated
+    signature = next(
+        line for line in generated.splitlines() if line.startswith("void model(")
+    )
+    assert signature.startswith("void model(int model_tmp_pool_dim, ")
+
+
+@pytest.mark.parametrize("name", ["model_load", "model_unload"])
+def test_malloc_pool_testbench_calls_are_not_shadowed(
+    tmp_path: Path, name: str
+) -> None:
+    compiler_cmd = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
+    if compiler_cmd is None:
+        pytest.skip("C compiler not available (set CC or install gcc/clang)")
+    model = _make_large_temp_chain_model(1)
+    model.graph.input[0].name = name
+    model.graph.node[0].input[0] = name
+    model.graph.node[2].input[1] = name
+    generated = Compiler(
+        CompilerOptions(large_temp_storage="malloc-pool", emit_testbench=True)
+    ).compile(model)
+    source = tmp_path / "model.c"
+    source.write_text(generated, encoding="utf-8")
+    subprocess.run(
+        [compiler_cmd, "-std=c99", "-c", str(source), "-o", str(tmp_path / "m.o")],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
 def _make_runtime_sized_string_temp_model() -> onnx.ModelProto:
     graph = helper.make_graph(
         [

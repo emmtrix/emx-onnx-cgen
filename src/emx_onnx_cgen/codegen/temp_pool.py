@@ -40,7 +40,7 @@ class PoolPlan:
     size: int
     offsets: Mapping[str, int]
     # Bytes the temporaries would need without sharing memory.
-    unshared_size: int = 0
+    unshared_size: int
 
 
 def live_ranges(
