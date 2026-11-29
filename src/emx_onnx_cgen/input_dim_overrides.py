@@ -26,6 +26,12 @@ Override syntax (``--input-dim KEY=VALUE``):
   bound, e.g. ``past_sequence_length<=32767``. Symbolic shape inference uses it
   to decide ``Min``/``Max`` shape arithmetic such as slicing a fixed-size table
   to the current length; the generated model function rejects larger values.
+* ``<dim_param>=<expression>`` -- state that a dimension is an expression of
+  other dynamic input dimensions, e.g.
+  ``total_sequence_length=past_sequence_length+1`` for an ORT GenAI decode
+  step. Every axis carrying the name gets the expression as its ``dim_param``,
+  so the dimension is no runtime parameter of its own and a KV cache whose
+  present length is ``total_sequence_length`` becomes a growing state.
 
 Ordering and consequences:
 
@@ -50,6 +56,7 @@ from dataclasses import dataclass, field
 
 import onnx
 
+from .dim_params import parse_dim_param
 
 _PARAM_KEY_RE = re.compile(r"^(?P<name>[A-Za-z_][A-Za-z0-9_]*)$")
 _POSITION_KEY_RE = re.compile(r"^(?P<name>.+):(?P<axis>0|[1-9][0-9]*)$")
@@ -87,9 +94,13 @@ class InputDimOverrides:
     by_param: dict[str, int]
     by_position: dict[tuple[str, int], int]
     upper_bounds: dict[str, int] = field(default_factory=dict)
+    # dim_param -> expression of other dim_params (``past_sequence_length + 1``)
+    aliases: dict[str, str] = field(default_factory=dict)
 
     def is_empty(self) -> bool:
-        return not self.by_param and not self.by_position and not self.upper_bounds
+        return not (
+            self.by_param or self.by_position or self.upper_bounds or self.aliases
+        )
 
 
 def parse_input_dim_overrides(specs: list[str] | tuple[str, ...]) -> InputDimOverrides:
@@ -98,6 +109,7 @@ def parse_input_dim_overrides(specs: list[str] | tuple[str, ...]) -> InputDimOve
     by_param: dict[str, int] = {}
     by_position: dict[tuple[str, int], int] = {}
     upper_bounds: dict[str, int] = {}
+    aliases: dict[str, str] = {}
     for spec in specs:
         bound_key, bound_sep, bound_value = spec.partition("<=")
         if bound_sep:
@@ -117,6 +129,12 @@ def parse_input_dim_overrides(specs: list[str] | tuple[str, ...]) -> InputDimOve
                 f"Invalid --input-dim {spec!r}: expected KEY=VALUE "
                 "(for example batch=1 or images:0=1)."
             )
+        alias = _parse_alias(spec, key, raw_value)
+        if alias is not None:
+            if key in aliases:
+                raise ValueError(f"Duplicate --input-dim for {key}.")
+            aliases[key] = alias
+            continue
         if not _VALUE_RE.match(raw_value):
             raise ValueError(
                 f"Invalid --input-dim {spec!r}: dimension value must be a positive "
@@ -148,9 +166,47 @@ def parse_input_dim_overrides(specs: list[str] | tuple[str, ...]) -> InputDimOve
             raise ValueError(
                 f"--input-dim {name} is both pinned and bounded; use one of them."
             )
+    for name, expression in aliases.items():
+        if name in by_param or name in upper_bounds:
+            raise ValueError(
+                f"--input-dim {name}={expression} also pins or bounds {name}; "
+                "use one of them."
+            )
+        for symbol in sorted(parse_dim_param(expression).free_symbols, key=str):
+            if symbol.name in by_param:
+                raise ValueError(
+                    f"--input-dim {name}={expression} uses {symbol.name}, which is "
+                    "pinned; write its value into the expression instead."
+                )
+            if symbol.name in aliases:
+                raise ValueError(
+                    f"--input-dim {name}={expression} uses {symbol.name}, which is "
+                    "itself an expression; expand it."
+                )
     return InputDimOverrides(
-        by_param=by_param, by_position=by_position, upper_bounds=upper_bounds
+        by_param=by_param,
+        by_position=by_position,
+        upper_bounds=upper_bounds,
+        aliases=aliases,
     )
+
+
+def _parse_alias(spec: str, key: str, raw_value: str) -> str | None:
+    """The canonical expression of ``NAME=EXPRESSION``, or ``None`` for a value."""
+
+    if _VALUE_RE.match(raw_value) or not _PARAM_KEY_RE.match(key):
+        return None
+    expression = parse_dim_param(raw_value)
+    # A bare name (``batch=x``) is more likely a typo than an alias.
+    if expression is None or expression.is_Integer or expression.is_Symbol:
+        return None
+    if not expression.free_symbols:
+        return None
+    if key in {symbol.name for symbol in expression.free_symbols}:
+        raise ValueError(
+            f"Invalid --input-dim {spec!r}: the expression must not use {key}."
+        )
+    return str(expression)
 
 
 def _initializer_names(model: onnx.ModelProto) -> set[str]:
@@ -215,6 +271,21 @@ def _fix_dim_param(model: onnx.ModelProto, dim_param: str, value: int) -> bool:
     return changed
 
 
+def _alias_dim_param(model: onnx.ModelProto, dim_param: str, expression: str) -> None:
+    """Replace ``dim_param`` by ``expression`` on every axis graph-wide."""
+
+    graph = model.graph
+    for value_info in (*graph.input, *graph.output, *graph.value_info):
+        if value_info.type.WhichOneof("value") != "tensor_type":
+            continue
+        tensor_type = value_info.type.tensor_type
+        if not tensor_type.HasField("shape"):
+            continue
+        for dim in tensor_type.shape.dim:
+            if _is_dynamic(dim) and dim.dim_param == dim_param:
+                dim.dim_param = expression
+
+
 def _is_value_info_fully_static(value_info: onnx.ValueInfoProto) -> bool:
     if value_info.type.WhichOneof("value") != "tensor_type":
         return False
@@ -249,6 +320,21 @@ def apply_input_dim_overrides(
                 f"--input-dim {bounded_name}<={bound}: no dynamic input dimension "
                 f"uses the parameter {bounded_name!r}."
             )
+
+    for name, expression in overrides.aliases.items():
+        if name not in dynamic_params:
+            raise ValueError(
+                f"--input-dim {name}={expression}: no dynamic input dimension uses "
+                f"the parameter {name!r}."
+            )
+        for symbol in sorted(parse_dim_param(expression).free_symbols, key=str):
+            if symbol.name not in dynamic_params:
+                raise ValueError(
+                    f"--input-dim {name}={expression}: no dynamic input dimension "
+                    f"uses the parameter {symbol.name!r}, so its value is unknown "
+                    "at runtime."
+                )
+        _alias_dim_param(model, name, expression)
 
     applied: list[AppliedInputDim] = []
 

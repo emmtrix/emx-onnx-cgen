@@ -1109,7 +1109,10 @@ def _build_parser() -> argparse.ArgumentParser:
                 "code uses a static shape instead of a runtime parameter. Repeatable. "
                 "Use a dim parameter name (--input-dim batch=1) to fix every axis "
                 "carrying that name, or an input position (--input-dim images:0=1) "
-                "to fix a single axis."
+                "to fix a single axis. NAME<=N keeps the dimension dynamic with an "
+                "upper bound; NAME=EXPRESSION makes it an expression of other "
+                "dynamic input dimensions "
+                "(--input-dim total_sequence_length=past_sequence_length+1)."
             ),
         )
 

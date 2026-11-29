@@ -276,7 +276,7 @@ These options are accepted by both `compile` and `verify`:
 - `--replicate-ort-bugs`: Compatibility switch for verification/debugging. Enables emulation of known behavior differences of the ONNX Runtime version pinned in `requirements-ci.txt`.
 - `--sequence-element-shape`: Declare rank and per-axis maxima for sequence inputs with variable element shapes.
 - `--image-decoder-libs`: Comma-separated priority list of decoding libraries backing the `ImageDecoder` operator (default: `stb`). The generated C code detects the image format at runtime via magic bytes and dispatches to the decoder assigned to that format; the first listed library that supports a format wins. Known libraries: `stb` (bundled `stb_image.h`, emitted next to the generated C file; supports `bmp`, `jpeg`, `png`, `pnm`), `libjpeg-turbo` (`jpeg`, bit-exact with the ONNX reference outputs — stb's JPEG decoder is not), `libwebp` (`webp`), `libtiff` (`tiff`), and `openjpeg` (`jpeg2000`). Non-stb libraries require their system development packages and add linker flags to the build (for example `-ljpeg`); `verify` applies them automatically, `compile` reports them. Inputs in a format without a configured decoder produce a zero-filled output tensor at runtime.
-- `--input-dim`: Pin a dynamic input dimension to a fixed value so the generated code uses a static array extent instead of a runtime parameter. Repeatable. Use a dim-parameter name (`--input-dim batch=1`) to fix every axis carrying that name across the graph, or an input position (`--input-dim images:0=1`) to fix a single axis. `--input-dim NAME<=N` keeps a dimension dynamic but declares an upper bound (see [Dynamic shapes](#dynamic-shapes-and-shape-inference-failures)). The CLI prints the model's dynamic input dimensions as part of the model report; a fixed dimension is shown inline as `in0[0]=batch -> 4`.
+- `--input-dim`: Pin a dynamic input dimension to a fixed value so the generated code uses a static array extent instead of a runtime parameter. Repeatable. Use a dim-parameter name (`--input-dim batch=1`) to fix every axis carrying that name across the graph, or an input position (`--input-dim images:0=1`) to fix a single axis. `--input-dim NAME<=N` keeps a dimension dynamic but declares an upper bound (see [Dynamic shapes](#dynamic-shapes-and-shape-inference-failures)). `--input-dim NAME=EXPRESSION` states that a dimension is an expression of other dynamic input dimensions, e.g. `--input-dim total_sequence_length=past_sequence_length+1` for an ORT GenAI decode step; every axis with that name gets the expression. The CLI prints the model's dynamic input dimensions as part of the model report; a fixed dimension is shown inline as `in0[0]=batch -> 4`.
 
   Pinning happens immediately after the model is loaded and **before shape inference**, so the fixed value propagates through the rest of the graph. This has three consequences worth knowing:
 
@@ -284,7 +284,7 @@ These options are accepted by both `compile` and `verify`:
   - **Resolving dynamic-shape problems:** if a model otherwise fails to generate static C because an input dimension is symbolic or unknown (`tensor 'X' has dynamic dimensions`), pinning that input makes it concrete and lets shape inference derive the dependent intermediate and output shapes. (This only helps for dimensions *derived from the input dimension*; shapes computed from runtime tensor *values*, e.g. `AffineGrid`'s `size`, are recovered separately and are unaffected by `--input-dim`.)
   - **Possible inconsistencies:** `--input-dim` only checks that the target is a dynamic input dimension; it does not validate that the chosen value is consistent with the rest of the graph. Contradictory or partial pinning can therefore make a model that previously stayed dynamic fail during shape inference or lowering — for example pinning two operands of an `Add` to incompatible extents (`--input-dim a:0=3 --input-dim b:0=5` → "Broadcasting mismatch"), or pinning only one of two axes that an operator requires to be equal. Such failures are reported as a normal error, not a crash. Named `dim_param`s are always pinned graph-wide, so `--input-dim batch=N` stays consistent by construction; the risk is mainly with the positional form on unnamed (`?`) axes.
 
-- `--state-pair INPUT=OUTPUT`: Short-circuit a graph input with a graph output of the same shape and dtype, e.g. a KV cache (`--state-pair past_k_0=new_k_0`). A cache that grows by `Concat` (`past[..., n, ...] -> present[..., n + 1, ...]`) is supported too when `n` has an upper bound (`--input-dim n<=N`); its buffer then has capacity `N + 1`. Repeatable or comma-separated; replaces the pairs from the model metadata key `emx_onnx_cgen.state_pairs` (same syntax). See [Persistent state (KV cache)](#persistent-state-kv-cache).
+- `--state-pair INPUT=OUTPUT`: Short-circuit a graph input with a graph output of the same shape and dtype, e.g. a KV cache (`--state-pair past_k_0=new_k_0`). A cache that grows by `Concat` or `com.microsoft.GroupQueryAttention` (`past[..., n, ...] -> present[..., n + 1, ...]`) is supported too when `n` has an upper bound (`--input-dim n<=N`); its buffer then has capacity `N + 1`. Repeatable or comma-separated; replaces the pairs from the model metadata key `emx_onnx_cgen.state_pairs` (same syntax). See [Persistent state (KV cache)](#persistent-state-kv-cache).
 - `--no-state-pairs`: Ignore the state pairs declared in the model metadata and keep separate input/output buffers.
 - `--state-steps`: Number of consecutive model calls the testbench of a model with state pairs runs (default: `3`). Only affects the testbench.
 
@@ -322,6 +322,14 @@ emx-onnx-cgen compile model.onnx --input-dim batch_size=1 --input-dim sequence_l
 The caller passes the current length (`int past_sequence_length`) as before;
 the state array is `float model_state_past_key_values_0_key[1][2][256][64]` and each
 call only writes the new row. See `docs/state-aliasing.md`.
+
+ORT GenAI exports (e.g. `onnx-community/Qwen3-0.6B-ONNX`) append in
+`GroupQueryAttention` and give present its own length `total_sequence_length`;
+state that it is the past length plus the new token:
+
+```bash
+emx-onnx-cgen compile model.onnx --input-dim batch_size=1 --input-dim sequence_length=1   --input-dim "past_sequence_length<=255"   --input-dim "total_sequence_length=past_sequence_length+1"   --state-pair past_key_values.0.key=present.0.key ...
+```
 
 ```c
 model_state_reset();                    /* start of a sequence */

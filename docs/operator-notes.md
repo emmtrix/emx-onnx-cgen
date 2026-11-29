@@ -91,7 +91,9 @@ and `seqlens_k` marks the filled part. With separate buffers, present has its
 own length (static or a runtime dim, e.g. `total_sequence_length` of ORT GenAI
 exports) and holds the past tokens followed by the new ones; this layout
 requires named or static sequence axes and does not support a quantized cache,
-`do_rotary` or `softcap` (apply `RotaryEmbedding` before the op).
+`do_rotary` or `softcap` (apply `RotaryEmbedding` before the op). Such a
+present can be a growing state of its past (`--state-pair`, see
+[state aliasing](state-aliasing.md)); the kernel then only writes the new rows.
 
 **RotaryEmbedding** applies
 [Rotary Position Embeddings (RoPE)](https://arxiv.org/abs/2104.09864) by

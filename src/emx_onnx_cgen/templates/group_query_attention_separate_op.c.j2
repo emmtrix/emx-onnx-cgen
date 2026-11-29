@@ -1,3 +1,19 @@
+{% macro fill_cache(present, past, in_place, head_size) %}
+{% if in_place %}
+            /* present shares the state buffer with past: rows < past_len hold it. */
+            for (idx_t s = past_len; s < {{ present_len }}; ++s) {
+                for (idx_t d = 0; d < {{ head_size }}; ++d) {
+                    {{ present }}[b][h][s][d] = {{ zero_literal }};
+                }
+            }
+{%- else %}
+            for (idx_t s = 0; s < {{ present_len }}; ++s) {
+                for (idx_t d = 0; d < {{ head_size }}; ++d) {
+                    {{ present }}[b][h][s][d] = (s < past_len) ? {{ past }}[b][h][s][d] : {{ zero_literal }};
+                }
+            }
+{%- endif %}
+{% endmacro %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     const {{ acc_type }} scale = {{ acc_scale_literal }};
     /* A runtime present length of 0 leaves no key to attend to. */
@@ -31,14 +47,8 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
             past_len = {{ past_len }};
         }
         for (idx_t h = 0; h < {{ kv_num_heads }}; ++h) {
-            for (idx_t s = 0; s < {{ present_len }}; ++s) {
-                for (idx_t d = 0; d < {{ qk_head_size }}; ++d) {
-                    {{ present_key }}[b][h][s][d] = (s < past_len) ? {{ past_key }}[b][h][s][d] : {{ zero_literal }};
-                }
-                for (idx_t d = 0; d < {{ v_head_size }}; ++d) {
-                    {{ present_value }}[b][h][s][d] = (s < past_len) ? {{ past_value }}[b][h][s][d] : {{ zero_literal }};
-                }
-            }
+{{ fill_cache(present_key, past_key, in_place_key, qk_head_size) }}
+{{ fill_cache(present_value, past_value, in_place_value, v_head_size) }}
             /* key/value pack the heads into their last axis (ONNX layout). */
             for (idx_t i = 0; i < {{ kv_seq }} && past_len + i < {{ present_len }}; ++i) {
                 for (idx_t d = 0; d < {{ qk_head_size }}; ++d) {

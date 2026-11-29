@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 
 import itertools
@@ -659,6 +660,20 @@ class ConcatOp(RenderableOpBase):
         if self.in_place_prefix:
             return args[1:]
         return args
+
+    def appends_to_state(
+        self, state_input: str, state_output: str, axis: int, rank: int
+    ) -> bool:
+        return (
+            self.output == state_output
+            and bool(self.inputs)
+            and self.inputs[0] == state_input
+            and state_input not in self.inputs[1:]
+            and self.axis % rank == axis
+        )
+
+    def with_state_prefix(self, state_outputs: frozenset[str]) -> "ConcatOp":
+        return dataclasses.replace(self, in_place_prefix=True)
 
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()

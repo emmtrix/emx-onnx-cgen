@@ -28,7 +28,7 @@ from .codegen.c_emitter import LoweredModel
 from .dim_params import parse_dim_param
 from .errors import CodegenError
 from .ir.model import TensorType
-from .ir.ops import ConcatOp, ExpandOp, MatMulOp, ReshapeOp, ShapeOp, TransposeOp
+from .ir.ops import ExpandOp, MatMulOp, ReshapeOp, ShapeOp, TransposeOp
 from .ir.state import StateBinding, StatePair
 
 STATE_PAIRS_METADATA_KEY = "emx_onnx_cgen.state_pairs"
@@ -115,7 +115,7 @@ def apply_state_aliasing(
     Every op that writes or reads the output is rewritten to use the input
     name, so the emitter sees one value per state buffer. A growing pair
     (``present = Concat(past, new)``, see :func:`_growing_binding`) keeps both
-    names; its Concat only writes the new rows.
+    names; its writer only writes the new rows.
     """
     if not pairs:
         return model
@@ -127,10 +127,11 @@ def apply_state_aliasing(
     subgraph_reads = tuple(
         _subgraph_references(info.attrs.values()) for info in model.node_infos
     )
-    growing_writers: set[int] = set()
+    growing_writers: dict[int, set[str]] = {}
     for binding in bindings:
         if binding.is_growing:
-            growing_writers.add(_check_growing_legality(model, binding))
+            writer_index = _check_growing_legality(model, binding)
+            growing_writers.setdefault(writer_index, set()).add(binding.output_name)
         else:
             _check_alias_legality(model, binding, subgraph_reads)
     rename = {
@@ -140,7 +141,7 @@ def apply_state_aliasing(
     }
     ops = tuple(
         (
-            dataclasses.replace(op, in_place_prefix=True)
+            op.with_state_prefix(frozenset(growing_writers[index]))
             if index in growing_writers
             else op
         ).remap_names(rename)
@@ -311,11 +312,12 @@ def _growing_binding(
 
 
 def _check_growing_legality(model: LoweredModel, binding: StateBinding) -> int:
-    """Index of the Concat that appends to a growing state; reject others.
+    """Index of the op that appends to a growing state; reject others.
 
-    The output must be ``Concat(input, new..., axis=growth_axis)`` and nothing
-    else may write it. The input stays readable everywhere: appending never
-    changes its rows.
+    The output must be written by an op that appends to the input
+    (``OpBase.appends_to_state``: ``Concat(input, new..., axis=growth_axis)``,
+    or GroupQueryAttention's present cache), and nothing else may write it.
+    The input stays readable everywhere: appending never changes its rows.
     """
 
     label = f"State pair {binding.input_name}={binding.output_name}"
@@ -332,19 +334,16 @@ def _check_growing_legality(model: LoweredModel, binding: StateBinding) -> int:
     writer_index = writers[0]
     writer = model.ops[writer_index]
     rank = len(binding.shape)
-    if not (
-        isinstance(writer, ConcatOp)
-        and writer.inputs
-        and writer.inputs[0] == binding.input_name
-        and binding.input_name not in writer.inputs[1:]
-        and writer.axis % rank == binding.growth_axis
+    if not writer.appends_to_state(
+        binding.input_name, binding.output_name, binding.growth_axis, rank
     ):
         raise StateAliasingError(
             f"{label}: {_describe_node(model, writer_index)} writes "
             f"{binding.output_name!r}, but a growing state must be "
             f"Concat({binding.input_name}, ..., axis={binding.growth_axis}) so "
             "that only the new rows are written. Hint: export the cache update "
-            "as such a Concat, or pin the length with --input-dim."
+            "as such a Concat (or a GroupQueryAttention with separate "
+            "past/present), or pin the length with --input-dim."
         )
     for index, op in enumerate(model.ops):
         if index != writer_index and binding.input_name in op.output_names:
