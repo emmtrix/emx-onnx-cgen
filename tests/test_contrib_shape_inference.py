@@ -201,3 +201,41 @@ def test_types_flow_through_alternating_contrib_and_onnx_ops() -> None:
         [gamma],
     )
     _run_testbench_compare(model)
+
+
+def test_unknown_dims_are_improved_and_stale_shapes_dropped() -> None:
+    """A contrib output typed with unk__N gets the real dim once known."""
+
+    from emx_onnx_cgen.contrib_shape_inference import drop_unknown_value_info
+
+    nodes = [
+        helper.make_node("SimplifiedLayerNormalization", ["x", "scale"], ["n"]),
+        helper.make_node("Relu", ["n"], ["r"]),
+    ]
+    model = _model(
+        nodes,
+        [
+            helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, "s", 8]),
+            helper.make_tensor_value_info("scale", TensorProto.FLOAT, [8]),
+        ],
+        [helper.make_tensor_value_info("r", TensorProto.FLOAT, None)],
+    )
+    model.graph.value_info.append(
+        helper.make_tensor_value_info("n", TensorProto.FLOAT, [1, "unk__0", 8])
+    )
+    model, added = infer_contrib_shapes(model)
+    assert added
+    (entry,) = [value for value in model.graph.value_info if value.name == "n"]
+    assert [d.dim_param or d.dim_value for d in entry.type.tensor_type.shape.dim] == [
+        1,
+        "s",
+        8,
+    ]
+    # A standard op's value_info with an unknown dim is dropped for re-inference.
+    model.graph.value_info.append(
+        helper.make_tensor_value_info("r_stale", TensorProto.FLOAT, [1, "unk__1", 8])
+    )
+    model.graph.node.append(helper.make_node("Relu", ["r"], ["r_stale"]))
+    model = drop_unknown_value_info(model)
+    assert "r_stale" not in {value.name for value in model.graph.value_info}
+    assert "n" in {value.name for value in model.graph.value_info}

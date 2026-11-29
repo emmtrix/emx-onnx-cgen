@@ -158,11 +158,16 @@ plain shared buffer cannot work, because in the dense layout of
 every call.
 
 A pair whose shapes differ only on one dynamic axis, where the output's
-`dim_param` is the input's plus a constant (`n -> n + 1`), is a *growing* pair:
+`dim_param` is the input's plus a growth `k` (`n -> n + 1`), is a *growing*
+pair. `k` is a constant or, for a prefill that appends several tokens per
+call, a bounded dim (`n -> n + s` with `--input-dim s<=S`): a polynomial with
+non-negative integer coefficients of bounded dims other than `n`, so its
+largest value is at the bounds.
 
 - The buffer gets a fixed **capacity** on that axis, the upper bound of `n`
-  from `--input-dim n<=N` plus the growth; without a bound the pair is
-  rejected. The state array is e.g. `float model_state_past_k_0[1][2][N + 1][64]`.
+  from `--input-dim n<=N` plus the largest growth; without a bound the pair is
+  rejected. The state array is e.g. `float model_state_past_k_0[1][2][N + 1][64]`
+  (`[N + S]` for a prefill).
 - Both names stay (no renaming): the input is the first `n` rows of the
   buffer, the output the first `n + 1`. Kernels declare the buffer with its
   capacity (`CodegenDim.storage`) and loop to the logical length, which is
@@ -181,7 +186,9 @@ A pair whose shapes differ only on one dynamic axis, where the output's
   the pair does not look like `n -> n + 1`. `--input-dim
   total_sequence_length=past_sequence_length+1` states the relation: every
   axis with that name gets the expression as its `dim_param`, before shape
-  inference, for `compile` and `verify` alike.
+  inference, for `compile` and `verify` alike. For a prefill,
+  `--input-dim total_sequence_length=past_sequence_length+sequence_length`
+  with `--input-dim "sequence_length<=S"`.
 - Only kernels known to index their inputs directly may read the buffer
   (Shape, Transpose, Expand, MatMul, and Reshape when it only adds or drops
   size-1 axes, as Unsqueeze does; `_CAPACITY_VIEW_READERS`). The generic
@@ -195,7 +202,9 @@ arrays (`--input-dim "past_sequence_length<=255"`, capacity 256); greedy
 decoding through it is bit-identical, step by step, to the build without state
 pairs that copies the cache in and out. Qwen3-0.6B (ORT GenAI export with
 GroupQueryAttention) works the same way with all 56 K/V pairs and
-`--input-dim total_sequence_length=past_sequence_length+1`.
+`--input-dim total_sequence_length=past_sequence_length+1`, and with a runtime
+`sequence_length` (`<=64`, capacity 255 + 64) for a chunked prompt followed by
+decode steps.
 
 The multi-step testbench of `verify` does not support growing pairs yet,
 because the inputs change their shape from step to step (`attention_mask` has

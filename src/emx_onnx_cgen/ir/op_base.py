@@ -453,7 +453,16 @@ class GatherLikeOpBase(RenderableOpBase):
             ]
         )
         output_shape_raw = emitter.ctx_shape(self._gather_output())
-        output_shape = CEmitterCompat.codegen_shape(output_shape_raw)
+        # Axes may be runtime dims (e.g. the token axis of an embedding lookup).
+        output_dims = emitter.dim_names_for(self._gather_output())
+        output_shape = (
+            tuple(
+                str(dim) if not isinstance(dim, int) else max(dim, 1)
+                for dim in CEmitterCompat.shape_dim_exprs(output_shape_raw, output_dims)
+            )
+            if output_shape_raw
+            else ()
+        )
         loop_vars = CEmitterCompat.loop_vars(output_shape_raw)
         render_output_shape = output_shape if output_shape else (1,)
         render_loop_vars = loop_vars if loop_vars else ("i0",)
@@ -472,9 +481,12 @@ class GatherLikeOpBase(RenderableOpBase):
             *output_loop_vars[axis + indices_rank :],
         ]
         data_shape = emitter.ctx_shape(self._gather_data())
-        data_suffix = emitter.param_array_suffix(data_shape)
-        indices_suffix = emitter.param_array_suffix(indices_shape)
-        output_suffix = emitter.param_array_suffix(output_shape_raw)
+        data_dims = emitter.dim_names_for(self._gather_data())
+        data_suffix = emitter.param_array_suffix(data_shape, data_dims)
+        indices_suffix = emitter.param_array_suffix(
+            indices_shape, emitter.dim_names_for(self._gather_indices())
+        )
+        output_suffix = emitter.param_array_suffix(output_shape_raw, output_dims)
         indices_dtype = emitter.ctx_dtype(self._gather_indices())
         param_decls = emitter.build_param_decls(
             [
@@ -501,7 +513,8 @@ class GatherLikeOpBase(RenderableOpBase):
                 loop_vars=render_loop_vars,
                 indices_indices=indices_indices,
                 data_indices=data_indices,
-                axis_dim=data_shape[axis],
+                # A negative index counts from the end of a runtime axis too.
+                axis_dim=CEmitterCompat.shape_dim_exprs(data_shape, data_dims)[axis],
             )
             .rstrip()
         )

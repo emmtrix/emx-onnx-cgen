@@ -333,7 +333,7 @@ def test_value_info_of_ops_without_schema_keeps_its_type() -> None:
 def test_upper_bound_is_checked_at_runtime() -> None:
     options = CompilerOptions(dim_param_upper_bounds={"n": 8})
     generated = Compiler(options).compile(_make_table_prefix_model())
-    assert "    if (n < 0 || n > 8) {\n        return;\n    }" in generated
+    assert "    if (n_dim < 0 || n_dim > 8) {\n        return;\n    }" in generated
 
 
 def test_linear_range_of_a_constant() -> None:

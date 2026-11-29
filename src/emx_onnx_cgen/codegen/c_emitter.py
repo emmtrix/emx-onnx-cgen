@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import math
 from math import prod
 from pathlib import Path
+import functools
 import re
 import struct
 from typing import Iterable, Mapping, Sequence
@@ -20,6 +21,7 @@ import numpy as np
 import sympy
 from onnx import GraphProto
 
+from ..dim_params import parse_dim_param
 from ..errors import CodegenError, CompilerError
 from .temp_pool import PoolRequest, live_ranges, plan_temp_pool
 from .image_decoder_libs import (
@@ -406,6 +408,27 @@ class _EmitState:
     sequence_dim_max_sizes: Mapping[str, int]
     op_context: OpContext
     value_name_map: Mapping[str, str]
+
+
+_TEMPLATE_LOCAL_DECLARATION = re.compile(
+    r"\b(?:idx_t|int|float|double|size_t|unsigned|_Bool|bool|char|\w+_t)\s+\**\s*"
+    r"([A-Za-z_][A-Za-z0-9_]*)\s*(?:=|;|\[|,)"
+)
+_TEMPLATE_TAG = re.compile(r"\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\}", re.S)
+
+
+@functools.lru_cache(maxsize=1)
+def kernel_local_names() -> frozenset[str]:
+    """C identifiers that the kernel templates declare as locals.
+
+    Dim parameters must not use these names (see ``_build_variable_dim_names``).
+    """
+
+    names: set[str] = set()
+    for template in (Path(__file__).resolve().parent.parent / "templates").glob("*.j2"):
+        text = _TEMPLATE_TAG.sub(" ", template.read_text(encoding="utf-8"))
+        names.update(_TEMPLATE_LOCAL_DECLARATION.findall(text))
+    return frozenset(names)
 
 
 class CEmitter:
@@ -4126,7 +4149,9 @@ class CEmitter:
         reserved_names.update(
             name for name in model.output_optional_names if name is not None
         )
-        used_names = set(reserved_names)
+        # Every kernel takes the dim parameters; a kernel local of the same
+        # name (a loop variable s against a dim s) would shadow it.
+        used_names = set(reserved_names) | kernel_local_names()
         dim_aliases: dict[str, str] = {}
         spellings = spell_dim_params(
             dim_name
@@ -4306,6 +4331,29 @@ class CEmitter:
         _remember_symbol_dims(model.input_types, input_dim_names)
         _remember_symbol_dims(model.output_types, output_dim_names)
 
+        def _derived_dim(dim_param: str) -> CodegenDim | None:
+            # An internal dim named by an expression of interface dims
+            # (16*sequence_length behind a Reshape), spelled like derived dims.
+            expression = parse_dim_param(dim_param)
+            if expression is None or not expression.free_symbols:
+                return None
+            sizes = {}
+            c_names = {}
+            for symbol in expression.free_symbols:
+                dim_ref = symbol_dims.get(symbol.name)
+                if dim_ref is None or not dim_ref.name.isidentifier():
+                    return None
+                sizes[symbol] = dim_ref.expected_size
+                # The parameter may be renamed in C (s -> s_dim).
+                c_names[symbol] = sympy.Symbol(dim_ref.name)
+            size = expression.subs(sizes)
+            dim_ref = CodegenDim(
+                f"({sympy.ccode(expression.subs(c_names))})",
+                max(int(size), 0) if size.is_Integer else 10,
+            )
+            symbol_dims[dim_param] = dim_ref
+            return dim_ref
+
         for index, name in enumerate(model.input_names):
             if index in input_dim_names:
                 dim_names[name] = dict(input_dim_names[index])
@@ -4320,11 +4368,13 @@ class CEmitter:
             tensor_type = _tensor_type(value.type)
             if tensor_type is None:
                 continue
-            tensor_dim_names = {
-                axis: symbol_dims[dim_param]
-                for axis, dim_param in enumerate(tensor_type.dim_params)
-                if dim_param and dim_param in symbol_dims
-            }
+            tensor_dim_names = {}
+            for axis, dim_param in enumerate(tensor_type.dim_params):
+                if not dim_param:
+                    continue
+                dim_ref = symbol_dims.get(dim_param) or _derived_dim(dim_param)
+                if dim_ref is not None:
+                    tensor_dim_names[axis] = dim_ref
             if not tensor_dim_names:
                 continue
             mapped_name = (
