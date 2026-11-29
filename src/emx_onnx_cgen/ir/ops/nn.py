@@ -3479,6 +3479,10 @@ class GroupQueryAttentionParams:
     cache_dtype: ScalarType
     k_scale_size: int
     v_scale_size: int
+    # attention_bias extents on the batch and head axes (1 broadcasts); 0
+    # without attention_bias.
+    bias_batch: int = 0
+    bias_heads: int = 0
 
     @property
     def cache_head(self) -> int:
@@ -3510,6 +3514,7 @@ class GroupQueryAttentionOp(RenderableOpBase):
         "cos_cache",
         "sin_cache",
         "position_ids",
+        "attention_bias",
         "k_scale",
         "v_scale",
     )
@@ -3524,6 +3529,7 @@ class GroupQueryAttentionOp(RenderableOpBase):
     cos_cache: str | None
     sin_cache: str | None
     position_ids: str | None
+    attention_bias: str | None
     k_scale: str | None
     v_scale: str | None
     output: str
@@ -3668,6 +3674,12 @@ class GroupQueryAttentionOp(RenderableOpBase):
                     "position_ids",
                     i64,
                     (p.position_ids_rows, p.position_ids_cols),
+                    True,
+                ),
+                decl(
+                    "attention_bias",
+                    c_type,
+                    (p.bias_batch, p.bias_heads, p.q_seq, p.present_seq_len),
                     True,
                 ),
                 decl("k_scale", c_type, scale_shape_k, True),
