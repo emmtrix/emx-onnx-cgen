@@ -1260,9 +1260,6 @@ class CEmitter:
                 "group_query_attention": self._env.get_template(
                     "group_query_attention_op.c.j2"
                 ),
-                "group_query_attention_separate": self._env.get_template(
-                    "group_query_attention_separate_op.c.j2"
-                ),
                 "linear_attention": self._env.get_template("linear_attention_op.c.j2"),
                 "ms_attention": self._env.get_template("ms_attention_op.c.j2"),
                 "multihead_attention": self._env.get_template(
