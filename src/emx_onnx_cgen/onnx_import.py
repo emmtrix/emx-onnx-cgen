@@ -2185,12 +2185,13 @@ def _maybe_infer_shapes(model: onnx.ModelProto) -> onnx.ModelProto:
     it continue behind them, which can type further contrib ops.
     """
 
+    model = _onnx_infer_shapes(model)
     for _ in range(_MAX_SHAPE_FOLD_ROUNDS):
-        model = _onnx_infer_shapes(model)
         model, typed = infer_contrib_shapes(model)
         if not typed:
             break
-        model = drop_unknown_value_info(model)
+        # Re-infer what the improved contrib types make known.
+        model = _onnx_infer_shapes(drop_unknown_value_info(model))
     return model
 
 

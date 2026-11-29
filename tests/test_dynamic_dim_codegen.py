@@ -377,6 +377,19 @@ def _range_from_past_model() -> onnx.ModelProto:
     )
 
 
+
+def _gather_last_token_model() -> onnx.ModelProto:
+    """Gather(x[1, s, 4], [-1], axis=1): a negative index on a runtime axis."""
+
+    last = numpy_helper.from_array(np.array([-1], dtype=np.int64), "last")
+    return _make_model(
+        [helper.make_node("Gather", ["x", "last"], ["y"], axis=1)],
+        [_float("x", [1, "s", 4])],
+        [_float("y", [1, 1, 4])],
+        [last],
+    )
+
+
 _MODELS = {
     "kv_cache_concat": (_kv_cache_concat_model, [{"p": 1}, {"p": 5}]),
     "colliding_dim_names": (
@@ -399,6 +412,7 @@ _MODELS = {
     ),
     "embedding_runtime_tokens": (_embedding_runtime_tokens_model, [{"s": 1}, {"s": 5}]),
     "rotary_runtime_tokens": (_rotary_runtime_tokens_model, [{"s": 1}, {"s": 4}]),
+    "gather_last_token": (_gather_last_token_model, [{"s": 2}, {"s": 5}]),
     "range_from_past": (_range_from_past_model, [{"p": 0, "s": 2}, {"p": 3, "s": 4}]),
     "gqa_separate_kv_cache": (
         _gqa_separate_kv_cache_model,
@@ -530,3 +544,24 @@ def test_static_element_of_a_partly_dynamic_shape_resolves() -> None:
     graph = import_onnx(model)
     assert _shape_values_from_input(graph, "width", None) == [6]
     assert _shape_values_from_input(graph, "batch", None) is None
+
+
+def test_reshape_of_a_runtime_dim_keeps_the_static_sizes() -> None:
+    # [s, 4] -> [8] is only valid for s = 2, and [s, 6] -> [s, 3] never.
+    for target, output in (([8], [8]), ([0, 3], ["s", 3])):
+        shape = numpy_helper.from_array(np.array(target, dtype=np.int64), "shape")
+        model = _make_model(
+            [helper.make_node("Reshape", ["x", "shape"], ["y"])],
+            [_float("x", ["s", 4 if target == [8] else 6])],
+            [_float("y", output)],
+            [shape],
+        )
+        with pytest.raises(ShapeInferenceError):
+            Compiler(CompilerOptions()).compile(model)
+
+
+def test_rotary_position_ids_need_the_token_dim() -> None:
+    model = _rotary_runtime_tokens_model()
+    model.graph.input[1].type.tensor_type.shape.dim[1].dim_param = "t"
+    with pytest.raises(ShapeInferenceError, match="token dim"):
+        Compiler(CompilerOptions()).compile(model)

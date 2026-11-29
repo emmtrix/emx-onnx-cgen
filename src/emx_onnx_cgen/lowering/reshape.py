@@ -337,11 +337,16 @@ def _resolve_target_shape(
             "explicit shape concretization"
         )
     else:
-        # The runtime dim may absorb a factor of the static sizes on either
-        # side ([1, s, 2048] <-> [1, 16 * s, 128]).
         known_in = _known_shape_product(input_shape)
         known_out = _known_shape_product(output_shape)
-        if known_in % known_out != 0 and known_out % known_in != 0:
+        # A runtime dim inferred from -1 may absorb a factor of the static
+        # sizes on either side ([1, s, 2048] <-> [1, 16 * s, 128]); a copied
+        # (0) runtime dim keeps its size, so the static sizes must match.
+        derived = unknown_index is not None and output_shape[unknown_index] < 0
+        if derived:
+            if known_in % known_out != 0 and known_out % known_in != 0:
+                raise _reshape_mismatch_error(node, input_shape, output_shape)
+        elif known_in != known_out:
             raise _reshape_mismatch_error(node, input_shape, output_shape)
     return output_shape
 

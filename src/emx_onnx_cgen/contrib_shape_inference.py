@@ -181,8 +181,9 @@ def infer_contrib_shapes(
 ) -> tuple[onnx.ModelProto, bool]:
     """Record the output types of contrib ops whose inputs are typed.
 
-    Returns the model and whether a ``value_info`` was added. Outputs that
-    already have a type (e.g. declared graph outputs) are left alone.
+    Returns the model and whether a ``value_info`` was added or improved.
+    Outputs whose type is complete (e.g. declared graph outputs) are left
+    alone; a type with unknown dims is replaced by one that knows more.
     """
 
     rules = _RULES if rules is None else rules
@@ -214,21 +215,26 @@ def infer_contrib_shapes(
 
 
 def drop_unknown_value_info(model: onnx.ModelProto) -> onnx.ModelProto:
-    """Remove value_info of ONNX ops whose shape has unknown dims.
+    """Remove value_info of ONNX ops whose shape has ``unk__N`` dims.
 
     ONNX shape inference keeps an existing ``unk__N`` dim instead of what it
     could infer now, so after a contrib output got a better type the values
     behind it must be re-inferred. Outputs of ops without an ONNX schema are
-    kept: only the rules here can type them.
+    kept: only the rules here can type them. So are dims the model leaves
+    empty: re-inference might not recover the rest of such a shape.
     """
 
     graph = model.graph
     producers = {output: node for node in graph.node for output in node.output}
     stale = []
     for value_info in graph.value_info:
-        info = _tensor_info(value_info)
         producer = producers.get(value_info.name)
-        if info is None or producer is None or None not in info.dims:
+        if producer is None or not value_info.type.HasField("tensor_type"):
+            continue
+        if not any(
+            dim.dim_param.startswith("unk__")
+            for dim in value_info.type.tensor_type.shape.dim
+        ):
             continue
         domain = "" if producer.domain in ("", "ai.onnx") else producer.domain
         if onnx.defs.has(producer.op_type, domain):

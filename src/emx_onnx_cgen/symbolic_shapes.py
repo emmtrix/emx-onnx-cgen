@@ -927,8 +927,13 @@ def _is_dim_expression(expression: sympy.Expr, symbols: set[sympy.Symbol]) -> bo
     generators = sorted(symbols, key=str)
     if not expression.is_polynomial(*generators):
         return False
+    # Non-negative integer coefficients: the dim is >= 0 for every size
+    # (Range(p, s) has length s - p only if s >= p, ONNX clamps it to 0).
     polynomial = sympy.Poly(expression, *generators)
-    return all(coefficient.is_Integer for coefficient in polynomial.coeffs())
+    return all(
+        coefficient.is_Integer and coefficient >= 0
+        for coefficient in polynomial.coeffs()
+    )
 
 
 def _drop_stale_internal_shapes(

@@ -259,7 +259,8 @@ def _growing_binding(
     with Concat or GroupQueryAttention; ``k`` a constant or a bounded dim such
     as ``sequence_length``) shares one buffer whose capacity on that axis is
     the upper bound of ``n`` plus the largest ``k``; the input is its first
-    ``n`` rows, the output its first ``n + k``. Returns ``None`` if the shapes do not have this form.
+    ``n`` rows, the output its first ``n + k``. Returns ``None`` if the
+    shapes do not have this form.
     """
 
     if len(input_shape) != len(output_shape):

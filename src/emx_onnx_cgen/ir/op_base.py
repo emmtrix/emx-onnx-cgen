@@ -481,9 +481,8 @@ class GatherLikeOpBase(RenderableOpBase):
             *output_loop_vars[axis + indices_rank :],
         ]
         data_shape = emitter.ctx_shape(self._gather_data())
-        data_suffix = emitter.param_array_suffix(
-            data_shape, emitter.dim_names_for(self._gather_data())
-        )
+        data_dims = emitter.dim_names_for(self._gather_data())
+        data_suffix = emitter.param_array_suffix(data_shape, data_dims)
         indices_suffix = emitter.param_array_suffix(
             indices_shape, emitter.dim_names_for(self._gather_indices())
         )
@@ -514,7 +513,8 @@ class GatherLikeOpBase(RenderableOpBase):
                 loop_vars=render_loop_vars,
                 indices_indices=indices_indices,
                 data_indices=data_indices,
-                axis_dim=data_shape[axis],
+                # A negative index counts from the end of a runtime axis too.
+                axis_dim=CEmitterCompat.shape_dim_exprs(data_shape, data_dims)[axis],
             )
             .rstrip()
         )

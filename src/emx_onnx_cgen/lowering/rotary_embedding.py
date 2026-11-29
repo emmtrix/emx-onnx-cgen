@@ -7,7 +7,7 @@ from shared.scalar_types import ScalarType
 from ..ir.ops import RotaryEmbeddingOp
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
-from .common import value_dtype, value_shape
+from .common import value_dim_params, value_dtype, value_shape
 from .registry import DEFAULT_DOMAIN, MICROSOFT_DOMAIN, register_lowering
 
 _MICROSOFT_DOMAIN = "com.microsoft"
@@ -181,6 +181,15 @@ def lower_rotary_embedding(graph: Graph, node: Node) -> RotaryEmbeddingOp:
                 f"got {position_shape}"
             )
         position_ids_broadcast = position_shape == (1,)
+        if spec.seq_len < 0 and not position_ids_broadcast:
+            # A runtime token count must be the same dim, not just dynamic.
+            token_axis = 1 if spec.input_rank == 3 else 2
+            token_dim = value_dim_params(graph, input_name)[token_axis]
+            if not token_dim or value_dim_params(graph, position_ids)[1] != token_dim:
+                raise ShapeInferenceError(
+                    "RotaryEmbedding position_ids need the input's token dim "
+                    f"{token_dim!r}, got {position_shape}"
+                )
         position_dtype = value_dtype(graph, position_ids, node)
         if not position_dtype.is_integer:
             raise ShapeInferenceError(

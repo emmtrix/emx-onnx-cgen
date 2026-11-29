@@ -404,7 +404,10 @@ def resolve_group_query_attention_spec(
                 )
         if position_ids is not None:
             pos_shape = _value_shape(graph, position_ids, node)
-            if pos_shape != (batch, q_seq):
+            # A runtime query length must be the same dim, not just dynamic.
+            if pos_shape != (batch, q_seq) or (
+                q_seq < 0 and _axis(graph, position_ids, node, 1) != q_axis
+            ):
                 raise ShapeInferenceError(
                     f"GroupQueryAttention position_ids shape {list(pos_shape)} "
                     f"must be [{batch}, {q_seq}]"
