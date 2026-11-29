@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 2.0 KiB, static 0 bytes, stack 0 bytes
+ *   total: 2.0 KiB
  * Model checksum (sha256): d3af6193142474c33e77af9f14ad6a49053bee219df59cf893c27b146ca9c23f
  * Model name: large_temp_malloc_scoped_model
  * Graph name: large_temp_chain_graph

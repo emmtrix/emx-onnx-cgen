@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 5a58a984bfe82f5520ad3435fa89c92f30cad955a918a0b53d9bfd51852fa66b
  * Model name: model
  * Graph name: test_image_decoder_decode_bmp_rgb

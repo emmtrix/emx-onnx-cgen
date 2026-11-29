@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 40 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 40 bytes
  * Model checksum (sha256): c3e47b6b0afa822e9997d7043d38f74e566c50f2cc0af41969b5739f4f73a96c
  * Model name: model
  * Graph name: conv_graph

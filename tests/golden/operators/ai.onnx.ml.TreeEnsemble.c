@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 97b850b10419c64551d9db79fdea98ca8e2949a0fb7f8996dc2aa1ada76f8534
  * Model name: model
  * Graph name: test_ai_onnx_ml_tree_ensemble_single_tree

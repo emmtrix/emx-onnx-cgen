@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 5d3ed32ba38fbfaabb3b76f7f3df0c174976fabeff635a851bc0bc4c21ac339b
  * Model name: model
  * Graph name: torch-jit-export

@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 90 bytes
+ *   total: 90 bytes
  * Model checksum (sha256): 74958b7d00aff429e014dbceead750f5bfdc19e6781966d8f177361ab3ec1a07
  * Model name: model
  * Graph name: test_bernoulli_expanded

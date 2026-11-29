@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 8 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 3.0 KiB, stack 0 bytes
+ *   total: 3.0 KiB
  * Model checksum (sha256): 945e53102231ad01b417419d0a9d9680c0b5ea2eb588d94ef657de61d4209fe5
  * Model name: model
  * Graph name: Sequence

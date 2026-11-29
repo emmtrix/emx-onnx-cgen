@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 10 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 10 bytes
  * Model checksum (sha256): 666e78d61aba6867413a94238b220021dde5219a3102305aaabd3178d4b23244
  * Model name: model
  * Graph name: qlinear_softmax_graph

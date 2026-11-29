@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 371e0d6c9be10233b2dae97b70d322a9016f1f3c8717bc41bf29e2f2b07473c1
  * Model name: model
  * Graph name: test_blackmanwindow

@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): afdedd5296406f8cd490ac02ab19379675f7b8e43fe62dfec854c3a6ab87e381
  * Model name: model
  * Graph name: test_tensorscatter_3d

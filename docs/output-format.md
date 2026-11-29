@@ -47,6 +47,11 @@ irrelevant details omitted:
  *   emit_testbench: False
  *   restrict_arrays: True
  *   ...
+ * Memory:
+ *   weights: 588.6 MiB (588.6 MiB from model.bin, 1017 bytes in the C source)
+ *   state: 8.75 GiB in 56 arrays (heap)
+ *   temporaries: heap peak 742.1 MiB, static 0 bytes, stack 1.4 KiB
+ *   total: 10.05 GiB (runtime dims at their upper bounds)
  * Model checksum (sha256): <...>
  * Model name: <model_name>
  * Graph name: <...>
@@ -91,6 +96,28 @@ void <model_name>(const float x[restrict 1][16], float y[restrict 1][16]) {
     node0_relu(x, y);
 }
 ```
+
+The `Memory` section of the header comment lists what the generated code
+holds while it runs; `compile` and `verify` print the same lines:
+
+- `weights`: weights loaded from `<model_name>.bin` into global arrays, plus
+  constants written into the C source.
+- `state`: the arrays of `--state-pair` (`static` globals, or heap buffers with
+  `--state-storage malloc`).
+- `temporaries`: the model function's temporaries by storage. `heap peak` is
+  the most heap memory held at once during a call (with `malloc-scoped` the
+  largest set of temporaries alive at the same time), `pool` the
+  `malloc-pool` pool held from `_load` to `_unload`.
+- `total`: the sum. Runtime-sized buffers are counted at the upper bounds of
+  `--input-dim NAME<=N`; without a bound the heap peak is `unbounded`.
+
+Not counted: the input and output buffers the caller passes, locals inside
+the kernels (e.g. a row of attention scores), heap allocations inside kernels
+(ImageDecoder), and the program's own memory. Strings and sequences are
+counted with the default `EMX_STRING_MAX_LEN` (256) and `EMX_SEQUENCE_MAX_LEN`
+(32); a build that defines them differently needs more or less.
+The section is derived from the code, so the generated-code checksum leaves
+it out.
 
 Optional testbench tail (emitted when `--emit-testbench` is enabled and
 `--testbench-file` is not set):

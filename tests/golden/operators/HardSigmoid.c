@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): a85047e393c8b09d34ec4fc9085bfc376b37df195a42290eeb5173892fad0a6f
  * Model name: model
  * Graph name: test_hardsigmoid_default

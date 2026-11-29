@@ -23,6 +23,7 @@ from onnx import GraphProto
 
 from ..dim_params import parse_dim_param
 from ..errors import CodegenError, CompilerError
+from .memory_report import MEMORY_TITLE, MemoryReport, TemporaryMemory
 from .temp_pool import PoolPlan, PoolRequest, live_ranges, plan_temp_pool
 from .image_decoder_libs import (
     DEFAULT_IMAGE_DECODER_LIBS,
@@ -1609,7 +1610,7 @@ class CEmitter:
             temp_buffers.values(), tensor_dim_names
         )
         operator_fns = self._emit_operator_functions(model, resolved_ops)
-        wrapper_fn, pool_plan = self._emit_model_wrapper(
+        wrapper_fn, pool_plan, temp_memory = self._emit_model_wrapper(
             model,
             resolved_ops,
             tuple(temp_buffers.values()),
@@ -1673,8 +1674,11 @@ class CEmitter:
             ),
             needs_weight_loader=bool(large_constants),
         )
+        memory = self._memory_report(
+            model, inline_constants, large_constants, temp_memory
+        )
         sections = [
-            self._emit_header_comment(model.header),
+            self._emit_header_comment(model.header, memory=memory),
             "",
             *includes,
             "",
@@ -1853,7 +1857,7 @@ class CEmitter:
             temp_buffers.values(), tensor_dim_names
         )
         operator_fns = self._emit_operator_functions(model, resolved_ops)
-        wrapper_fn, pool_plan = self._emit_model_wrapper(
+        wrapper_fn, pool_plan, temp_memory = self._emit_model_wrapper(
             model,
             resolved_ops,
             tuple(temp_buffers.values()),
@@ -1917,8 +1921,11 @@ class CEmitter:
             ),
             needs_weight_loader=bool(large_constants),
         )
+        memory = self._memory_report(
+            model, inline_constants, large_constants, temp_memory
+        )
         sections = [
-            self._emit_header_comment(model.header),
+            self._emit_header_comment(model.header, memory=memory),
             "",
             *includes,
             "",
@@ -2083,7 +2090,9 @@ class CEmitter:
         return rendered
 
     @staticmethod
-    def _emit_header_comment(header: ModelHeader) -> str:
+    def _emit_header_comment(
+        header: ModelHeader, *, memory: MemoryReport | None = None
+    ) -> str:
         lines: list[str] = [header.generator, ""]
         lines.append("Codegen settings:")
         if header.codegen_settings:
@@ -2091,6 +2100,9 @@ class CEmitter:
                 lines.append(f"  {key}: {value}")
         else:
             lines.append("  n/a")
+        if memory is not None:
+            lines.append(MEMORY_TITLE)
+            lines.extend(f"  {line}" for line in memory.lines())
         lines.append(f"Model checksum (sha256): {header.model_checksum or 'n/a'}")
         lines.append(f"Model name: {header.model_name or 'n/a'}")
         lines.append(f"Graph name: {header.graph_name or 'n/a'}")
@@ -2728,6 +2740,10 @@ class CEmitter:
         )
         deferred_heap_temps: dict[str, tuple[TempBuffer, str]] = {}
         calls: list[tuple[str, list[str]]] = []
+        # Bytes by storage, for the memory report (None: unbounded).
+        stack_sizes: list[int | None] = []
+        static_bytes = 0
+        whole_call_heap: list[int | None] = []
         for temp in temp_buffers:
             c_type = temp.dtype.c_type
             dim_names = self.dim_names_for(temp.name)
@@ -2738,21 +2754,22 @@ class CEmitter:
                     dtype=temp.dtype,
                 )
                 declaration = f"{c_type} {temp.name}[EMX_SEQUENCE_MAX_LEN]{suffix};"
-                if not dim_names and self._exceeds_temp_threshold(
-                    self._buffer_size_bytes(
-                        temp.shape,
-                        temp.dtype,
-                        dim_names=dim_names,
-                        is_sequence=temp.is_sequence,
-                    )
-                ):
+                sequence_bytes = self._buffer_size_bytes(
+                    temp.shape,
+                    temp.dtype,
+                    dim_names=dim_names,
+                    is_sequence=temp.is_sequence,
+                )
+                if not dim_names and self._exceeds_temp_threshold(sequence_bytes):
                     lines.extend(
                         self._large_temp_alternatives(
                             [declaration], [f"static {declaration}"]
                         )
                     )
+                    static_bytes += self._report_bytes(temp.shape, temp.dtype) * 32
                 else:
                     lines.append(f"    {declaration}")
+                    stack_sizes.append(self._worst_case_bytes(temp))
                 lines.append(f"    idx_t {temp.name}__count = 0;")
                 for axis in self._sequence_dynamic_axes(temp.name):
                     lines.append(
@@ -2777,14 +2794,18 @@ class CEmitter:
                         )
                     )
                     heap_temp_names.append(temp.name)
+                    whole_call_heap.append(self._worst_case_bytes(temp))
                 elif self._temp_buffer_is_static(temp, dim_names):
                     lines.extend(
                         self._large_temp_alternatives(
                             [declaration], [f"static {declaration}"]
                         )
                     )
+                    static_bytes += self._report_bytes(temp.shape, temp.dtype)
                 else:
                     lines.append(f"    {declaration}")
+                    # A VLA if runtime-sized (no heap below the threshold).
+                    stack_sizes.append(self._worst_case_bytes(temp))
         sequence_temp_count_names = {
             f"{temp.name}__count" for temp in temp_buffers if temp.is_sequence
         }
@@ -2929,7 +2950,145 @@ class CEmitter:
             lines.extend(f"    free({name});" for name in reversed(heap_temp_names))
             lines.append("#endif")
         lines.append("}")
-        return "\n".join(lines), pool_plan
+        temp_memory = self._temporary_memory(
+            calls,
+            deferred_heap_temps,
+            pool_plan,
+            stack_sizes=stack_sizes,
+            static_bytes=static_bytes,
+            whole_call_heap=whole_call_heap,
+            runtime_sized=any(self.dim_names_for(temp.name) for temp in temp_buffers),
+        )
+        return "\n".join(lines), pool_plan, temp_memory
+
+    def _temporary_memory(
+        self,
+        calls: Sequence[tuple[str, Sequence[str]]],
+        scoped_temps: Mapping[str, tuple[TempBuffer, str]],
+        pool_plan: PoolPlan,
+        *,
+        stack_sizes: Sequence[int | None],
+        static_bytes: int,
+        whole_call_heap: Sequence[int | None],
+        runtime_sized: bool,
+    ) -> TemporaryMemory:
+        """The model function's temporaries by storage (memory report).
+
+        Whole-call heap temporaries are all held at once; a scoped one only
+        from its first to its last use, so the peak is the largest sum of the
+        ones alive during one op call. Pool temporaries count as their pool.
+        """
+
+        heap_peak: int | None = None
+        if all(size is not None for size in whole_call_heap):
+            whole = sum(size for size in whole_call_heap if size is not None)
+            ranges = live_ranges((args for _, args in calls), scoped_temps)
+            alive: dict[int, int] = {}
+            unbounded = False
+            for name, live in ranges.items():
+                if name in pool_plan.offsets:
+                    continue
+                size = self._worst_case_bytes(scoped_temps[name][0])
+                if size is None:
+                    unbounded = True
+                    break
+                for index in range(live.first, live.last + 1):
+                    alive[index] = alive.get(index, 0) + size
+            if not unbounded:
+                heap_peak = whole + max(alive.values(), default=0)
+        pool = pool_plan.size if pool_plan.offsets else 0
+        stack = (
+            None
+            if any(size is None for size in stack_sizes)
+            else sum(size for size in stack_sizes if size is not None)
+        )
+        return TemporaryMemory(
+            stack=stack,
+            static=static_bytes
+            + (pool if self._large_temp_storage == "static-pool" else 0),
+            heap_peak=heap_peak,
+            heap_pool=pool if self._large_temp_storage == "malloc-pool" else 0,
+            runtime_sized=runtime_sized,
+        )
+
+    def _worst_case_bytes(self, temp: TempBuffer) -> int | None:
+        """Size of a temporary with its runtime dims at their upper bounds.
+
+        ``None`` if a runtime dim has no bound (``--input-dim NAME<=N``).
+        """
+
+        dim_names = self.dim_names_for(temp.name)
+        bounds = self._dim_upper_bounds_by_c_name
+        count = 1
+        for index, dim in enumerate(temp.shape):
+            codegen_dim = dim_names.get(index) if dim_names else None
+            if codegen_dim is None:
+                if dim < 0:
+                    return None
+                count *= int(dim)
+                continue
+            expression = parse_dim_param(codegen_dim.name)
+            if expression is None:
+                return None
+            size = expression.subs(
+                {
+                    symbol: bounds[symbol.name]
+                    for symbol in expression.free_symbols
+                    if symbol.name in bounds
+                }
+            )
+            if not size.is_Integer:
+                return None
+            count *= max(int(size), 0)
+        if temp.is_sequence:
+            count *= 32
+        return count * self._c_element_bytes(temp.dtype)
+
+    @staticmethod
+    def _c_element_bytes(dtype: ScalarType) -> int:
+        """Bytes of one element in C (a string is char[EMX_STRING_MAX_LEN]).
+
+        The report assumes the default EMX_STRING_MAX_LEN (256) and, for
+        sequences, EMX_SEQUENCE_MAX_LEN (32).
+        """
+
+        if dtype == ScalarType.STRING:
+            return 256
+        return dtype.np_dtype.itemsize
+
+    @classmethod
+    def _report_bytes(cls, shape: tuple[int, ...], dtype: ScalarType) -> int:
+        """Bytes of a fixed-size buffer in C, for the memory report."""
+
+        return math.prod(max(int(dim), 0) for dim in shape) * cls._c_element_bytes(
+            dtype
+        )
+
+    def _memory_report(
+        self,
+        model: LoweredModel,
+        inline_constants: Sequence[ConstTensor],
+        large_constants: Sequence[ConstTensor],
+        temporaries: TemporaryMemory,
+    ) -> MemoryReport:
+        return MemoryReport(
+            weights_file=sum(
+                self._report_bytes(const.shape, const.dtype)
+                for const in large_constants
+            ),
+            weights_source=sum(
+                self._report_bytes(const.shape, const.dtype)
+                for const in inline_constants
+            ),
+            state=sum(
+                self._report_bytes(binding.shape, binding.dtype)
+                for binding in model.state_bindings
+            ),
+            state_arrays=len(model.state_bindings),
+            state_on_heap=self._state_on_heap(model),
+            temporaries=temporaries,
+            weight_file_name=self._weight_data_filename(model),
+        )
 
     def _entrypoint_signature(
         self,

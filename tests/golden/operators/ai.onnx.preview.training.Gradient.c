@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 4 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 4 bytes
  * Model checksum (sha256): 56715f470b477824f5f605ccf47be9f3458f3a41613eb5bd6510def192e75785
  * Model name: model
  * Graph name: GradientOfAdd

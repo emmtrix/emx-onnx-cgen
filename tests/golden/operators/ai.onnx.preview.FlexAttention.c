@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 100 bytes
+ *   state: none
+ *   temporaries: heap peak 13.0 KiB, static 0 bytes, stack 64 bytes
+ *   total: 13.2 KiB
  * Model checksum (sha256): 1511557c3a7d8a06b1df8b23920f9cb2ce6dc181790bcfcd0eb32af50f05da4d
  * Model name: model
  * Graph name: test_flexattention

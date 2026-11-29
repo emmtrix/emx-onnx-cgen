@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): bcfc5d7ac0a3aca6bb63fe078882258f3ef3c8c4f8a5ecf92e74fe0ea5f8cf53
  * Model name: model
  * Graph name: test_hardswish

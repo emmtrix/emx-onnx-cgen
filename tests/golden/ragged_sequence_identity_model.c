@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 172892217c3338264daaea2b88a264f20cf52c729aeaef90111106fe758dec0c
  * Model name: ragged_sequence_identity_model
  * Graph name: ragged_sequence_identity_graph

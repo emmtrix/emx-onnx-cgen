@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 4
+ * Memory:
+ *   weights: 24 bytes (24 bytes from large_weight_model.bin)
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 24 bytes
  * Model checksum (sha256): 62592cc3778a960ae261e3348b338db2e9ec99d4eb485f7461a6b94fc6df5e3e
  * Model name: large_weight_model
  * Graph name: add_large_init_graph

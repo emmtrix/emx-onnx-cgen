@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 48 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 48 bytes
  * Model checksum (sha256): d923c995c27ee80162f156129b2c7996139d9b8a3a9e7b6f80bbc615c19eb58e
  * Model name: model
  * Graph name: scatter_graph

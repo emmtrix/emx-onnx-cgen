@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 8 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 8 bytes
  * Model checksum (sha256): 227671dea3a6c8fe1891cef0b59a1e566cbdd90a5d049f48cbd42df9babe88af
  * Model name: model
  * Graph name: cumprod_graph

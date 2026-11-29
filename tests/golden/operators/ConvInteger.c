@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): ddff814aef1d7fbcceaae6fc75ae9d7a37866a1d92e0709e8b080a71bff85bab
  * Model name: model
  * Graph name: test_convinteger_without_padding

@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 235b4ac0f69d6c3f5869e7d6f99060125c29dc6365781791f29cf31aa8b43c0d
  * Model name: model
  * Graph name: test_leakyrelu_default

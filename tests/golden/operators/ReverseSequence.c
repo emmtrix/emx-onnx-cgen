@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 04c461b9e0ef4d3b25e80441b69e4acbd521250e3a95b3c56898c6ea7e5b8345
  * Model name: model
  * Graph name: test_reversesequence_time

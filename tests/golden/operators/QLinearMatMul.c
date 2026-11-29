@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 60cb5a66582771015aad62916854b9187c6b99ea7b9d286437208949fb40b61f
  * Model name: model
  * Graph name: test_qlinearmatmul_2D_int8_float16

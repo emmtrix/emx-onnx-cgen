@@ -32,6 +32,11 @@ from .codegen.c_emitter import (
     LARGE_TEMP_STORAGE_CHOICES,
     STATE_STORAGE_CHOICES,
 )
+from .codegen.memory_report import (
+    MEMORY_TITLE,
+    memory_section_lines,
+    without_memory_section,
+)
 from .codegen.image_decoder_libs import (
     DEFAULT_IMAGE_DECODER_LIBS,
     model_uses_image_decoder,
@@ -753,6 +758,16 @@ def _report_generated_artifacts(
 ) -> None:
     for name, size_bytes in artifacts:
         reporter.info(f"  {name} ({_format_artifact_size(size_bytes)})")
+
+
+def _report_memory(reporter: _VerifyReporter, generated: str) -> None:
+    """The memory section of the generated header comment."""
+
+    lines = memory_section_lines(generated)
+    if lines:
+        reporter.info(f"  {MEMORY_TITLE}")
+        for line in lines:
+            reporter.info(f"    {line}")
 
 
 def _worst_ulp_diff(
@@ -1740,6 +1755,7 @@ def _compile_model(
             (str(args.shape_inference_json), len(shape_inference_json.encode("utf-8")))
         )
     _report_generated_artifacts(active_reporter, artifacts=artifacts)
+    _report_memory(active_reporter, generated)
     active_reporter.info(
         f"  Generated checksum (sha256): {_generated_checksum(generated)}"
     )
@@ -2419,6 +2435,7 @@ def _verify_model(
         if weight_data is not None:
             artifacts.append((f"{model_name}.bin", len(weight_data)))
         _report_generated_artifacts(active_reporter, artifacts=artifacts)
+        _report_memory(active_reporter, generated)
     except (CodegenError, ShapeInferenceError, UnsupportedOpError) as exc:
         active_reporter.step_fail(str(exc))
         return None, str(exc), operators, opset_version, None
@@ -3555,8 +3572,10 @@ def _load_model_and_checksum(
 
 
 def _generated_checksum(generated: str) -> str:
+    # The memory section derives from the code, so it does not change the
+    # checksum (the expectation files keep theirs).
     digest = hashlib.sha256()
-    digest.update(generated.encode("utf-8"))
+    digest.update(without_memory_section(generated).encode("utf-8"))
     return digest.hexdigest()
 
 

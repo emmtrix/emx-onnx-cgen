@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): f8aa80cb66010d1c32a9f8a799f8fcee435a8d974e2d0e7e87f1d9aa7adc6b57
  * Model name: model
  * Graph name: test_ai_onnx_ml_array_feature_extractor
