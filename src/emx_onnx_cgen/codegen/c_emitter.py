@@ -7,7 +7,7 @@ from math import prod
 from pathlib import Path
 import re
 import struct
-from typing import Mapping, Sequence
+from typing import Iterable, Mapping, Sequence
 
 from jinja2 import (
     Environment,
@@ -1557,13 +1557,8 @@ class CEmitter:
                 tensor_dim_names.get(temp.name),
             )
         }
-        pool_align_define = (
-            [self._emit_pool_align_define()]
-            if any(
-                self._temp_buffer_in_static_pool(temp, tensor_dim_names.get(temp.name))
-                for temp in temp_buffers.values()
-            )
-            else []
+        pool_align_define = self._pool_align_defines(
+            temp_buffers.values(), tensor_dim_names
         )
         operator_fns = self._emit_operator_functions(model, resolved_ops)
         wrapper_fn = self._emit_model_wrapper(
@@ -1802,13 +1797,8 @@ class CEmitter:
                 tensor_dim_names.get(temp.name),
             )
         }
-        pool_align_define = (
-            [self._emit_pool_align_define()]
-            if any(
-                self._temp_buffer_in_static_pool(temp, tensor_dim_names.get(temp.name))
-                for temp in temp_buffers.values()
-            )
-            else []
+        pool_align_define = self._pool_align_defines(
+            temp_buffers.values(), tensor_dim_names
         )
         operator_fns = self._emit_operator_functions(model, resolved_ops)
         wrapper_fn = self._emit_model_wrapper(
@@ -2450,6 +2440,23 @@ class CEmitter:
                 "#endif",
             )
         )
+
+    def _pool_align_defines(
+        self,
+        temp_buffers: Iterable[TempBuffer],
+        tensor_dim_names: Mapping[str, Mapping[int, CodegenDim]],
+    ) -> list[str]:
+        """The ``EMX_POOL_ALIGN`` definition, if a static pool is emitted.
+
+        Every temporary is the output of an op call, so each one that belongs
+        in the static pool gets a place in it.
+        """
+        if any(
+            self._temp_buffer_in_static_pool(temp, tensor_dim_names.get(temp.name))
+            for temp in temp_buffers
+        ):
+            return [self._emit_pool_align_define()]
+        return []
 
     @staticmethod
     def _emit_pool_align_define() -> str:

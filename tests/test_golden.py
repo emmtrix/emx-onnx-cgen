@@ -16,6 +16,7 @@ from onnx import TensorProto, helper
 from onnx.reference import ReferenceEvaluator
 
 from emx_onnx_cgen import Compiler, cli
+from emx_onnx_cgen.codegen.c_emitter import CEmitter
 from emx_onnx_cgen.errors import CodegenError
 from emx_onnx_cgen.compiler import CompilerOptions
 from emx_onnx_cgen.sequence_shape_hints import parse_sequence_element_shape_hints
@@ -1065,9 +1066,21 @@ def test_static_pool_align_macro_compiles(tmp_path: Path, flags: list[str]) -> N
 
 
 def test_static_pool_without_known_align_syntax_fails(tmp_path: Path) -> None:
+    compiler = shutil.which("gcc")
+    if compiler is None:
+        pytest.skip("gcc not available")
+    # Only the define block: system headers do not cope with -U__GNUC__.
+    source = tmp_path / "align.c"
+    source.write_text(
+        CEmitter._emit_pool_align_define()
+        + "\nstatic EMX_POOL_ALIGN unsigned char pool[64];\n",
+        encoding="utf-8",
+    )
     # A C99 compiler that is neither gcc/clang nor MSVC.
-    result = _compile_static_pool_model(
-        tmp_path, ["-std=c99", "-U__GNUC__", "-U__clang__"]
+    result = subprocess.run(
+        [compiler, "-std=c99", "-U__GNUC__", "-U__clang__", "-E", str(source)],
+        capture_output=True,
+        text=True,
     )
     assert result.returncode != 0
     assert "define EMX_POOL_ALIGN to align a static array to 64 bytes" in (

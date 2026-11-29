@@ -596,6 +596,7 @@ Macros:
 - `EMX_UNUSED`: attribute/helper for unused parameters.
 - `EMX_NODE_FN`: storage/inline specifier for generated per-node kernel functions; defaults to `static inline` and can be overridden at compile time by defining `EMX_NODE_FN` before compiling the generated translation unit.
 - `EMX_STRING_MAX_LEN`: fixed upper bound for string element storage.
+- `EMX_POOL_ALIGN`: alignment specifier of the `--large-temp-storage static-pool` pool, emitted only when the file has such a pool; defaults to 64-byte alignment via `_Alignas`, `__attribute__((aligned))` or `__declspec(align)` and can be defined before compiling for other compilers.
 
 ## Optional Testbench Output (`--emit-testbench`, `--testbench-file`)
 
