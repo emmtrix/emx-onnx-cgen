@@ -2185,7 +2185,8 @@ def _maybe_infer_shapes(model: onnx.ModelProto) -> onnx.ModelProto:
     it continue behind them, which can type further contrib ops. A decoder
     alternates contrib and ONNX ops in every layer, so a round may get only
     one layer further; every round has to improve a type, so the node count
-    bounds the rounds.
+    bounds the rounds. Each round is a full ONNX inference pass; models whose
+    export declares the contrib outputs (kept by ``--input-dim``) need few.
     """
 
     model = _onnx_infer_shapes(model)

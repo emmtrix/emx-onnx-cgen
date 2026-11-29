@@ -140,6 +140,28 @@ def test_gather_block_quantized_rule_keeps_symbolic_dims(
     assert rule(node, [data, ids, scales]) == [TensorInfo(TensorProto.FLOAT, expected)]
 
 
+def test_gather_block_quantized_defaults_match_onnxruntime() -> None:
+    """No attributes: bits 4, block_size 128, quantize_axis 1 as in ORT."""
+
+    rng = np.random.default_rng(0)
+    data = numpy_helper.from_array(
+        rng.integers(0, 255, size=(10, 64), dtype=np.uint8), "data"
+    )
+    scales = numpy_helper.from_array(
+        rng.uniform(0.01, 0.1, size=(10, 1)).astype(np.float32), "scales"
+    )
+    node = helper.make_node(
+        "GatherBlockQuantized", ["data", "ids", "scales"], ["g"], domain="com.microsoft"
+    )
+    model = _model(
+        [node, helper.make_node("Relu", ["g"], ["y"])],
+        [helper.make_tensor_value_info("ids", TensorProto.INT64, [1, 3])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, None)],
+        [data, scales],
+    )
+    _run_testbench_compare(model)
+
+
 def test_group_query_attention_rule_types_the_attention_output() -> None:
     node = helper.make_node(
         "GroupQueryAttention",

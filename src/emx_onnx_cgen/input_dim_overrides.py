@@ -286,19 +286,36 @@ def _alias_dim_param(model: onnx.ModelProto, dim_param: str, expression: str) ->
                 dim.dim_param = expression
 
 
-def _is_value_info_still_valid(
-    value_info: onnx.ValueInfoProto, identifiers: set[str]
+def _keeps_declared_shape(
+    value_info: onnx.ValueInfoProto,
+    identifiers: set[str],
+    producers: dict[str, onnx.NodeProto],
 ) -> bool:
-    """Whether an intermediate shape stays valid after the overrides.
+    """Whether an intermediate shape is kept after the overrides.
 
-    Pinning and aliasing rewrite a dim_param on every axis, so a dim named by
-    the remaining interface dims (or an expression of them) still holds; the
-    export's declaration also types the outputs of ops ONNX has no schema
-    for. Unnamed and ``unk__`` dims may now be known and are re-inferred.
+    Fully static shapes stay. Otherwise only the outputs of ops ONNX has no
+    schema for (contrib ops) keep theirs, as the export's declaration is
+    their only type: pinning and aliasing rewrite a dim_param on every axis,
+    so a dim named by the remaining interface dims (or an expression of them)
+    still holds. Everything else is re-inferred from the new inputs.
     """
 
     if value_info.type.WhichOneof("value") != "tensor_type":
         return False
+    tensor_type = value_info.type.tensor_type
+    if tensor_type.HasField("shape") and all(
+        dim.HasField("dim_value") for dim in tensor_type.shape.dim
+    ):
+        return True
+    producer = producers.get(value_info.name)
+    if producer is None or onnx.defs.has(producer.op_type, producer.domain or ""):
+        return False
+    return _is_named_by(value_info, identifiers)
+
+
+def _is_named_by(value_info: onnx.ValueInfoProto, identifiers: set[str]) -> bool:
+    """Every dynamic dim is an expression of ``identifiers`` (no unk__)."""
+
     tensor_type = value_info.type.tensor_type
     if not tensor_type.HasField("shape"):
         return False
@@ -415,8 +432,11 @@ def apply_input_dim_overrides(
     # them from the freshly concrete inputs.
     graph = model.graph
     identifiers = _interface_identifiers(model)
+    producers = {output: node for node in graph.node for output in node.output}
     kept = [
-        vi for vi in graph.value_info if _is_value_info_still_valid(vi, identifiers)
+        vi
+        for vi in graph.value_info
+        if _keeps_declared_shape(vi, identifiers, producers)
     ]
     if len(kept) != len(graph.value_info):
         del graph.value_info[:]

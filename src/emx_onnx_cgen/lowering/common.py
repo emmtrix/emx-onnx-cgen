@@ -888,9 +888,10 @@ class _ShapeSearch(set):
 
     The search walks producers and consumers; the residual stream of a decoder
     reaches a value over exponentially many paths, so each value is resolved
-    once per query. A value blocked by the path (a cycle) may be cached as
-    unknown although another path would know it; the query then just misses
-    that hint.
+    once per query. A value blocked by the path (a cycle) is cached as
+    unknown although another path might know it; the query then misses that
+    hint. Not caching such results brings the exponential search back
+    (Gemma 3 prefill: over 5 minutes instead of 13 s).
     """
 
     def __init__(self) -> None:
@@ -907,14 +908,16 @@ def _resolve_value_shape(
 ) -> tuple[int, ...] | None:
     if _visited is None:
         _visited = _ShapeSearch()
-    memo = getattr(_visited, "memo", None)
-    if memo is not None and name in memo:
-        return memo[name]
+    if not isinstance(_visited, _ShapeSearch):
+        if name in _visited:
+            return None
+        return _resolve_value_shape_uncached(graph, name, node, _visited=_visited)
+    if name in _visited.memo:
+        return _visited.memo[name]
     if name in _visited:
         return None
     result = _resolve_value_shape_uncached(graph, name, node, _visited=_visited)
-    if memo is not None:
-        memo[name] = result
+    _visited.memo[name] = result
     return result
 
 
