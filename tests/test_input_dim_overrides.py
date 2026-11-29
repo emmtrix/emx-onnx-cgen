@@ -174,3 +174,53 @@ def test_apply_rejects_upper_bound_for_unknown_param() -> None:
     model = _relu_model(input_dims=["past_len", 3], output_dims=["past_len", 3])
     with pytest.raises(ValueError, match="no dynamic input dimension"):
         apply_input_dim_overrides(model, parse_input_dim_overrides(["past<=7"]))
+
+
+def _kv_step_model() -> onnx.ModelProto:
+    """past[p] and mask[t] -> present[t], as in ORT GenAI decode steps."""
+
+    past = helper.make_tensor_value_info("past", TensorProto.FLOAT, [1, "p", 2])
+    mask = helper.make_tensor_value_info("mask", TensorProto.FLOAT, [1, "t"])
+    present = helper.make_tensor_value_info("present", TensorProto.FLOAT, [1, "t", 2])
+    node = helper.make_node("Relu", ["past"], ["present"])
+    graph = helper.make_graph([node], "g", [past, mask], [present])
+    return helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)])
+
+
+def test_parse_alias_form() -> None:
+    overrides = parse_input_dim_overrides(["t=p+1", "p<=7"])
+    assert overrides.aliases == {"t": "p + 1"}
+    assert overrides.upper_bounds == {"p": 7}
+
+
+@pytest.mark.parametrize(
+    ("specs", "match"),
+    [
+        (["t=t+1"], "must not use t"),
+        (["t=p+1", "t<=4"], "also pins or bounds t"),
+        (["t=p+1", "p=3"], "p, which is pinned"),
+        (["t=p+1", "p=q*2"], "uses p, which is itself an expression"),
+        (["t=p+1", "t=p+2"], "Duplicate"),
+    ],
+)
+def test_parse_rejects_invalid_aliases(specs: list[str], match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        parse_input_dim_overrides(specs)
+
+
+def test_apply_alias_rewrites_the_dim_graph_wide() -> None:
+    model = _kv_step_model()
+    applied = apply_input_dim_overrides(model, parse_input_dim_overrides(["t=p+1"]))
+    assert applied == []
+    assert _input_dims(model, "mask") == [1, "p + 1"]
+    assert _output_dims(model, "present") == [1, "p + 1", 2]
+    assert _input_dims(model, "past") == [1, "p", 2]
+
+
+@pytest.mark.parametrize(
+    ("spec", "match"),
+    [("u=p+1", "parameter 'u'"), ("t=q+1", "parameter 'q', so its value")],
+)
+def test_apply_rejects_alias_of_unknown_params(spec: str, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        apply_input_dim_overrides(_kv_step_model(), parse_input_dim_overrides([spec]))

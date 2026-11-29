@@ -98,6 +98,8 @@ EMX_NODE_FN void node0_groupqueryattention(const float query[1][1][32], const fl
                 for (idx_t d = 0; d < 8; ++d) {
                     present_key[b][h][s][d] = (s < past_len) ? past_key[b][h][s][d] : 0.0f;
                 }
+            }
+            for (idx_t s = 0; s < 5; ++s) {
                 for (idx_t d = 0; d < 8; ++d) {
                     present_value[b][h][s][d] = (s < past_len) ? past_value[b][h][s][d] : 0.0f;
                 }

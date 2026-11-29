@@ -167,9 +167,21 @@ A pair whose shapes differ only on one dynamic axis, where the output's
   buffer, the output the first `n + 1`. Kernels declare the buffer with its
   capacity (`CodegenDim.storage`) and loop to the logical length, which is
   correct because kernels index arrays with one subscript per axis.
-- The writer must be `Concat(past, new..., axis=growth_axis)`; it only writes
-  the new rows (`ConcatOp.in_place_prefix`). The input may be read anywhere,
-  since appending never changes its rows.
+- The writer must append to the input (`OpBase.appends_to_state`); its
+  variant from `OpBase.with_state_prefix` only writes the new rows. Two ops
+  qualify: `Concat(past, new..., axis=growth_axis)` (`ConcatOp.in_place_prefix`)
+  and `com.microsoft.GroupQueryAttention` with separate past/present buffers
+  for `past_key -> present_key` and `past_value -> present_value`
+  (`in_place_key`/`in_place_value`: past_* is no parameter, the kernel keeps
+  the rows before `seqlens_k + 1 - new tokens` and writes the rest). The input
+  may be read anywhere, since appending never changes its rows; only after a
+  GroupQueryAttention writer it may not, because a `seqlens_k` shorter than
+  the buffer rewrites rows of it (`OpBase.keeps_state_input`).
+- ORT GenAI exports give present its own dim (`total_sequence_length`), so
+  the pair does not look like `n -> n + 1`. `--input-dim
+  total_sequence_length=past_sequence_length+1` states the relation: every
+  axis with that name gets the expression as its `dim_param`, before shape
+  inference, for `compile` and `verify` alike.
 - Only kernels known to index their inputs directly may read the buffer
   (Shape, Transpose, Expand, MatMul, and Reshape when it only adds or drops
   size-1 axes, as Unsqueeze does; `_CAPACITY_VIEW_READERS`). The generic
@@ -181,7 +193,9 @@ A pair whose shapes differ only on one dynamic axis, where the output's
 For the Qwen2.5-0.5B int8 decode step, all 48 K/V pairs become global state
 arrays (`--input-dim "past_sequence_length<=255"`, capacity 256); greedy
 decoding through it is bit-identical, step by step, to the build without state
-pairs that copies the cache in and out.
+pairs that copies the cache in and out. Qwen3-0.6B (ORT GenAI export with
+GroupQueryAttention) works the same way with all 56 K/V pairs and
+`--input-dim total_sequence_length=past_sequence_length+1`.
 
 The multi-step testbench of `verify` does not support growing pairs yet,
 because the inputs change their shape from step to step (`attention_mask` has

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 from enum import Enum
 
@@ -3501,9 +3502,56 @@ class GroupQueryAttentionOp(RenderableOpBase):
     v_scale: str | None
     k_scale_size: int
     dtype: ScalarType
+    # Set by state aliasing for a growing KV cache: present_key/present_value
+    # share the state buffer with past_key/past_value, so the past rows stay
+    # in place and past_* is no parameter.
+    in_place_key: bool = False
+    in_place_value: bool = False
 
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
+
+    def appends_to_state(
+        self, state_input: str, state_output: str, axis: int, rank: int
+    ) -> bool:
+        if not self.separate_buffers or self.quantized or rank != 4 or axis != 2:
+            return False
+        if self.past_key == self.past_value:
+            return False
+        return (state_input, state_output) in {
+            (self.past_key, self.present_key),
+            (self.past_value, self.present_value),
+        }
+
+    def with_state_prefix(
+        self, state_outputs: frozenset[str]
+    ) -> "GroupQueryAttentionOp":
+        return dataclasses.replace(
+            self,
+            in_place_key=self.present_key in state_outputs,
+            in_place_value=self.present_value in state_outputs,
+        )
+
+    def keeps_state_input(self) -> bool:
+        # Rows from seqlens_k + 1 - new tokens on are rewritten, which can be
+        # rows of past when seqlens_k is shorter than the buffer.
+        return False
+
+    def call_args(self) -> tuple[str, ...]:
+        dropped = {
+            name
+            for name, in_place in (
+                (self.past_key, self.in_place_key),
+                (self.past_value, self.in_place_value),
+            )
+            if in_place
+        }
+        args = super().call_args()
+        if not dropped:
+            return args
+        # past_* and present_* are one buffer; only present_* is passed.
+        inputs = tuple(name for name in self.input_names if name not in dropped)
+        return inputs + args[len(self.input_names) :]
 
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         if self.separate_buffers:
@@ -3799,18 +3847,26 @@ class GroupQueryAttentionOp(RenderableOpBase):
                     True,
                 ),
                 (
-                    params["past_key"],
-                    c_type,
-                    emitter.param_array_suffix(past_key_shape, past_dims),
-                    True,
+                    (
+                        params["past_key"],
+                        c_type,
+                        emitter.param_array_suffix(past_key_shape, past_dims),
+                        True,
+                    )
+                    if not self.in_place_key
+                    else (None, "", "", True)
                 ),
                 (
-                    params["past_value"],
-                    c_type,
-                    emitter.param_array_suffix(
-                        past_value_shape, emitter.dim_names_for(self.past_value)
-                    ),
-                    True,
+                    (
+                        params["past_value"],
+                        c_type,
+                        emitter.param_array_suffix(
+                            past_value_shape, emitter.dim_names_for(self.past_value)
+                        ),
+                        True,
+                    )
+                    if not self.in_place_value
+                    else (None, "", "", True)
                 ),
                 (
                     params["seqlens_k"],
@@ -3871,6 +3927,8 @@ class GroupQueryAttentionOp(RenderableOpBase):
                 head_group_size=self.head_group_size,
                 seqlens_rank=self.seqlens_rank,
                 seqlens_rows=self.seqlens_rows,
+                in_place_key=self.in_place_key,
+                in_place_value=self.in_place_value,
                 past_len=CEmitterCompat.shape_dim_exprs(past_key_shape, past_dims)[2],
                 present_len=CEmitterCompat.shape_dim_exprs(
                     present_key_shape, present_dims

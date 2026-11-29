@@ -218,3 +218,219 @@ def test_growing_state_rejects_flat_readers() -> None:
     model.graph.output.append(_float("flat", [2, "3*p + 3"]))
     with pytest.raises(StateAliasingError, match="cannot read such a strided view"):
         Compiler(_options()).compile(model)
+
+
+def _gqa_kv_cache_model() -> onnx.ModelProto:
+    """ORT GenAI decode step: GroupQueryAttention appends to past_k/past_v.
+
+    present has length ``p + 1`` (what ``--input-dim
+    total_sequence_length=past_sequence_length+1`` makes of the export's own
+    ``total_sequence_length``); the lengths come from the attention mask.
+    """
+
+    one = numpy_helper.from_array(np.array(1, dtype=np.int64), "one")
+    axes = numpy_helper.from_array(np.array([0], dtype=np.int64), "axes")
+    nodes = [
+        helper.make_node("Shape", ["mask"], ["mask_shape"]),
+        helper.make_node("Gather", ["mask_shape", "one"], ["total64"], axis=0),
+        helper.make_node("Cast", ["total64"], ["total"], to=TensorProto.INT32),
+        helper.make_node("Sub", ["total64", "one"], ["last64"]),
+        helper.make_node("Unsqueeze", ["last64", "axes"], ["last64_1d"]),
+        helper.make_node("Cast", ["last64_1d"], ["seqlens"], to=TensorProto.INT32),
+        helper.make_node(
+            "GroupQueryAttention",
+            ["q", "k", "v", "past_k", "past_v", "seqlens", "total"],
+            ["out", "present_k", "present_v"],
+            domain="com.microsoft",
+            num_heads=4,
+            kv_num_heads=2,
+        ),
+    ]
+    graph = helper.make_graph(
+        nodes,
+        "gqa_kv_cache",
+        [
+            _float("q", [1, 1, 32]),
+            _float("k", [1, 1, 16]),
+            _float("v", [1, 1, 16]),
+            _float("past_k", [1, 2, "p", 8]),
+            _float("past_v", [1, 2, "p", 8]),
+            helper.make_tensor_value_info("mask", TensorProto.INT64, [1, "p + 1"]),
+        ],
+        [
+            _float("out", [1, 1, 32]),
+            _float("present_k", [1, 2, "p + 1", 8]),
+            _float("present_v", [1, 2, "p + 1", 8]),
+        ],
+        [one, axes],
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid("", 14),
+            helper.make_operatorsetid("com.microsoft", 1),
+        ],
+    )
+    model.ir_version = 8
+    return model
+
+
+def _gqa_options(*, value_pair: bool = True) -> CompilerOptions:
+    pairs = [StatePair("past_k", "present_k")]
+    if value_pair:
+        pairs.append(StatePair("past_v", "present_v"))
+    return CompilerOptions(
+        state_pairs=tuple(pairs),
+        dim_param_upper_bounds={"p": _CAPACITY_BOUND},
+    )
+
+
+def test_group_query_attention_appends_to_growing_state() -> None:
+    generated = Compiler(_gqa_options()).compile(_gqa_kv_cache_model())
+    assert "float model_state_past_k[1][2][8][8];" in generated
+    assert "float model_state_past_v[1][2][8][8];" in generated
+    signature = next(
+        line
+        for line in generated.splitlines()
+        if line.startswith("EMX_NODE_FN void") and "groupqueryattention" in line
+    )
+    # past_k/past_v are the first rows of the present buffers: no parameters.
+    assert "past_key" not in signature and "past_value" not in signature
+    assert "float present_key[1][2][8][8], float present_value[1][2][8][8]" in (
+        signature
+    )
+    assert "for (idx_t s = past_len; s < (p + 1); ++s) {" in generated
+
+
+_GQA_DRIVER = r"""
+#include <stdio.h>
+
+int main(void) {
+    model_state_reset();
+    for (int step = 0; step < STEPS; ++step) {
+        int p = step;
+        float q[1][1][32];
+        float k[1][1][16];
+        float v[1][1][16];
+        int64_t mask[1][p + 1];
+        float out[1][1][32];
+        if (fread(q, sizeof(q), 1, stdin) != 1 || fread(k, sizeof(k), 1, stdin) != 1
+            || fread(v, sizeof(v), 1, stdin) != 1) {
+            return 1;
+        }
+        for (int t = 0; t <= p; ++t) {
+            mask[0][t] = 1;
+        }
+        model(p, q, k, v, mask, out);
+        printf("%s[", step ? "," : "");
+        for (int d = 0; d < 32; ++d) {
+            printf("%s%.9g", d ? "," : "", out[0][0][d]);
+        }
+        printf("]");
+    }
+    printf("\n");
+    return 0;
+}
+"""
+
+
+def test_group_query_attention_growing_state_matches_onnxruntime(
+    tmp_path: Path,
+) -> None:
+    compiler_cmd = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
+    if compiler_cmd is None:
+        pytest.skip("C compiler not available (set CC or install gcc/clang)")
+    model = _gqa_kv_cache_model()
+    generated = Compiler(_gqa_options()).compile(model)
+    source = tmp_path / "driver.c"
+    source.write_text(
+        generated + f"\n#define STEPS {_STEPS}\n" + _GQA_DRIVER, encoding="utf-8"
+    )
+    exe = tmp_path / "driver"
+    subprocess.run(
+        [compiler_cmd, "-std=c99", "-O1", str(source), "-o", str(exe), "-lm"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    rng = np.random.default_rng(0)
+    steps = [
+        tuple(
+            rng.standard_normal(shape).astype(np.float32)
+            for shape in ((1, 1, 32), (1, 1, 16), (1, 1, 16))
+        )
+        for _ in range(_STEPS)
+    ]
+    stdin = b"".join(q.tobytes() + k.tobytes() + v.tobytes() for q, k, v in steps)
+    result = subprocess.run([str(exe)], input=stdin, check=True, capture_output=True)
+    got = json.loads("[" + result.stdout.decode() + "]")
+
+    session = ort.InferenceSession(
+        model.SerializeToString(), providers=["CPUExecutionProvider"]
+    )
+    past_k = np.zeros((1, 2, 0, 8), dtype=np.float32)
+    past_v = np.zeros((1, 2, 0, 8), dtype=np.float32)
+    for step, (q, k, v) in enumerate(steps):
+        mask = np.ones((1, step + 1), dtype=np.int64)
+        out, past_k, past_v = session.run(
+            None,
+            {"q": q, "k": k, "v": v, "past_k": past_k, "past_v": past_v, "mask": mask},
+        )
+        np.testing.assert_allclose(
+            np.array(got[step], dtype=np.float32), out.reshape(-1), rtol=1e-5, atol=1e-6
+        )
+
+
+def test_group_query_attention_can_append_to_the_key_cache_only() -> None:
+    generated = Compiler(_gqa_options(value_pair=False)).compile(_gqa_kv_cache_model())
+    signature = next(
+        line
+        for line in generated.splitlines()
+        if line.startswith("EMX_NODE_FN void") and "groupqueryattention" in line
+    )
+    assert "past_key" not in signature
+    assert "const float past_value[1][2][p][8]" in signature
+    call = next(
+        line for line in generated.splitlines() if "_groupqueryattention(p, " in line
+    )
+    assert call.count("model_state_past_k") == 1
+    assert ", past_v, " in call
+
+
+def test_group_query_attention_state_input_not_read_after_the_writer() -> None:
+    # GQA may rewrite rows of past from seqlens_k on, so a later reader of
+    # past_k would see the new rows.
+    model = _gqa_kv_cache_model()
+    model.graph.node.append(helper.make_node("Relu", ["past_k"], ["past_relu"]))
+    model.graph.output.append(_float("past_relu", [1, 2, "p", 8]))
+    with pytest.raises(StateAliasingError, match="may rewrite rows of it"):
+        Compiler(_gqa_options()).compile(model)
+
+
+def test_cli_alias_makes_a_genai_cache_a_growing_state(tmp_path: Path) -> None:
+    from emx_onnx_cgen import cli
+
+    # The export's own present length t, related to p only by the alias.
+    model = _gqa_kv_cache_model()
+    for value_info in [*model.graph.input, *model.graph.output]:
+        for dim in value_info.type.tensor_type.shape.dim:
+            if dim.dim_param == "p + 1":
+                dim.dim_param = "t"
+    onnx.save(model, tmp_path / "model.onnx")
+    result = cli.run_cli_command(
+        [
+            "compile",
+            str(tmp_path / "model.onnx"),
+            str(tmp_path / "model.c"),
+            "--input-dim",
+            "p<=7",
+            "--input-dim",
+            "t=p+1",
+            "--state-pair",
+            "past_k=present_k,past_v=present_v",
+        ]
+    )
+    assert result.exit_code == 0, result.result
+    generated = result.generated
+    assert "float model_state_past_k[1][2][8][8];" in generated
+    assert "const int64_t mask[restrict 1][(p + 1)]" in generated
