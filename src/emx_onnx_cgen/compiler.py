@@ -49,6 +49,7 @@ from .ir.op_context import OpContext
 from .ir.state import StatePair, index_input_bounds
 from .lowering import load_lowering_registry
 from .lowering.common import ensure_supported_dtype, shape_product
+from .dim_params import parse_dim_param
 from .lowering.registry import get_lowering_registry, lowering_key
 from .explicit_padding import make_padding_explicit
 from .onnx_import import import_onnx, prepare_onnx_model
@@ -559,6 +560,27 @@ class Compiler:
                 dim_params.update(
                     dim_param for dim_param in value.type.elem.dim_params if dim_param
                 )
+        # Internal values may also carry a polynomial of the interface's
+        # dimension names (symbolic_shapes names e.g. 16*sequence_length).
+        identifiers = {
+            symbol.name
+            for dim_param in dim_params
+            if (expression := parse_dim_param(dim_param)) is not None
+            for symbol in expression.free_symbols
+        }
+        for value in graph.values:
+            if not isinstance(value.type, TensorType):
+                continue
+            for dim_param in value.type.dim_params:
+                if not dim_param or dim_param in dim_params:
+                    continue
+                expression = parse_dim_param(dim_param)
+                if (
+                    expression is not None
+                    and {symbol.name for symbol in expression.free_symbols}
+                    <= identifiers
+                ):
+                    dim_params.add(dim_param)
         return dim_params
 
     @staticmethod

@@ -93,13 +93,13 @@ def test_growing_state_is_one_buffer_with_capacity() -> None:
     generated = Compiler(_options()).compile(_kv_cache_model())
     assert "float model_state_past[2][8][3]; /* state: past -> present */" in generated
     # Concat only writes the new row; the old rows already are in place.
-    assert "void node1_concat(int p, const float input_1[2][1][3], " in generated
-    assert "output[i0][i1 + p][i2] = input_1[i0][i1][i2];" in generated
+    assert "void node1_concat(int p_dim, const float input_1[2][1][3], " in generated
+    assert "output[i0][i1 + p_dim][i2] = input_1[i0][i1][i2];" in generated
     # Readers declare the capacity and loop over the valid rows only.
-    assert "const float input0[2][8][3], float output[2][3][(p + 1)]" in generated
-    assert "for (idx_t i2 = 0; i2 < (p + 1); ++i2)" in generated
-    assert "    if (p < 0 || p > 7) {" in generated
-    assert "node1_concat(p, tmp0_new, model_state_past);" in generated
+    assert "const float input0[2][8][3], float output[2][3][(p_dim + 1)]" in generated
+    assert "for (idx_t i2 = 0; i2 < (p_dim + 1); ++i2)" in generated
+    assert "    if (p_dim < 0 || p_dim > 7) {" in generated
+    assert "node1_concat(p_dim, tmp0_new, model_state_past);" in generated
 
 
 def test_growing_state_needs_a_capacity() -> None:
@@ -299,7 +299,7 @@ def test_group_query_attention_appends_to_growing_state() -> None:
     assert "float present_key[1][2][8][8], float present_value[1][2][8][8]" in (
         signature
     )
-    assert "for (idx_t s = past_len; s < (p + 1); ++s) {" in generated
+    assert "for (idx_t s_ = past_len_; s_ < (p_dim + 1); ++s_) {" in generated
 
 
 _GQA_DRIVER = r"""
@@ -389,9 +389,11 @@ def test_group_query_attention_can_append_to_the_key_cache_only() -> None:
         if line.startswith("EMX_NODE_FN void") and "groupqueryattention" in line
     )
     assert "past_key" not in signature
-    assert "const float past_value[1][2][p][8]" in signature
+    assert "const float past_value[1][2][p_dim][8]" in signature
     call = next(
-        line for line in generated.splitlines() if "_groupqueryattention(p, " in line
+        line
+        for line in generated.splitlines()
+        if "_groupqueryattention(p_dim, " in line
     )
     assert call.count("model_state_past_k") == 1
     assert ", past_v, " in call
@@ -433,4 +435,113 @@ def test_cli_alias_makes_a_genai_cache_a_growing_state(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.result
     generated = result.generated
     assert "float model_state_past_k[1][2][8][8];" in generated
-    assert "const int64_t mask[restrict 1][(p + 1)]" in generated
+    assert "const int64_t mask[restrict 1][(p_dim + 1)]" in generated
+
+
+def _gqa_prefill_model() -> onnx.ModelProto:
+    """GQA decode/prefill step: ``s`` new tokens grow the cache ``p -> p + s``."""
+
+    model = _gqa_kv_cache_model()
+    graph = model.graph
+    for value_info in [*graph.input, *graph.output]:
+        dims = value_info.type.tensor_type.shape.dim
+        if value_info.name in {"q", "k", "v", "out"}:
+            dims[1].ClearField("dim_value")
+            dims[1].dim_param = "s"
+        for dim in dims:
+            if dim.dim_param == "p + 1":
+                dim.dim_param = "p + s"
+    return model
+
+
+_PREFILL_DRIVER = r"""
+#include <stdio.h>
+
+int main(void) {
+    static const int lengths[STEPS] = {3, 1, 1, 2, 1};
+    model_state_reset();
+    int p = 0;
+    for (int step = 0; step < STEPS; ++step) {
+        int s = lengths[step];
+        float q[1][s][32];
+        float k[1][s][16];
+        float v[1][s][16];
+        int64_t mask[1][p + s];
+        float out[1][s][32];
+        if (fread(q, sizeof(q), 1, stdin) != 1 || fread(k, sizeof(k), 1, stdin) != 1
+            || fread(v, sizeof(v), 1, stdin) != 1) {
+            return 1;
+        }
+        for (int t = 0; t < p + s; ++t) {
+            mask[0][t] = 1;
+        }
+        model(s, p, q, k, v, mask, out);
+        printf("%s[", step ? "," : "");
+        for (int i = 0; i < s; ++i)
+            for (int d = 0; d < 32; ++d)
+                printf("%s%.9g", (i || d) ? "," : "", out[0][i][d]);
+        printf("]");
+        p += s;
+    }
+    printf("\n");
+    return 0;
+}
+"""
+
+
+def test_group_query_attention_prefill_grows_state_by_sequence_length(
+    tmp_path: Path,
+) -> None:
+    compiler_cmd = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
+    if compiler_cmd is None:
+        pytest.skip("C compiler not available (set CC or install gcc/clang)")
+    model = _gqa_prefill_model()
+    options = CompilerOptions(
+        state_pairs=(
+            StatePair("past_k", "present_k"),
+            StatePair("past_v", "present_v"),
+        ),
+        dim_param_upper_bounds={"p": 7, "s": 4},
+    )
+    generated = Compiler(options).compile(model)
+    # Capacity: the largest p plus the largest s.
+    assert "float model_state_past_k[1][2][11][8];" in generated
+    lengths = [3, 1, 1, 2, 1]
+    source = tmp_path / "driver.c"
+    source.write_text(
+        generated + f"\n#define STEPS {len(lengths)}\n" + _PREFILL_DRIVER,
+        encoding="utf-8",
+    )
+    exe = tmp_path / "driver"
+    subprocess.run(
+        [compiler_cmd, "-std=c99", "-O1", str(source), "-o", str(exe), "-lm"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    rng = np.random.default_rng(0)
+    steps = [
+        tuple(
+            rng.standard_normal(shape).astype(np.float32)
+            for shape in ((1, s, 32), (1, s, 16), (1, s, 16))
+        )
+        for s in lengths
+    ]
+    stdin = b"".join(q.tobytes() + k.tobytes() + v.tobytes() for q, k, v in steps)
+    result = subprocess.run([str(exe)], input=stdin, check=True, capture_output=True)
+    got = json.loads("[" + result.stdout.decode() + "]")
+
+    session = ort.InferenceSession(
+        model.SerializeToString(), providers=["CPUExecutionProvider"]
+    )
+    past_k = np.zeros((1, 2, 0, 8), dtype=np.float32)
+    past_v = np.zeros((1, 2, 0, 8), dtype=np.float32)
+    for step, (q, k, v) in enumerate(steps):
+        mask = np.ones((1, past_k.shape[2] + q.shape[1]), dtype=np.int64)
+        out, past_k, past_v = session.run(
+            None,
+            {"q": q, "k": k, "v": v, "past_k": past_k, "past_v": past_v, "mask": mask},
+        )
+        np.testing.assert_allclose(
+            np.array(got[step], dtype=np.float32), out.reshape(-1), rtol=1e-5, atol=1e-6
+        )

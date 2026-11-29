@@ -256,9 +256,11 @@ def _growing_binding(
     """A pair whose output is the input grown along one dynamic axis.
 
     ``past[..., n, ...] -> present[..., n + k, ...]`` (a KV cache appended
-    with Concat) shares one buffer whose capacity on that axis is the upper
-    bound of ``n`` plus ``k``; the input is its first ``n`` rows, the output
-    its first ``n + k``. Returns ``None`` if the shapes do not have this form.
+    with Concat or GroupQueryAttention; ``k`` a constant or a bounded dim such
+    as ``sequence_length``) shares one buffer whose capacity on that axis is
+    the upper bound of ``n`` plus the largest ``k``; the input is its first
+    ``n`` rows, the output its first ``n + k``. Returns ``None`` if the
+    shapes do not have this form.
     """
 
     if len(input_shape) != len(output_shape):
@@ -281,7 +283,8 @@ def _growing_binding(
     if not isinstance(length, sympy.Symbol) or grown is None:
         return None
     growth = sympy.expand(grown - length)
-    if not growth.is_Integer or int(growth) < 1:
+    max_growth = _max_growth(growth, length, upper_bounds)
+    if max_growth is None:
         return None
     for other in range(len(input_shape)):
         if other != axis and (input_shape[other] < 0 or input_params[other]):
@@ -300,15 +303,42 @@ def _growing_binding(
     if dtype == ScalarType.STRING:
         raise StateAliasingError(f"{label}: string tensors are not supported")
     storage = list(input_shape)
-    storage[axis] = bound + int(growth)
+    storage[axis] = bound + max_growth
     return StateBinding(
         input_name=pair.input_name,
         output_name=pair.output_name,
         shape=tuple(storage),
         dtype=dtype,
         growth_axis=axis,
-        growth=int(growth),
+        growth=max_growth,
     )
+
+
+def _max_growth(
+    growth: sympy.Expr, length: sympy.Symbol, upper_bounds: Mapping[str, int]
+) -> int | None:
+    """The largest number of rows a call appends, or None if not a growth.
+
+    ``n -> n + 1`` appends one row; a prefill appends ``sequence_length`` rows
+    (``n -> n + s``), bounded by ``--input-dim s<=N``. The growth must not
+    depend on ``n`` and must be a polynomial with non-negative integer
+    coefficients of bounded dims, so its maximum is at the bounds.
+    """
+
+    if growth.is_Integer:
+        return int(growth) if int(growth) >= 1 else None
+    symbols = growth.free_symbols
+    if length in symbols or not growth.is_polynomial(*symbols):
+        return None
+    if any(symbol.name not in upper_bounds for symbol in symbols):
+        return None
+    polynomial = sympy.Poly(growth, *sorted(symbols, key=str))
+    if any(not c.is_Integer or c < 0 for c in polynomial.coeffs()):
+        return None
+    maximum = growth.subs(
+        {symbol: int(upper_bounds[symbol.name]) for symbol in symbols}
+    )
+    return int(maximum) if int(maximum) >= 1 else None
 
 
 def _check_growing_legality(model: LoweredModel, binding: StateBinding) -> int:

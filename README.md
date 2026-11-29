@@ -284,7 +284,7 @@ These options are accepted by both `compile` and `verify`:
   - **Resolving dynamic-shape problems:** if a model otherwise fails to generate static C because an input dimension is symbolic or unknown (`tensor 'X' has dynamic dimensions`), pinning that input makes it concrete and lets shape inference derive the dependent intermediate and output shapes. (This only helps for dimensions *derived from the input dimension*; shapes computed from runtime tensor *values*, e.g. `AffineGrid`'s `size`, are recovered separately and are unaffected by `--input-dim`.)
   - **Possible inconsistencies:** `--input-dim` only checks that the target is a dynamic input dimension; it does not validate that the chosen value is consistent with the rest of the graph. Contradictory or partial pinning can therefore make a model that previously stayed dynamic fail during shape inference or lowering — for example pinning two operands of an `Add` to incompatible extents (`--input-dim a:0=3 --input-dim b:0=5` → "Broadcasting mismatch"), or pinning only one of two axes that an operator requires to be equal. Such failures are reported as a normal error, not a crash. Named `dim_param`s are always pinned graph-wide, so `--input-dim batch=N` stays consistent by construction; the risk is mainly with the positional form on unnamed (`?`) axes.
 
-- `--state-pair INPUT=OUTPUT`: Short-circuit a graph input with a graph output of the same shape and dtype, e.g. a KV cache (`--state-pair past_k_0=new_k_0`). A cache that grows by `Concat` or `com.microsoft.GroupQueryAttention` (`past[..., n, ...] -> present[..., n + 1, ...]`) is supported too when `n` has an upper bound (`--input-dim n<=N`); its buffer then has capacity `N + 1`. Repeatable or comma-separated; replaces the pairs from the model metadata key `emx_onnx_cgen.state_pairs` (same syntax). See [Persistent state (KV cache)](#persistent-state-kv-cache).
+- `--state-pair INPUT=OUTPUT`: Short-circuit a graph input with a graph output of the same shape and dtype, e.g. a KV cache (`--state-pair past_k_0=new_k_0`). A cache that grows by `Concat` or `com.microsoft.GroupQueryAttention` (`past[..., n, ...] -> present[..., n + 1, ...]`, or `n + s` for a prefill with `--input-dim s<=S`) is supported too when `n` has an upper bound (`--input-dim n<=N`); its buffer then has capacity `N + 1` (`N + S`). Repeatable or comma-separated; replaces the pairs from the model metadata key `emx_onnx_cgen.state_pairs` (same syntax). See [Persistent state (KV cache)](#persistent-state-kv-cache).
 - `--no-state-pairs`: Ignore the state pairs declared in the model metadata and keep separate input/output buffers.
 - `--state-steps`: Number of consecutive model calls the testbench of a model with state pairs runs (default: `3`). Only affects the testbench.
 
@@ -329,6 +329,14 @@ state that it is the past length plus the new token:
 
 ```bash
 emx-onnx-cgen compile model.onnx --input-dim batch_size=1 --input-dim sequence_length=1   --input-dim "past_sequence_length<=255"   --input-dim "total_sequence_length=past_sequence_length+1"   --state-pair past_key_values.0.key=present.0.key ...
+```
+
+For a prefill (several prompt tokens per call), keep `sequence_length` a
+runtime dimension with a bound; the capacity is then the sum of both bounds
+(`[255 + 64]`) and the model function takes `int sequence_length` as well:
+
+```bash
+emx-onnx-cgen compile model.onnx --input-dim batch_size=1 --input-dim "sequence_length<=64"   --input-dim "past_sequence_length<=255"   --input-dim "total_sequence_length=past_sequence_length+sequence_length"   --state-pair past_key_values.0.key=present.0.key ...
 ```
 
 ```c
@@ -481,7 +489,10 @@ ONNX shape inference loses the named dimension there; the compiler evaluates
 this shape arithmetic symbolically and keeps the input's `dim_param`, so such
 models compile with the dimension as a runtime parameter. A `dim_param` that is
 an expression of another one (`past_sequence_length + 1`) is no parameter of
-its own but the C expression `(past_sequence_length + 1)`. When the arithmetic
+its own but the C expression `(past_sequence_length + 1)`; the same holds for
+dims derived inside the graph (`Reshape(x[1, s, 2048], [0, -1, 128])` has
+`(16*s)` rows). A dim whose name is also a kernel's local variable (`n`, `s`,
+`p`, `batch`, ...) is called `<name>_dim` in C. When the arithmetic
 contains a `Min`/`Max` that depends on the size, e.g. a 32768-row rotary table
 sliced to the current length, declare the largest size:
 

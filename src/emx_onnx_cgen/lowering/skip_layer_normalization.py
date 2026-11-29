@@ -136,7 +136,11 @@ def _lower_skip_normalization(
         )
 
     epsilon = float(node.attrs.get("epsilon", 1e-12))
-    outer = shape_product(input_shape[:-1])
+    if hidden_size < 0:
+        raise UnsupportedOpError(f"{op_type} needs a static hidden size")
+    leading = input_shape[:-1]
+    # Leading axes may be runtime dims (the kernel loops to their names).
+    outer = shape_product(leading) if all(dim >= 0 for dim in leading) else -1
 
     return SkipLayerNormalizationOp(
         input0=input_name,
