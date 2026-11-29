@@ -1258,10 +1258,11 @@ def _build_parser() -> argparse.ArgumentParser:
             "taken while the model runs) or malloc-scoped (like malloc, but "
             "each heap temporary, runtime-sized ones included, is allocated "
             "right before its first use and freed right after its last one, "
-            "which lowers the peak) or malloc-pool (one malloc per call; "
-            "fixed-size temporaries get planned offsets in it and share memory "
-            "when their uses do not overlap, runtime-sized ones are handled "
-            "as in malloc-scoped). Runtime-sized temporaries always use "
+            "which lowers the peak) or malloc-pool (one pool, allocated by "
+            "<model>_load() and freed by <model>_unload(); fixed-size "
+            "temporaries get planned offsets in it and share memory when "
+            "their uses do not overlap, runtime-sized ones are handled as in "
+            "malloc-scoped). Runtime-sized temporaries always use "
             "malloc (default: %(default)s)"
         ),
     )
@@ -1357,10 +1358,11 @@ def _build_parser() -> argparse.ArgumentParser:
             "taken while the model runs) or malloc-scoped (like malloc, but "
             "each heap temporary, runtime-sized ones included, is allocated "
             "right before its first use and freed right after its last one, "
-            "which lowers the peak) or malloc-pool (one malloc per call; "
-            "fixed-size temporaries get planned offsets in it and share memory "
-            "when their uses do not overlap, runtime-sized ones are handled "
-            "as in malloc-scoped). Runtime-sized temporaries always use "
+            "which lowers the peak) or malloc-pool (one pool, allocated by "
+            "<model>_load() and freed by <model>_unload(); fixed-size "
+            "temporaries get planned offsets in it and share memory when "
+            "their uses do not overlap, runtime-sized ones are handled as in "
+            "malloc-scoped). Runtime-sized temporaries always use "
             "malloc (default: %(default)s)"
         ),
     )

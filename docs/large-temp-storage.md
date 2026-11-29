@@ -23,8 +23,10 @@ branch and documented the heap behavior.
   stack has to hold all temporaries.
 - **Heap, scoped to the uses** (`malloc-scoped`, #814). Each temporary is
   allocated right before its first use and freed right after its last one.
-- **One heap pool with planned offsets** (`malloc-pool`). One allocation per
-  call; each fixed-size temporary gets an offset planned at generation time.
+- **One heap pool with planned offsets** (`malloc-pool`). Each fixed-size
+  temporary gets an offset planned at generation time. The pool was first
+  allocated on every call (#817); it is now allocated once by
+  `<model>_load()` and freed by `<model>_unload()`.
 
 ## Decision
 
@@ -34,9 +36,9 @@ branch and documented the heap behavior.
 - `malloc-scoped` (default): every large temporary on the heap, live only
   across its uses.
 - `malloc`: every large temporary on the heap for the whole call.
-- `malloc-pool`: fixed-size large temporaries at fixed offsets in one heap
-  pool per call (`temp_pool.plan_temp_pool`), runtime-sized ones as in
-  `malloc-scoped`.
+- `malloc-pool`: fixed-size large temporaries at fixed offsets in one global
+  heap pool (`temp_pool.plan_temp_pool`) that `<model>_load()` allocates and
+  `<model>_unload()` frees, runtime-sized ones as in `malloc-scoped`.
 - `static`: fixed-size large temporaries `static`, runtime-sized ones on the
   heap for the whole call.
 
@@ -57,8 +59,8 @@ select `static` or define `EMX_LARGE_TEMPS_ON_STACK`.
   both for static-shape models.
 - The generated code is not reentrant in any storage
   (`docs/output-format.md`, "Reentrancy"): sequence temporaries, `Tokenizer`
-  buffers and state arrays are `static`, and `static` adds the large
-  temporaries.
+  buffers and state arrays are `static`, `static` adds the large temporaries
+  and `malloc-pool` the global pool.
 - Static temporaries stay reserved for the program's lifetime, one set per
   model, instead of being taken only during a call.
 - With `static` and `malloc`, all heap temporaries are allocated at the start

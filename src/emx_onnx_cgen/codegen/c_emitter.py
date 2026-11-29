@@ -21,7 +21,7 @@ import sympy
 from onnx import GraphProto
 
 from ..errors import CodegenError, CompilerError
-from .temp_pool import PoolRequest, live_ranges, plan_temp_pool
+from .temp_pool import PoolPlan, PoolRequest, live_ranges, plan_temp_pool
 from .image_decoder_libs import (
     DEFAULT_IMAGE_DECODER_LIBS,
     IMAGE_DECODER_LIBRARIES,
@@ -1018,6 +1018,7 @@ class CEmitter:
                 model_c_name = unique
                 if model.state_bindings:
                     used.add(self._state_reset_name_for(unique))
+                used.update(self._model_global_names(unique))
         for index, const in enumerate(model.constants, start=1):
             if const.name in name_map:
                 continue
@@ -1524,6 +1525,7 @@ class CEmitter:
             *(name for name in model.input_optional_names if name is not None),
             *(name for name in model.output_optional_names if name is not None),
             *(const.name for const in model.constants),
+            *self._model_global_names(model.name),
         }
         temp_buffers = self._temp_buffers(model, reserved_names=reserved_names)
         temp_name_map = {
@@ -1545,7 +1547,7 @@ class CEmitter:
             )
         }
         operator_fns = self._emit_operator_functions(model, resolved_ops)
-        wrapper_fn = self._emit_model_wrapper(
+        wrapper_fn, pool_plan = self._emit_model_wrapper(
             model,
             resolved_ops,
             tuple(temp_buffers.values()),
@@ -1656,7 +1658,7 @@ class CEmitter:
             sections.extend(("\n".join(fft_kernel_functions), ""))
         if image_decoder_support:
             sections.extend((image_decoder_support.rstrip(), ""))
-        weight_loader = self._emit_weight_loader(model, large_constants)
+        weight_loader = self._emit_weight_loader(model, large_constants, pool_plan)
         if model.state_bindings:
             sections.extend((self._emit_state_buffers(model, name_map), ""))
         sections.extend(
@@ -1760,6 +1762,7 @@ class CEmitter:
             *(name for name in model.input_optional_names if name is not None),
             *(name for name in model.output_optional_names if name is not None),
             *(const.name for const in model.constants),
+            *self._model_global_names(model.name),
         }
         temp_buffers = self._temp_buffers(model, reserved_names=reserved_names)
         temp_name_map = {
@@ -1781,7 +1784,7 @@ class CEmitter:
             )
         }
         operator_fns = self._emit_operator_functions(model, resolved_ops)
-        wrapper_fn = self._emit_model_wrapper(
+        wrapper_fn, pool_plan = self._emit_model_wrapper(
             model,
             resolved_ops,
             tuple(temp_buffers.values()),
@@ -1887,7 +1890,7 @@ class CEmitter:
             sections.extend(("\n".join(fft_kernel_functions), ""))
         if image_decoder_support:
             sections.extend((image_decoder_support.rstrip(), ""))
-        weight_loader = self._emit_weight_loader(model, large_constants)
+        weight_loader = self._emit_weight_loader(model, large_constants, pool_plan)
         if model.state_bindings:
             sections.extend((self._emit_state_buffers(model, name_map), ""))
         sections.extend(
@@ -2784,25 +2787,16 @@ class CEmitter:
             op_args = [growing_state_args.get(arg, arg) for arg in op_args]
             args = [*dim_order, *op_args]
             calls.append((f"    {op_name}({', '.join(args)});", op_args))
-        pool_name = self._unique_local_name(
-            "tmp_pool",
-            {
-                *model.input_names,
-                *model.output_names,
-                *dim_order,
-                *(temp.name for temp in temp_buffers),
-                *(const.name for const in model.constants),
-            },
+        call_lines, pool_plan = self._scoped_heap_call_lines(
+            calls, deferred_heap_temps, self._temp_pool_name(model)
         )
-        lines.extend(
-            self._scoped_heap_call_lines(calls, deferred_heap_temps, pool_name)
-        )
+        lines.extend(call_lines)
         if heap_temp_names:
             lines.append(f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}")
             lines.extend(f"    free({name});" for name in reversed(heap_temp_names))
             lines.append("#endif")
         lines.append("}")
-        return "\n".join(lines)
+        return "\n".join(lines), pool_plan
 
     def _entrypoint_signature(
         self,
@@ -2926,13 +2920,38 @@ class CEmitter:
                     f"void {self._state_reset_name(model)}(void);",
                 )
             )
-        lines.extend(
-            (
-                f"_Bool {model.name}_load(const char *path);",
-                f"void {model.name}({signature});",
-            )
-        )
+        lines.append(f"_Bool {model.name}_load(const char *path);")
+        if self._has_unload():
+            lines.append(f"void {self._unload_name(model)}(void);")
+        lines.append(f"void {model.name}({signature});")
         return "\n".join(lines)
+
+    def _has_unload(self) -> bool:
+        """``malloc-pool`` models free their pool in ``<model>_unload()``."""
+        return self._large_temp_storage == "malloc-pool"
+
+    @staticmethod
+    def _unload_name(model: LoweredModel) -> str:
+        return f"{model.name}_unload"
+
+    @staticmethod
+    def _temp_pool_name(model: LoweredModel) -> str:
+        return CEmitter._temp_pool_name_for(model.name)
+
+    @staticmethod
+    def _temp_pool_name_for(model_name: str) -> str:
+        """Global holding the ``malloc-pool`` pool, allocated by ``_load``."""
+        return f"{model_name}_tmp_pool"
+
+    def _model_global_names(self, model_name: str) -> set[str]:
+        """Globals derived from the model name that no model value may use.
+
+        The model function sees them, so a parameter or local of the same name
+        would shadow them.
+        """
+        if self._large_temp_storage != "malloc-pool":
+            return set()
+        return {self._temp_pool_name_for(model_name)}
 
     @staticmethod
     def _state_reset_name(model: LoweredModel) -> str:
@@ -3102,29 +3121,21 @@ class CEmitter:
             and temp.dtype != ScalarType.STRING
         )
 
-    @staticmethod
-    def _unique_local_name(base: str, taken: set[str]) -> str:
-        name = base
-        index = 0
-        while name in taken:
-            index += 1
-            name = f"{base}{index}"
-        return name
-
     def _scoped_heap_call_lines(
         self,
         calls: Sequence[tuple[str, Sequence[str]]],
         heap_temps: Mapping[str, tuple[TempBuffer, str]],
         pool_name: str,
-    ) -> list[str]:
+    ) -> tuple[list[str], PoolPlan]:
         """The op calls, with each heap temporary live only across its uses.
 
         A temporary is allocated right before the first call that passes it and
         freed right after the last one. The model function only hands buffers
         to op functions, which keep no pointer beyond the call, so the calls
         that name a buffer are all of its uses. Pool temporaries
-        (:meth:`_temp_buffer_in_pool`) are pointers into one allocation made
-        before the first call instead, declared at the same place.
+        (:meth:`_temp_buffer_in_pool`) are pointers into the global pool
+        ``pool_name`` instead, declared at the same place; the returned plan
+        sizes it for ``<model>_load()``.
         """
         ranges = live_ranges((args for _, args in calls), heap_temps)
         pool_sizes = {
@@ -3146,20 +3157,16 @@ class CEmitter:
         lines: list[str] = []
         live: list[str] = []
         if pool_sizes:
+            # Without a successful <model>_load() there is no pool.
             lines.extend(
                 [
                     f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}",
-                    f"    /* pool: {plan.size} bytes for {len(pool_sizes)}"
-                    f" {'temporary' if len(pool_sizes) == 1 else 'temporaries'},"
-                    f" {sum(pool_sizes.values())} without sharing */",
-                    f"    unsigned char *{pool_name} = malloc({plan.size});",
                     f"    if ({pool_name} == NULL) {{",
                     "        return;",
                     "    }",
                     "#endif",
                 ]
             )
-            live.append(pool_name)
         for index, (call, _) in enumerate(calls):
             for name in allocate_at.get(index, ()):
                 temp, declaration = heap_temps[name]
@@ -3180,15 +3187,7 @@ class CEmitter:
                 lines.extend(f"    free({name});" for name in reversed(freed))
                 lines.append("#endif")
                 live = [name for name in live if name not in freed]
-        if pool_sizes:
-            lines.extend(
-                [
-                    f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}",
-                    f"    free({pool_name});",
-                    "#endif",
-                ]
-            )
-        return lines
+        return lines, plan
 
     def _pool_temp_buffer_lines(
         self, temp: TempBuffer, pool_name: str, offset: int
@@ -4854,6 +4853,7 @@ class CEmitter:
             state_steps=state_testbench.steps if model.state_bindings else 0,
             step_var=step_var,
             state_reset=self._state_reset_name(model),
+            unload_name=self._unload_name(model) if self._has_unload() else None,
             state_inputs=state_testbench_inputs,
             step_outputs=step_outputs,
             model_name=model.name,
@@ -5110,18 +5110,25 @@ class CEmitter:
         return f"{model.name}.bin"
 
     def _emit_weight_loader(
-        self, model: LoweredModel, large_constants: tuple[ConstTensor, ...]
+        self,
+        model: LoweredModel,
+        large_constants: tuple[ConstTensor, ...],
+        pool_plan: PoolPlan,
     ) -> str:
-        lines = []
+        lines = self._temp_pool_definition_lines(model, pool_plan)
+        pool_lines = self._temp_pool_allocation_lines(model, pool_plan)
         if not large_constants:
             lines.append(f"_Bool {model.name}_load(const char *path) {{")
             lines.append("    (void)path;")
+            lines.extend(pool_lines)
             lines.append("    return 1;")
             lines.append("}")
+            lines.extend(self._unload_lines(model, pool_plan))
             return _format_c_indentation("\n".join(lines))
         lines.append(f"static _Bool {model.name}_load_file(FILE *file);")
         lines.append("")
         lines.append(f"_Bool {model.name}_load(const char *path) {{")
+        lines.extend(pool_lines)
         lines.append('    FILE *file = fopen(path, "rb");')
         lines.append("    if (!file) {")
         lines.append(
@@ -5133,6 +5140,7 @@ class CEmitter:
         lines.append("    fclose(file);")
         lines.append("    return ok;")
         lines.append("}")
+        lines.extend(self._unload_lines(model, pool_plan))
         lines.append("")
         lines.append(f"static _Bool {model.name}_load_file(FILE *file) {{")
         for const in large_constants:
@@ -5155,6 +5163,57 @@ class CEmitter:
         lines.append("    return 1;")
         lines.append("}")
         return _format_c_indentation("\n".join(lines))
+
+    def _temp_pool_definition_lines(
+        self, model: LoweredModel, pool_plan: PoolPlan
+    ) -> list[str]:
+        if not pool_plan.offsets:
+            return []
+        count = len(pool_plan.offsets)
+        return [
+            f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}",
+            f"/* pool: {pool_plan.size} bytes for {count}"
+            f" {'temporary' if count == 1 else 'temporaries'},"
+            f" {pool_plan.unshared_size} without sharing */",
+            f"static unsigned char *{self._temp_pool_name(model)};",
+            "#endif",
+            "",
+        ]
+
+    def _temp_pool_allocation_lines(
+        self, model: LoweredModel, pool_plan: PoolPlan
+    ) -> list[str]:
+        if not pool_plan.offsets:
+            return []
+        pool = self._temp_pool_name(model)
+        # A repeated _load keeps the pool it already has.
+        return [
+            f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}",
+            f"    if ({pool} == NULL) {{",
+            f"        {pool} = malloc({pool_plan.size});",
+            f"        if ({pool} == NULL) {{",
+            "            return 0;",
+            "        }",
+            "    }",
+            "#endif",
+        ]
+
+    def _unload_lines(self, model: LoweredModel, pool_plan: PoolPlan) -> list[str]:
+        if not self._has_unload():
+            return []
+        lines = ["", f"void {self._unload_name(model)}(void) {{"]
+        if pool_plan.offsets:
+            pool = self._temp_pool_name(model)
+            lines.extend(
+                [
+                    f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}",
+                    f"    free({pool});",
+                    f"    {pool} = NULL;",
+                    "#endif",
+                ]
+            )
+        lines.append("}")
+        return lines
 
     def _emit_constant_definitions(
         self,

@@ -436,6 +436,9 @@ static int testbench_run(const char *input_path) {
 {% else %}
     testbench_print_json({% for output in outputs %}{{ output.name }}{% if not loop.last %}, {% endif %}{% endfor %});
 {% endif %}
+{% if unload_name %}
+    {{ unload_name }}();
+{% endif %}
     return 0;
 }
 {% else %}
@@ -500,6 +503,9 @@ static int testbench_run(const char *input_path) {
     testbench_print_txt_emmtrix({% for output in outputs %}{{ output.name }}{% if output.is_sequence %}, {{ output.count_name }}{% for dim in output.sequence_dim_arrays %}, {{ dim.name }}{% endfor %}{% endif %}{% for dim in output.runtime_dims %}, {{ dim.name }}{% endfor %}{% if not loop.last %}, {% endif %}{% endfor %});
 {% else %}
     testbench_print_json({% for output in outputs %}{{ output.name }}{% if output.is_sequence %}, {{ output.count_name }}{% for dim in output.sequence_dim_arrays %}, {{ dim.name }}{% endfor %}{% endif %}{% for dim in output.runtime_dims %}, {{ dim.name }}{% endfor %}{% if not loop.last %}, {% endif %}{% endfor %});
+{% endif %}
+{% if unload_name %}
+    {{ unload_name }}();
 {% endif %}
     return 0;
 }

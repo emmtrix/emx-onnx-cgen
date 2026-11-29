@@ -127,39 +127,54 @@ EMX_NODE_FN void node3_relu(const float input0[1][257], float output[1][257]) {
     }
 }
 
+#ifndef EMX_LARGE_TEMPS_ON_STACK
+/* pool: 2068 bytes for 3 temporaries, 3084 without sharing */
+static unsigned char *large_temp_malloc_pool_model_tmp_pool;
+#endif
+
 _Bool large_temp_malloc_pool_model_load(const char *path) {
     (void)path;
+#ifndef EMX_LARGE_TEMPS_ON_STACK
+    if (large_temp_malloc_pool_model_tmp_pool == NULL) {
+        large_temp_malloc_pool_model_tmp_pool = malloc(2068);
+        if (large_temp_malloc_pool_model_tmp_pool == NULL) {
+            return 0;
+        }
+    }
+#endif
     return 1;
+}
+
+void large_temp_malloc_pool_model_unload(void) {
+#ifndef EMX_LARGE_TEMPS_ON_STACK
+    free(large_temp_malloc_pool_model_tmp_pool);
+    large_temp_malloc_pool_model_tmp_pool = NULL;
+#endif
 }
 
 void large_temp_malloc_pool_model(const float a[restrict 1][257], float out[restrict 1][257]) {
 #ifndef EMX_LARGE_TEMPS_ON_STACK
-    /* pool: 2068 bytes for 3 temporaries, 3084 without sharing */
-    unsigned char *tmp_pool = malloc(2068);
-    if (tmp_pool == NULL) {
+    if (large_temp_malloc_pool_model_tmp_pool == NULL) {
         return;
     }
 #endif
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp0_t1[1][257];
 #else
-    float (*tmp0_t1)[257] = (void *)(tmp_pool + 0);
+    float (*tmp0_t1)[257] = (void *)(large_temp_malloc_pool_model_tmp_pool + 0);
 #endif
     node0_relu(a, tmp0_t1);
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp1_t2[1][257];
 #else
-    float (*tmp1_t2)[257] = (void *)(tmp_pool + 1040);
+    float (*tmp1_t2)[257] = (void *)(large_temp_malloc_pool_model_tmp_pool + 1040);
 #endif
     node1_neg(tmp0_t1, tmp1_t2);
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp2_t3[1][257];
 #else
-    float (*tmp2_t3)[257] = (void *)(tmp_pool + 0);
+    float (*tmp2_t3)[257] = (void *)(large_temp_malloc_pool_model_tmp_pool + 0);
 #endif
     node2_add(tmp1_t2, a, tmp2_t3);
     node3_relu(tmp2_t3, out);
-#ifndef EMX_LARGE_TEMPS_ON_STACK
-    free(tmp_pool);
-#endif
 }
