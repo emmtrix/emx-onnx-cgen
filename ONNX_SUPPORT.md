@@ -2777,27 +2777,27 @@ Coverage 4372 / 4373 ONNX files (100.0%).
 | test/contrib_ops/gridsample_test/gridsample_paddingmode_border_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/gridsample_test/gridsample_paddingmode_reflection_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/gridsample_test/gridsample_paddingmode_zeros_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/BoundaryValidSeqlensKWithLargerPast_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/BoundaryValidSeqlensK_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/MaxBoundarySeqlensK_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT4_GQARatio4_Prompt_run0/model.onnx |  | Data/Data | ✅ | OK (max abs diff 0, max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT4_PerChannel_Prompt_run0/model.onnx |  | Data/Data | ✅ | OK (max abs diff 0, max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT4_PerTensor_Prompt_run0/model.onnx |  | Data/Data | ✅ | OK (max abs diff 0, max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT8_LargeHead_Prompt_run0/model.onnx |  | Data/Data | ✅ | OK (max abs diff 0, max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT8_MultiBatch_Prompt_run0/model.onnx |  | Data/Data | ✅ | OK (max abs diff 0, max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT8_PerChannel_Prompt_run0/model.onnx |  | Data/Data | ✅ | OK (max abs diff 0, max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT8_PerTensor_Prompt_run0/model.onnx |  | Data/Data | ✅ | OK (max abs diff 0, max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SeqlensKLegacy2DShapeMultiBatch_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SeqlensKLegacy2DShapeTrailingBatch_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SeqlensKLegacy2DShape_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SeqlensKWithinCosCache_Rotary_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_Batched_CPU_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_CPU_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_GQARatio8_CPU_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_LargeHeadSize_CPU_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_Prompt_CPU_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_Rotary_CPU_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_Rotary_CPU_run1/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/BoundaryValidSeqlensKWithLargerPast_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/BoundaryValidSeqlensK_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/MaxBoundarySeqlensK_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT4_GQARatio4_Prompt_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max abs diff 0, max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT4_PerChannel_Prompt_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max abs diff 0, max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT4_PerTensor_Prompt_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max abs diff 0, max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT8_LargeHead_Prompt_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max abs diff 0, max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT8_MultiBatch_Prompt_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max abs diff 0, max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT8_PerChannel_Prompt_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max abs diff 0, max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT8_PerTensor_Prompt_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max abs diff 0, max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SeqlensKLegacy2DShapeMultiBatch_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SeqlensKLegacy2DShapeTrailingBatch_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SeqlensKLegacy2DShape_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SeqlensKWithinCosCache_Rotary_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_Batched_CPU_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_CPU_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_GQARatio8_CPU_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_LargeHeadSize_CPU_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_Prompt_CPU_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_Rotary_CPU_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_Rotary_CPU_run1/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
 | test/contrib_ops/inverse_test/four_by_four_batches_float_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/inverse_test/four_by_four_float_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/inverse_test/two_by_two_double_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |

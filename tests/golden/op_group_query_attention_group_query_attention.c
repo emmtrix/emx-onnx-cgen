@@ -27,6 +27,8 @@
 
 #include <stdint.h>
 #include <math.h>
+#include <float.h>
+#include <limits.h>
 
 #ifndef idx_t
 #define idx_t int32_t
@@ -73,6 +75,34 @@ const EMX_UNUSED int32_t weight2_total_sequence_length[1] = {
     4
 };
 
+static inline float ref_scalar_f32_exp(float a) {
+    return expf(a);
+}
+
+static inline float ref_scalar_f32_tanh(float a) {
+    return tanhf(a);
+}
+
+static inline float ref_scalar_f32_maximum(float a, float b) {
+    return fmaxf(a, b);
+}
+
+static inline float ref_scalar_f32_minimum(float a, float b) {
+    return fminf(a, b);
+}
+
+static inline float ref_scalar_f32_nearbyint(float a) {
+    return nearbyintf(a);
+}
+
+static inline int32_t ref_scalar_i32_minimum(int32_t a, int32_t b) {
+    return a < b ? a : b;
+}
+
+static inline int32_t ref_scalar_i32_maximum(int32_t a, int32_t b) {
+    return a > b ? a : b;
+}
+
 /*
  * Node 0:
  * OpType: GroupQueryAttention
@@ -90,91 +120,95 @@ const EMX_UNUSED int32_t weight2_total_sequence_length[1] = {
  */
 EMX_NODE_FN void node0_groupqueryattention(const float query[1][1][16], const float key[1][1][8], const float value[1][1][8], const float past_key[1][1][4][8], const float past_value[1][1][4][8], const int32_t seqlens_k[1], const int32_t total_sequence_length[1], float output[1][1][16], float present_key[1][1][4][8], float present_value[1][1][4][8]) {
     const float scale = 0.353553391f;
-
-    int max_total_seq = (int)total_sequence_length[0];
-    if (max_total_seq < 1) {
-        max_total_seq = 1;
+    /* A runtime present length of 0 leaves no key to attend to. */
+    if (4 < 1) {
+        for (idx_t b = 0; b < 1; ++b) {
+            for (idx_t qi = 0; qi < 1; ++qi) {
+                for (idx_t x = 0; x < 16; ++x) {
+                    output[b][qi][x] = 0.0f;
+                }
+            }
+        }
+        return;
     }
-    if (max_total_seq > 4) {
-        max_total_seq = 4;
-    }
-
-    for (int b = 0; b < 1; ++b) {
-        int cur_pos = (int)seqlens_k[b];
-        if (cur_pos < 0) {
-            cur_pos = 0;
-        }
-        if (cur_pos >= max_total_seq) {
-            cur_pos = max_total_seq - 1;
-        }
-        int total_seq = cur_pos + 1;
-
-        for (int h = 0; h < 1; ++h) {
-            for (int s = 0; s < 4; ++s) {
-                for (int d = 0; d < 8; ++d) {
-                    present_key[b][h][s][d] = past_key[b][h][s][d];
-                }
-                for (int d = 0; d < 8; ++d) {
-                    present_value[b][h][s][d] = past_value[b][h][s][d];
+    for (idx_t b = 0; b < 1; ++b) {
+        int total = (int)seqlens_k[b] + 1;
+        /* seqlens_k is a runtime value: keep every cache access in bounds. */
+        total = ref_scalar_i32_maximum(ref_scalar_i32_minimum(total, 4), 0);
+        int past_len = ref_scalar_i32_minimum(ref_scalar_i32_maximum(total - 1, 0), 4);
+        for (idx_t h = 0; h < 1; ++h) {
+            for (idx_t s = 0; s < 4; ++s) {
+                for (idx_t d = 0; d < 8; ++d) {
+                    present_key[b][h][s][d] = ((int)s < past_len) ? past_key[b][h][s][d] : 0.0f;
                 }
             }
-        }
 
-        for (int h = 0; h < 1; ++h) {
-            for (int d = 0; d < 8; ++d) {
-                present_key[b][h][cur_pos][d] = key[b][0][h * 8 + d];
-            }
-            for (int d = 0; d < 8; ++d) {
-                present_value[b][h][cur_pos][d] = value[b][0][h * 8 + d];
-            }
-            for (int s = total_seq; s < 4; ++s) {
-                for (int d = 0; d < 8; ++d) {
-                    present_key[b][h][s][d] = 0.0f;
-                }
-                for (int d = 0; d < 8; ++d) {
-                    present_value[b][h][s][d] = 0.0f;
+            for (idx_t s = 0; s < 4; ++s) {
+                for (idx_t d = 0; d < 8; ++d) {
+                    present_value[b][h][s][d] = ((int)s < past_len) ? past_value[b][h][s][d] : 0.0f;
                 }
             }
+
+            for (idx_t i = 0; i < 1 && past_len + (int)i < 4; ++i) {
+                float krow[8];
+                float vrow[8];
+                for (idx_t d = 0; d < 8; ++d) {
+                    krow[d] = key[b][i][h * 8 + d];
+                }
+                for (idx_t d = 0; d < 8; ++d) {
+                    vrow[d] = value[b][i][h * 8 + d];
+                }
+
+                for (idx_t d = 0; d < 8; ++d) {
+                    present_key[b][h][past_len + i][d] = krow[d];
+                }
+
+                for (idx_t d = 0; d < 8; ++d) {
+                    present_value[b][h][past_len + i][d] = vrow[d];
+                }
+
+            }
         }
-
-        for (int qi = 0; qi < 1; ++qi) {
-            for (int qh = 0; qh < 2; ++qh) {
-                int kv_head = qh / 2;
-
-                float q[8];
-                for (int d = 0; d < 8; ++d) {
-                    q[d] = query[b][qi][qh * 8 + d];
+        for (idx_t qi = 0; qi < 1; ++qi) {
+            /* Causal: query qi sits at position total - q_seq + qi. */
+            int pos = ref_scalar_i32_maximum(ref_scalar_i32_minimum(total - 1 + (int)qi, 4 - 1), 0);
+            int first = 0;
+            for (idx_t qh = 0; qh < 2; ++qh) {
+                idx_t kv_head = qh / 2;
+                float qrow[8];
+                for (idx_t d = 0; d < 8; ++d) {
+                    qrow[d] = query[b][qi][qh * 8 + d];
                 }
 
                 float scores[4];
                 float max_score = -INFINITY;
-                for (int ki = 0; ki < total_seq; ++ki) {
+                for (int ki = first; ki <= pos; ++ki) {
+
                     float score = 0.0f;
-                    for (int d = 0; d < 8; ++d) {
-                        score += q[d] * present_key[b][kv_head][ki][d];
+                    for (idx_t d = 0; d < 8; ++d) {
+                        score += qrow[d] * present_key[b][kv_head][ki][d];
                     }
                     score *= scale;
                     scores[ki] = score;
-                    if (score > max_score) {
-                        max_score = score;
-                    }
+                    max_score = ref_scalar_f32_maximum(max_score, score);
                 }
-
                 float sum_exp = 0.0f;
-                for (int ki = 0; ki < total_seq; ++ki) {
-                    scores[ki] = expf(scores[ki] - max_score);
+                for (int ki = first; ki <= pos; ++ki) {
+                    scores[ki] = ref_scalar_f32_exp(scores[ki] - max_score);
                     sum_exp += scores[ki];
                 }
-                for (int ki = 0; ki < total_seq; ++ki) {
-                    scores[ki] /= sum_exp;
+                float acc[8];
+                for (idx_t d = 0; d < 8; ++d) {
+                    acc[d] = 0.0f;
                 }
+                for (int ki = first; ki <= pos; ++ki) {
 
-                for (int d = 0; d < 8; ++d) {
-                    float acc = 0.0f;
-                    for (int ki = 0; ki < total_seq; ++ki) {
-                        acc += scores[ki] * present_value[b][kv_head][ki][d];
+                    for (idx_t d = 0; d < 8; ++d) {
+                        acc[d] += scores[ki] * present_value[b][kv_head][ki][d];
                     }
-                    output[b][qi][qh * 8 + d] = acc;
+                }
+                for (idx_t d = 0; d < 8; ++d) {
+                    output[b][qi][qh * 8 + d] = (acc[d] / sum_exp);
                 }
             }
         }

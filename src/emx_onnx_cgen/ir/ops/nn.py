@@ -3439,7 +3439,57 @@ class MultiHeadAttentionOp(RenderableOpBase):
 
 
 @dataclass(frozen=True)
+class GroupQueryAttentionParams:
+    """Shapes and attributes of a com.microsoft.GroupQueryAttention node."""
+
+    batch: int
+    q_seq: int
+    kv_seq: int
+    num_heads: int
+    kv_num_heads: int
+    head_size: int
+    v_head_size: int
+    # Sequence axis of past (0 without past) and present; -1 if a runtime dim.
+    past_seq_len: int
+    present_seq_len: int
+    scale: float
+    softcap: float
+    local_window_size: int
+    smooth_softmax: bool
+    seqlens_rank: int
+    seqlens_rows: int
+    seqlens_cols: int
+    do_rotary: bool
+    rotary_interleaved: bool
+    rotary_half: int
+    cos_cache_rows: int
+    position_ids_rows: int
+    position_ids_cols: int
+    # 0 for a float cache, 8 for int8, 4 for int4 packed two per uint8.
+    quant_bits: int
+    cache_dtype: ScalarType
+    k_scale_size: int
+    v_scale_size: int
+
+    @property
+    def cache_head(self) -> int:
+        return self.head_size // 2 if self.quant_bits == 4 else self.head_size
+
+    @property
+    def cache_v_head(self) -> int:
+        if self.quant_bits == 4:
+            return self.v_head_size // 2
+        return self.v_head_size
+
+
+@dataclass(frozen=True)
 class GroupQueryAttentionOp(RenderableOpBase):
+    """ONNX Runtime's GroupQueryAttention (docs/operator-notes.md).
+
+    One kernel covers both cache layouts: past and present with the same
+    length (ORT's shared buffer) or present = past + new tokens.
+    """
+
     __io_inputs__ = (
         "query",
         "key",
@@ -3462,45 +3512,15 @@ class GroupQueryAttentionOp(RenderableOpBase):
     past_value: str | None
     seqlens_k: str
     total_sequence_length: str
-    output: str
-    present_key: str
-    present_value: str
-    batch: int
-    q_seq: int
-    num_heads: int
-    kv_num_heads: int
-    qk_head_size: int
-    v_head_size: int
-    q_hidden_size: int
-    k_hidden_size: int
-    v_hidden_size: int
-    kv_seq: int
-    # Sequence length of present (and, with a shared buffer, of past).
-    max_seq_len: int
-    past_seq_len: int
-    # past and present are separate buffers (ORT's non-shared KV cache).
-    separate_buffers: bool
-    scale: float
-    head_group_size: int
-    seqlens_rank: int
-    seqlens_rows: int
-    seqlens_cols: int
-    do_rotary: bool
-    rotary_interleaved: bool
-    rotary_dim: int
     cos_cache: str | None
     sin_cache: str | None
     position_ids: str | None
-    cos_cache_rows: int
-    position_ids_rows: int
-    position_ids_cols: int
-    quantized: bool
-    cache_dtype: ScalarType
-    cache_qk_head: int
-    cache_v_head: int
     k_scale: str | None
     v_scale: str | None
-    k_scale_size: int
+    output: str
+    present_key: str
+    present_value: str
+    params: GroupQueryAttentionParams
     dtype: ScalarType
     # Set by state aliasing for a growing KV cache: present_key/present_value
     # share the state buffer with past_key/past_value, so the past rows stay
@@ -3514,7 +3534,7 @@ class GroupQueryAttentionOp(RenderableOpBase):
     def appends_to_state(
         self, state_input: str, state_output: str, axis: int, rank: int
     ) -> bool:
-        if not self.separate_buffers or self.quantized or rank != 4 or axis != 2:
+        if self.past_key is None or rank != 4 or axis != 2:
             return False
         if self.past_key == self.past_value:
             return False
@@ -3553,418 +3573,170 @@ class GroupQueryAttentionOp(RenderableOpBase):
         inputs = tuple(name for name in self.input_names if name not in dropped)
         return inputs + args[len(self.input_names) :]
 
+    def _cache_shapes(
+        self,
+    ) -> tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...], tuple[int, ...]]:
+        p = self.params
+        return (
+            (p.batch, p.kv_num_heads, p.past_seq_len, p.cache_head),
+            (p.batch, p.kv_num_heads, p.past_seq_len, p.cache_v_head),
+            (p.batch, p.kv_num_heads, p.present_seq_len, p.cache_head),
+            (p.batch, p.kv_num_heads, p.present_seq_len, p.cache_v_head),
+        )
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
-        if self.separate_buffers:
-            return self._emit_separate_buffers(emitter, ctx)
         state = emitter.require_emit_state()
         model = state.model
-        op_name = emitter.op_function_name(model, ctx.op_index)
-        output_dtype = emitter.ctx_dtype(self.output)
-        c_type = output_dtype.c_type
-        zero_literal = output_dtype.zero_literal
-        min_literal = output_dtype.min_literal
-        scale_literal = emitter.format_floating(self.scale, self.dtype)
-        # Honor --fp32-accumulation-strategy for the score/softmax/value
-        # reductions. Default "simple" keeps acc_dtype == output dtype, so the
-        # generated C is byte-for-byte unchanged.
-        acc_dtype = emitter.accumulation_dtype(self.dtype)
-        acc_type = acc_dtype.c_type
-        acc_cast = "" if acc_dtype == output_dtype else f"({acc_type})"
-        out_cast = "" if acc_dtype == output_dtype else f"({c_type})"
-        # Match the existing bare expf() for the default path; use double exp()
-        # only when accumulating in double, so the default output is unchanged.
-        exp_fn = "exp" if acc_dtype == ScalarType.F64 else "expf"
-        if acc_dtype == output_dtype:
-            acc_zero_literal = zero_literal
-            acc_min_literal = min_literal
-            acc_scale_literal = scale_literal
-        else:
-            acc_zero_literal = emitter.format_literal(acc_dtype, 0)
-            acc_min_literal = acc_dtype.min_literal
-            acc_scale_literal = emitter.format_floating(self.scale, acc_dtype)
-
-        # The KV cache may use a quantized (int8/uint8) element type distinct
-        # from the float output dtype.
-        cache_c_type = self.cache_dtype.c_type
-        cache_zero_literal = self.cache_dtype.zero_literal
-
-        params = emitter.shared_param_map(
-            [
-                ("query", self.query),
-                ("key", self.key),
-                ("value", self.value),
-                ("past_key", self.past_key),
-                ("past_value", self.past_value),
-                ("seqlens_k", self.seqlens_k),
-                ("total_sequence_length", self.total_sequence_length),
-                ("cos_cache", self.cos_cache),
-                ("sin_cache", self.sin_cache),
-                ("position_ids", self.position_ids),
-                ("k_scale", self.k_scale),
-                ("v_scale", self.v_scale),
-                ("output", self.output),
-                ("present_key", self.present_key),
-                ("present_value", self.present_value),
-            ]
-        )
-
-        query_shape = (self.batch, self.q_seq, self.q_hidden_size)
-        key_shape = (self.batch, self.kv_seq, self.k_hidden_size)
-        value_shape = (self.batch, self.kv_seq, self.v_hidden_size)
-        seqlens_shape = (
-            (self.seqlens_rows,)
-            if self.seqlens_rank == 1
-            else (self.seqlens_rows, self.seqlens_cols)
-        )
-        total_sequence_length_shape = (1,)
-        output_shape = (self.batch, self.q_seq, self.num_heads * self.v_head_size)
-        present_key_shape = (
-            self.batch,
-            self.kv_num_heads,
-            self.max_seq_len,
-            self.cache_qk_head,
-        )
-        present_value_shape = (
-            self.batch,
-            self.kv_num_heads,
-            self.max_seq_len,
-            self.cache_v_head,
-        )
-
-        query_suffix = emitter.param_array_suffix(query_shape)
-        key_suffix = emitter.param_array_suffix(key_shape)
-        value_suffix = emitter.param_array_suffix(value_shape)
-        seqlens_suffix = emitter.param_array_suffix(seqlens_shape)
-        total_sequence_length_suffix = emitter.param_array_suffix(
-            total_sequence_length_shape
-        )
-        output_suffix = emitter.param_array_suffix(output_shape)
-        present_key_suffix = emitter.param_array_suffix(present_key_shape)
-        present_value_suffix = emitter.param_array_suffix(present_value_shape)
-        past_key_suffix = (
-            emitter.param_array_suffix(present_key_shape) if self.past_key else ""
-        )
-        past_value_suffix = (
-            emitter.param_array_suffix(present_value_shape) if self.past_value else ""
-        )
-        cos_cache_suffix = (
-            emitter.param_array_suffix((self.cos_cache_rows, self.rotary_dim // 2))
-            if self.cos_cache
-            else ""
-        )
-        sin_cache_suffix = cos_cache_suffix if self.sin_cache else ""
-        position_ids_suffix = (
-            emitter.param_array_suffix((self.position_ids_rows, self.position_ids_cols))
-            if self.position_ids
-            else ""
-        )
-        scale_suffix = emitter.param_array_suffix((max(self.k_scale_size, 1),))
-
-        param_decls = emitter.build_param_decls(
-            [
-                (params["query"], c_type, query_suffix, True),
-                (params["key"], c_type, key_suffix, True),
-                (params["value"], c_type, value_suffix, True),
-                (
-                    (params["past_key"], cache_c_type, past_key_suffix, True)
-                    if params["past_key"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (params["past_value"], cache_c_type, past_value_suffix, True)
-                    if params["past_value"]
-                    else (None, "", "", True)
-                ),
-                (params["seqlens_k"], ScalarType.I32.c_type, seqlens_suffix, True),
-                (
-                    params["total_sequence_length"],
-                    ScalarType.I32.c_type,
-                    total_sequence_length_suffix,
-                    True,
-                ),
-                (
-                    (params["cos_cache"], c_type, cos_cache_suffix, True)
-                    if params["cos_cache"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (params["sin_cache"], c_type, sin_cache_suffix, True)
-                    if params["sin_cache"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (
-                        params["position_ids"],
-                        ScalarType.I64.c_type,
-                        position_ids_suffix,
-                        True,
-                    )
-                    if params["position_ids"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (params["k_scale"], c_type, scale_suffix, True)
-                    if params["k_scale"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (params["v_scale"], c_type, scale_suffix, True)
-                    if params["v_scale"]
-                    else (None, "", "", True)
-                ),
-                (params["output"], c_type, output_suffix, False),
-                (params["present_key"], cache_c_type, present_key_suffix, False),
-                (params["present_value"], cache_c_type, present_value_suffix, False),
-            ]
-        )
-
-        constant_names = {const.name for const in model.constants}
-        boundary_zero_on_cache_limit = (
-            self.seqlens_k not in constant_names
-            or self.total_sequence_length not in constant_names
-        )
-
-        rendered = (
-            state.templates["group_query_attention"]
-            .render(
-                model_name=model.name,
-                op_name=op_name,
-                query=params["query"],
-                key=params["key"],
-                value=params["value"],
-                past_key=params["past_key"],
-                past_value=params["past_value"],
-                seqlens_k=params["seqlens_k"],
-                total_sequence_length=params["total_sequence_length"],
-                output=params["output"],
-                present_key=params["present_key"],
-                present_value=params["present_value"],
-                params=param_decls,
-                c_type=c_type,
-                acc_type=acc_type,
-                acc_cast=acc_cast,
-                out_cast=out_cast,
-                zero_literal=zero_literal,
-                min_literal=min_literal,
-                present_zero_literal=cache_zero_literal,
-                acc_zero_literal=acc_zero_literal,
-                acc_min_literal=acc_min_literal,
-                scale_literal=scale_literal,
-                acc_scale_literal=acc_scale_literal,
-                exp_fn=exp_fn,
-                dtype=self.dtype,
-                acc_dtype=acc_dtype,
-                quantized=self.quantized,
-                cache_qk_head=self.cache_qk_head,
-                cache_v_head=self.cache_v_head,
-                batch=self.batch,
-                q_seq=self.q_seq,
-                kv_seq=self.kv_seq,
-                num_heads=self.num_heads,
-                kv_num_heads=self.kv_num_heads,
-                qk_head_size=self.qk_head_size,
-                v_head_size=self.v_head_size,
-                max_seq_len=self.max_seq_len,
-                head_group_size=self.head_group_size,
-                seqlens_rank=self.seqlens_rank,
-                seqlens_rows=self.seqlens_rows,
-                seqlens_cols=self.seqlens_cols,
-                boundary_zero_on_cache_limit=boundary_zero_on_cache_limit,
-            )
-            .rstrip()
-        )
-        return emitter.with_node_comment(model, ctx.op_index, rendered)
-
-    def _emit_separate_buffers(self, emitter: Emitter, ctx: EmitContext) -> str:
-        """present = past tokens + new tokens; the lengths may be runtime dims."""
-
-        state = emitter.require_emit_state()
-        model = state.model
-        op_name = emitter.op_function_name(model, ctx.op_index)
+        p = self.params
         c_type = self.dtype.c_type
         acc_dtype = emitter.accumulation_dtype(self.dtype)
         acc_type = acc_dtype.c_type
-        params = emitter.shared_param_map(
+        cache_type = p.cache_dtype.c_type
+        names = emitter.shared_param_map(
             [
-                ("query", self.query),
-                ("key", self.key),
-                ("value", self.value),
-                ("past_key", self.past_key),
-                ("past_value", self.past_value),
-                ("seqlens_k", self.seqlens_k),
-                ("total_sequence_length", self.total_sequence_length),
-                ("output", self.output),
-                ("present_key", self.present_key),
-                ("present_value", self.present_value),
+                (field, getattr(self, field))
+                for field in (*self.__io_inputs__, *self.__io_outputs__)
             ]
         )
-        past_dims = emitter.dim_names_for(self.past_key)
-        present_dims = emitter.dim_names_for(self.present_key)
-        past_key_shape = (
-            self.batch,
-            self.kv_num_heads,
-            self.past_seq_len,
-            self.qk_head_size,
+        past_key_shape, past_value_shape, present_key_shape, present_value_shape = (
+            self._cache_shapes()
         )
-        past_value_shape = past_key_shape[:3] + (self.v_head_size,)
-        present_key_shape = (
-            self.batch,
-            self.kv_num_heads,
-            self.max_seq_len,
-            self.qk_head_size,
-        )
-        present_value_shape = present_key_shape[:3] + (self.v_head_size,)
+
+        def suffix(name: str | None, shape: tuple[int, ...]) -> str:
+            return emitter.param_array_suffix(shape, emitter.dim_names_for(name))
+
+        def decl(field: str, c: str, shape: tuple[int, ...], is_input: bool):
+            name = getattr(self, field)
+            if name is None:
+                return (None, "", "", is_input)
+            return (names[field], c, suffix(name, shape), is_input)
+
         seqlens_shape = (
-            (self.seqlens_rows,)
-            if self.seqlens_rank == 1
-            else (self.seqlens_rows, self.seqlens_cols)
+            (p.seqlens_rows,)
+            if p.seqlens_rank == 1
+            else (p.seqlens_rows, p.seqlens_cols)
         )
-        i32 = ScalarType.I32.c_type
+        scale_shape_k = (max(p.k_scale_size, 1),)
+        scale_shape_v = (max(p.v_scale_size, 1),)
+        i32, i64 = ScalarType.I32.c_type, ScalarType.I64.c_type
         param_decls = emitter.build_param_decls(
             [
-                (
-                    params["query"],
+                decl(
+                    "query", c_type, (p.batch, p.q_seq, p.num_heads * p.head_size), True
+                ),
+                decl(
+                    "key",
                     c_type,
-                    emitter.param_array_suffix(
-                        (self.batch, self.q_seq, self.q_hidden_size)
-                    ),
+                    (p.batch, p.kv_seq, p.kv_num_heads * p.head_size),
                     True,
                 ),
-                (
-                    params["key"],
+                decl(
+                    "value",
                     c_type,
-                    emitter.param_array_suffix(
-                        (self.batch, self.kv_seq, self.k_hidden_size)
-                    ),
+                    (p.batch, p.kv_seq, p.kv_num_heads * p.v_head_size),
                     True,
                 ),
                 (
-                    params["value"],
-                    c_type,
-                    emitter.param_array_suffix(
-                        (self.batch, self.kv_seq, self.v_hidden_size)
-                    ),
-                    True,
+                    (None, "", "", True)
+                    if self.in_place_key
+                    else decl("past_key", cache_type, past_key_shape, True)
                 ),
                 (
-                    (
-                        params["past_key"],
-                        c_type,
-                        emitter.param_array_suffix(past_key_shape, past_dims),
-                        True,
-                    )
-                    if not self.in_place_key
-                    else (None, "", "", True)
+                    (None, "", "", True)
+                    if self.in_place_value
+                    else decl("past_value", cache_type, past_value_shape, True)
                 ),
+                decl("seqlens_k", i32, seqlens_shape, True),
                 (
-                    (
-                        params["past_value"],
-                        c_type,
-                        emitter.param_array_suffix(
-                            past_value_shape, emitter.dim_names_for(self.past_value)
-                        ),
-                        True,
-                    )
-                    if not self.in_place_value
-                    else (None, "", "", True)
-                ),
-                (
-                    params["seqlens_k"],
-                    i32,
-                    emitter.param_array_suffix(seqlens_shape),
-                    True,
-                ),
-                (
-                    params["total_sequence_length"],
+                    names["total_sequence_length"],
                     i32,
                     emitter.param_array_suffix((1,)),
                     True,
                 ),
-                (
-                    params["output"],
+                decl("cos_cache", c_type, (p.cos_cache_rows, p.rotary_half), True),
+                decl("sin_cache", c_type, (p.cos_cache_rows, p.rotary_half), True),
+                decl(
+                    "position_ids",
+                    i64,
+                    (p.position_ids_rows, p.position_ids_cols),
+                    True,
+                ),
+                decl("k_scale", c_type, scale_shape_k, True),
+                decl("v_scale", c_type, scale_shape_v, True),
+                decl(
+                    "output",
                     c_type,
-                    emitter.param_array_suffix(self.computed_output_shape(emitter)),
+                    (p.batch, p.q_seq, p.num_heads * p.v_head_size),
                     False,
                 ),
-                (
-                    params["present_key"],
-                    c_type,
-                    emitter.param_array_suffix(present_key_shape, present_dims),
-                    False,
-                ),
-                (
-                    params["present_value"],
-                    c_type,
-                    emitter.param_array_suffix(
-                        present_value_shape, emitter.dim_names_for(self.present_value)
-                    ),
-                    False,
-                ),
+                decl("present_key", cache_type, present_key_shape, False),
+                decl("present_value", cache_type, present_value_shape, False),
             ]
         )
+
+        def seq_expr(name: str | None, shape: tuple[int, ...]) -> str:
+            dims = CEmitterCompat.shape_dim_exprs(shape, emitter.dim_names_for(name))
+            return str(dims[2])
+
         acc_cast = "" if acc_dtype == self.dtype else f"({acc_type})"
+        fn = emitter.scalar_fn
         rendered = (
-            state.templates["group_query_attention_separate"]
+            state.templates["group_query_attention"]
             .render(
-                op_name=op_name,
+                op_name=emitter.op_function_name(model, ctx.op_index),
                 params=param_decls,
-                query=params["query"],
-                key=params["key"],
-                value=params["value"],
-                past_key=params["past_key"],
-                past_value=params["past_value"],
-                seqlens_k=params["seqlens_k"],
-                output=params["output"],
-                present_key=params["present_key"],
-                present_value=params["present_value"],
-                batch=self.batch,
-                q_seq=self.q_seq,
-                kv_seq=self.kv_seq,
-                num_heads=self.num_heads,
-                kv_num_heads=self.kv_num_heads,
-                qk_head_size=self.qk_head_size,
-                v_head_size=self.v_head_size,
-                head_group_size=self.head_group_size,
-                seqlens_rank=self.seqlens_rank,
-                seqlens_rows=self.seqlens_rows,
+                n=names,
+                p=p,
+                has_past=self.past_key is not None,
                 in_place_key=self.in_place_key,
                 in_place_value=self.in_place_value,
-                past_len=CEmitterCompat.shape_dim_exprs(past_key_shape, past_dims)[2],
-                present_len=CEmitterCompat.shape_dim_exprs(
-                    present_key_shape, present_dims
-                )[2],
+                past_len=(
+                    seq_expr(self.past_key, past_key_shape)
+                    if self.past_key is not None
+                    else "0"
+                ),
+                present_len=seq_expr(self.present_key, present_key_shape),
                 acc_type=acc_type,
                 acc_cast=acc_cast,
                 out_cast="" if acc_dtype == self.dtype else f"({c_type})",
+                cache_type=cache_type,
                 zero_literal=self.dtype.zero_literal,
-                acc_zero_literal=emitter.format_literal(acc_dtype, 0),
-                acc_min_literal=acc_dtype.min_literal,
-                acc_scale_literal=emitter.format_floating(self.scale, acc_dtype),
-                exp_fn=emitter.scalar_fn(ScalarFunction.EXP, acc_dtype),
-                max_fn=emitter.scalar_fn(ScalarFunction.MAXIMUM, acc_dtype),
+                cache_zero=p.cache_dtype.zero_literal,
+                acc_zero=emitter.format_literal(acc_dtype, 0),
+                acc_one=emitter.format_literal(acc_dtype, 1),
+                acc_min=acc_dtype.min_literal,
+                acc_scale=emitter.format_floating(p.scale, acc_dtype),
+                acc_softcap=emitter.format_floating(p.softcap, acc_dtype),
+                quant_lo=emitter.format_literal(
+                    acc_dtype, -128 if p.quant_bits == 8 else -8
+                ),
+                quant_hi=emitter.format_literal(
+                    acc_dtype, 127 if p.quant_bits == 8 else 7
+                ),
+                exp_fn=fn(ScalarFunction.EXP, acc_dtype),
+                tanh_fn=fn(ScalarFunction.TANH, acc_dtype),
+                max_fn=fn(ScalarFunction.MAXIMUM, acc_dtype),
+                min_fn=fn(ScalarFunction.MINIMUM, acc_dtype),
+                round_fn=fn(ScalarFunction.NEARBYINT, acc_dtype),
+                imin=fn(ScalarFunction.MINIMUM, ScalarType.I32),
+                imax=fn(ScalarFunction.MAXIMUM, ScalarType.I32),
             )
             .rstrip()
         )
         return emitter.with_node_comment(model, ctx.op_index, rendered)
 
     def computed_output_shape(self, emitter: "Emitter") -> tuple[int, ...]:
-        return (self.batch, self.q_seq, self.num_heads * self.v_head_size)
+        p = self.params
+        return (p.batch, p.q_seq, p.num_heads * p.v_head_size)
 
     def c_op_outputs(
         self, emitter: "Emitter"
     ) -> tuple[tuple[str, tuple[int, ...], "ScalarType"], ...]:
+        _, _, present_key_shape, present_value_shape = self._cache_shapes()
         return (
             (self.output, self.computed_output_shape(emitter), self.dtype),
-            (
-                self.present_key,
-                (self.batch, self.kv_num_heads, self.max_seq_len, self.cache_qk_head),
-                self.cache_dtype,
-            ),
-            (
-                self.present_value,
-                (self.batch, self.kv_num_heads, self.max_seq_len, self.cache_v_head),
-                self.cache_dtype,
-            ),
+            (self.present_key, present_key_shape, self.params.cache_dtype),
+            (self.present_value, present_value_shape, self.params.cache_dtype),
         )
 
 
