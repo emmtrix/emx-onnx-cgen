@@ -10,6 +10,8 @@ from ..ir.model import Graph, Node
 from .common import value_dtype, value_shape
 from .registry import register_lowering
 
+_MICROSOFT_DOMAIN = "com.microsoft"
+
 
 @dataclass(frozen=True)
 class RotaryEmbeddingSpec:
@@ -20,6 +22,22 @@ class RotaryEmbeddingSpec:
     rotary_dim: int
     rotary_dim_half: int
     input_rank: int
+
+
+def _num_heads_attr(node: Node) -> int | None:
+    """The ``num_heads`` attribute, ``None`` if it is not set.
+
+    ``com.microsoft.RotaryEmbedding`` defaults it to 0, and ORT GenAI exports
+    write that 0 explicitly; ORT then derives the head size from the cache.
+    """
+
+    value = node.attrs.get("num_heads")
+    if value is None:
+        return None
+    num_heads = int(value)
+    if num_heads == 0 and (node.domain or "") == _MICROSOFT_DOMAIN:
+        return None
+    return num_heads
 
 
 def _resolve_rotary_spec(
@@ -34,10 +52,10 @@ def _resolve_rotary_spec(
     if input_rank not in {3, 4}:
         raise ShapeInferenceError("RotaryEmbedding expects 3D or 4D input")
     if input_rank == 3:
-        num_heads_attr = node.attrs.get("num_heads")
+        num_heads_attr = _num_heads_attr(node)
         batch, seq_len, hidden_size = input_shape
         if num_heads_attr is not None:
-            num_heads = int(num_heads_attr)
+            num_heads = num_heads_attr
             if num_heads <= 0:
                 raise ShapeInferenceError("RotaryEmbedding num_heads must be > 0")
             if hidden_size % num_heads != 0:
@@ -51,6 +69,12 @@ def _resolve_rotary_spec(
             rotary_embedding_dim = int(node.attrs.get("rotary_embedding_dim", 0))
             if rotary_embedding_dim == 0:
                 head_size = 2 * cos_half_dim
+            elif (node.domain or "") == _MICROSOFT_DOMAIN:
+                # A partial rotation leaves the head size open; ORT rejects it.
+                raise UnsupportedOpError(
+                    "RotaryEmbedding num_heads attribute is required for 3D "
+                    "inputs when rotary_embedding_dim is set"
+                )
             else:
                 head_size = rotary_embedding_dim
             if hidden_size % head_size != 0:
@@ -64,8 +88,8 @@ def _resolve_rotary_spec(
             )
     else:
         batch, num_heads, seq_len, head_size = input_shape
-        num_heads_attr = node.attrs.get("num_heads")
-        if num_heads_attr is not None and int(num_heads_attr) != num_heads:
+        num_heads_attr = _num_heads_attr(node)
+        if num_heads_attr is not None and num_heads_attr != num_heads:
             raise ShapeInferenceError(
                 "RotaryEmbedding num_heads must match input head dimension"
             )

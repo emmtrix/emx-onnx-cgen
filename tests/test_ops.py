@@ -4873,6 +4873,94 @@ def test_rotary_embedding_ort_compare() -> None:
     )
 
 
+def _make_ms_rotary_embedding_model(
+    *, input_shape: list[int], half_dim: int, attrs: dict[str, int]
+) -> onnx.ModelProto:
+    """``com.microsoft.RotaryEmbedding`` with position_ids and 2D caches."""
+
+    seq_len = input_shape[1] if len(input_shape) == 3 else input_shape[2]
+    node = helper.make_node(
+        "RotaryEmbedding",
+        ["x", "position_ids", "cos_cache", "sin_cache"],
+        ["y"],
+        domain="com.microsoft",
+        **attrs,
+    )
+    graph = helper.make_graph(
+        [node],
+        "ms_rotary_embedding",
+        [
+            helper.make_tensor_value_info("x", TensorProto.FLOAT, input_shape),
+            helper.make_tensor_value_info(
+                "position_ids", TensorProto.INT64, [input_shape[0], seq_len]
+            ),
+            helper.make_tensor_value_info(
+                "cos_cache", TensorProto.FLOAT, [8, half_dim]
+            ),
+            helper.make_tensor_value_info(
+                "sin_cache", TensorProto.FLOAT, [8, half_dim]
+            ),
+        ],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, input_shape)],
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid("", 17),
+            helper.make_operatorsetid("com.microsoft", 1),
+        ],
+    )
+    model.ir_version = 8
+    return model
+
+
+@pytest.mark.parametrize(
+    ("input_shape", "attrs"),
+    [
+        ([1, 2, 16], {"num_heads": 0}),
+        ([1, 2, 16], {}),
+        ([1, 2, 16], {"num_heads": 0, "interleaved": 1}),
+        ([1, 2, 2, 8], {"num_heads": 0}),
+    ],
+    ids=["3d_num_heads_0", "3d_no_num_heads", "3d_interleaved", "4d_num_heads_0"],
+)
+def test_ms_rotary_embedding_without_num_heads_matches_onnxruntime(
+    input_shape: list[int], attrs: dict[str, int]
+) -> None:
+    # ORT GenAI exports write num_heads=0; ORT takes head_size = 2 * cache width.
+    model = _make_ms_rotary_embedding_model(
+        input_shape=input_shape, half_dim=4, attrs=attrs
+    )
+    seq_len = input_shape[1] if len(input_shape) == 3 else input_shape[2]
+    rng = np.random.default_rng(0)
+    inputs = {
+        "x": rng.normal(size=input_shape).astype(np.float32),
+        "position_ids": np.array([[3, 5][:seq_len]], dtype=np.int64),
+        "cos_cache": rng.normal(size=(8, 4)).astype(np.float32),
+        "sin_cache": rng.normal(size=(8, 4)).astype(np.float32),
+    }
+    session = ort.InferenceSession(
+        model.SerializeToString(), providers=["CPUExecutionProvider"]
+    )
+    (expected,) = session.run(None, inputs)
+    payload = _compile_and_run_testbench(model, testbench_inputs=inputs)
+    output = decode_testbench_array(
+        payload["outputs"]["y"]["data"], np.float32
+    ).reshape(input_shape)
+    np.testing.assert_allclose(output, expected, rtol=1e-5, atol=1e-6)
+
+
+def test_ms_rotary_embedding_partial_rotation_requires_num_heads() -> None:
+    # ORT: "num_heads must be provided if rotary_embedding_dim is specified".
+    model = _make_ms_rotary_embedding_model(
+        input_shape=[1, 2, 16],
+        half_dim=2,
+        attrs={"num_heads": 0, "rotary_embedding_dim": 4},
+    )
+    with pytest.raises(UnsupportedOpError, match="rotary_embedding_dim is set"):
+        Compiler().compile(model)
+
+
 def test_selu_custom_attributes_testbench_compare() -> None:
     model = _make_operator_model(
         op_type="Selu",
