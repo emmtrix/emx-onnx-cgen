@@ -172,6 +172,19 @@ def _reduce_max_keeps_dynamic_axis_model() -> onnx.ModelProto:
     )
 
 
+def _reduce_shifts_dynamic_axis_model() -> onnx.ModelProto:
+    """``keepdims=0`` moves the dynamic axis of an intermediate tensor to axis 0."""
+
+    return _make_model(
+        [
+            helper.make_node("ReduceMax", ["x"], ["reduced"], axes=[0], keepdims=0),
+            helper.make_node("Relu", ["reduced"], ["y"]),
+        ],
+        [_float("x", [3, "n"])],
+        [_float("y", ["n"])],
+    )
+
+
 _MODELS = {
     "kv_cache_concat": (_kv_cache_concat_model, [{"p": 1}, {"p": 5}]),
     "colliding_dim_names": (
@@ -191,6 +204,10 @@ _MODELS = {
     "reduce_mean_derived_dim": (
         _reduce_mean_derived_dim_model,
         [{"n": 0, "n + 1": 1}, {"n": 3, "n + 1": 4}],
+    ),
+    "reduce_shifts_dynamic_axis": (
+        _reduce_shifts_dynamic_axis_model,
+        [{"n": 1}, {"n": 5}],
     ),
     "reduce_max_keeps_dynamic_axis": (
         _reduce_max_keeps_dynamic_axis_model,
