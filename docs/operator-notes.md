@@ -128,7 +128,13 @@ but differ in which dimensions statistics are computed over:
   num_channels` (each channel is its own group).
 - **RMSNormalization**: uses root-mean-square instead of variance
   (`RMS = sqrt(mean(x²) + ε)`), omitting mean centering. Popular in LLM
-  architectures.
+  architectures. ONNX Runtime's `SimplifiedLayerNormalization` (default
+  domain) computes the same and is lowered to the same kernel.
+- **com.microsoft.SkipLayerNormalization**: LayerNormalization over the last
+  axis of `input + skip (+ bias)`, optionally also returning that sum.
+  `com.microsoft.SkipSimplifiedLayerNormalization` is its RMS variant without
+  `beta`. The training outputs `mean` and `inv_std_var` are rejected, as is
+  `inv_std_var` of `SimplifiedLayerNormalization`.
 
 ## Softmax and LogSoftmax
 
