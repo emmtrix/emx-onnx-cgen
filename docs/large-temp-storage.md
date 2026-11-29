@@ -78,11 +78,17 @@ select `static` or define `EMX_LARGE_TEMPS_ON_STACK`.
   layout is fixed when the code is generated.
 - For Qwen2.5-0.5B (int8) the pool holds 990 temporaries in 649.2 MiB instead
   of 655.7 MiB; the two embedding temporaries that are alive for the whole
-  call take 649 MiB of it. A step takes 650 to 690 ms with `malloc-pool`
-  against about 600 ms with `malloc-scoped` and 415 ms with `static`. The cost
-  is the fresh 649 MiB allocation per call: the same layout in a `static`
-  pool takes 400 ms. Aligning offsets and the pool base to 64 bytes made no
-  measurable difference.
+  call take 649 MiB of it. With the pool allocated on every call (#817) a step
+  took 650 to 690 ms; allocated once in `<model>_load()` it takes 550 to
+  600 ms, as with `malloc-scoped`, against 415 ms with `static`. Aligning
+  offsets and the pool base to 64 bytes made no measurable difference.
+- The rest of the gap to `static` is aliasing, not the memory: the ops are
+  `static inline`, and with the pool behind a global pointer gcc cannot tell
+  that the input and output of an op do not overlap. The same layout in a
+  `static` array takes 380 to 410 ms; a `.bss` pool whose address gcc cannot
+  see takes 520 to 575 ms. `restrict` on the array parameters of the op
+  functions brings the heap pool to 405 to 445 ms; `malloc-scoped` stays at
+  600 ms with it, because there the per-call allocations cost the time.
 - The uses of a temporary are the op calls that name it. This holds because
   the model function only passes buffers to op functions, which keep no
   pointer to them after returning.
