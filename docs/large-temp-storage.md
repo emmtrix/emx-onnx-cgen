@@ -88,6 +88,14 @@ select `static` or define `EMX_LARGE_TEMPS_ON_STACK`.
   is the fresh 649 MiB allocation per call: the same layout in a `static`
   pool takes 400 ms. Aligning offsets and the pool base to 64 bytes made no
   measurable difference.
+- `static-pool` keeps that layout in a `static` array of 649.2 MiB. With
+  `static` the same temporaries take 655.7 MiB of `.bss`. A Qwen2.5-0.5B
+  (int8, 256 context) step takes 393 to 407 ms with `static-pool`, 372 to
+  410 ms with `static` and 566 to 588 ms with `malloc-scoped` (three
+  alternating runs of 20 steps each, identical logits). gcc sees the pool as
+  one known object and can therefore tell the inputs and outputs of the
+  inlined op functions apart, which it cannot do for a pool behind a heap
+  pointer.
 - The uses of a temporary are the op calls that name it. This holds because
   the model function only passes buffers to op functions, which keep no
   pointer to them after returning.
