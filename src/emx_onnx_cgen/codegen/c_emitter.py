@@ -7,7 +7,7 @@ from math import prod
 from pathlib import Path
 import re
 import struct
-from typing import Mapping, Sequence
+from typing import Iterable, Mapping, Sequence
 
 from jinja2 import (
     Environment,
@@ -259,13 +259,26 @@ _LSTM_ACTIVATION_SPECS: dict[int, tuple[ScalarFunction, int]] = {
 # --large-temp-threshold moves to the heap or to static storage back on the stack.
 LARGE_TEMPS_ON_STACK_MACRO = "EMX_LARGE_TEMPS_ON_STACK"
 
+# Alignment specifier of the static-pool array. Users may define it themselves
+# for compilers the generated fallback chain does not know.
+POOL_ALIGN_MACRO = "EMX_POOL_ALIGN"
+POOL_ALIGNMENT_BYTES = 64
+
 # Where fixed-size tensor temporaries above --large-temp-threshold live.
 # Runtime-sized ones are always heap-allocated. "malloc-scoped" also places
 # every heap allocation right before the buffer's first use and its free right
 # after the last one, instead of holding all of them for the whole call.
 # "malloc-pool" places the fixed-size ones at planned offsets in one heap pool
 # per call (see temp_pool.py); runtime-sized ones are scoped as above.
-LARGE_TEMP_STORAGE_CHOICES = ("static", "malloc", "malloc-scoped", "malloc-pool")
+# "static-pool" uses the same layout in a static array inside the model
+# function, so fixed-size temporaries need no allocator.
+LARGE_TEMP_STORAGE_CHOICES = (
+    "static",
+    "static-pool",
+    "malloc",
+    "malloc-scoped",
+    "malloc-pool",
+)
 DEFAULT_LARGE_TEMP_STORAGE = "malloc-scoped"
 
 _C_IDENTIFIER_RE = re.compile(r"[^a-zA-Z0-9_]")
@@ -1544,6 +1557,9 @@ class CEmitter:
                 tensor_dim_names.get(temp.name),
             )
         }
+        pool_align_define = self._pool_align_defines(
+            temp_buffers.values(), tensor_dim_names
+        )
         operator_fns = self._emit_operator_functions(model, resolved_ops)
         wrapper_fn = self._emit_model_wrapper(
             model,
@@ -1619,6 +1635,7 @@ class CEmitter:
             self._emit_node_function_define(),
             self._emit_string_max_len_define(),
             self._emit_sequence_max_len_define(),
+            *pool_align_define,
         ]
         float8_typedefs = CEmitter._emit_float8_typedefs(
             {
@@ -1780,6 +1797,9 @@ class CEmitter:
                 tensor_dim_names.get(temp.name),
             )
         }
+        pool_align_define = self._pool_align_defines(
+            temp_buffers.values(), tensor_dim_names
+        )
         operator_fns = self._emit_operator_functions(model, resolved_ops)
         wrapper_fn = self._emit_model_wrapper(
             model,
@@ -1855,6 +1875,7 @@ class CEmitter:
             self._emit_node_function_define(),
             self._emit_string_max_len_define(),
             self._emit_sequence_max_len_define(),
+            *pool_align_define,
         ]
         float8_typedefs = CEmitter._emit_float8_typedefs(
             {
@@ -2420,6 +2441,47 @@ class CEmitter:
             )
         )
 
+    def _pool_align_defines(
+        self,
+        temp_buffers: Iterable[TempBuffer],
+        tensor_dim_names: Mapping[str, Mapping[int, CodegenDim]],
+    ) -> list[str]:
+        """The ``EMX_POOL_ALIGN`` definition, if a static pool is emitted.
+
+        Every temporary is the output of an op call, so each one that belongs
+        in the static pool gets a place in it.
+        """
+        if any(
+            self._temp_buffer_in_static_pool(temp, tensor_dim_names.get(temp.name))
+            for temp in temp_buffers
+        ):
+            return [self._emit_pool_align_define()]
+        return []
+
+    @staticmethod
+    def _emit_pool_align_define() -> str:
+        # C99 has no alignment specifier; take C11's or a compiler extension.
+        # Without one the pool could start at any address, so fail loudly.
+        alignment = POOL_ALIGNMENT_BYTES
+        return "\n".join(
+            (
+                f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}",
+                f"#ifndef {POOL_ALIGN_MACRO}",
+                "#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L",
+                f"#define {POOL_ALIGN_MACRO} _Alignas({alignment})",
+                "#elif defined(__GNUC__) || defined(__clang__)",
+                f"#define {POOL_ALIGN_MACRO} __attribute__((aligned({alignment})))",
+                "#elif defined(_MSC_VER)",
+                f"#define {POOL_ALIGN_MACRO} __declspec(align({alignment}))",
+                "#else",
+                f'#error "define {POOL_ALIGN_MACRO} to align a static array'
+                f' to {alignment} bytes"',
+                "#endif",
+                "#endif",
+                "#endif",
+            )
+        )
+
     @staticmethod
     def _emit_sequence_max_len_define() -> str:
         return "\n".join(
@@ -2602,7 +2664,11 @@ class CEmitter:
             if binding.is_growing
         }
         heap_temp_names: list[str] = []
-        scoped_heap = self._large_temp_storage in ("malloc-scoped", "malloc-pool")
+        scoped_heap = self._large_temp_storage in (
+            "malloc-scoped",
+            "malloc-pool",
+            "static-pool",
+        )
         deferred_heap_temps: dict[str, tuple[TempBuffer, str]] = {}
         calls: list[tuple[str, list[str]]] = []
         for temp in temp_buffers:
@@ -2639,7 +2705,9 @@ class CEmitter:
                     )
             else:
                 declaration = f"{c_type} {temp.name}{self._param_array_suffix(temp.shape, dim_names, dtype=temp.dtype)};"
-                if self._temp_buffer_uses_heap(temp, dim_names):
+                if self._temp_buffer_uses_heap(
+                    temp, dim_names
+                ) or self._temp_buffer_in_static_pool(temp, dim_names):
                     if scoped_heap:
                         deferred_heap_temps[temp.name] = (temp, declaration)
                         continue
@@ -2784,16 +2852,14 @@ class CEmitter:
             op_args = [growing_state_args.get(arg, arg) for arg in op_args]
             args = [*dim_order, *op_args]
             calls.append((f"    {op_name}({', '.join(args)});", op_args))
-        pool_name = self._unique_local_name(
-            "tmp_pool",
-            {
-                *model.input_names,
-                *model.output_names,
-                *dim_order,
-                *(temp.name for temp in temp_buffers),
-                *(const.name for const in model.constants),
-            },
-        )
+        taken = {
+            *model.input_names,
+            *model.output_names,
+            *dim_order,
+            *(temp.name for temp in temp_buffers),
+            *(const.name for const in model.constants),
+        }
+        pool_name = self._unique_local_name("tmp_pool", taken)
         lines.extend(
             self._scoped_heap_call_lines(calls, deferred_heap_temps, pool_name)
         )
@@ -3063,11 +3129,12 @@ class CEmitter:
 
         Runtime-sized ones always are; fixed-size ones only with
         ``--large-temp-storage malloc[-scoped]``, otherwise they get static storage
-        (:meth:`_temp_buffer_is_static`) and need no allocator.
+        (:meth:`_temp_buffer_is_static`, :meth:`_temp_buffer_in_static_pool`)
+        and need no allocator.
         """
         if temp.is_sequence:
             return False
-        if not dim_names and self._large_temp_storage == "static":
+        if not dim_names and self._large_temp_storage in ("static", "static-pool"):
             return False
         return self._exceeds_temp_threshold(
             self._buffer_size_bytes(
@@ -3078,26 +3145,52 @@ class CEmitter:
             )
         )
 
-    def _temp_buffer_is_static(
-        self,
-        temp: TempBuffer,
-        dim_names: Mapping[int, CodegenDim] | None = None,
+    def _is_large_fixed_temp(
+        self, temp: TempBuffer, dim_names: Mapping[int, CodegenDim] | None
     ) -> bool:
-        """Large fixed-size tensor temporaries; they make the model non-reentrant."""
-        if temp.is_sequence or dim_names or self._large_temp_storage != "static":
+        if temp.is_sequence or dim_names:
             return False
         return self._exceeds_temp_threshold(
             self._buffer_size_bytes(temp.shape, temp.dtype)
         )
 
+    def _temp_buffer_is_static(
+        self,
+        temp: TempBuffer,
+        dim_names: Mapping[int, CodegenDim] | None = None,
+    ) -> bool:
+        """Large fixed-size tensor temporaries with their own ``static`` array.
+
+        All of them with ``static``; with ``static-pool`` only strings, which
+        stay out of the pool. They make the model non-reentrant.
+        """
+        storage = self._large_temp_storage
+        if storage != "static" and not (
+            storage == "static-pool" and temp.dtype == ScalarType.STRING
+        ):
+            return False
+        return self._is_large_fixed_temp(temp, dim_names)
+
+    def _temp_buffer_in_static_pool(
+        self,
+        temp: TempBuffer,
+        dim_names: Mapping[int, CodegenDim] | None = None,
+    ) -> bool:
+        """Large fixed-size temporaries in the ``static-pool`` pool."""
+        return (
+            self._large_temp_storage == "static-pool"
+            and temp.dtype != ScalarType.STRING
+            and self._is_large_fixed_temp(temp, dim_names)
+        )
+
     def _temp_buffer_in_pool(self, temp: TempBuffer) -> bool:
-        """Heap temporaries placed in the ``malloc-pool`` pool.
+        """Temporaries placed in the ``malloc-pool`` or ``static-pool`` pool.
 
         Only fixed-size ones: their offsets are planned at generation time.
         Strings are left out because their element size is a C macro.
         """
         return (
-            self._large_temp_storage == "malloc-pool"
+            self._large_temp_storage in ("malloc-pool", "static-pool")
             and not self.dim_names_for(temp.name)
             and temp.dtype != ScalarType.STRING
         )
@@ -3123,8 +3216,9 @@ class CEmitter:
         freed right after the last one. The model function only hands buffers
         to op functions, which keep no pointer beyond the call, so the calls
         that name a buffer are all of its uses. Pool temporaries
-        (:meth:`_temp_buffer_in_pool`) are pointers into one allocation made
-        before the first call instead, declared at the same place.
+        (:meth:`_temp_buffer_in_pool`) are pointers into one pool instead,
+        declared at the same place: one allocation made before the first call
+        with ``malloc-pool``, a ``static`` array with ``static-pool``.
         """
         ranges = live_ranges((args for _, args in calls), heap_temps)
         pool_sizes = {
@@ -3145,6 +3239,7 @@ class CEmitter:
                     free_at.setdefault(ranges[name].last, []).append(name)
         lines: list[str] = []
         live: list[str] = []
+        static_pool = self._large_temp_storage == "static-pool"
         if pool_sizes:
             lines.extend(
                 [
@@ -3152,14 +3247,16 @@ class CEmitter:
                     f"    /* pool: {plan.size} bytes for {len(pool_sizes)}"
                     f" {'temporary' if len(pool_sizes) == 1 else 'temporaries'},"
                     f" {sum(pool_sizes.values())} without sharing */",
-                    f"    unsigned char *{pool_name} = malloc({plan.size});",
-                    f"    if ({pool_name} == NULL) {{",
-                    "        return;",
-                    "    }",
+                    *(
+                        self._static_pool_lines(pool_name, plan.size)
+                        if static_pool
+                        else self._malloc_pool_lines(pool_name, plan.size)
+                    ),
                     "#endif",
                 ]
             )
-            live.append(pool_name)
+            if not static_pool:
+                live.append(pool_name)
         for index, (call, _) in enumerate(calls):
             for name in allocate_at.get(index, ()):
                 temp, declaration = heap_temps[name]
@@ -3180,7 +3277,7 @@ class CEmitter:
                 lines.extend(f"    free({name});" for name in reversed(freed))
                 lines.append("#endif")
                 live = [name for name in live if name not in freed]
-        if pool_sizes:
+        if pool_sizes and not static_pool:
             lines.extend(
                 [
                     f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}",
@@ -3189,6 +3286,19 @@ class CEmitter:
                 ]
             )
         return lines
+
+    @staticmethod
+    def _malloc_pool_lines(pool_name: str, size: int) -> list[str]:
+        return [
+            f"    unsigned char *{pool_name} = malloc({size});",
+            f"    if ({pool_name} == NULL) {{",
+            "        return;",
+            "    }",
+        ]
+
+    @staticmethod
+    def _static_pool_lines(pool_name: str, size: int) -> list[str]:
+        return [f"    static {POOL_ALIGN_MACRO} unsigned char {pool_name}[{size}];"]
 
     def _pool_temp_buffer_lines(
         self, temp: TempBuffer, pool_name: str, offset: int

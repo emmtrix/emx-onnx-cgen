@@ -509,8 +509,21 @@ Large temporaries:
   entrypoint, which needs no allocator. Such buffers stay reserved for the
   whole program run, one set per model. A temporary whose size depends on a
   runtime dimension cannot be `static`; it is heap-allocated as with `malloc`.
+- `--large-temp-storage static-pool` lays out the fixed-size ones as
+  `malloc-pool` does, but the pool is a `static` array inside the entrypoint,
+  so they need no allocator and the pool stays reserved for the whole program
+  run. Large fixed-size string temporaries stay out of the pool and are
+  `static` arrays; runtime-sized temporaries are allocated as with
+  `malloc-scoped`. The pool is an `unsigned char` array aligned to 64 bytes
+  with `EMX_POOL_ALIGN`. The generated code defines it, unless it is already
+  defined, as `_Alignas(64)` for C11, `__attribute__((aligned(64)))` for
+  gcc and clang, or `__declspec(align(64))` for MSVC, and stops with
+  `#error` for other compilers. For those, define `EMX_POOL_ALIGN` to the
+  compiler's alignment specifier for 64 bytes (it is placed between `static`
+  and the element type).
 - The same model in each storage:
   [`static`](../tests/golden/large_temp_static_model.c),
+  [`static-pool`](../tests/golden/large_temp_static_pool_model.c),
   [`malloc`](../tests/golden/large_temp_malloc_model.c),
   [`malloc-scoped`](../tests/golden/large_temp_malloc_scoped_model.c),
   [`malloc-pool`](../tests/golden/large_temp_malloc_pool_model.c)
@@ -544,8 +557,8 @@ Large temporaries:
 
 The generated code is **not reentrant**. Sequence temporaries, the buffers of
 `Tokenizer`, the state arrays of `--state-pair` and, with
-`--large-temp-storage static`, large temporaries have `static` storage, so a model
-function must not be entered again while a call of it is running: no calls
+`--large-temp-storage static` or `static-pool`, large temporaries have
+`static` storage, so a model function must not be entered again while a call of it is running: no calls
 from several threads at once, from an interrupt that preempts a call, or
 through recursion. Calls of different models are independent; their symbols
 carry the model name. With `--large-temp-threshold 0` (or
@@ -583,6 +596,7 @@ Macros:
 - `EMX_UNUSED`: attribute/helper for unused parameters.
 - `EMX_NODE_FN`: storage/inline specifier for generated per-node kernel functions; defaults to `static inline` and can be overridden at compile time by defining `EMX_NODE_FN` before compiling the generated translation unit.
 - `EMX_STRING_MAX_LEN`: fixed upper bound for string element storage.
+- `EMX_POOL_ALIGN`: alignment specifier of the `--large-temp-storage static-pool` pool, emitted only when the file has such a pool; defaults to 64-byte alignment via `_Alignas`, `__attribute__((aligned))` or `__declspec(align)` and can be defined before compiling for other compilers.
 
 ## Optional Testbench Output (`--emit-testbench`, `--testbench-file`)
 

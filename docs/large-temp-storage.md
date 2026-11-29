@@ -25,6 +25,9 @@ branch and documented the heap behavior.
   allocated right before its first use and freed right after its last one.
 - **One heap pool with planned offsets** (`malloc-pool`). One allocation per
   call; each fixed-size temporary gets an offset planned at generation time.
+- **One static pool with planned offsets** (`static-pool`). The same layout in
+  a `static` array: no allocator, and memory shared like in the heap pool,
+  but reserved for the program's lifetime.
 
 ## Decision
 
@@ -37,6 +40,15 @@ branch and documented the heap behavior.
 - `malloc-pool`: fixed-size large temporaries at fixed offsets in one heap
   pool per call (`temp_pool.plan_temp_pool`), runtime-sized ones as in
   `malloc-scoped`.
+- `static-pool`: fixed-size large temporaries at fixed offsets in one `static`
+  `unsigned char` array inside the model function, runtime-sized ones as in
+  `malloc-scoped`. Fixed-size strings stay out of the pool, as with
+  `malloc-pool`, and are `static` arrays. C99 has no alignment specifier, so
+  the array is aligned to 64 bytes with `EMX_POOL_ALIGN`: `_Alignas` for C11,
+  the gcc/clang or MSVC extension otherwise, unless the user defines it. An
+  unknown compiler stops with `#error` instead of getting a pool that may
+  start at any address. A `double` array would align without extensions, but
+  only to 8 bytes.
 - `static`: fixed-size large temporaries `static`, runtime-sized ones on the
   heap for the whole call.
 
@@ -47,18 +59,18 @@ one task need no allocator then. The default became `malloc-scoped` because
 `static` keeps the memory of every large temporary reserved for the program's
 lifetime, and the sum of them is far above the peak: for Qwen2.5-0.5B (int8)
 that is 656 MiB of `.bss` on top of the heap. Targets without an allocator
-select `static` or define `EMX_LARGE_TEMPS_ON_STACK`.
+select `static` or `static-pool`, or define `EMX_LARGE_TEMPS_ON_STACK`.
 
 ## Consequences
 
 - By default every model with large temporaries needs `malloc`/`free` and
   includes `<stdlib.h>`; a failed allocation returns early with incomplete
-  outputs and, for stateful models, a partly updated state. `static` avoids
-  both for static-shape models.
+  outputs and, for stateful models, a partly updated state. `static` and
+  `static-pool` avoid both for static-shape models.
 - The generated code is not reentrant in any storage
   (`docs/output-format.md`, "Reentrancy"): sequence temporaries, `Tokenizer`
-  buffers and state arrays are `static`, and `static` adds the large
-  temporaries.
+  buffers and state arrays are `static`, and `static` and `static-pool` add
+  the large temporaries.
 - Static temporaries stay reserved for the program's lifetime, one set per
   model, instead of being taken only during a call.
 - With `static` and `malloc`, all heap temporaries are allocated at the start
@@ -81,6 +93,24 @@ select `static` or define `EMX_LARGE_TEMPS_ON_STACK`.
   is the fresh 649 MiB allocation per call: the same layout in a `static`
   pool takes 400 ms. Aligning offsets and the pool base to 64 bytes made no
   measurable difference.
+- `static-pool` keeps that layout in a `static` array of 649.2 MiB. With
+  `static` the same temporaries take 655.7 MiB of `.bss`. A Qwen2.5-0.5B
+  (int8, 256 context) step takes 375 to 394 ms with `static-pool` and 384 to
+  417 ms with `static` (three alternating runs of 20 steps each, identical
+  logits); `malloc-scoped` takes 566 to 588 ms. A `double` pool, aligned to
+  8 bytes only, took 404 to 409 ms in the same runs. gcc sees the pool as
+  one known object and can therefore tell the inputs and outputs of the
+  inlined op functions apart, which it cannot do for a pool behind a heap
+  pointer.
+- The pool of `static-pool` is declared as an `unsigned char` array, and its
+  slots are accessed as the element types of the temporaries placed in them.
+  Strict C99 allows that only for memory without a declared type (6.5p7), as
+  with `malloc-pool`. The generated code relies on the C compiler treating
+  the pool like heap memory: the array is only used through its address,
+  never accessed as `unsigned char`, so all accesses go through pointers, as
+  they do in a heap pool, where a store may change the type of the memory. With gcc 14
+  both pools give the same results, in the corpus (`-O1`) and for Qwen
+  (`-O3`, identical logits).
 - The uses of a temporary are the op calls that name it. This holds because
   the model function only passes buffers to op functions, which keep no
   pointer to them after returning.

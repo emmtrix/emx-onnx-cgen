@@ -1261,7 +1261,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "which lowers the peak) or malloc-pool (one malloc per call; "
             "fixed-size temporaries get planned offsets in it and share memory "
             "when their uses do not overlap, runtime-sized ones are handled "
-            "as in malloc-scoped). Runtime-sized temporaries always use "
+            "as in malloc-scoped) or static-pool (like malloc-pool, but the "
+            "pool is a static array, so fixed-size temporaries need no "
+            "allocator). Runtime-sized temporaries always use "
             "malloc (default: %(default)s)"
         ),
     )
@@ -1360,7 +1362,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "which lowers the peak) or malloc-pool (one malloc per call; "
             "fixed-size temporaries get planned offsets in it and share memory "
             "when their uses do not overlap, runtime-sized ones are handled "
-            "as in malloc-scoped). Runtime-sized temporaries always use "
+            "as in malloc-scoped) or static-pool (like malloc-pool, but the "
+            "pool is a static array, so fixed-size temporaries need no "
+            "allocator). Runtime-sized temporaries always use "
             "malloc (default: %(default)s)"
         ),
     )
