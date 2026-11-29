@@ -4201,41 +4201,36 @@ def _make_skip_layer_normalization_model(
     with_skip_output: bool = False,
     epsilon: float = 1e-12,
     simplified: bool = False,
+    dtype: int = TensorProto.FLOAT,
 ) -> onnx.ModelProto:
     """SkipLayerNormalization, or with ``simplified`` its RMS variant.
 
     SkipSimplifiedLayerNormalization has no beta input; its bias is input 3.
     """
     hidden_size = input_shape[-1]
-    input_info = helper.make_tensor_value_info("input", TensorProto.FLOAT, input_shape)
-    skip_info = helper.make_tensor_value_info("skip", TensorProto.FLOAT, skip_shape)
-    gamma_info = helper.make_tensor_value_info(
-        "gamma", TensorProto.FLOAT, [hidden_size]
-    )
+    input_info = helper.make_tensor_value_info("input", dtype, input_shape)
+    skip_info = helper.make_tensor_value_info("skip", dtype, skip_shape)
+    gamma_info = helper.make_tensor_value_info("gamma", dtype, [hidden_size])
     inputs_info = [input_info, skip_info, gamma_info]
     node_inputs = ["input", "skip", "gamma"]
     if with_beta:
-        beta_info = helper.make_tensor_value_info(
-            "beta", TensorProto.FLOAT, [hidden_size]
-        )
+        beta_info = helper.make_tensor_value_info("beta", dtype, [hidden_size])
         inputs_info.append(beta_info)
         node_inputs.append("beta")
     elif not simplified:
         node_inputs.append("")
     if with_bias:
-        bias_info = helper.make_tensor_value_info(
-            "bias", TensorProto.FLOAT, [hidden_size]
-        )
+        bias_info = helper.make_tensor_value_info("bias", dtype, [hidden_size])
         inputs_info.append(bias_info)
         node_inputs.append("bias")
-    output = helper.make_tensor_value_info("output", TensorProto.FLOAT, input_shape)
+    output = helper.make_tensor_value_info("output", dtype, input_shape)
     node_outputs = ["output"]
     if with_skip_output:
         node_outputs.extend(["", "", "skip_add_output"])
     outputs_info = [output]
     if with_skip_output:
         skip_add_out = helper.make_tensor_value_info(
-            "skip_add_output", TensorProto.FLOAT, input_shape
+            "skip_add_output", dtype, input_shape
         )
         outputs_info.append(skip_add_out)
     node = helper.make_node(
@@ -4269,6 +4264,7 @@ def _make_simplified_layer_normalization_model(
     axis: int = -1,
     epsilon: float | None = None,
     with_inv_std_output: bool = False,
+    dtype: int = TensorProto.FLOAT,
 ) -> onnx.ModelProto:
     """ONNX Runtime's SimplifiedLayerNormalization (default domain, opset 1)."""
 
@@ -4280,14 +4276,12 @@ def _make_simplified_layer_normalization_model(
     node = helper.make_node(
         "SimplifiedLayerNormalization", ["in0", "scale"], outputs, **attrs
     )
-    output_infos = [
-        helper.make_tensor_value_info("out", TensorProto.FLOAT, input_shape)
-    ]
+    output_infos = [helper.make_tensor_value_info("out", dtype, input_shape)]
     if with_inv_std_output:
         output_infos.append(
             helper.make_tensor_value_info(
                 "inv_std_var",
-                TensorProto.FLOAT,
+                dtype,
                 [*input_shape[:axis_index], *([1] * (len(input_shape) - axis_index))],
             )
         )
@@ -4295,10 +4289,8 @@ def _make_simplified_layer_normalization_model(
         [node],
         "simplified_layer_norm_graph",
         [
-            helper.make_tensor_value_info("in0", TensorProto.FLOAT, input_shape),
-            helper.make_tensor_value_info(
-                "scale", TensorProto.FLOAT, input_shape[axis_index:]
-            ),
+            helper.make_tensor_value_info("in0", dtype, input_shape),
+            helper.make_tensor_value_info("scale", dtype, input_shape[axis_index:]),
         ],
         output_infos,
     )
@@ -4747,6 +4739,7 @@ def _average_pool_output_shape_auto_pad(
 def _tensorproto_to_dtype(elem_type: int) -> np.dtype:
     mapping = {
         TensorProto.FLOAT: np.float32,
+        TensorProto.FLOAT16: np.float16,
         TensorProto.DOUBLE: np.float64,
         TensorProto.INT64: np.int64,
         TensorProto.INT32: np.int32,
@@ -5837,7 +5830,9 @@ def _encode_string_testbench_input(array: np.ndarray) -> np.ndarray:
     return encoded
 
 
-def _run_testbench_compare(model: onnx.ModelProto) -> None:
+def _run_testbench_compare(
+    model: onnx.ModelProto, *, rtol: float = 1e-4, atol: float = 1e-5
+) -> None:
     initializer_names = {init.name for init in model.graph.initializer}
     rng = np.random.default_rng(0)
     inputs: dict[str, np.ndarray] = {}
@@ -5864,8 +5859,8 @@ def _run_testbench_compare(model: onnx.ModelProto) -> None:
             np.testing.assert_allclose(
                 output_data,
                 ort_output,
-                rtol=1e-4,
-                atol=1e-5,
+                rtol=rtol,
+                atol=atol,
             )
         else:
             np.testing.assert_array_equal(output_data, ort_output)
@@ -9832,6 +9827,74 @@ def test_skip_simplified_layer_normalization_matches_onnxruntime(
         **{**shapes, **options}, with_beta=False, simplified=True
     )
     _run_testbench_compare(model)
+
+
+_NORM_DTYPE_TOLERANCES = {
+    "float16": (TensorProto.FLOAT16, 2e-3, 2e-3),
+    "double": (TensorProto.DOUBLE, 1e-10, 1e-12),
+}
+
+
+# ORT's SkipSimplifiedLayerNormalization schema accepts float and float16 only.
+@pytest.mark.parametrize("dtype_name", ["float16"])
+def test_skip_simplified_layer_normalization_dtypes_match_onnxruntime(
+    dtype_name: str,
+) -> None:
+    dtype, rtol, atol = _NORM_DTYPE_TOLERANCES[dtype_name]
+    model = _make_skip_layer_normalization_model(
+        input_shape=[2, 3, 64],
+        skip_shape=[2, 3, 64],
+        with_beta=False,
+        with_bias=True,
+        simplified=True,
+        dtype=dtype,
+    )
+    _run_testbench_compare(model, rtol=rtol, atol=atol)
+
+
+@pytest.mark.parametrize("dtype_name", sorted(_NORM_DTYPE_TOLERANCES))
+def test_simplified_layer_normalization_dtypes_match_onnxruntime(
+    dtype_name: str,
+) -> None:
+    dtype, rtol, atol = _NORM_DTYPE_TOLERANCES[dtype_name]
+    model = _make_simplified_layer_normalization_model(
+        input_shape=[2, 3, 64], dtype=dtype
+    )
+    _run_testbench_compare(model, rtol=rtol, atol=atol)
+
+
+def test_simplified_layer_normalization_fp16_sums_squares_in_float() -> None:
+    # The sum of squares exceeds the fp16 maximum (65504); ORT stashes in float.
+    model = _make_simplified_layer_normalization_model(
+        input_shape=[2, 1024], dtype=TensorProto.FLOAT16
+    )
+    rng = np.random.default_rng(0)
+    inputs = {
+        "in0": (rng.normal(size=(2, 1024)) * 16).astype(np.float16),
+        "scale": rng.normal(size=(1024,)).astype(np.float16),
+    }
+    session = ort.InferenceSession(
+        model.SerializeToString(), providers=["CPUExecutionProvider"]
+    )
+    (expected,) = session.run(None, inputs)
+    payload = _compile_and_run_testbench(model, testbench_inputs=inputs)
+    output = decode_testbench_array(
+        payload["outputs"]["out"]["data"], np.float16
+    ).reshape(2, 1024)
+    np.testing.assert_allclose(output, expected, rtol=2e-3, atol=2e-3)
+
+
+def test_skip_simplified_layer_normalization_rejects_a_fifth_input() -> None:
+    model = _make_skip_layer_normalization_model(
+        input_shape=[2, 3, 4],
+        skip_shape=[2, 3, 4],
+        with_beta=False,
+        with_bias=True,
+        simplified=True,
+    )
+    model.graph.node[0].input.append("bias")
+    with pytest.raises(UnsupportedOpError, match="at most 4 inputs"):
+        Compiler().compile(model)
 
 
 def test_skip_simplified_layer_normalization_run_matches_numpy() -> None:

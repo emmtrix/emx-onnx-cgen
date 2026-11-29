@@ -59,6 +59,11 @@ def _lower_skip_normalization(
         raise UnsupportedOpError(
             f"{op_type} requires at least 3 inputs (input, skip, gamma)"
         )
+    max_inputs = 4 if simplified else 5
+    if len(node.inputs) > max_inputs:
+        raise UnsupportedOpError(
+            f"{op_type} accepts at most {max_inputs} inputs, got {len(node.inputs)}"
+        )
     if len(node.outputs) < 1:
         raise UnsupportedOpError(f"{op_type} requires at least 1 output")
 

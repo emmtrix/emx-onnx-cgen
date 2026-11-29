@@ -20,6 +20,7 @@ for (idx_t {{ prefix_loop_vars[loop.index0] }} = 0; {{ prefix_loop_vars[loop.ind
         val += ({{ acc_type }}){{ bias }}[{{ bias_index_var }}];
 {% endif %}
 {% if simplified %}
+{# RMS variant: var accumulates the mean of squares, without centering. #}
         var += val * val;
 {% else %}
         {{ acc_type }} diff = val - mean;
