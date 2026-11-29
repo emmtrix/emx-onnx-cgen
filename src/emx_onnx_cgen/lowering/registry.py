@@ -89,9 +89,9 @@ def get_lowering(
     return _LOWERING_REGISTRY.get(key)
 
 
-def get_lowering_registry() -> (
-    Mapping[LoweringKey, Callable[[Graph | GraphContext, Node], OpBase]]
-):
+def get_lowering_registry() -> Mapping[
+    LoweringKey, Callable[[Graph | GraphContext, Node], OpBase]
+]:
     return _LOWERING_REGISTRY
 
 
