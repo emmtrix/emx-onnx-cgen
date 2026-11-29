@@ -4,10 +4,10 @@ from ..errors import UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import ArrayFeatureExtractorOp
 from .common import value_dtype, value_shape
-from .registry import register_lowering
+from .registry import ONNX_ML_DOMAIN, register_lowering
 
 
-@register_lowering("ArrayFeatureExtractor")
+@register_lowering("ArrayFeatureExtractor", domains=(ONNX_ML_DOMAIN,))
 def lower_array_feature_extractor(graph: Graph, node: Node) -> ArrayFeatureExtractorOp:
     if len(node.inputs) != 2 or len(node.outputs) != 1:
         raise UnsupportedOpError(

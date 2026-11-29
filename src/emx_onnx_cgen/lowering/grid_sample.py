@@ -8,7 +8,7 @@ from ..ir.ops import GridSampleOp
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from .common import value_dtype, value_shape
-from .registry import register_lowering
+from .registry import DEFAULT_DOMAIN, MICROSOFT_DOMAIN, register_lowering
 
 _SUPPORTED_MODES = {"linear", "nearest", "cubic"}
 _SUPPORTED_PADDING_MODES = {"zeros", "border", "reflection"}
@@ -100,7 +100,13 @@ def _validate_dtypes(graph: Graph, node: Node) -> tuple[ScalarType, ScalarType]:
     return input_dtype, grid_dtype
 
 
-@register_lowering("GridSample")
+@register_lowering(
+    "GridSample",
+    domains=(
+        DEFAULT_DOMAIN,
+        MICROSOFT_DOMAIN,
+    ),
+)
 def lower_grid_sample(graph: Graph, node: Node) -> GridSampleOp:
     if len(node.inputs) != 2 or len(node.outputs) != 1:
         raise UnsupportedOpError("GridSample expects 2 inputs (X, grid) and 1 output")

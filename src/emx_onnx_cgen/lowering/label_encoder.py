@@ -9,7 +9,7 @@ from ..errors import UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import LabelEncoderOp
 from .common import value_dtype, value_shape
-from .registry import register_lowering
+from .registry import ONNX_ML_DOMAIN, register_lowering
 
 _SUPPORTED_KEY_DTYPES = {
     ScalarType.STRING,
@@ -71,7 +71,7 @@ def _decode_tensor_attr(node: Node, attr_name: str) -> np.ndarray | None:
     return numpy_helper.to_array(attr_val)
 
 
-@register_lowering("LabelEncoder")
+@register_lowering("LabelEncoder", domains=(ONNX_ML_DOMAIN,))
 def lower_label_encoder(graph: Graph, node: Node) -> LabelEncoderOp:
     if len(node.inputs) != 1 or len(node.outputs) != 1:
         raise UnsupportedOpError("LabelEncoder must have 1 input and 1 output")

@@ -11,7 +11,7 @@ from ..ir.model import Graph, Node
 from .common import _find_initializer
 from .common import value_dtype as _value_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
 def _ensure_scalar_input(
@@ -68,7 +68,7 @@ def _accumulator_type(graph: Graph, k: int, c_name: str | None) -> str:
     return "int32_t" if k * 255 * 255 + c_bound <= 2**31 - 1 else "int64_t"
 
 
-@register_lowering("QGemm")
+@register_lowering("QGemm", domains=(MICROSOFT_DOMAIN,))
 def lower_qgemm(graph: Graph, node: Node) -> QGemmOp:
     if len(node.inputs) != 9 or len(node.outputs) != 1:
         raise UnsupportedOpError("QGemm must have 9 inputs and 1 output")

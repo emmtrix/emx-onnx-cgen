@@ -8,7 +8,7 @@ from ..ir.op_base import BroadcastingOpBase
 from ..ir.ops import QLinearMulOp
 from .common import value_dtype as _value_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
 def _ensure_scalar_input(
@@ -27,7 +27,7 @@ def _ensure_scale_dtype(dtype: ScalarType, label: str) -> None:
         raise UnsupportedOpError(f"QLinearMul {label} must be float16/float/double")
 
 
-@register_lowering("QLinearMul")
+@register_lowering("QLinearMul", domains=(MICROSOFT_DOMAIN,))
 def lower_qlinear_mul(graph: Graph, node: Node) -> QLinearMulOp:
     if len(node.inputs) != 8 or len(node.outputs) != 1:
         raise UnsupportedOpError("QLinearMul must have 8 inputs and 1 output")

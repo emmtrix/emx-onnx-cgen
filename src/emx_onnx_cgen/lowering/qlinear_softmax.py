@@ -8,7 +8,7 @@ from ..ir.ops import QLinearSoftmaxOp
 from .common import onnx_opset_version
 from .common import value_dtype as _value_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
 def _ensure_scalar_input(
@@ -22,7 +22,7 @@ def _ensure_scalar_input(
     return shape
 
 
-@register_lowering("QLinearSoftmax")
+@register_lowering("QLinearSoftmax", domains=(MICROSOFT_DOMAIN,))
 def lower_qlinear_softmax(graph: Graph, node: Node) -> QLinearSoftmaxOp:
     if len(node.inputs) != 5 or len(node.outputs) != 1:
         raise UnsupportedOpError("QLinearSoftmax must have 5 inputs and 1 output")

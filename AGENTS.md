@@ -474,6 +474,9 @@ When adding support for a new operator:
 1. **Specification:** read and understand the ONNX operator spec
    (`python tools/onnx_op_spec.py <OpName>`, see Agent Instructions 12).
 2. **Lowering:** add a `register_lowering()` handler in `src/onnx2c/lowering/` that validates shapes/dtypes and returns a new op dataclass.
+   A contrib op passes its domain (`register_lowering("Foo", domains=(MICROSOFT_DOMAIN,))`);
+   add a rule to `contrib_shape_inference.py` so that its output types flow to the
+   ops behind it in models without `value_info` (`docs/contrib-ops.md`).
 3. **Codegen:** add a new op dataclass + rendering path in `src/onnx2c/codegen/c_emitter.py` and a matching template in `templates/`. The kernel indexes its arrays directly, without flat pointers (see "Generated kernels: index arrays directly").
    If the kernel stays correct when an input field and the output are the
    same buffer (each element is read before it is written), override

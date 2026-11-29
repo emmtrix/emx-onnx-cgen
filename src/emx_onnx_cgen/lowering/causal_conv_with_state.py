@@ -6,7 +6,7 @@ from ..ir.model import Graph, Node
 from ..ir.ops import CausalConvWithStateOp
 from .common import node_dtype as _node_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import DEFAULT_DOMAIN, MICROSOFT_DOMAIN, register_lowering
 
 _SUPPORTED_ATTRS = {"activation", "ndim"}
 _SUPPORTED_ACTIVATIONS = {"none", "silu", "swish"}
@@ -30,7 +30,13 @@ def _parse_activation(node: Node) -> str:
     return "silu" if activation == "swish" else activation
 
 
-@register_lowering("CausalConvWithState")
+@register_lowering(
+    "CausalConvWithState",
+    domains=(
+        DEFAULT_DOMAIN,
+        MICROSOFT_DOMAIN,
+    ),
+)
 def lower_causal_conv_with_state(
     graph: Graph | GraphContext, node: Node
 ) -> CausalConvWithStateOp:

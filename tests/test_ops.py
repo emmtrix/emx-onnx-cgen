@@ -3372,6 +3372,7 @@ def _make_qlinearadd_model() -> onnx.ModelProto:
             "y_zero_point",
         ],
         outputs=[output.name],
+        domain="com.microsoft",
     )
     graph = helper.make_graph(
         [node],
@@ -3390,7 +3391,10 @@ def _make_qlinearadd_model() -> onnx.ModelProto:
     model = helper.make_model(
         graph,
         producer_name="onnx2c",
-        opset_imports=[helper.make_operatorsetid("", 10)],
+        opset_imports=[
+            helper.make_operatorsetid("", 10),
+            helper.make_operatorsetid("com.microsoft", 1),
+        ],
     )
     model.ir_version = 7
     return model
@@ -6260,7 +6264,7 @@ def test_murmur_hash3_lowering_int32() -> None:
     )
     graph = import_onnx(model)
     load_lowering_registry()
-    lowering = get_lowering("MurmurHash3")
+    lowering = get_lowering("MurmurHash3", "com.microsoft")
     from shared.scalar_types import ScalarType
 
     op = lowering(graph, graph.nodes[0])
@@ -6281,7 +6285,7 @@ def test_murmur_hash3_lowering_rejects_unsupported_dtype() -> None:
     )
     graph = import_onnx(model)
     load_lowering_registry()
-    lowering = get_lowering("MurmurHash3")
+    lowering = get_lowering("MurmurHash3", "com.microsoft")
     with pytest.raises(UnsupportedOpError):
         lowering(graph, graph.nodes[0])
 
@@ -7572,7 +7576,7 @@ def test_lower_convinteger_per_channel_zero_point() -> None:
 def test_lower_qlinearadd() -> None:
     model = _make_qlinearadd_model()
     graph = import_onnx(model)
-    op = get_lowering("QLinearAdd")(graph, graph.nodes[0])
+    op = get_lowering("QLinearAdd", "com.microsoft")(graph, graph.nodes[0])
     assert op.input0_dtype == ScalarType.U8
     assert op.input1_dtype == ScalarType.U8
     assert op.dtype == ScalarType.U8
@@ -7585,7 +7589,7 @@ def test_lower_qlinearadd_no_output_shape() -> None:
     del model.graph.value_info[:]
     del model.graph.output[:]
     graph = import_onnx(model)
-    op = get_lowering("QLinearAdd")(graph, graph.nodes[0])
+    op = get_lowering("QLinearAdd", "com.microsoft")(graph, graph.nodes[0])
     assert op.input0_dtype == ScalarType.U8
     assert op.input1_dtype == ScalarType.U8
     assert op.dtype == ScalarType.U8
@@ -7595,7 +7599,7 @@ def test_lower_qlinearadd_no_output_shape() -> None:
 def test_lower_qlinearsoftmax() -> None:
     model = _make_qlinearsoftmax_model()
     graph = import_onnx(model)
-    op = get_lowering("QLinearSoftmax")(graph, graph.nodes[0])
+    op = get_lowering("QLinearSoftmax", "com.microsoft")(graph, graph.nodes[0])
     assert op.input_dtype == ScalarType.U8
     assert op.dtype == ScalarType.U8
     assert op.axis == 2
@@ -7684,7 +7688,7 @@ def _make_qgemm_model(k: int, bias: int | None) -> onnx.ModelProto:
 )
 def test_lower_qgemm_accumulator_type(k: int, bias: int | None, acc_type: str) -> None:
     graph = import_onnx(_make_qgemm_model(k, bias))
-    op = get_lowering("QGemm")(graph, graph.nodes[0])
+    op = get_lowering("QGemm", "com.microsoft")(graph, graph.nodes[0])
     assert op.acc_type == acc_type
 
 
@@ -7927,7 +7931,7 @@ def test_lower_shape_missing_value() -> None:
 def test_lower_adam_builds_spec() -> None:
     model = _make_adam_model(tensor_shape=[2, 3], tensor_count=2)
     graph = import_onnx(model)
-    lowering = get_lowering("Adam")
+    lowering = get_lowering("Adam", "ai.onnx.preview.training")
     assert lowering is not None
     op = lowering(graph, graph.nodes[0])
     assert isinstance(op, AdamOp)
@@ -9191,7 +9195,7 @@ def test_lower_causal_conv_with_state() -> None:
         activation="swish",
     )
     graph = import_onnx(model)
-    op = get_lowering("CausalConvWithState")(graph, graph.nodes[0])
+    op = get_lowering("CausalConvWithState", "com.microsoft")(graph, graph.nodes[0])
     assert op.bias == "bias"
     assert op.past_state == "past_state"
     assert op.kernel_size == 3
@@ -9203,7 +9207,7 @@ def test_lower_causal_conv_with_state_omits_optional_inputs() -> None:
     model = _make_causal_conv_with_state_model()
     graph = import_onnx(model)
     assert len(graph.nodes[0].inputs) == 2
-    op = get_lowering("CausalConvWithState")(graph, graph.nodes[0])
+    op = get_lowering("CausalConvWithState", "com.microsoft")(graph, graph.nodes[0])
     assert op.bias is None
     assert op.past_state is None
 
@@ -9212,7 +9216,7 @@ def test_lower_causal_conv_with_state_bias_only() -> None:
     model = _make_causal_conv_with_state_model(with_bias=True)
     graph = import_onnx(model)
     assert len(graph.nodes[0].inputs) == 3
-    op = get_lowering("CausalConvWithState")(graph, graph.nodes[0])
+    op = get_lowering("CausalConvWithState", "com.microsoft")(graph, graph.nodes[0])
     assert op.bias == "bias"
     assert op.past_state is None
 
@@ -9258,7 +9262,7 @@ def test_qlinearadd_codegen_smoke() -> None:
 def test_lower_qlinearconcat() -> None:
     model = _make_qlinearconcat_model(n_inputs=2, axis=1)
     graph = import_onnx(model)
-    op = get_lowering("QLinearConcat")(graph, graph.nodes[0])
+    op = get_lowering("QLinearConcat", "com.microsoft")(graph, graph.nodes[0])
     assert op.dtype == ScalarType.U8
     assert op.axis == 1
     assert len(op.inputs) == 2
@@ -9268,7 +9272,7 @@ def test_lower_qlinearconcat() -> None:
 def test_lower_qlinearconcat_int8() -> None:
     model = _make_qlinearconcat_model(dtype=TensorProto.INT8, n_inputs=3, axis=2)
     graph = import_onnx(model)
-    op = get_lowering("QLinearConcat")(graph, graph.nodes[0])
+    op = get_lowering("QLinearConcat", "com.microsoft")(graph, graph.nodes[0])
     assert op.dtype == ScalarType.I8
     assert op.axis == 2
     assert len(op.inputs) == 3
@@ -10101,7 +10105,7 @@ def test_lower_binarizer_accepts_custom_threshold() -> None:
     graph = import_onnx(model)
     load_lowering_registry()
 
-    op = get_lowering("Binarizer")(graph, graph.nodes[0])
+    op = get_lowering("Binarizer", "ai.onnx.ml")(graph, graph.nodes[0])
 
     assert op.function == ScalarFunction.BINARIZER
     assert op.params == pytest.approx((0.25,))
@@ -10119,7 +10123,7 @@ def test_lower_binarizer_rejects_unsupported_dtype() -> None:
     with pytest.raises(
         UnsupportedOpError, match="only supports float, int32, and int64"
     ):
-        get_lowering("Binarizer")(graph, graph.nodes[0])
+        get_lowering("Binarizer", "ai.onnx.ml")(graph, graph.nodes[0])
 
 
 def test_array_feature_extractor_lowering() -> None:
@@ -10130,7 +10134,7 @@ def test_array_feature_extractor_lowering() -> None:
     )
     graph = import_onnx(model)
     load_lowering_registry()
-    lowering = get_lowering("ArrayFeatureExtractor")
+    lowering = get_lowering("ArrayFeatureExtractor", "ai.onnx.ml")
     op = lowering(graph, graph.nodes[0])
     assert op.data == "in0"
     assert op.indices == "in1"

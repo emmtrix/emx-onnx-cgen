@@ -5,10 +5,10 @@ from ..ir.model import Graph, Node
 from ..ir.ops import ConvTransposeWithDynamicPadsOp
 from .common import node_dtype as _node_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("ConvTransposeWithDynamicPads")
+@register_lowering("ConvTransposeWithDynamicPads", domains=(MICROSOFT_DOMAIN,))
 def lower_conv_transpose_with_dynamic_pads(
     graph: Graph, node: Node
 ) -> ConvTransposeWithDynamicPadsOp:

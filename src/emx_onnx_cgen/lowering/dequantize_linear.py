@@ -12,7 +12,7 @@ from .common import (
     value_dtype as _value_dtype,
     value_shape as _value_shape,
 )
-from .registry import register_lowering
+from .registry import DEFAULT_DOMAIN, MICROSOFT_DOMAIN, register_lowering
 from ..ir.ops import DequantizeLinearOp
 
 
@@ -131,7 +131,13 @@ def _infer_missing_input_dtype(graph: Graph, node: Node) -> ScalarType:
     return _value_dtype(graph, producer.inputs[2], producer)
 
 
-@register_lowering("DequantizeLinear")
+@register_lowering(
+    "DequantizeLinear",
+    domains=(
+        DEFAULT_DOMAIN,
+        MICROSOFT_DOMAIN,
+    ),
+)
 def lower_dequantize_linear(graph: Graph, node: Node) -> DequantizeLinearOp:
     try:
         input_dtype = _value_dtype(graph, node.inputs[0], node)

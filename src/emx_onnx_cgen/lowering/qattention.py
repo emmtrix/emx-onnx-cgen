@@ -11,7 +11,7 @@ from ..ir.model import Graph, Node
 from .common import optional_name as _optional_name
 from .common import value_dtype as _value_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 # Mask type constants (same encoding as com.microsoft::Attention)
 MASK_NONE = 0
@@ -257,7 +257,7 @@ def resolve_qattention_spec(graph: Graph, node: Node) -> QAttentionSpec:
     )
 
 
-@register_lowering("QAttention")
+@register_lowering("QAttention", domains=(MICROSOFT_DOMAIN,))
 def lower_qattention(graph: Graph, node: Node) -> QAttentionOp:
     """Lower com.microsoft::QAttention contrib op."""
     spec = resolve_qattention_spec(graph, node)

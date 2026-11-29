@@ -11,7 +11,7 @@ from .common import (
     value_dtype,
     value_shape,
 )
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
 def _validate_broadcast(
@@ -37,14 +37,14 @@ def _validate_broadcast(
             )
 
 
-@register_lowering("SkipLayerNormalization")
+@register_lowering("SkipLayerNormalization", domains=(MICROSOFT_DOMAIN,))
 def lower_skip_layer_normalization(
     graph: Graph, node: Node
 ) -> SkipLayerNormalizationOp:
     return _lower_skip_normalization(graph, node, simplified=False)
 
 
-@register_lowering("SkipSimplifiedLayerNormalization")
+@register_lowering("SkipSimplifiedLayerNormalization", domains=(MICROSOFT_DOMAIN,))
 def lower_skip_simplified_layer_normalization(
     graph: Graph, node: Node
 ) -> SkipLayerNormalizationOp:

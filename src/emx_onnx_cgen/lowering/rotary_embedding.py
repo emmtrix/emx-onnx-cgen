@@ -8,7 +8,7 @@ from ..ir.ops import RotaryEmbeddingOp
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from .common import value_dtype, value_shape
-from .registry import register_lowering
+from .registry import DEFAULT_DOMAIN, MICROSOFT_DOMAIN, register_lowering
 
 _MICROSOFT_DOMAIN = "com.microsoft"
 
@@ -117,7 +117,13 @@ def _resolve_rotary_spec(
     )
 
 
-@register_lowering("RotaryEmbedding")
+@register_lowering(
+    "RotaryEmbedding",
+    domains=(
+        DEFAULT_DOMAIN,
+        MICROSOFT_DOMAIN,
+    ),
+)
 def lower_rotary_embedding(graph: Graph, node: Node) -> RotaryEmbeddingOp:
     input_name = node.inputs[0]
     # Detect domain to determine input ordering.
