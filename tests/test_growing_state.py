@@ -116,6 +116,9 @@ _DRIVER = r"""
 #include <stdio.h>
 
 int main(void) {
+    if (!model_load("")) {
+        return 2;
+    }
     model_state_reset();
     for (int step = 0; step < STEPS; ++step) {
         int p = step;
@@ -154,6 +157,9 @@ int main(void) {
         printf("]]");
     }
     printf("\n");
+#ifdef HEAP_STATE
+    model_unload();
+#endif
     return 0;
 }
 """
@@ -275,14 +281,23 @@ def _gqa_kv_cache_model() -> onnx.ModelProto:
     return model
 
 
-def _gqa_options(*, value_pair: bool = True) -> CompilerOptions:
+def _gqa_options(
+    *, value_pair: bool = True, state_storage: str = "static"
+) -> CompilerOptions:
     pairs = [StatePair("past_k", "present_k")]
     if value_pair:
         pairs.append(StatePair("past_v", "present_v"))
     return CompilerOptions(
         state_pairs=tuple(pairs),
         dim_param_upper_bounds={"p": _CAPACITY_BOUND},
+        state_storage=state_storage,
     )
+
+
+def _driver_source(generated: str, state_storage: str, defines: str) -> str:
+    # The drivers load first; with heap state they also unload at the end.
+    heap = "#define HEAP_STATE\n" if state_storage == "malloc" else ""
+    return generated + "\n" + heap + defines
 
 
 def test_group_query_attention_appends_to_growing_state() -> None:
@@ -306,6 +321,9 @@ _GQA_DRIVER = r"""
 #include <stdio.h>
 
 int main(void) {
+    if (!model_load("")) {
+        return 2;
+    }
     model_state_reset();
     for (int step = 0; step < STEPS; ++step) {
         int p = step;
@@ -329,22 +347,28 @@ int main(void) {
         printf("]");
     }
     printf("\n");
+#ifdef HEAP_STATE
+    model_unload();
+#endif
     return 0;
 }
 """
 
 
+@pytest.mark.parametrize("state_storage", ["static", "malloc"])
 def test_group_query_attention_growing_state_matches_onnxruntime(
-    tmp_path: Path,
+    tmp_path: Path, state_storage: str
 ) -> None:
     compiler_cmd = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
     if compiler_cmd is None:
         pytest.skip("C compiler not available (set CC or install gcc/clang)")
     model = _gqa_kv_cache_model()
-    generated = Compiler(_gqa_options()).compile(model)
+    generated = Compiler(_gqa_options(state_storage=state_storage)).compile(model)
     source = tmp_path / "driver.c"
     source.write_text(
-        generated + f"\n#define STEPS {_STEPS}\n" + _GQA_DRIVER, encoding="utf-8"
+        _driver_source(generated, state_storage, f"#define STEPS {_STEPS}\n")
+        + _GQA_DRIVER,
+        encoding="utf-8",
     )
     exe = tmp_path / "driver"
     subprocess.run(
@@ -459,6 +483,9 @@ _PREFILL_DRIVER = r"""
 
 int main(void) {
     static const int lengths[STEPS] = {3, 1, 1, 2, 1};
+    if (!model_load("")) {
+        return 2;
+    }
     model_state_reset();
     int p = 0;
     for (int step = 0; step < STEPS; ++step) {
@@ -484,13 +511,17 @@ int main(void) {
         p += s;
     }
     printf("\n");
+#ifdef HEAP_STATE
+    model_unload();
+#endif
     return 0;
 }
 """
 
 
+@pytest.mark.parametrize("state_storage", ["static", "malloc"])
 def test_group_query_attention_prefill_grows_state_by_sequence_length(
-    tmp_path: Path,
+    tmp_path: Path, state_storage: str
 ) -> None:
     compiler_cmd = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
     if compiler_cmd is None:
@@ -502,14 +533,22 @@ def test_group_query_attention_prefill_grows_state_by_sequence_length(
             StatePair("past_v", "present_v"),
         ),
         dim_param_upper_bounds={"p": 7, "s": 4},
+        state_storage=state_storage,
     )
     generated = Compiler(options).compile(model)
     # Capacity: the largest p plus the largest s.
-    assert "float model_state_past_k[1][2][11][8];" in generated
+    if state_storage == "malloc":
+        assert "float (*model_state_past_k)[2][11][8];" in generated
+        assert "model_state_past_k = calloc(1, sizeof(*model_state_past_k));" in (
+            generated
+        )
+    else:
+        assert "float model_state_past_k[1][2][11][8];" in generated
     lengths = [3, 1, 1, 2, 1]
     source = tmp_path / "driver.c"
     source.write_text(
-        generated + f"\n#define STEPS {len(lengths)}\n" + _PREFILL_DRIVER,
+        _driver_source(generated, state_storage, f"#define STEPS {len(lengths)}\n")
+        + _PREFILL_DRIVER,
         encoding="utf-8",
     )
     exe = tmp_path / "driver"

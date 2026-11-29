@@ -256,9 +256,40 @@ def test_codegen_golden_tensor_scatter_state_testbench() -> None:
     assert_golden(generated, GOLDEN_DIR / "kv_cache_state_model_testbench.c")
 
 
-@pytest.mark.parametrize("runtime", ["onnxruntime", "onnx-reference"])
+def test_codegen_golden_heap_state_testbench() -> None:
+    # --state-storage malloc: the testbench loads, resets, runs and unloads.
+    rng = np.random.default_rng(0)
+    steps = 2
+    generated = _compile(
+        _make_kv_cache_model(),
+        "past_k=new_k",
+        model_name="kv_cache_heap_state_model",
+        state_storage="malloc",
+        emit_testbench=True,
+        state_testbench=StateTestbenchData(
+            steps=steps,
+            initial_state={"past_k": np.zeros((BATCH, SEQ, DIM), dtype=np.float32)},
+            step_inputs={
+                "k_row": rng.uniform(-1, 1, (steps, BATCH, 1, DIM)).astype(np.float32),
+                "pos": np.array([[0, 1], [1, 2]], dtype=np.int64),
+                "q": rng.uniform(-1, 1, (steps, BATCH, 1, DIM)).astype(np.float32),
+            },
+        ),
+    )
+    assert "float (*kv_cache_heap_state_model_state_past_k)[8][3];" in generated
+    assert_golden(generated, GOLDEN_DIR / "kv_cache_heap_state_model_testbench.c")
+
+
+@pytest.mark.parametrize(
+    ("runtime", "state_storage"),
+    [
+        ("onnxruntime", "static"),
+        ("onnx-reference", "static"),
+        ("onnxruntime", "malloc"),
+    ],
+)
 def test_tensor_scatter_state_matches_reference_over_steps(
-    tmp_path: Path, runtime: str
+    tmp_path: Path, runtime: str, state_storage: str
 ) -> None:
     result = _run_verify(
         _make_kv_cache_model(),
@@ -269,6 +300,8 @@ def test_tensor_scatter_state_matches_reference_over_steps(
         "4",
         "--runtime",
         runtime,
+        "--state-storage",
+        state_storage,
     )
     assert result.exit_code == 0, result.result
     assert result.result.startswith("OK"), result.result

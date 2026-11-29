@@ -28,7 +28,9 @@ from ._build_info import BUILD_DATE, GIT_VERSION
 from .compiler import Compiler, CompilerOptions
 from .codegen.c_emitter import (
     DEFAULT_LARGE_TEMP_STORAGE,
+    DEFAULT_STATE_STORAGE,
     LARGE_TEMP_STORAGE_CHOICES,
+    STATE_STORAGE_CHOICES,
 )
 from .codegen.image_decoder_libs import (
     DEFAULT_IMAGE_DECODER_LIBS,
@@ -1143,6 +1145,18 @@ def _build_parser() -> argparse.ArgumentParser:
             ),
         )
         subparser.add_argument(
+            "--state-storage",
+            choices=STATE_STORAGE_CHOICES,
+            default=DEFAULT_STATE_STORAGE,
+            help=(
+                "Storage of the state arrays: static (global arrays) or malloc "
+                "(global pointers to zeroed heap buffers that <model>_load() "
+                "allocates and <model>_unload() frees; for states too large "
+                "for static data, e.g. above the 2 GB a Windows executable "
+                "can hold) (default: %(default)s)"
+            ),
+        )
+        subparser.add_argument(
             "--state-steps",
             type=int,
             default=3,
@@ -1656,6 +1670,7 @@ def _compile_model(
             truncate_weights_after=args.truncate_weights_after,
             large_temp_threshold_bytes=args.large_temp_threshold_bytes,
             large_temp_storage=args.large_temp_storage,
+            state_storage=args.state_storage,
             large_weight_threshold=args.large_weight_threshold,
             state_pairs=_state_pairs(args, model),
             state_testbench=StateTestbenchData(steps=_state_steps(args)),
@@ -1777,6 +1792,7 @@ def _compile_testbench_declarations(
         truncate_weights_after=args.truncate_weights_after,
         large_temp_threshold_bytes=args.large_temp_threshold_bytes,
         large_temp_storage=args.large_temp_storage,
+        state_storage=args.state_storage,
         large_weight_threshold=args.large_weight_threshold,
         testbench_optional_inputs=None,
         timings=None,
@@ -2312,6 +2328,7 @@ def _verify_model(
             truncate_weights_after=args.truncate_weights_after,
             large_temp_threshold_bytes=args.large_temp_threshold_bytes,
             large_temp_storage=args.large_temp_storage,
+            state_storage=args.state_storage,
             large_weight_threshold=args.large_weight_threshold,
             testbench_inputs=None if state_pairs else testbench_inputs,
             testbench_outputs=testbench_outputs,

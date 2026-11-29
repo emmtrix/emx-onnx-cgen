@@ -15,6 +15,7 @@ from shared.scalar_types import ScalarType
 
 from .codegen.c_emitter import (
     DEFAULT_LARGE_TEMP_STORAGE,
+    DEFAULT_STATE_STORAGE,
     CEmitter,
     ConstTensor,
     LoweredModel,
@@ -142,6 +143,7 @@ class CompilerOptions:
     truncate_weights_after: int | None = None
     large_temp_threshold_bytes: int = 1024
     large_temp_storage: str = DEFAULT_LARGE_TEMP_STORAGE
+    state_storage: str = DEFAULT_STATE_STORAGE
     large_weight_threshold: int = 100 * 1024
     replicate_ort_bugs: bool = False
     sequence_element_shapes: Mapping[str, SequenceElementShapeHint] | None = None
@@ -196,6 +198,7 @@ class Compiler:
             truncate_weights_after=options.truncate_weights_after,
             large_temp_threshold_bytes=options.large_temp_threshold_bytes,
             large_temp_storage=options.large_temp_storage,
+            state_storage=options.state_storage,
             large_weight_threshold=options.large_weight_threshold,
             replicate_ort_bugs=options.replicate_ort_bugs,
             sequence_element_shapes=options.sequence_element_shapes,
@@ -1224,6 +1227,8 @@ class Compiler:
             codegen_settings.append(
                 ("large_temp_storage", self._options.large_temp_storage)
             )
+        if self._options.state_storage != DEFAULT_STATE_STORAGE:
+            codegen_settings.append(("state_storage", self._options.state_storage))
         codegen_settings.extend(
             [
                 (

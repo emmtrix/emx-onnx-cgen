@@ -282,6 +282,13 @@ LARGE_TEMP_STORAGE_CHOICES = (
     "malloc-pool",
 )
 DEFAULT_LARGE_TEMP_STORAGE = "malloc-scoped"
+# Storage of the state arrays (--state-pair): "static" globals, or "malloc":
+# global pointers that <model>_load() points at zeroed heap buffers and
+# <model>_unload() frees, e.g. for a KV cache above the 2 GB of static data a
+# Windows executable can hold.
+STATE_STORAGE_CHOICES = ("static", "malloc")
+DEFAULT_STATE_STORAGE = "static"
+_FIRST_EXTENT_RE = re.compile(r"^\[([^\[\]]*)\](.*)$")
 
 _C_IDENTIFIER_RE = re.compile(r"[^a-zA-Z0-9_]")
 _C_KEYWORDS = {
@@ -442,6 +449,7 @@ class CEmitter:
         truncate_weights_after: int | None = None,
         large_temp_threshold_bytes: int = 1024,
         large_temp_storage: str = DEFAULT_LARGE_TEMP_STORAGE,
+        state_storage: str = DEFAULT_STATE_STORAGE,
         large_weight_threshold: int = 1024,
         replicate_ort_bugs: bool = False,
         sequence_element_shapes: Mapping[str, SequenceElementShapeHint] | None = None,
@@ -478,6 +486,12 @@ class CEmitter:
                 f"{', '.join(LARGE_TEMP_STORAGE_CHOICES)}, got {large_temp_storage!r}"
             )
         self._large_temp_storage = large_temp_storage
+        if state_storage not in STATE_STORAGE_CHOICES:
+            raise CodegenError(
+                "state_storage must be one of "
+                f"{', '.join(STATE_STORAGE_CHOICES)}, got {state_storage!r}"
+            )
+        self._state_storage = state_storage
         if large_weight_threshold < 0:
             raise CodegenError("large_weight_threshold must be >= 0")
         self._large_weight_threshold = large_weight_threshold
@@ -1589,6 +1603,8 @@ class CEmitter:
                 tensor_dim_names.get(temp.name),
             )
         }
+        if self._state_on_heap(model):
+            heap_temp_include.add("#include <stdlib.h>")
         pool_align_define = self._pool_align_defines(
             temp_buffers.values(), tensor_dim_names
         )
@@ -1831,6 +1847,8 @@ class CEmitter:
                 tensor_dim_names.get(temp.name),
             )
         }
+        if self._state_on_heap(model):
+            heap_temp_include.add("#include <stdlib.h>")
         pool_align_define = self._pool_align_defines(
             temp_buffers.values(), tensor_dim_names
         )
@@ -2692,6 +2710,10 @@ class CEmitter:
             lines.extend(
                 [f"    if ({' || '.join(checks)}) {{", "        return;", "    }"]
             )
+        if self._state_on_heap(model):
+            # Without a successful <model>_load() there is no state.
+            first = model.state_bindings[0].input_name
+            lines.extend([f"    if ({first} == NULL) {{", "        return;", "    }"])
         # A growing state's output is the same buffer (more valid rows).
         growing_state_args = {
             binding.output_name: binding.input_name
@@ -3038,8 +3060,22 @@ class CEmitter:
         return "\n".join(lines)
 
     def _has_unload(self) -> bool:
-        """``malloc-pool`` models free their pool in ``<model>_unload()``."""
-        return self._large_temp_storage == "malloc-pool"
+        """``<model>_unload()`` frees the ``malloc-pool`` pool and heap state."""
+        return self._large_temp_storage == "malloc-pool" or self._state_on_heap()
+
+    def _state_on_heap(self, model: LoweredModel | None = None) -> bool:
+        """State arrays are heap buffers (``--state-storage malloc``).
+
+        Without a model this only tells the option, so that the API names
+        (``_unload``) do not depend on whether a model has state.
+        """
+        if self._state_storage != "malloc":
+            return False
+        return model is None or bool(model.state_bindings)
+
+    @staticmethod
+    def _state_free_name_for(model_name: str) -> str:
+        return f"{model_name}_state_free"
 
     @staticmethod
     def _unload_name(model: LoweredModel) -> str:
@@ -3071,6 +3107,8 @@ class CEmitter:
                 self._temp_pool_name_for(model_name),
                 self._unload_name_for(model_name),
             }
+        if self._state_on_heap():
+            names.add(self._state_free_name_for(model_name))
         return names
 
     @staticmethod
@@ -3103,6 +3141,7 @@ class CEmitter:
                 "output_label": label(binding.output_name),
                 "c_type": binding.dtype.c_type,
                 "suffix": self._array_suffix(binding.shape, binding.dtype),
+                **self._heap_state_parts(binding),
                 "shape": self._codegen_shape(binding.shape),
                 "loop_vars": self._loop_vars(self._codegen_shape(binding.shape)),
                 "zero": binding.dtype.zero_literal,
@@ -3116,10 +3155,21 @@ class CEmitter:
                 reset_name=self._state_reset_name(model),
                 storage=storage,
                 members=members,
+                heap=self._state_on_heap(model),
             )
             .rstrip()
         )
         return rendered
+
+    def _heap_state_parts(self, binding: StateBinding) -> dict[str, str]:
+        """The rows (first extent) and the row type of a heap state array.
+
+        ``float x[1][8][N][128]`` becomes ``float (*x)[8][N][128]``, indexed
+        the same way and passed to the kernels like the array.
+        """
+        match = _FIRST_EXTENT_RE.match(self._array_suffix(binding.shape, binding.dtype))
+        assert match is not None
+        return {"rows": match.group(1), "row_suffix": match.group(2)}
 
     def _emit_state_buffers(
         self, model: LoweredModel, name_map: Mapping[str, str], *, storage: str = ""
@@ -5331,8 +5381,14 @@ class CEmitter:
         large_constants: tuple[ConstTensor, ...],
         pool_plan: PoolPlan,
     ) -> str:
-        lines = self._temp_pool_definition_lines(model, pool_plan)
-        pool_lines = self._temp_pool_allocation_lines(model, pool_plan)
+        lines = [
+            *self._temp_pool_definition_lines(model, pool_plan),
+            *self._state_free_lines(model),
+        ]
+        pool_lines = [
+            *self._temp_pool_allocation_lines(model, pool_plan),
+            *self._state_allocation_lines(model),
+        ]
         if not large_constants:
             lines.append(f"_Bool {model.name}_load(const char *path) {{")
             lines.append("    (void)path;")
@@ -5418,7 +5474,7 @@ class CEmitter:
         if not self._has_unload():
             return []
         lines = ["", f"void {self._unload_name(model)}(void) {{"]
-        if pool_plan.offsets:
+        if self._large_temp_storage == "malloc-pool" and pool_plan.offsets:
             pool = self._temp_pool_name(model)
             lines.extend(
                 [
@@ -5428,7 +5484,51 @@ class CEmitter:
                     "#endif",
                 ]
             )
+        if self._state_on_heap(model):
+            lines.append(f"    {self._state_free_name_for(model.name)}();")
         lines.append("}")
+        return lines
+
+    def _state_free_lines(self, model: LoweredModel) -> list[str]:
+        """``<model>_state_free()``: frees the heap state, all or nothing."""
+        if not self._state_on_heap(model):
+            return []
+        lines = [f"static void {self._state_free_name_for(model.name)}(void) {{"]
+        for binding in model.state_bindings:
+            lines.extend(
+                [
+                    f"    free({binding.input_name});",
+                    f"    {binding.input_name} = NULL;",
+                ]
+            )
+        lines.extend(["}", ""])
+        return lines
+
+    def _state_allocation_lines(self, model: LoweredModel) -> list[str]:
+        """Zeroed heap state, allocated by the first successful ``_load``.
+
+        The buffers are allocated together or not at all, so the model
+        function and the reset only check the first one. A repeated ``_load``
+        keeps the state it has.
+        """
+        if not self._state_on_heap(model):
+            return []
+        first = model.state_bindings[0].input_name
+        free_name = self._state_free_name_for(model.name)
+        lines = [f"    if ({first} == NULL) {{"]
+        for binding in model.state_bindings:
+            rows = self._heap_state_parts(binding)["rows"]
+            name = binding.input_name
+            lines.extend(
+                [
+                    f"        {name} = calloc({rows}, sizeof(*{name}));",
+                    f"        if ({name} == NULL) {{",
+                    f"            {free_name}();",
+                    "            return 0;",
+                    "        }",
+                ]
+            )
+        lines.append("    }")
         return lines
 
     def _emit_constant_definitions(
