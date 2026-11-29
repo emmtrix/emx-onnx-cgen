@@ -94,7 +94,9 @@ position `total - query_length + i` and attends causally. Past and present
 may have the same length (ORT's shared buffer) or present may be longer
 (past + new tokens, e.g. `total_sequence_length` of ORT GenAI exports); both
 are the same computation, with static or named runtime sequence axes.
-Supported: `do_rotary` (interleaved or not, with or without `position_ids`),
+Supported: `do_rotary` (interleaved or not, with or without `position_ids`;
+a position beyond the cos/sin cache uses its last row, where ORT reports an
+error),
 `softcap`, `local_window_size` (the last `w` keys up to the query's
 position), `smooth_softmax`, `scale` and int8/int4 caches (`k_quant_type`
 per tensor or per channel, values rounded to nearest even and saturated,

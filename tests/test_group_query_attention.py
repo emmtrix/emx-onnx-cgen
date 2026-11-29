@@ -35,6 +35,7 @@ class Case:
     position_ids: bool = False
     bits: int = 0
     per_channel: bool = False
+    dtype: int = TensorProto.FLOAT
 
     @property
     def total(self) -> int:
@@ -91,6 +92,17 @@ CASES = {
     ),
     "smooth_softmax": Case(attrs={"smooth_softmax": 1}),
     "scale": Case(attrs={"scale": 0.3}),
+    "float16": Case(dtype=TensorProto.FLOAT16),
+    "float16_rotary_prompt": Case(
+        seq=3,
+        kv_seq=3,
+        past=0,
+        present=3,
+        seqlens=(2,),
+        head=16,
+        attrs={"do_rotary": 1},
+        dtype=TensorProto.FLOAT16,
+    ),
     "int8_per_tensor": Case(seq=2, kv_seq=2, past=6, present=6, bits=8),
     "int8_per_channel": Case(
         seq=2, kv_seq=2, past=6, present=6, bits=8, per_channel=True
@@ -104,18 +116,16 @@ CASES = {
 
 def _model(case: Case) -> onnx.ModelProto:
     heads, kv_heads, head = _HEADS, _KV_HEADS, case.head
-    cache_type = {0: TensorProto.FLOAT, 8: TensorProto.INT8, 4: TensorProto.UINT8}[
-        case.bits
-    ]
+    cache_type = {0: case.dtype, 8: TensorProto.INT8, 4: TensorProto.UINT8}[case.bits]
     cache_head = head // 2 if case.bits == 4 else head
 
     def info(name, dtype, shape):
         return helper.make_tensor_value_info(name, dtype, shape)
 
     inputs = [
-        info("query", TensorProto.FLOAT, [case.batch, case.seq, heads * head]),
-        info("key", TensorProto.FLOAT, [case.batch, case.kv_seq, kv_heads * head]),
-        info("value", TensorProto.FLOAT, [case.batch, case.kv_seq, kv_heads * head]),
+        info("query", case.dtype, [case.batch, case.seq, heads * head]),
+        info("key", case.dtype, [case.batch, case.kv_seq, kv_heads * head]),
+        info("value", case.dtype, [case.batch, case.kv_seq, kv_heads * head]),
         info("past_key", cache_type, [case.batch, kv_heads, case.past, cache_head]),
         info("past_value", cache_type, [case.batch, kv_heads, case.past, cache_head]),
         info("seqlens_k", TensorProto.INT32, [case.batch]),
@@ -124,8 +134,8 @@ def _model(case: Case) -> onnx.ModelProto:
     names = [value.name for value in inputs]
     if case.attrs.get("do_rotary"):
         inputs += [
-            info("cos_cache", TensorProto.FLOAT, [16, head // 2]),
-            info("sin_cache", TensorProto.FLOAT, [16, head // 2]),
+            info("cos_cache", case.dtype, [16, head // 2]),
+            info("sin_cache", case.dtype, [16, head // 2]),
         ]
         names += ["cos_cache", "sin_cache"]
         if case.position_ids:
@@ -155,7 +165,7 @@ def _model(case: Case) -> onnx.ModelProto:
         **attrs,
     )
     outputs = [
-        info("output", TensorProto.FLOAT, [case.batch, case.seq, heads * head]),
+        info("output", case.dtype, [case.batch, case.seq, heads * head]),
         info(
             "present_key", cache_type, [case.batch, kv_heads, case.present, cache_head]
         ),
@@ -178,6 +188,7 @@ def _model(case: Case) -> onnx.ModelProto:
 
 def _inputs(case: Case, model: onnx.ModelProto) -> dict[str, np.ndarray]:
     rng = np.random.default_rng(0)
+    float_type = np.float16 if case.dtype == TensorProto.FLOAT16 else np.float32
     values: dict[str, np.ndarray] = {}
     for value_info in model.graph.input:
         shape = [dim.dim_value for dim in value_info.type.tensor_type.shape.dim]
@@ -194,7 +205,7 @@ def _inputs(case: Case, model: onnx.ModelProto) -> dict[str, np.ndarray]:
         elif name in {"cos_cache", "sin_cache"}:
             angles = np.random.default_rng(1).uniform(0, 3, size=shape)
             values[name] = (np.cos if name == "cos_cache" else np.sin)(angles).astype(
-                np.float32
+                float_type
             )
         elif name in {"k_scale", "v_scale"}:
             values[name] = rng.uniform(0.02, 0.2, size=shape).astype(np.float32)
@@ -203,7 +214,7 @@ def _inputs(case: Case, model: onnx.ModelProto) -> dict[str, np.ndarray]:
         elif elem == TensorProto.UINT8:
             values[name] = rng.integers(0, 255, size=shape, dtype=np.uint8)
         else:
-            values[name] = rng.standard_normal(shape).astype(np.float32)
+            values[name] = rng.standard_normal(shape).astype(float_type)
     return values
 
 
@@ -212,10 +223,16 @@ def test_group_query_attention_matches_onnxruntime(name: str) -> None:
     case = CASES[name]
     model = _model(case)
     inputs = _inputs(case, model)
-    session = ort.InferenceSession(
-        model.SerializeToString(), providers=["CPUExecutionProvider"]
-    )
-    expected = session.run(None, inputs)
+    try:
+        session = ort.InferenceSession(
+            model.SerializeToString(), providers=["CPUExecutionProvider"]
+        )
+        expected = session.run(None, inputs)
+    except Exception as exc:  # noqa: BLE001 - ORT lacks some CPU kernels
+        if "NOT_IMPLEMENTED" in str(exc):
+            pytest.skip(f"ONNX Runtime has no CPU kernel: {exc}")
+        raise
+    tolerance = 2e-3 if case.dtype == TensorProto.FLOAT16 else 1e-5
     payload = _compile_and_run_testbench(model, testbench_inputs=inputs)
     for output_info, want in zip(model.graph.output, expected):
         got = decode_testbench_array(
@@ -225,7 +242,7 @@ def test_group_query_attention_matches_onnxruntime(name: str) -> None:
             np.testing.assert_array_equal(got, want, err_msg=output_info.name)
         else:
             np.testing.assert_allclose(
-                got, want, rtol=1e-4, atol=1e-5, err_msg=output_info.name
+                got, want, rtol=10 * tolerance, atol=tolerance, err_msg=output_info.name
             )
 
 

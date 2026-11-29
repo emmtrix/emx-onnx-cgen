@@ -3718,6 +3718,8 @@ class GroupQueryAttentionOp(RenderableOpBase):
                 max_fn=fn(ScalarFunction.MAXIMUM, acc_dtype),
                 min_fn=fn(ScalarFunction.MINIMUM, acc_dtype),
                 round_fn=fn(ScalarFunction.NEARBYINT, acc_dtype),
+                imin=fn(ScalarFunction.MINIMUM, ScalarType.I32),
+                imax=fn(ScalarFunction.MAXIMUM, ScalarType.I32),
             )
             .rstrip()
         )

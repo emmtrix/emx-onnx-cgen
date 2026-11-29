@@ -291,12 +291,12 @@ def resolve_group_query_attention_spec(
     seqlens_shape = _value_shape(graph, seqlens_name, node)
     if len(seqlens_shape) == 1 and seqlens_shape[0] == batch:
         seqlens_rows, seqlens_cols = batch, 1
-    elif len(seqlens_shape) == 2 and seqlens_shape[0] * seqlens_shape[1] == batch:
+    elif len(seqlens_shape) == 2 and seqlens_shape in {(batch, 1), (1, batch)}:
         seqlens_rows, seqlens_cols = seqlens_shape
     else:
         raise ShapeInferenceError(
             f"GroupQueryAttention seqlens_k shape {list(seqlens_shape)} must be "
-            f"[{batch}] or a 2D shape with {batch} elements"
+            f"[{batch}], [{batch}, 1] or [1, {batch}]"
         )
     if _value_shape(graph, total_name, node) not in {(), (1,)}:
         raise ShapeInferenceError(

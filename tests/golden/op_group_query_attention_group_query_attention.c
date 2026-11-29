@@ -28,6 +28,7 @@
 #include <stdint.h>
 #include <math.h>
 #include <float.h>
+#include <limits.h>
 
 #ifndef idx_t
 #define idx_t int32_t
@@ -94,6 +95,14 @@ static inline float ref_scalar_f32_nearbyint(float a) {
     return nearbyintf(a);
 }
 
+static inline int32_t ref_scalar_i32_minimum(int32_t a, int32_t b) {
+    return a < b ? a : b;
+}
+
+static inline int32_t ref_scalar_i32_maximum(int32_t a, int32_t b) {
+    return a > b ? a : b;
+}
+
 /*
  * Node 0:
  * OpType: GroupQueryAttention
@@ -125,19 +134,8 @@ EMX_NODE_FN void node0_groupqueryattention(const float query[1][1][16], const fl
     for (idx_t b = 0; b < 1; ++b) {
         int total = (int)seqlens_k[b] + 1;
         /* seqlens_k is a runtime value: keep every cache access in bounds. */
-        if (total > 4) {
-            total = 4;
-        }
-        if (total < 0) {
-            total = 0;
-        }
-        int past_len = total - 1;
-        if (past_len < 0) {
-            past_len = 0;
-        }
-        if (past_len > 4) {
-            past_len = 4;
-        }
+        total = ref_scalar_i32_maximum(ref_scalar_i32_minimum(total, 4), 0);
+        int past_len = ref_scalar_i32_minimum(ref_scalar_i32_maximum(total - 1, 0), 4);
         for (idx_t h = 0; h < 1; ++h) {
             for (idx_t s = 0; s < 4; ++s) {
                 for (idx_t d = 0; d < 8; ++d) {
@@ -173,13 +171,7 @@ EMX_NODE_FN void node0_groupqueryattention(const float query[1][1][16], const fl
         }
         for (idx_t qi = 0; qi < 1; ++qi) {
             /* Causal: query qi sits at position total - q_seq + qi. */
-            int pos = total - 1 + (int)qi;
-            if (pos > 4 - 1) {
-                pos = 4 - 1;
-            }
-            if (pos < 0) {
-                pos = 0;
-            }
+            int pos = ref_scalar_i32_maximum(ref_scalar_i32_minimum(total - 1 + (int)qi, 4 - 1), 0);
             int first = 0;
             for (idx_t qh = 0; qh < 2; ++qh) {
                 idx_t kv_head = qh / 2;
@@ -191,14 +183,10 @@ EMX_NODE_FN void node0_groupqueryattention(const float query[1][1][16], const fl
                 float scores[4];
                 float max_score = -INFINITY;
                 for (int ki = first; ki <= pos; ++ki) {
-                    float kd[8];
-                    for (idx_t d = 0; d < 8; ++d) {
-                        kd[d] = present_key[b][kv_head][ki][d];
-                    }
 
                     float score = 0.0f;
                     for (idx_t d = 0; d < 8; ++d) {
-                        score += qrow[d] * kd[d];
+                        score += qrow[d] * present_key[b][kv_head][ki][d];
                     }
                     score *= scale;
                     scores[ki] = score;
@@ -214,13 +202,9 @@ EMX_NODE_FN void node0_groupqueryattention(const float query[1][1][16], const fl
                     acc[d] = 0.0f;
                 }
                 for (int ki = first; ki <= pos; ++ki) {
-                    float vd[8];
-                    for (idx_t d = 0; d < 8; ++d) {
-                        vd[d] = present_value[b][kv_head][ki][d];
-                    }
 
                     for (idx_t d = 0; d < 8; ++d) {
-                        acc[d] += scores[ki] * vd[d];
+                        acc[d] += scores[ki] * present_value[b][kv_head][ki][d];
                     }
                 }
                 for (idx_t d = 0; d < 8; ++d) {

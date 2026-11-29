@@ -6,13 +6,8 @@
 {% macro rotate(vec, pos_expr) %}
 {% if p.do_rotary %}
 {
-    int rpos = {{ pos_expr }};
-    if (rpos < 0) {
-        rpos = 0;
-    }
-    if (rpos > {{ p.cos_cache_rows - 1 }}) {
-        rpos = {{ p.cos_cache_rows - 1 }};
-    }
+    /* Positions beyond the cache use its last row (ORT reports an error). */
+    int rpos = {{ imin }}({{ imax }}({{ pos_expr }}, 0), {{ p.cos_cache_rows - 1 }});
     for (idx_t r = 0; r < {{ p.rotary_half }}; ++r) {
         {{ acc_type }} c = {{ acc_cast }}{{ n.cos_cache }}[rpos][r];
         {{ acc_type }} s = {{ acc_cast }}{{ n.sin_cache }}[rpos][r];
@@ -78,16 +73,19 @@
                 }
 {% endif %}
 {%- endmacro %}
+{#- One cache element; an int4 cache is unpacked into a row by load(). -#}
+{% macro element(present, row, scale) -%}
+{%- if p.quant_bits == 0 -%}
+{{ acc_cast }}{{ present }}[b][kv_head][ki][d]
+{%- elif p.quant_bits == 8 -%}
+({{ acc_type }}){{ present }}[b][kv_head][ki][d] * {{ acc_cast }}{{ scale_at(scale, 'kv_head', 'd') }}
+{%- else -%}
+{{ row }}[d]
+{%- endif -%}
+{%- endmacro %}
 {% macro load(present, row, kv_head, s, scale, head) %}
-{% if p.quant_bits == 0 %}
-                    for (idx_t d = 0; d < {{ head }}; ++d) {
-                        {{ row }}[d] = {{ acc_cast }}{{ present }}[b][{{ kv_head }}][{{ s }}][d];
-                    }
-{% elif p.quant_bits == 8 %}
-                    for (idx_t d = 0; d < {{ head }}; ++d) {
-                        {{ row }}[d] = ({{ acc_type }}){{ present }}[b][{{ kv_head }}][{{ s }}][d] * {{ acc_cast }}{{ scale_at(scale, kv_head, 'd') }};
-                    }
-{% else %}
+{% if p.quant_bits == 4 %}
+                    {{ acc_type }} {{ row }}[{{ head }}];
                     for (idx_t j = 0; j < {{ head // 2 }}; ++j) {
                         int packed = (int){{ present }}[b][{{ kv_head }}][{{ s }}][j];
                         {{ row }}[2 * j] = ({{ acc_type }})((packed & 15) - 8) * {{ acc_cast }}{{ scale_at(scale, kv_head, '2 * j') }};
@@ -117,19 +115,8 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
         int total = (int){{ n.seqlens_k }}[0][b] + 1;
 {% endif %}
         /* seqlens_k is a runtime value: keep every cache access in bounds. */
-        if (total > {{ present_len }}) {
-            total = {{ present_len }};
-        }
-        if (total < 0) {
-            total = 0;
-        }
-        int past_len = total - {{ p.kv_seq }};
-        if (past_len < 0) {
-            past_len = 0;
-        }
-        if (past_len > {{ past_len }}) {
-            past_len = {{ past_len }};
-        }
+        total = {{ imax }}({{ imin }}(total, {{ present_len }}), 0);
+        int past_len = {{ imin }}({{ imax }}(total - {{ p.kv_seq }}, 0), {{ past_len }});
         for (idx_t h = 0; h < {{ p.kv_num_heads }}; ++h) {
 {{ fill(n.present_key, n.past_key, in_place_key, p.cache_head) }}
 {{ fill(n.present_value, n.past_value, in_place_value, p.cache_v_head) }}
@@ -149,18 +136,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
         }
         for (idx_t qi = 0; qi < {{ p.q_seq }}; ++qi) {
             /* Causal: query qi sits at position total - q_seq + qi. */
-            int pos = total - {{ p.q_seq }} + (int)qi;
-            if (pos > {{ present_len }} - 1) {
-                pos = {{ present_len }} - 1;
-            }
-            if (pos < 0) {
-                pos = 0;
-            }
+            int pos = {{ imax }}({{ imin }}(total - {{ p.q_seq }} + (int)qi, {{ present_len }} - 1), 0);
 {% if p.local_window_size > 0 %}
-            int first = pos - {{ p.local_window_size - 1 }};
-            if (first < 0) {
-                first = 0;
-            }
+            int first = {{ imax }}(pos - {{ p.local_window_size - 1 }}, 0);
 {% else %}
             int first = 0;
 {% endif %}
@@ -174,11 +152,10 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 {{ acc_type }} scores[{{ present_len }}];
                 {{ acc_type }} max_score = {{ acc_min }};
                 for (int ki = first; ki <= pos; ++ki) {
-                    {{ acc_type }} kd[{{ p.head_size }}];
 {{ load(n.present_key, "kd", "kv_head", "ki", n.k_scale, p.head_size) }}
                     {{ acc_type }} score = {{ acc_zero }};
                     for (idx_t d = 0; d < {{ p.head_size }}; ++d) {
-                        score += qrow[d] * kd[d];
+                        score += qrow[d] * {{ element(n.present_key, "kd", n.k_scale) }};
                     }
                     score *= scale;
 {% if p.softcap > 0 %}
@@ -202,10 +179,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     acc[d] = {{ acc_zero }};
                 }
                 for (int ki = first; ki <= pos; ++ki) {
-                    {{ acc_type }} vd[{{ p.v_head_size }}];
 {{ load(n.present_value, "vd", "kv_head", "ki", n.v_scale, p.v_head_size) }}
                     for (idx_t d = 0; d < {{ p.v_head_size }}; ++d) {
-                        acc[d] += scores[ki] * vd[d];
+                        acc[d] += scores[ki] * {{ element(n.present_value, "vd", n.v_scale) }};
                     }
                 }
                 for (idx_t d = 0; d < {{ p.v_head_size }}; ++d) {
