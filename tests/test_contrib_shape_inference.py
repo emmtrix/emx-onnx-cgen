@@ -156,3 +156,48 @@ def test_untyped_contrib_chain_matches_onnxruntime() -> None:
         [gamma],
     )
     _run_testbench_compare(model)
+
+
+def test_partial_value_info_is_completed_in_place() -> None:
+    nodes = [helper.make_node("SimplifiedLayerNormalization", ["x", "scale"], ["n"])]
+    model = _model(
+        nodes,
+        [
+            helper.make_tensor_value_info("x", TensorProto.FLOAT, ["seq", 8]),
+            helper.make_tensor_value_info("scale", TensorProto.FLOAT, [8]),
+        ],
+        [helper.make_tensor_value_info("n", TensorProto.FLOAT, None)],
+    )
+    model.graph.output[0].name = "out"
+    model.graph.node[0].output[0] = "n"
+    model.graph.node.append(helper.make_node("Relu", ["n"], ["out"]))
+    model.graph.value_info.append(
+        helper.make_tensor_value_info("n", TensorProto.FLOAT, None)
+    )
+    model, added = infer_contrib_shapes(model)
+    assert added
+    entries = [value for value in model.graph.value_info if value.name == "n"]
+    assert len(entries) == 1
+    assert [
+        dim.dim_value if dim.HasField("dim_value") else dim.dim_param
+        for dim in entries[0].type.tensor_type.shape.dim
+    ] == ["seq", 8]
+
+
+def test_types_flow_through_alternating_contrib_and_onnx_ops() -> None:
+    """contrib -> Transpose -> contrib needs two rounds with ONNX inference."""
+
+    gamma = numpy_helper.from_array(np.ones(3, dtype=np.float32), "gamma")
+    nodes = [
+        helper.make_node("FastGelu", ["x"], ["g"], domain="com.microsoft"),
+        helper.make_node("Transpose", ["g"], ["t"], perm=[0, 2, 1]),
+        helper.make_node("SimplifiedLayerNormalization", ["t", "gamma"], ["n"]),
+        helper.make_node("Relu", ["n"], ["y"]),
+    ]
+    model = _model(
+        nodes,
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 3, 4])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, None)],
+        [gamma],
+    )
+    _run_testbench_compare(model)

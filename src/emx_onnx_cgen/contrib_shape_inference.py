@@ -172,7 +172,9 @@ def infer_contrib_shapes(
     rules = _RULES if rules is None else rules
     graph = model.graph
     known = _known_types(graph)
-    outputs = {value.name: value for value in graph.output}
+    # Entries without a (complete) type are completed in place, so a name
+    # never gets a second value_info.
+    declared = {value.name: value for value in (*graph.value_info, *graph.output)}
     added = False
     for node in graph.node:
         domain = "" if node.domain in ("", "ai.onnx") else node.domain
@@ -186,10 +188,9 @@ def infer_contrib_shapes(
         for name, info in zip(node.output, rule(node, inputs)):
             if not name or name in known or info is None:
                 continue
-            declared = outputs.get(name)
-            if declared is not None:
-                # A graph output declared without a shape gets the inferred one.
-                declared.type.CopyFrom(_value_info(name, info).type)
+            entry = declared.get(name)
+            if entry is not None:
+                entry.type.CopyFrom(_value_info(name, info).type)
             else:
                 graph.value_info.append(_value_info(name, info))
             known[name] = info
