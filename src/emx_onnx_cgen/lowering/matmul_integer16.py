@@ -7,10 +7,10 @@ from ..ir.model import Graph, Node
 from ..ir.ops import MatMulInteger16Op
 from .matmul_integer import resolve_matmul_integer_spec
 from .common import value_dtype as _value_dtype
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("MatMulInteger16")
+@register_lowering("MatMulInteger16", domains=(MICROSOFT_DOMAIN,))
 def lower_matmul_integer16(graph: Graph, node: Node) -> MatMulInteger16Op:
     if len(node.inputs) != 2 or len(node.outputs) != 1:
         raise UnsupportedOpError(

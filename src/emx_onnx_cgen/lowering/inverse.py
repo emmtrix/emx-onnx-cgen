@@ -5,10 +5,10 @@ from shared.scalar_types import ScalarType
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.ops import InverseOp
 from ..ir.model import Graph, Node
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("Inverse")
+@register_lowering("Inverse", domains=(MICROSOFT_DOMAIN,))
 def lower_inverse(graph: Graph, node: Node) -> InverseOp:
     if len(node.inputs) != 1 or len(node.outputs) != 1:
         raise UnsupportedOpError("Inverse must have 1 input and 1 output")

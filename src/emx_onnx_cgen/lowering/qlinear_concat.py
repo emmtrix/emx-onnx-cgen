@@ -9,7 +9,7 @@ from ..ir.ops import QLinearConcatOp
 from ..validation import normalize_concat_axis
 from .common import value_dtype as _value_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 _SUPPORTED_DTYPES = {ScalarType.U8, ScalarType.I8}
 
@@ -28,7 +28,7 @@ def _ensure_scale_dtype(dtype: ScalarType, label: str) -> None:
         raise UnsupportedOpError(f"QLinearConcat {label} must be a numeric type")
 
 
-@register_lowering("QLinearConcat")
+@register_lowering("QLinearConcat", domains=(MICROSOFT_DOMAIN,))
 def lower_qlinear_concat(graph: Graph, node: Node) -> QLinearConcatOp:
     n_inputs = len(node.inputs)
     if n_inputs < 5 or (n_inputs - 2) % 3 != 0 or len(node.outputs) != 1:

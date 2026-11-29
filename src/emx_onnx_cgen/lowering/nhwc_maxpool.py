@@ -10,7 +10,7 @@ from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from .common import node_dtype as _node_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
 @dataclass(frozen=True)
@@ -145,7 +145,7 @@ def _resolve_nhwc_maxpool_spec(graph: Graph, node: Node) -> _NhwcMaxPoolSpec:
     )
 
 
-@register_lowering("NhwcMaxPool")
+@register_lowering("NhwcMaxPool", domains=(MICROSOFT_DOMAIN,))
 def lower_nhwc_maxpool(graph: Graph, node: Node) -> NhwcMaxPoolOp:
     if len(node.inputs) != 1 or len(node.outputs) != 1:
         raise UnsupportedOpError("NhwcMaxPool must have 1 input and 1 output")

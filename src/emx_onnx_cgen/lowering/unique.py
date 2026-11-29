@@ -5,10 +5,16 @@ from ..ir.model import Graph, Node
 from ..ir.ops import UniqueOp
 from ..lowering.common import value_dtype, value_shape
 from ..validation import normalize_axis
-from .registry import register_lowering
+from .registry import DEFAULT_DOMAIN, MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("Unique")
+@register_lowering(
+    "Unique",
+    domains=(
+        DEFAULT_DOMAIN,
+        MICROSOFT_DOMAIN,
+    ),
+)
 def lower_unique(graph: Graph, node: Node) -> UniqueOp:
     n_outputs = len(node.outputs)
     if len(node.inputs) != 1 or n_outputs not in {3, 4}:

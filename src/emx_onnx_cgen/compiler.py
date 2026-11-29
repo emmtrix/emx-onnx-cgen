@@ -49,7 +49,7 @@ from .ir.op_context import OpContext
 from .ir.state import StatePair, index_input_bounds
 from .lowering import load_lowering_registry
 from .lowering.common import ensure_supported_dtype, shape_product
-from .lowering.registry import get_lowering_registry
+from .lowering.registry import get_lowering_registry, lowering_key
 from .explicit_padding import make_padding_explicit
 from .onnx_import import import_onnx, prepare_onnx_model
 from .sequence_shape_hints import (
@@ -755,9 +755,7 @@ class Compiler:
                     continue
                 shape_product(value.type.shape)
 
-    def _collect_io_specs(
-        self, graph: Graph
-    ) -> tuple[
+    def _collect_io_specs(self, graph: Graph) -> tuple[
         tuple[str, ...],
         tuple[str | None, ...],
         tuple[tuple[int, ...], ...],
@@ -1108,7 +1106,7 @@ class Compiler:
         node_infos: list[NodeInfo] = []
         registry = get_lowering_registry()
         for node_index, node in enumerate(ctx.nodes):
-            lowering = registry.get(node.op_type)
+            lowering = registry.get(lowering_key(node.op_type, node.domain))
             if lowering is None:
                 raise UnsupportedOpError(
                     unsupported_op_message(node.op_type, node.domain)

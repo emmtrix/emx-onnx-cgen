@@ -7,7 +7,7 @@ from ..ir.model import Graph, Node
 from ..ir.ops import MurmurHash3Op
 from ..ir.ops.misc import _MURMUR_HASH3_SUPPORTED_DTYPES
 from .common import value_dtype, value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 _OUTPUT_DTYPE_BY_POSITIVE = {
     0: ScalarType.I32,
@@ -15,7 +15,7 @@ _OUTPUT_DTYPE_BY_POSITIVE = {
 }
 
 
-@register_lowering("MurmurHash3")
+@register_lowering("MurmurHash3", domains=(MICROSOFT_DOMAIN,))
 def lower_murmur_hash3(graph: Graph, node: Node) -> MurmurHash3Op:
     if len(node.inputs) != 1 or len(node.outputs) != 1:
         raise UnsupportedOpError("MurmurHash3 must have 1 input and 1 output")

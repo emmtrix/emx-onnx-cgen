@@ -6,10 +6,10 @@ from ..errors import UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import QMoEOp
 from .common import optional_name, value_dtype, value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("QMoE")
+@register_lowering("QMoE", domains=(MICROSOFT_DOMAIN,))
 def lower_qmoe(graph: Graph, node: Node) -> QMoEOp:
     # Positional inputs (empty string means absent):
     # 0:  input               [batch, model_dim]         float

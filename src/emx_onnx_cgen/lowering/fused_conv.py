@@ -5,14 +5,14 @@ from ..errors import UnsupportedOpError
 from ..ir.model import Graph, Node
 from .common import node_dtype as _node_dtype
 from .conv import resolve_conv_spec
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 _SUPPORTED_ACTIVATIONS = {"Relu", "HardSigmoid"}
 
 _ACTIVATION_ATTR_KEYS = {"activation", "activation_params"}
 
 
-@register_lowering("FusedConv")
+@register_lowering("FusedConv", domains=(MICROSOFT_DOMAIN,))
 def lower_fused_conv(graph: Graph, node: Node) -> FusedConvOp:
     """Lower com.microsoft::FusedConv to FusedConvOp."""
     if len(node.inputs) not in {2, 3, 4} or len(node.outputs) != 1:

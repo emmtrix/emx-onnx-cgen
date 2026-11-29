@@ -22,7 +22,7 @@ from .common import node_dtype as _node_dtype
 from .common import optional_name as _optional_name
 from .common import value_dtype as _value_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 _SUPPORTED_ATTRS = frozenset(
     {
@@ -439,7 +439,7 @@ def resolve_group_query_attention_spec(
     )
 
 
-@register_lowering("GroupQueryAttention")
+@register_lowering("GroupQueryAttention", domains=(MICROSOFT_DOMAIN,))
 def lower_group_query_attention(graph: Graph, node: Node) -> GroupQueryAttentionOp:
     query, key, value, output = (
         node.inputs[0],

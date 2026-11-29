@@ -13,7 +13,7 @@ from .common import (
     value_dtype as _value_dtype,
     value_shape as _value_shape,
 )
-from .registry import register_lowering
+from .registry import DEFAULT_DOMAIN, MICROSOFT_DOMAIN, register_lowering
 from ..ir.ops import QuantizeLinearOp
 
 
@@ -138,7 +138,13 @@ def resolve_quantize_spec(graph: Graph, node: Node) -> QuantizeSpec:
     )
 
 
-@register_lowering("QuantizeLinear")
+@register_lowering(
+    "QuantizeLinear",
+    domains=(
+        DEFAULT_DOMAIN,
+        MICROSOFT_DOMAIN,
+    ),
+)
 def lower_quantize_linear(graph: Graph, node: Node) -> QuantizeLinearOp:
     op_dtype = _value_dtype(graph, node.inputs[0], node)
     scale_dtype = _value_dtype(graph, node.inputs[1], node)

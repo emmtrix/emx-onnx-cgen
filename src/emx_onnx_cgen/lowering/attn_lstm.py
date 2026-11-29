@@ -12,10 +12,10 @@ from .lstm import (
     _resolve_activation_params,
 )
 from .recurrent_direction import resolve_direction
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("AttnLSTM")
+@register_lowering("AttnLSTM", domains=(MICROSOFT_DOMAIN,))
 def lower_attn_lstm(graph: Graph, node: Node) -> AttnLSTMOp:
     if len(node.inputs) < 14 or len(node.outputs) < 1:
         raise UnsupportedOpError("AttnLSTM expects 14 inputs and 1-3 outputs")

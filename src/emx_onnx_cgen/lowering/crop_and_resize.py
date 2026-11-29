@@ -6,10 +6,10 @@ from ..ir.ops import CropAndResizeOp
 from .common import node_dtype
 from .common import value_dtype
 from .common import value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("CropAndResize")
+@register_lowering("CropAndResize", domains=(MICROSOFT_DOMAIN,))
 def lower_crop_and_resize(graph: Graph, node: Node) -> CropAndResizeOp:
     if len(node.inputs) != 4 or len(node.outputs) != 1:
         raise UnsupportedOpError("CropAndResize expects 4 inputs and 1 output")

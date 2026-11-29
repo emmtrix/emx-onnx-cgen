@@ -9,6 +9,7 @@ from onnx.reference import ReferenceEvaluator
 
 from shared.scalar_types import ScalarType
 
+from .contrib_shape_inference import infer_contrib_shapes
 from .dtypes import scalar_type_from_onnx
 from .errors import ShapeInferenceError, UnsupportedOpError
 from .symbolic_shapes import infer_dim_param_shapes, infer_symbolic_shapes
@@ -2228,6 +2229,13 @@ def prepare_onnx_model(
     # leaves unresolved (e.g. the ConstantOfShape state built via Div in the
     # expanded LinearAttention function) before expanding any Scan nodes.
     prepared = _maybe_infer_shapes(prepared)
+    # ONNX inference stops at contrib ops (no schema); typing their outputs
+    # lets it continue behind them, which can type further contrib ops.
+    for _ in range(_MAX_SHAPE_FOLD_ROUNDS):
+        prepared, typed = infer_contrib_shapes(prepared)
+        if not typed:
+            break
+        prepared = _maybe_infer_shapes(prepared)
     # A folded operand can make further operands foldable (e.g. a Range over the
     # length of a Pad-ed tensor), so repeat until nothing changes.
     for _ in range(_MAX_SHAPE_FOLD_ROUNDS):

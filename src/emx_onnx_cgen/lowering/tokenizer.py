@@ -4,7 +4,7 @@ from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import TokenizerOp
 from .common import value_dtype, value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
 def _decode_string(value: object, *, attr_name: str) -> str:
@@ -27,7 +27,7 @@ def _decode_strings(value: object | None) -> tuple[str, ...]:
     return tuple(_decode_string(item, attr_name="separators item") for item in items)
 
 
-@register_lowering("Tokenizer")
+@register_lowering("Tokenizer", domains=(MICROSOFT_DOMAIN,))
 def lower_tokenizer(graph: Graph, node: Node) -> TokenizerOp:
     if len(node.inputs) != 1:
         raise UnsupportedOpError("Tokenizer must have 1 input")

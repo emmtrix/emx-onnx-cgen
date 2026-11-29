@@ -4,10 +4,10 @@ from ..errors import UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import SampleOp
 from .common import node_dtype, value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("SampleOp")
+@register_lowering("SampleOp", domains=(MICROSOFT_DOMAIN,))
 def lower_sample_op(graph: Graph, node: Node) -> SampleOp:
     if len(node.inputs) != 1 or len(node.outputs) != 1:
         raise UnsupportedOpError("SampleOp must have exactly 1 input and 1 output")
