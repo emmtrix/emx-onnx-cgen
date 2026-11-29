@@ -5812,6 +5812,122 @@ def _make_gqa_quantized_boundary_model(*, per_channel: bool) -> onnx.ModelProto:
     return model
 
 
+def _make_gqa_separate_buffers_model(
+    *,
+    batch: int,
+    seq: int,
+    past: int,
+    present: int,
+    attrs: dict[str, object] | None = None,
+) -> onnx.ModelProto:
+    """GQA whose present is past followed by the new tokens (static lengths)."""
+
+    heads, kv_heads, head = 4, 2, 8
+    node = helper.make_node(
+        "GroupQueryAttention",
+        ["query", "key", "value", "past_key", "past_value", "seqlens_k", "total"],
+        ["output", "present_key", "present_value"],
+        domain="com.microsoft",
+        num_heads=heads,
+        kv_num_heads=kv_heads,
+        **(attrs or {}),
+    )
+
+    def tensor(name: str, dtype: int, shape: list[int]) -> onnx.ValueInfoProto:
+        return helper.make_tensor_value_info(name, dtype, shape)
+
+    graph = helper.make_graph(
+        [node],
+        "gqa_separate_buffers",
+        [
+            tensor("query", TensorProto.FLOAT, [batch, seq, heads * head]),
+            tensor("key", TensorProto.FLOAT, [batch, seq, kv_heads * head]),
+            tensor("value", TensorProto.FLOAT, [batch, seq, kv_heads * head]),
+            tensor("past_key", TensorProto.FLOAT, [batch, kv_heads, past, head]),
+            tensor("past_value", TensorProto.FLOAT, [batch, kv_heads, past, head]),
+            tensor("seqlens_k", TensorProto.INT32, [batch]),
+            tensor("total", TensorProto.INT32, []),
+        ],
+        [
+            tensor("output", TensorProto.FLOAT, [batch, seq, heads * head]),
+            tensor("present_key", TensorProto.FLOAT, [batch, kv_heads, present, head]),
+            tensor(
+                "present_value", TensorProto.FLOAT, [batch, kv_heads, present, head]
+            ),
+        ],
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid("", 17),
+            helper.make_operatorsetid("com.microsoft", 1),
+        ],
+    )
+    model.ir_version = 8
+    return model
+
+
+@pytest.mark.parametrize(
+    ("batch", "seq", "past", "seqlens"),
+    [(1, 1, 4, [4]), (2, 1, 4, [4, 2]), (1, 2, 3, [4]), (1, 3, 0, [2])],
+    ids=["decode", "padded_batch", "chunk", "prompt"],
+)
+def test_group_query_attention_separate_buffers_match_onnxruntime(
+    batch: int, seq: int, past: int, seqlens: list[int]
+) -> None:
+    present = past + seq
+    model = _make_gqa_separate_buffers_model(
+        batch=batch, seq=seq, past=past, present=present
+    )
+    rng = np.random.default_rng(0)
+    inputs = {
+        "query": rng.standard_normal((batch, seq, 32)).astype(np.float32),
+        "key": rng.standard_normal((batch, seq, 16)).astype(np.float32),
+        "value": rng.standard_normal((batch, seq, 16)).astype(np.float32),
+        "past_key": rng.standard_normal((batch, 2, past, 8)).astype(np.float32),
+        "past_value": rng.standard_normal((batch, 2, past, 8)).astype(np.float32),
+        "seqlens_k": np.array(seqlens, dtype=np.int32),
+        "total": np.array(present, dtype=np.int32),
+    }
+    session = ort.InferenceSession(
+        model.SerializeToString(), providers=["CPUExecutionProvider"]
+    )
+    expected = dict(
+        zip(["output", "present_key", "present_value"], session.run(None, inputs))
+    )
+    payload = _compile_and_run_testbench(model, testbench_inputs=inputs)
+    for name, reference in expected.items():
+        actual = decode_testbench_array(
+            payload["outputs"][name]["data"], np.float32
+        ).reshape(reference.shape)
+        np.testing.assert_allclose(actual, reference, rtol=1e-5, atol=1e-6)
+
+
+def test_group_query_attention_rejects_mismatched_cache_axes() -> None:
+    # Unnamed input dims get distinct names (past_key_dim_2, past_value_dim_2),
+    # so key and value could differ in length at runtime.
+    model = _make_gqa_separate_buffers_model(batch=1, seq=1, past=4, present=5)
+    for value_info in model.graph.input:
+        if value_info.name in {"past_key", "past_value"}:
+            value_info.type.tensor_type.shape.dim[2].Clear()
+    with pytest.raises(ShapeInferenceError, match="same sequence axis"):
+        Compiler().compile(model)
+
+
+@pytest.mark.parametrize(
+    ("attrs", "match"),
+    [({"do_rotary": 1}, "do_rotary"), ({"softcap": 2.0}, "softcap")],
+)
+def test_group_query_attention_separate_buffers_reject_unsupported_attrs(
+    attrs: dict[str, object], match: str
+) -> None:
+    model = _make_gqa_separate_buffers_model(
+        batch=1, seq=1, past=4, present=5, attrs=attrs
+    )
+    with pytest.raises(UnsupportedOpError, match=match):
+        Compiler().compile(model)
+
+
 def test_group_query_attention_rotary_boundary_zeroes_output() -> None:
     model = _make_gqa_rotary_boundary_model()
     rng = np.random.default_rng(0)

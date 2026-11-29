@@ -28,6 +28,8 @@ class GroupQueryAttentionSpec:
     v_hidden_size: int
     kv_seq: int
     max_seq_len: int
+    past_seq_len: int
+    separate_buffers: bool
     scale: float
     head_group_size: int
     has_past: bool
@@ -57,6 +59,75 @@ def _normalize_quant_attr(value: object) -> str:
     if isinstance(value, bytes):
         return value.decode("utf-8", errors="ignore").upper()
     return str(value).upper()
+
+
+def _same_seq_dim(graph: Graph, past: str, present: str, node: Node) -> bool:
+    """Whether past and present have the same sequence axis (a shared buffer)."""
+
+    past_dim = _value_shape(graph, past, node)[2]
+    present_dim = _value_shape(graph, present, node)[2]
+    if past_dim >= 0 or present_dim >= 0:
+        return past_dim == present_dim
+    past_name = _seq_dim_param(graph, past)
+    return past_name is not None and past_name == _seq_dim_param(graph, present)
+
+
+def _seq_dim_param(graph: Graph, name: str) -> str | None:
+    try:
+        value = graph.find_value(name)
+    except KeyError:
+        return None
+    dim_params = getattr(value.type, "dim_params", ())
+    return dim_params[2] if len(dim_params) > 2 else None
+
+
+def _seq_axis(graph: Graph, name: str, node: Node) -> int | str | None:
+    """The static length or the dim name of a cache's sequence axis."""
+
+    dim = _value_shape(graph, name, node)[2]
+    return dim if dim >= 0 else _seq_dim_param(graph, name)
+
+
+def _check_separate_seq_axes(
+    graph: Graph, node: Node, past: tuple[str, str], present: tuple[str, str]
+) -> None:
+    # The kernel bounds key and value by the key's length, so both need the
+    # same axis; an unnamed runtime axis has no length to loop to.
+    for key_name, value_name in (past, present):
+        key_axis = _seq_axis(graph, key_name, node)
+        if key_axis is None:
+            raise UnsupportedOpError(
+                f"GroupQueryAttention {key_name} needs a static or named "
+                "sequence axis; name the dimension or export with static shapes"
+            )
+        if _seq_axis(graph, value_name, node) != key_axis:
+            raise ShapeInferenceError(
+                f"GroupQueryAttention {key_name} and {value_name} must have the "
+                "same sequence axis"
+            )
+
+
+def _check_separate_buffers(node: Node, *, spec_quantized: bool, kv_seq: int) -> None:
+    if spec_quantized:
+        raise UnsupportedOpError(
+            "GroupQueryAttention with separate past/present buffers does not "
+            "support a quantized cache"
+        )
+    if kv_seq == 0:
+        raise UnsupportedOpError(
+            "GroupQueryAttention with separate past/present buffers needs new "
+            "key/value tokens"
+        )
+    if int(node.attrs.get("do_rotary", 0)) != 0:
+        raise UnsupportedOpError(
+            "GroupQueryAttention with separate past/present buffers does not "
+            "support do_rotary; apply RotaryEmbedding before the op"
+        )
+    if float(node.attrs.get("softcap", 0.0)) != 0.0:
+        raise UnsupportedOpError(
+            "GroupQueryAttention with separate past/present buffers does not "
+            "support softcap"
+        )
 
 
 def resolve_group_query_attention_spec(
@@ -198,9 +269,10 @@ def resolve_group_query_attention_spec(
         raise ShapeInferenceError("GroupQueryAttention seqlens_k must be 1D or 2D")
 
     total_seq_shape = _value_shape(graph, total_seq_name, node)
-    if total_seq_shape != (1,):
+    if total_seq_shape not in {(), (1,)}:
         raise ShapeInferenceError(
-            "GroupQueryAttention total_sequence_length must have shape [1]"
+            "GroupQueryAttention total_sequence_length must be a scalar or have "
+            "shape [1]"
         )
 
     past_key_name = _optional_name(node.inputs, 3)
@@ -294,12 +366,41 @@ def resolve_group_query_attention_spec(
     cache_qk_head = present_key_shape[3]
     cache_v_head = present_value_shape[3]
 
-    if max_seq_len is None:
-        max_seq_len = present_key_shape[2]
-    if present_key_shape[2] != max_seq_len or present_value_shape[2] != max_seq_len:
-        raise ShapeInferenceError(
-            "GroupQueryAttention present key/value max sequence length must match past cache"
+    past_seq_len = max_seq_len if max_seq_len is not None else 0
+    separate_buffers = has_past and not _same_seq_dim(
+        graph, past_key_name, present_key_name, node
+    )
+    if separate_buffers:
+        # past and present are separate buffers: present holds the past tokens
+        # followed by the new ones (ORT's non-shared cache, e.g. GenAI exports
+        # with past_sequence_length and total_sequence_length).
+        _check_separate_buffers(node, spec_quantized=quantized, kv_seq=kv_seq)
+        _check_separate_seq_axes(
+            graph,
+            node,
+            (past_key_name, past_value_name),
+            (present_key_name, present_value_name),
         )
+        present_seq = present_key_shape[2]
+        if 0 <= present_seq < past_seq_len:
+            raise ShapeInferenceError(
+                "GroupQueryAttention present sequence length must not be smaller "
+                "than the past sequence length"
+            )
+        max_seq_len = present_seq
+    else:
+        if max_seq_len is None:
+            max_seq_len = present_key_shape[2]
+        if present_key_shape[2] != max_seq_len or present_value_shape[2] != max_seq_len:
+            raise ShapeInferenceError(
+                "GroupQueryAttention present key/value max sequence length must match past cache"
+            )
+        if max_seq_len < 0:
+            raise UnsupportedOpError(
+                "GroupQueryAttention with a shared past/present buffer needs a "
+                "static max sequence length; export with static shapes or pin "
+                "the dimension with --input-dim"
+            )
 
     k_scale = _optional_name(node.inputs, 12)
     v_scale = _optional_name(node.inputs, 13)
@@ -368,6 +469,8 @@ def resolve_group_query_attention_spec(
         v_hidden_size=v_hidden_size,
         kv_seq=kv_seq,
         max_seq_len=max_seq_len,
+        past_seq_len=past_seq_len,
+        separate_buffers=separate_buffers,
         scale=scale,
         head_group_size=num_heads // kv_num_heads,
         has_past=has_past,
@@ -425,6 +528,8 @@ def lower_group_query_attention(graph: Graph, node: Node) -> GroupQueryAttention
         v_hidden_size=spec.v_hidden_size,
         kv_seq=spec.kv_seq,
         max_seq_len=spec.max_seq_len,
+        past_seq_len=spec.past_seq_len,
+        separate_buffers=spec.separate_buffers,
         scale=spec.scale,
         head_group_size=spec.head_group_size,
         seqlens_rank=spec.seqlens_rank,

@@ -399,6 +399,8 @@ class _EmitState:
     scalar_registry: ScalarFunctionRegistry
     fft_kernel_registry: FFTKernelRegistry
     dim_args: str
+    # Names of the dim parameters every kernel takes first.
+    dim_names: frozenset[str]
     tensor_dim_names: Mapping[str, Mapping[int, CodegenDim]]
     sequence_shape_hints: Mapping[str, SequenceElementShapeHint]
     sequence_dim_max_sizes: Mapping[str, int]
@@ -530,7 +532,11 @@ class CEmitter:
     def _shared_param_map(
         self, params: Sequence[tuple[str, str | None]]
     ) -> dict[str, str | None]:
-        used: set[str] = set()
+        # Kernels take the dim parameters first; a tensor parameter must not
+        # shadow one (GQA's total_sequence_length input vs. the dim of that name).
+        used: set[str] = (
+            set(self._emit_state.dim_names) if self._emit_state is not None else set()
+        )
         mapped: dict[str, str | None] = {}
         name_map: dict[str, str] = {}
         for key, name in params:
@@ -1254,6 +1260,9 @@ class CEmitter:
                 "group_query_attention": self._env.get_template(
                     "group_query_attention_op.c.j2"
                 ),
+                "group_query_attention_separate": self._env.get_template(
+                    "group_query_attention_separate_op.c.j2"
+                ),
                 "linear_attention": self._env.get_template("linear_attention_op.c.j2"),
                 "ms_attention": self._env.get_template("ms_attention_op.c.j2"),
                 "multihead_attention": self._env.get_template(
@@ -1524,6 +1533,7 @@ class CEmitter:
             scalar_registry=scalar_registry,
             fft_kernel_registry=fft_kernel_registry,
             dim_args=dim_args,
+            dim_names=frozenset(dim_order),
             tensor_dim_names=tensor_dim_names,
             sequence_shape_hints=sequence_shape_hints,
             sequence_dim_max_sizes=sequence_dim_max_sizes,
@@ -1764,6 +1774,7 @@ class CEmitter:
             scalar_registry=scalar_registry,
             fft_kernel_registry=fft_kernel_registry,
             dim_args=dim_args,
+            dim_names=frozenset(dim_order),
             tensor_dim_names=tensor_dim_names,
             sequence_shape_hints=sequence_shape_hints,
             sequence_dim_max_sizes=sequence_dim_max_sizes,
@@ -2005,6 +2016,7 @@ class CEmitter:
             scalar_registry=scalar_registry,
             fft_kernel_registry=fft_kernel_registry,
             dim_args=dim_args,
+            dim_names=frozenset(dim_order),
             tensor_dim_names=tensor_dim_names,
             sequence_shape_hints=sequence_shape_hints,
             sequence_dim_max_sizes=sequence_dim_max_sizes,

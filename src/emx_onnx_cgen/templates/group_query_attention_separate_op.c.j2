@@ -1,0 +1,87 @@
+EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
+    const {{ acc_type }} scale = {{ acc_scale_literal }};
+    /* A runtime present length of 0 leaves no key to attend to. */
+    if ({{ present_len }} < 1) {
+        for (idx_t b = 0; b < {{ batch }}; ++b) {
+            for (idx_t qi = 0; qi < {{ q_seq }}; ++qi) {
+                for (idx_t x = 0; x < {{ num_heads * v_head_size }}; ++x) {
+                    {{ output }}[b][qi][x] = {{ zero_literal }};
+                }
+            }
+        }
+        return;
+    }
+    for (idx_t b = 0; b < {{ batch }}; ++b) {
+{% if seqlens_rank == 1 %}
+        int total = (int){{ seqlens_k }}[b] + 1;
+{% elif seqlens_rows == batch %}
+        int total = (int){{ seqlens_k }}[b][0] + 1;
+{% else %}
+        int total = (int){{ seqlens_k }}[0][b] + 1;
+{% endif %}
+        /* seqlens_k is a runtime value: keep the cache accesses in bounds. */
+        if (total > {{ present_len }}) {
+            total = {{ present_len }};
+        }
+        int past_len = total - {{ kv_seq }};
+        if (past_len < 0) {
+            past_len = 0;
+        }
+        if (past_len > {{ past_len }}) {
+            past_len = {{ past_len }};
+        }
+        for (idx_t h = 0; h < {{ kv_num_heads }}; ++h) {
+            for (idx_t s = 0; s < {{ present_len }}; ++s) {
+                for (idx_t d = 0; d < {{ qk_head_size }}; ++d) {
+                    {{ present_key }}[b][h][s][d] = (s < past_len) ? {{ past_key }}[b][h][s][d] : {{ zero_literal }};
+                }
+                for (idx_t d = 0; d < {{ v_head_size }}; ++d) {
+                    {{ present_value }}[b][h][s][d] = (s < past_len) ? {{ past_value }}[b][h][s][d] : {{ zero_literal }};
+                }
+            }
+            /* key/value pack the heads into their last axis (ONNX layout). */
+            for (idx_t i = 0; i < {{ kv_seq }} && past_len + i < {{ present_len }}; ++i) {
+                for (idx_t d = 0; d < {{ qk_head_size }}; ++d) {
+                    {{ present_key }}[b][h][past_len + i][d] = {{ key }}[b][i][h * {{ qk_head_size }} + d];
+                }
+                for (idx_t d = 0; d < {{ v_head_size }}; ++d) {
+                    {{ present_value }}[b][h][past_len + i][d] = {{ value }}[b][i][h * {{ v_head_size }} + d];
+                }
+            }
+        }
+        for (idx_t qi = 0; qi < {{ q_seq }}; ++qi) {
+            /* Causal: query qi sits at position past_len + qi. */
+            int attend = past_len + (int)qi + 1;
+            if (attend > {{ present_len }}) {
+                attend = {{ present_len }};
+            }
+            for (idx_t qh = 0; qh < {{ num_heads }}; ++qh) {
+                idx_t kv_head = qh / {{ head_group_size }};
+                {{ acc_type }} scores[{{ present_len }}];
+                {{ acc_type }} max_score = {{ acc_min_literal }};
+                for (int ki = 0; ki < attend; ++ki) {
+                    {{ acc_type }} score = {{ acc_zero_literal }};
+                    /* query and output pack the heads into their last axis. */
+                    for (idx_t d = 0; d < {{ qk_head_size }}; ++d) {
+                        score += {{ acc_cast }}{{ query }}[b][qi][qh * {{ qk_head_size }} + d] * {{ acc_cast }}{{ present_key }}[b][kv_head][ki][d];
+                    }
+                    score *= scale;
+                    scores[ki] = score;
+                    max_score = {{ max_fn }}(max_score, score);
+                }
+                {{ acc_type }} sum_exp = {{ acc_zero_literal }};
+                for (int ki = 0; ki < attend; ++ki) {
+                    scores[ki] = {{ exp_fn }}(scores[ki] - max_score);
+                    sum_exp += scores[ki];
+                }
+                for (idx_t d = 0; d < {{ v_head_size }}; ++d) {
+                    {{ acc_type }} acc = {{ acc_zero_literal }};
+                    for (int ki = 0; ki < attend; ++ki) {
+                        acc += scores[ki] * {{ acc_cast }}{{ present_value }}[b][kv_head][ki][d];
+                    }
+                    {{ output }}[b][qi][qh * {{ v_head_size }} + d] = {{ out_cast }}(acc / sum_exp);
+                }
+            }
+        }
+    }
+}

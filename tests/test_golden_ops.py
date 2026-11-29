@@ -34,6 +34,7 @@ from test_ops import (
     _make_mean_variance_normalization_model,
     _make_multihead_attention_model,
     _make_group_query_attention_model,
+    _make_gqa_separate_buffers_model,
     _make_operator_model,
     _make_pad_model,
     _make_range_model,
@@ -1022,6 +1023,11 @@ OP_GOLDEN_CASES = [
         ),
     ),
     ("reduce", "reduce_mean", _make_reduce_mean_model),
+    (
+        "groupqueryattention",
+        "group_query_attention_separate_buffers",
+        lambda: _make_gqa_separate_buffers_model(batch=1, seq=1, past=4, present=5),
+    ),
     (
         "rmsnormalization",
         "simplified_layer_normalization",
