@@ -477,6 +477,9 @@ When adding support for a new operator:
    A contrib op passes its domain (`register_lowering("Foo", domains=(MICROSOFT_DOMAIN,))`);
    add a rule to `contrib_shape_inference.py` so that its output types flow to the
    ops behind it in models without `value_info` (`docs/contrib-ops.md`).
+   The rule is needed even when the export declares the op's output:
+   `--input-dim` drops intermediate `value_info` with unnamed or `unk__` dims
+   for re-inference, and only the rule can type such an output again.
 3. **Codegen:** add a new op dataclass + rendering path in `src/onnx2c/codegen/c_emitter.py` and a matching template in `templates/`. The kernel indexes its arrays directly, without flat pointers (see "Generated kernels: index arrays directly").
    If the kernel stays correct when an input field and the output are the
    same buffer (each element is read before it is written), override

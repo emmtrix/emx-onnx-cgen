@@ -2182,11 +2182,14 @@ def _maybe_infer_shapes(model: onnx.ModelProto) -> onnx.ModelProto:
     """ONNX shape inference, alternated with the contrib-op rules.
 
     ONNX inference stops at contrib ops (no schema); typing their outputs lets
-    it continue behind them, which can type further contrib ops.
+    it continue behind them, which can type further contrib ops. A decoder
+    alternates contrib and ONNX ops in every layer, so a round may get only
+    one layer further; every round has to improve a type, so the node count
+    bounds the rounds.
     """
 
     model = _onnx_infer_shapes(model)
-    for _ in range(_MAX_SHAPE_FOLD_ROUNDS):
+    for _ in range(len(model.graph.node) + 1):
         model, typed = infer_contrib_shapes(model)
         if not typed:
             break

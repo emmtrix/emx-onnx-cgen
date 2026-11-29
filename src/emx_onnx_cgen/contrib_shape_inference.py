@@ -112,6 +112,38 @@ def _matmul_nbits(node, inputs):
     return [TensorInfo(a.elem_type, a.dims[:-1] + (n,))]
 
 
+@contrib_shape_rule((MICROSOFT, "GatherBlockQuantized"))
+def _gather_block_quantized(node, inputs):
+    """Gather on the dequantized data: indices replace the gather axis.
+
+    Packed uint8 data (bits < 8, two 4-bit values per byte) is twice as long
+    on the quantize axis once unpacked, and ORT then gathers on axis 0. The
+    output has the type of the scales. Defaults as in the ORT schema.
+    """
+
+    data, indices = inputs[0], inputs[1] if len(inputs) > 1 else None
+    scales = inputs[2] if len(inputs) > 2 else None
+    if data is None or indices is None or scales is None or not data.dims:
+        return []
+    rank = len(data.dims)
+    bits = int(_attr(node, "bits", 4))
+    gather_axis = int(_attr(node, "gather_axis", 0))
+    gather_axis = gather_axis + rank if gather_axis < 0 else gather_axis
+    quantize_axis = int(_attr(node, "quantize_axis", 1))
+    quantize_axis = quantize_axis + rank if quantize_axis < 0 else quantize_axis
+    if not 0 <= gather_axis < rank or not 0 <= quantize_axis < rank:
+        return []
+    dims = list(data.dims)
+    if data.elem_type == TensorProto.UINT8 and 0 < bits < 8:
+        packed = dims[quantize_axis]
+        if not isinstance(packed, int):
+            return []
+        dims[quantize_axis] = packed * (8 // bits)
+        gather_axis = 0
+    output = (*dims[:gather_axis], *indices.dims, *dims[gather_axis + 1 :])
+    return [TensorInfo(scales.elem_type, tuple(output))]
+
+
 @contrib_shape_rule(
     (MICROSOFT, "DynamicQuantizeMatMul"), (MICROSOFT, "MatMulIntegerToFloat")
 )

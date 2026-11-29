@@ -286,13 +286,50 @@ def _alias_dim_param(model: onnx.ModelProto, dim_param: str, expression: str) ->
                 dim.dim_param = expression
 
 
-def _is_value_info_fully_static(value_info: onnx.ValueInfoProto) -> bool:
+def _is_value_info_still_valid(
+    value_info: onnx.ValueInfoProto, identifiers: set[str]
+) -> bool:
+    """Whether an intermediate shape stays valid after the overrides.
+
+    Pinning and aliasing rewrite a dim_param on every axis, so a dim named by
+    the remaining interface dims (or an expression of them) still holds; the
+    export's declaration also types the outputs of ops ONNX has no schema
+    for. Unnamed and ``unk__`` dims may now be known and are re-inferred.
+    """
+
     if value_info.type.WhichOneof("value") != "tensor_type":
         return False
     tensor_type = value_info.type.tensor_type
     if not tensor_type.HasField("shape"):
         return False
-    return all(dim.HasField("dim_value") for dim in tensor_type.shape.dim)
+    for dim in tensor_type.shape.dim:
+        if dim.HasField("dim_value"):
+            continue
+        if not dim.dim_param or dim.dim_param.startswith("unk__"):
+            return False
+        expression = parse_dim_param(dim.dim_param)
+        if (
+            expression is None
+            or not {symbol.name for symbol in expression.free_symbols} <= identifiers
+        ):
+            return False
+    return True
+
+
+def _interface_identifiers(model: onnx.ModelProto) -> set[str]:
+    """Identifiers in the dynamic dims of the graph inputs."""
+
+    identifiers: set[str] = set()
+    for value_info in model.graph.input:
+        if value_info.type.WhichOneof("value") != "tensor_type":
+            continue
+        for dim in value_info.type.tensor_type.shape.dim:
+            if dim.HasField("dim_value") or not dim.dim_param:
+                continue
+            expression = parse_dim_param(dim.dim_param)
+            if expression is not None:
+                identifiers.update(symbol.name for symbol in expression.free_symbols)
+    return identifiers
 
 
 def apply_input_dim_overrides(
@@ -377,7 +414,10 @@ def apply_input_dim_overrides(
     # Drop now-stale dynamic intermediate shapes so shape inference recomputes
     # them from the freshly concrete inputs.
     graph = model.graph
-    kept = [vi for vi in graph.value_info if _is_value_info_fully_static(vi)]
+    identifiers = _interface_identifiers(model)
+    kept = [
+        vi for vi in graph.value_info if _is_value_info_still_valid(vi, identifiers)
+    ]
     if len(kept) != len(graph.value_info):
         del graph.value_info[:]
         graph.value_info.extend(kept)
