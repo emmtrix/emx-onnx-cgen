@@ -98,7 +98,10 @@ requires named or static sequence axes and does not support a quantized cache,
 rotating consecutive pairs of dimensions in the head representation using
 precomputed cos/sin tables. Only the first `rotary_dim` elements are rotated;
 the remainder is passed through unchanged. Interleaved and non-interleaved
-layouts for element pairs are both supported.
+layouts for element pairs are both supported. For a 3D input,
+`com.microsoft.RotaryEmbedding` with `num_heads` 0 or missing takes the head
+size from the cos/sin cache (2 × its width), as ONNX Runtime does; with
+`rotary_embedding_dim` set, `num_heads` is then required.
 
 ## Spatial Sampling (Resize, GridSample, RoiAlign)
 
@@ -136,7 +139,13 @@ but differ in which dimensions statistics are computed over:
   num_channels` (each channel is its own group).
 - **RMSNormalization**: uses root-mean-square instead of variance
   (`RMS = sqrt(mean(x²) + ε)`), omitting mean centering. Popular in LLM
-  architectures.
+  architectures. ONNX Runtime's `SimplifiedLayerNormalization` (default
+  domain) computes the same and is lowered to the same kernel.
+- **com.microsoft.SkipLayerNormalization**: LayerNormalization over the last
+  axis of `input + skip (+ bias)`, optionally also returning that sum.
+  `com.microsoft.SkipSimplifiedLayerNormalization` is its RMS variant without
+  `beta`. The training outputs `mean` and `inv_std_var` are rejected, as is
+  `inv_std_var` of `SimplifiedLayerNormalization`.
 
 ## Softmax and LogSoftmax
 

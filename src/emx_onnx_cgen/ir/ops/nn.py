@@ -7466,6 +7466,8 @@ class SkipLayerNormalizationOp(RenderableOpBase):
     outer: int
     epsilon: float
     dtype: ScalarType
+    # SkipSimplifiedLayerNormalization: RMS normalization without mean and beta.
+    simplified: bool = False
 
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
@@ -7565,6 +7567,7 @@ class SkipLayerNormalizationOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
+                simplified=self.simplified,
                 input0=params["input0"],
                 skip=params["skip"],
                 gamma=params["gamma"],
@@ -8144,6 +8147,9 @@ class RMSNormalizationOp(RenderableOpBase):
         output_dtype = emitter.ctx_dtype(self.output)
         c_type = output_dtype.c_type
         zero_literal = output_dtype.zero_literal
+        # stash_type=1: the statistics are computed in float for fp16 inputs.
+        acc_dtype = emitter.accumulation_dtype(self.dtype)
+        acc_cast = "" if acc_dtype == self.dtype else f"({acc_dtype.c_type})"
         params = emitter.shared_param_map(
             [
                 ("input0", self.input0),
@@ -8189,8 +8195,12 @@ class RMSNormalizationOp(RenderableOpBase):
                 norm_loop_vars=norm_loop_vars,
                 scale_index_vars=scale_index_vars,
                 inner=self.inner,
-                epsilon_literal=emitter.format_floating(self.epsilon, self.dtype),
+                epsilon_literal=emitter.format_floating(self.epsilon, acc_dtype),
                 dtype=self.dtype,
+                acc_dtype=acc_dtype,
+                acc_type=acc_dtype.c_type,
+                acc_zero_literal=emitter.format_literal(acc_dtype, 0),
+                acc_cast=acc_cast,
             )
             .rstrip()
         )

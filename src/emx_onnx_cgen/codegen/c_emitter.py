@@ -3655,14 +3655,24 @@ class CEmitter:
             params = self._shared_param_map(
                 [("input0", op.input0), ("output", op.output)]
             )
-            output_shape = CEmitter._codegen_shape(output_shape_raw)
+            input_dim_names = self.dim_names_for(op.input0)
+            output_dim_names = self.dim_names_for(op.output)
+            output_shape = tuple(
+                CEmitter._dim_expr(dim)
+                for dim in CEmitter._codegen_shape(
+                    CEmitter._shape_dim_exprs(output_shape_raw, output_dim_names)
+                )
+            )
             output_loop_vars = CEmitter._loop_vars(output_shape)
             if not input_shape:
                 reduce_loop_vars = ("r0",)
                 reduce_dims = (1,)
             else:
                 reduce_loop_vars = tuple(f"r{idx}" for idx in range(len(axes)))
-                reduce_dims = tuple(input_shape[axis] for axis in axes)
+                reduce_dims = tuple(
+                    CEmitter._dim_expr(input_dim_names.get(axis, input_shape[axis]))
+                    for axis in axes
+                )
             if not input_shape:
                 input_indices = [reduce_loop_vars[0]]
             elif op.keepdims:
@@ -3708,7 +3718,11 @@ class CEmitter:
                 init_literal = CEmitter._format_literal(acc_dtype, 0)
                 update_expr = f"acc += {value_expr};"
             elif op.reduce_kind == "mean":
-                count_literal = CEmitter._format_literal(acc_dtype, op.reduce_count)
+                count_literal = (
+                    CEmitter._format_literal(acc_dtype, op.reduce_count)
+                    if op.reduce_count is not None
+                    else f"({acc_dtype.c_type})({' * '.join(reduce_dims)})"
+                )
                 init_literal = CEmitter._format_literal(acc_dtype, 0)
                 update_expr = f"acc += {value_expr};"
                 final_expr = f"acc / {count_literal}"
@@ -3741,8 +3755,8 @@ class CEmitter:
                 update_expr = f"acc += {value_expr} * {value_expr};"
             else:
                 raise CodegenError(f"Unsupported reduce kind {op.reduce_kind}")
-            input_suffix = self._param_array_suffix(input_shape)
-            output_suffix = self._param_array_suffix(output_shape_raw)
+            input_suffix = self._param_array_suffix(input_shape, input_dim_names)
+            output_suffix = self._param_array_suffix(output_shape_raw, output_dim_names)
             param_decls = self._build_param_decls(
                 [
                     (params["input0"], c_type, input_suffix, True),

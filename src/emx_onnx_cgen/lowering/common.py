@@ -1272,6 +1272,39 @@ def shape_product(shape: tuple[int, ...]) -> int:
     return product
 
 
+def ensure_output_like_input(
+    graph: Graph | GraphContext,
+    node: Node,
+    output: str,
+    dtype: ScalarType,
+    shape: tuple[int, ...],
+) -> None:
+    """Check that ``output`` has ``dtype`` and ``shape``.
+
+    ONNX shape inference does not know ONNX Runtime contrib ops, so their
+    outputs may be untyped; those get ``dtype`` and ``shape`` recorded.
+    """
+
+    try:
+        output_dtype = value_dtype(graph, output, node)
+    except ShapeInferenceError:
+        if not isinstance(graph, GraphContext):
+            raise
+        graph.set_dtype(output, dtype)
+        graph.set_shape(output, shape)
+        return
+    if output_dtype != dtype:
+        raise UnsupportedOpError(
+            f"{node.op_type} output {output} must be {dtype.onnx_name}, "
+            f"got {output_dtype.onnx_name}"
+        )
+    output_shape = value_shape(graph, output, node)
+    if output_shape != shape:
+        raise ShapeInferenceError(
+            f"{node.op_type} output {output} shape must be {shape}, got {output_shape}"
+        )
+
+
 def optional_name(names: Sequence[str], index: int) -> str | None:
     if index >= len(names):
         return None
