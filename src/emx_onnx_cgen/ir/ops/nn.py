@@ -7298,6 +7298,8 @@ class SkipLayerNormalizationOp(RenderableOpBase):
     outer: int
     epsilon: float
     dtype: ScalarType
+    # SkipSimplifiedLayerNormalization: RMS normalization without mean and beta.
+    simplified: bool = False
 
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
@@ -7397,6 +7399,7 @@ class SkipLayerNormalizationOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
+                simplified=self.simplified,
                 input0=params["input0"],
                 skip=params["skip"],
                 gamma=params["gamma"],

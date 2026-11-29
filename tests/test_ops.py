@@ -4200,7 +4200,12 @@ def _make_skip_layer_normalization_model(
     with_bias: bool = False,
     with_skip_output: bool = False,
     epsilon: float = 1e-12,
+    simplified: bool = False,
 ) -> onnx.ModelProto:
+    """SkipLayerNormalization, or with ``simplified`` its RMS variant.
+
+    SkipSimplifiedLayerNormalization has no beta input; its bias is input 3.
+    """
     hidden_size = input_shape[-1]
     input_info = helper.make_tensor_value_info("input", TensorProto.FLOAT, input_shape)
     skip_info = helper.make_tensor_value_info("skip", TensorProto.FLOAT, skip_shape)
@@ -4215,7 +4220,7 @@ def _make_skip_layer_normalization_model(
         )
         inputs_info.append(beta_info)
         node_inputs.append("beta")
-    else:
+    elif not simplified:
         node_inputs.append("")
     if with_bias:
         bias_info = helper.make_tensor_value_info(
@@ -4234,7 +4239,7 @@ def _make_skip_layer_normalization_model(
         )
         outputs_info.append(skip_add_out)
     node = helper.make_node(
-        "SkipLayerNormalization",
+        "SkipSimplifiedLayerNormalization" if simplified else "SkipLayerNormalization",
         inputs=node_inputs,
         outputs=node_outputs,
         domain="com.microsoft",
@@ -4253,6 +4258,54 @@ def _make_skip_layer_normalization_model(
             helper.make_operatorsetid("", 17),
             helper.make_operatorsetid("com.microsoft", 1),
         ],
+    )
+    model.ir_version = 7
+    return model
+
+
+def _make_simplified_layer_normalization_model(
+    *,
+    input_shape: list[int],
+    axis: int = -1,
+    epsilon: float | None = None,
+    with_inv_std_output: bool = False,
+) -> onnx.ModelProto:
+    """ONNX Runtime's SimplifiedLayerNormalization (default domain, opset 1)."""
+
+    axis_index = axis if axis >= 0 else axis + len(input_shape)
+    attrs: dict[str, object] = {"axis": axis}
+    if epsilon is not None:
+        attrs["epsilon"] = epsilon
+    outputs = ["out", "inv_std_var"] if with_inv_std_output else ["out"]
+    node = helper.make_node(
+        "SimplifiedLayerNormalization", ["in0", "scale"], outputs, **attrs
+    )
+    output_infos = [
+        helper.make_tensor_value_info("out", TensorProto.FLOAT, input_shape)
+    ]
+    if with_inv_std_output:
+        output_infos.append(
+            helper.make_tensor_value_info(
+                "inv_std_var",
+                TensorProto.FLOAT,
+                [*input_shape[:axis_index], *([1] * (len(input_shape) - axis_index))],
+            )
+        )
+    graph = helper.make_graph(
+        [node],
+        "simplified_layer_norm_graph",
+        [
+            helper.make_tensor_value_info("in0", TensorProto.FLOAT, input_shape),
+            helper.make_tensor_value_info(
+                "scale", TensorProto.FLOAT, input_shape[axis_index:]
+            ),
+        ],
+        output_infos,
+    )
+    model = helper.make_model(
+        graph,
+        producer_name="emx-onnx-cgen",
+        opset_imports=[helper.make_operatorsetid("", 14)],
     )
     model.ir_version = 7
     return model
@@ -9758,6 +9811,95 @@ def test_skip_layer_normalization_run_matches_numpy() -> None:
     np.testing.assert_allclose(
         output_data, expected.astype(np.float32), rtol=1e-4, atol=1e-5
     )
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {},
+        {"with_bias": True},
+        {"with_bias": True, "with_skip_output": True},
+        {"skip_shape": [1, 3, 4]},
+        {"input_shape": [3, 4], "skip_shape": [3, 4], "epsilon": 1e-6},
+    ],
+    ids=["plain", "bias", "skip_output", "broadcast_skip", "token_count"],
+)
+def test_skip_simplified_layer_normalization_matches_onnxruntime(
+    options: dict[str, object],
+) -> None:
+    shapes = {"input_shape": [2, 3, 4], "skip_shape": [2, 3, 4]}
+    model = _make_skip_layer_normalization_model(
+        **{**shapes, **options}, with_beta=False, simplified=True
+    )
+    _run_testbench_compare(model)
+
+
+def test_skip_simplified_layer_normalization_run_matches_numpy() -> None:
+    model = _make_skip_layer_normalization_model(
+        input_shape=[2, 3, 4],
+        skip_shape=[2, 3, 4],
+        with_beta=False,
+        with_bias=True,
+        simplified=True,
+    )
+    rng = np.random.default_rng(0)
+    data = rng.normal(size=(2, 3, 4)).astype(np.float32)
+    skip = rng.normal(size=(2, 3, 4)).astype(np.float32)
+    gamma = rng.normal(size=(4,)).astype(np.float32)
+    bias = rng.normal(size=(4,)).astype(np.float32)
+    payload = _compile_and_run_testbench(
+        model,
+        testbench_inputs={"input": data, "skip": skip, "gamma": gamma, "bias": bias},
+    )
+    output_data = decode_testbench_array(
+        payload["outputs"]["output"]["data"], np.float32
+    ).reshape(2, 3, 4)
+    x = data.astype(np.float64) + skip.astype(np.float64) + bias
+    mean_square = np.mean(x * x, axis=-1, keepdims=True)
+    expected = x / np.sqrt(mean_square + 1e-12) * gamma
+    np.testing.assert_allclose(
+        output_data, expected.astype(np.float32), rtol=1e-4, atol=1e-5
+    )
+
+
+@pytest.mark.parametrize("op_type", ["SkipLayerNormalization", "SkipSimplified"])
+def test_skip_layer_normalization_rejects_training_outputs(op_type: str) -> None:
+    simplified = op_type == "SkipSimplified"
+    model = _make_skip_layer_normalization_model(
+        input_shape=[2, 3, 4],
+        skip_shape=[2, 3, 4],
+        with_beta=False,
+        simplified=simplified,
+    )
+    node = model.graph.node[0]
+    node.output.extend(["mean"])
+    model.graph.output.append(
+        helper.make_tensor_value_info("mean", TensorProto.FLOAT, [2, 3, 1])
+    )
+    with pytest.raises(UnsupportedOpError, match=r"output 1 \(mean\)"):
+        Compiler().compile(model)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{}, {"axis": 1, "epsilon": 1e-6}, {"input_shape": [2, 8]}],
+    ids=["last_axis", "two_axes", "rank2"],
+)
+def test_simplified_layer_normalization_matches_onnxruntime(
+    options: dict[str, object],
+) -> None:
+    model = _make_simplified_layer_normalization_model(
+        **{"input_shape": [2, 3, 4], **options}
+    )
+    _run_testbench_compare(model)
+
+
+def test_simplified_layer_normalization_rejects_inv_std_output() -> None:
+    model = _make_simplified_layer_normalization_model(
+        input_shape=[2, 3, 4], with_inv_std_output=True
+    )
+    with pytest.raises(UnsupportedOpError, match="inv_std_var"):
+        Compiler().compile(model)
 
 
 def test_softmax_uses_legacy_axis_semantics_before_opset13() -> None:

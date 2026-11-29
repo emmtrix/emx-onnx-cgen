@@ -8,6 +8,7 @@ from .registry import register_lowering
 
 
 def _validate_broadcast(
+    op_type: str,
     name: str,
     input_shape: tuple[int, ...],
     tensor_shape: tuple[int, ...],
@@ -15,7 +16,7 @@ def _validate_broadcast(
     """Validate that tensor_shape is broadcast-compatible with input_shape."""
     if len(tensor_shape) > len(input_shape):
         raise ShapeInferenceError(
-            f"SkipLayerNormalization {name} rank {len(tensor_shape)} exceeds "
+            f"{op_type} {name} rank {len(tensor_shape)} exceeds "
             f"input rank {len(input_shape)}"
         )
     offset = len(input_shape) - len(tensor_shape)
@@ -24,7 +25,7 @@ def _validate_broadcast(
     ):
         if ts_dim not in {1, in_dim}:
             raise ShapeInferenceError(
-                f"SkipLayerNormalization {name} dimension {i} size {ts_dim} "
+                f"{op_type} {name} dimension {i} size {ts_dim} "
                 f"is not broadcastable to {in_dim}"
             )
 
@@ -33,89 +34,102 @@ def _validate_broadcast(
 def lower_skip_layer_normalization(
     graph: Graph, node: Node
 ) -> SkipLayerNormalizationOp:
+    return _lower_skip_normalization(graph, node, simplified=False)
+
+
+@register_lowering("SkipSimplifiedLayerNormalization")
+def lower_skip_simplified_layer_normalization(
+    graph: Graph, node: Node
+) -> SkipLayerNormalizationOp:
+    return _lower_skip_normalization(graph, node, simplified=True)
+
+
+def _lower_skip_normalization(
+    graph: Graph, node: Node, *, simplified: bool
+) -> SkipLayerNormalizationOp:
+    op_type = node.op_type
     if len(node.inputs) < 3:
         raise UnsupportedOpError(
-            "SkipLayerNormalization requires at least 3 inputs (input, skip, gamma)"
+            f"{op_type} requires at least 3 inputs (input, skip, gamma)"
         )
     if len(node.outputs) < 1:
-        raise UnsupportedOpError("SkipLayerNormalization requires at least 1 output")
+        raise UnsupportedOpError(f"{op_type} requires at least 1 output")
 
     input_name = node.inputs[0]
     skip_name = node.inputs[1]
     gamma_name = node.inputs[2]
-    beta_name = optional_name(node.inputs, 3)
-    bias_name = optional_name(node.inputs, 4)
+    # The simplified variant has no beta: its fourth input is the bias.
+    beta_name = None if simplified else optional_name(node.inputs, 3)
+    bias_name = optional_name(node.inputs, 3 if simplified else 4)
 
-    # Outputs: output (0), mean (1, ignored), inv_std (2, ignored),
+    # Outputs: output (0), mean (1), inv_std_var (2),
     #          skip_input_bias_add_output (3, optional)
     output_name = node.outputs[0]
     skip_input_bias_add_name = optional_name(node.outputs, 3)
+    for index, output in ((1, "mean"), (2, "inv_std_var")):
+        if optional_name(node.outputs, index) is not None:
+            raise UnsupportedOpError(
+                f"{op_type} output {index} ({output}) is not supported; "
+                "it is only used for training, remove it from the model"
+            )
 
     relevant_inputs = [n for n in [input_name, skip_name, gamma_name] if n]
     relevant_outputs = [n for n in [output_name] if n]
     op_dtype = node_dtype(graph, node, *relevant_inputs, *relevant_outputs)
     if not op_dtype.is_float:
         raise UnsupportedOpError(
-            "SkipLayerNormalization supports float16, float, and double inputs only"
+            f"{op_type} supports float16, float, and double inputs only"
         )
 
     input_shape = value_shape(graph, input_name, node)
     if len(input_shape) < 2:
-        raise UnsupportedOpError(
-            "SkipLayerNormalization input must have at least 2 dimensions"
-        )
+        raise UnsupportedOpError(f"{op_type} input must have at least 2 dimensions")
 
     output_shape = value_shape(graph, output_name, node)
     if output_shape != input_shape:
         raise ShapeInferenceError(
-            f"SkipLayerNormalization output shape {output_shape} must match "
+            f"{op_type} output shape {output_shape} must match "
             f"input shape {input_shape}"
         )
 
     hidden_size = input_shape[-1]
 
     skip_shape = value_shape(graph, skip_name, node)
-    _validate_broadcast("skip", input_shape, skip_shape)
+    _validate_broadcast(op_type, "skip", input_shape, skip_shape)
 
     gamma_shape = value_shape(graph, gamma_name, node)
     if gamma_shape != (hidden_size,):
         raise ShapeInferenceError(
-            f"SkipLayerNormalization gamma shape {gamma_shape} must be ({hidden_size},)"
+            f"{op_type} gamma shape {gamma_shape} must be ({hidden_size},)"
         )
 
     beta_shape: tuple[int, ...] | None = None
     if beta_name is not None:
         beta_dtype = value_dtype(graph, beta_name, node)
         if beta_dtype != op_dtype:
-            raise UnsupportedOpError(
-                "SkipLayerNormalization beta dtype must match input dtype"
-            )
+            raise UnsupportedOpError(f"{op_type} beta dtype must match input dtype")
         beta_shape = value_shape(graph, beta_name, node)
         if beta_shape != (hidden_size,):
             raise ShapeInferenceError(
-                f"SkipLayerNormalization beta shape {beta_shape} must be "
-                f"({hidden_size},)"
+                f"{op_type} beta shape {beta_shape} must be " f"({hidden_size},)"
             )
 
     bias_shape: tuple[int, ...] | None = None
     if bias_name is not None:
         bias_dtype = value_dtype(graph, bias_name, node)
         if bias_dtype != op_dtype:
-            raise UnsupportedOpError(
-                "SkipLayerNormalization bias dtype must match input dtype"
-            )
+            raise UnsupportedOpError(f"{op_type} bias dtype must match input dtype")
         bias_shape = value_shape(graph, bias_name, node)
         if bias_shape != (hidden_size,):
             raise ShapeInferenceError(
-                f"SkipLayerNormalization bias shape {bias_shape} must be "
-                f"({hidden_size},)"
+                f"{op_type} bias shape {bias_shape} must be " f"({hidden_size},)"
             )
 
     if skip_input_bias_add_name is not None:
         add_out_shape = value_shape(graph, skip_input_bias_add_name, node)
         if add_out_shape != input_shape:
             raise ShapeInferenceError(
-                f"SkipLayerNormalization skip_input_bias_add_output shape "
+                f"{op_type} skip_input_bias_add_output shape "
                 f"{add_out_shape} must match input shape {input_shape}"
             )
 
@@ -139,4 +153,5 @@ def lower_skip_layer_normalization(
         outer=outer,
         epsilon=epsilon,
         dtype=op_dtype,
+        simplified=simplified,
     )
