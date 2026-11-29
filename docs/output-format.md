@@ -112,7 +112,10 @@ holds while it runs; `compile` and `verify` print the same lines:
   `--input-dim NAME<=N`; without a bound the heap peak is `unbounded`.
 
 Not counted: the input and output buffers the caller passes, locals inside
-the kernels (e.g. a row of attention scores), and the program's own memory.
+the kernels (e.g. a row of attention scores), heap allocations inside kernels
+(ImageDecoder), and the program's own memory. Strings and sequences are
+counted with the default `EMX_STRING_MAX_LEN` (256) and `EMX_SEQUENCE_MAX_LEN`
+(32); a build that defines them differently needs more or less.
 The section is derived from the code, so the generated-code checksum leaves
 it out.
 

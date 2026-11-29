@@ -2766,10 +2766,10 @@ class CEmitter:
                             [declaration], [f"static {declaration}"]
                         )
                     )
-                    static_bytes += sequence_bytes
+                    static_bytes += self._report_bytes(temp.shape, temp.dtype) * 32
                 else:
                     lines.append(f"    {declaration}")
-                    stack_sizes.append(sequence_bytes)
+                    stack_sizes.append(self._worst_case_bytes(temp))
                 lines.append(f"    idx_t {temp.name}__count = 0;")
                 for axis in self._sequence_dynamic_axes(temp.name):
                     lines.append(
@@ -2801,7 +2801,7 @@ class CEmitter:
                             [declaration], [f"static {declaration}"]
                         )
                     )
-                    static_bytes += self._buffer_size_bytes(temp.shape, temp.dtype)
+                    static_bytes += self._report_bytes(temp.shape, temp.dtype)
                 else:
                     lines.append(f"    {declaration}")
                     # A VLA if runtime-sized (no heap below the threshold).
@@ -3023,7 +3023,9 @@ class CEmitter:
         for index, dim in enumerate(temp.shape):
             codegen_dim = dim_names.get(index) if dim_names else None
             if codegen_dim is None:
-                count *= max(int(dim), 1) if dim < 0 else int(dim)
+                if dim < 0:
+                    return None
+                count *= int(dim)
                 continue
             expression = parse_dim_param(codegen_dim.name)
             if expression is None:
@@ -3040,7 +3042,27 @@ class CEmitter:
             count *= max(int(size), 0)
         if temp.is_sequence:
             count *= 32
-        return count * temp.dtype.np_dtype.itemsize
+        return count * self._c_element_bytes(temp.dtype)
+
+    @staticmethod
+    def _c_element_bytes(dtype: ScalarType) -> int:
+        """Bytes of one element in C (a string is char[EMX_STRING_MAX_LEN]).
+
+        The report assumes the default EMX_STRING_MAX_LEN (256) and, for
+        sequences, EMX_SEQUENCE_MAX_LEN (32).
+        """
+
+        if dtype == ScalarType.STRING:
+            return 256
+        return dtype.np_dtype.itemsize
+
+    @classmethod
+    def _report_bytes(cls, shape: tuple[int, ...], dtype: ScalarType) -> int:
+        """Bytes of a fixed-size buffer in C, for the memory report."""
+
+        return math.prod(max(int(dim), 0) for dim in shape) * cls._c_element_bytes(
+            dtype
+        )
 
     def _memory_report(
         self,
@@ -3051,15 +3073,15 @@ class CEmitter:
     ) -> MemoryReport:
         return MemoryReport(
             weights_file=sum(
-                self._buffer_size_bytes(const.shape, const.dtype)
+                self._report_bytes(const.shape, const.dtype)
                 for const in large_constants
             ),
             weights_source=sum(
-                self._buffer_size_bytes(const.shape, const.dtype)
+                self._report_bytes(const.shape, const.dtype)
                 for const in inline_constants
             ),
             state=sum(
-                self._buffer_size_bytes(binding.shape, binding.dtype)
+                self._report_bytes(binding.shape, binding.dtype)
                 for binding in model.state_bindings
             ),
             state_arrays=len(model.state_bindings),
