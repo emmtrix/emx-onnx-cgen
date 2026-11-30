@@ -57,7 +57,10 @@ def test_identical_nodes_call_one_function(tmp_path: Path) -> None:
     assert generated.count(f"    {mul}(") == 3
     assert generated.count(f"    {relu}(") == 3
     # The shared function describes the kernel, each call names its node.
-    assert " * Shared by nodes 0, 2, 4\n * OpType: Mul\n" in generated
+    assert (
+        " * Shared by nodes 0, 2, 4\n * Named after node 0, the first of them\n"
+        " * OpType: Mul\n"
+    ) in generated
     assert f"    /* Node 2: Mul (act0, w1 -> scaled1) */\n    {mul}(" in generated
     assert "/* Node 6:" not in generated
     verify_for_dims(_repeated_layers_model(), tmp_path, [{}])

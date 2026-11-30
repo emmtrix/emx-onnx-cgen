@@ -120,6 +120,7 @@ static inline float ref_scalar_f32_sigmoid(float a) {
 
 /*
  * Shared by nodes 0, 2, 4
+ * Named after node 0, the first of them
  * OpType: Mul
  * Attrs: n/a
  */
@@ -133,6 +134,7 @@ EMX_NODE_FN void node0_mul(const float input0[2][3], const float input1[2][3], f
 
 /*
  * Shared by nodes 1, 3, 5
+ * Named after node 1, the first of them
  * OpType: Relu
  * Attrs: n/a
  */

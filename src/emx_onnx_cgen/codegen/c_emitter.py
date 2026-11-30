@@ -3826,19 +3826,33 @@ class CEmitter:
 
     @staticmethod
     def _shared_function_comment(model: LoweredModel, group: Sequence[int]) -> str:
-        """The comment of a shared node function: the kernel, not one node."""
-        node_info = model.node_infos[group[0]]
+        """The comment of a shared node function: the kernel, not one node.
+
+        The function keeps the name of the first node of the group; the calls
+        in the model function name their own nodes.
+        """
+        infos = [model.node_infos[index] for index in group]
+        indices = [str(index) for index in group]
         lines = [
-            "Shared by nodes " + ", ".join(map(str, group)),
-            f"OpType: {node_info.op_type}",
+            "Shared by nodes "
+            + ", ".join(indices[start : start + 16])
+            + ("," if start + 16 < len(indices) else "")
+            for start in range(0, len(indices), 16)
         ]
-        if node_info.attrs:
-            lines.append("Attrs:")
-            for key, value in sorted(node_info.attrs.items()):
+        lines[1:] = ["  " + line.removeprefix("Shared by nodes ") for line in lines[1:]]
+        lines.append(f"Named after node {group[0]}, the first of them")
+        lines.append(f"OpType: {infos[0].op_type}")
+        attrs = infos[0].attrs
+        same_attrs = all(info.attrs == attrs for info in infos[1:])
+        if attrs:
+            lines.append("Attrs:" if same_attrs else f"Attrs of node {group[0]}:")
+            for key, value in sorted(attrs.items()):
                 rendered = CEmitter._format_node_attr_value(value)
                 lines.append(f"  {key}: {rendered}")
         else:
-            lines.append("Attrs: n/a")
+            lines.append(
+                "Attrs: n/a" if same_attrs else f"Attrs of node {group[0]}: n/a"
+            )
         return "/*\n" + "".join(f" * {line}\n" for line in lines) + " */\n"
 
     @staticmethod

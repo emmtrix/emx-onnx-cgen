@@ -26,7 +26,9 @@ distinct kernel once. Two kernels are the same when their code is, apart from
 the node comment and their own name (which also prefixes their helpers and
 tables). The first node keeps its function and all of them call it. The
 comment of a shared function describes the kernel (`Shared by nodes 0, 2, 4`,
-the op type and the attributes), and in the model function each call of it has
+the node it is named after, the op type and the attributes, marked as the
+first node's when the nodes differ in them), and in the model function each
+call of it has
 a one-line comment that names its node (`/* Node 2: Mul name (in -> out) */`),
 so the model function still reads as the graph.
 
