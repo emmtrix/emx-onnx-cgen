@@ -40,16 +40,17 @@ def _make_split_dynamic_dim_model() -> onnx.ModelProto:
                     "Split",
                     ["x"],
                     ["y0", "y1"],
-                    axis=1,
+                    axis=0,
                     num_outputs=2,
                     name="split_dynamic",
                 )
             ],
             name="split_dynamic_graph",
+            # Split of a runtime axis: the parts would have runtime sizes.
             inputs=[helper.make_tensor_value_info("x", TensorProto.FLOAT, ["N", 2, 3])],
             outputs=[
-                helper.make_tensor_value_info("y0", TensorProto.FLOAT, ["N", 1, 3]),
-                helper.make_tensor_value_info("y1", TensorProto.FLOAT, ["N", 1, 3]),
+                helper.make_tensor_value_info("y0", TensorProto.FLOAT, ["N", 2, 3]),
+                helper.make_tensor_value_info("y1", TensorProto.FLOAT, ["N", 2, 3]),
             ],
         ),
         opset_imports=[helper.make_opsetid("", 18)],
@@ -232,7 +233,7 @@ def test_compile_reports_lowering_failure_node_context_by_default() -> None:
     compiler = Compiler(CompilerOptions())
 
     with pytest.raises(
-        ShapeInferenceError, match="Split does not support dynamic dims"
+        ShapeInferenceError, match="Split needs a static split axis"
     ) as exc_info:
         compiler.compile(_make_split_dynamic_dim_model())
 
@@ -243,9 +244,9 @@ def test_compile_reports_lowering_failure_node_context_by_default() -> None:
         "dim_params=('N', None, None)]]"
     ) in message
     assert (
-        "outputs=[y0: tensor[dtype=float, shape=(-1, 1, 3), "
+        "outputs=[y0: tensor[dtype=float, shape=(-1, 2, 3), "
         "dim_params=('N', None, None)], y1: tensor[dtype=float, "
-        "shape=(-1, 1, 3), dim_params=('N', None, None)]]"
+        "shape=(-1, 2, 3), dim_params=('N', None, None)]]"
     ) in message
     assert "Lowering debug context:" not in message
 
@@ -254,7 +255,7 @@ def test_compile_debug_lowering_failure_context_enabled() -> None:
     compiler = Compiler(CompilerOptions(debug_lowering_failures=True))
 
     with pytest.raises(
-        ShapeInferenceError, match="Split does not support dynamic dims"
+        ShapeInferenceError, match="Split needs a static split axis"
     ) as exc_info:
         compiler.compile(_make_split_dynamic_dim_model())
 
@@ -269,7 +270,7 @@ def test_compile_debug_lowering_failure_context_enabled() -> None:
         in message
     )
     assert (
-        "y0: tensor[dtype=float, shape=(-1, 1, 3), dim_params=('N', None, None)]"
+        "y0: tensor[dtype=float, shape=(-1, 2, 3), dim_params=('N', None, None)]"
         in message
     )
 

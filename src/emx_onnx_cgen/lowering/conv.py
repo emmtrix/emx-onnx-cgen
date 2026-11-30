@@ -138,6 +138,16 @@ def resolve_conv_spec(
     for dim, stride, dilation, kernel, pad_start, pad_finish in zip(
         in_spatial, strides, dilations, kernel_shape, pad_begin, pad_end
     ):
+        if dim < 0:
+            # A runtime length (named by symbolic shapes); the kernel loops to
+            # the output's dim name and bounds-checks every input index.
+            if stride != 1 or auto_pad in {"SAME_UPPER", "SAME_LOWER"}:
+                raise UnsupportedOpError(
+                    "Conv over a runtime spatial length needs stride 1 and "
+                    "explicit pads; export with static shapes"
+                )
+            out_spatial.append(-1)
+            continue
         effective_kernel = dilation * (kernel - 1) + 1
         out_dim = (dim + pad_start + pad_finish - effective_kernel) // stride + 1
         if out_dim < 0:

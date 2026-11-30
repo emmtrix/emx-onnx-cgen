@@ -456,6 +456,7 @@ class CEmitter:
         sequence_element_shapes: Mapping[str, SequenceElementShapeHint] | None = None,
         image_decoder_libs: tuple[str, ...] = DEFAULT_IMAGE_DECODER_LIBS,
         dim_param_upper_bounds: Mapping[str, int] | None = None,
+        dim_param_lower_bounds: Mapping[str, int] | None = None,
     ) -> None:
         loader = (
             FileSystemLoader(str(template_dir))
@@ -500,6 +501,8 @@ class CEmitter:
         self._sequence_element_shapes = dict(sequence_element_shapes or {})
         self._image_decoder_libs = tuple(image_decoder_libs)
         self._dim_param_upper_bounds = dict(dim_param_upper_bounds or {})
+        self._dim_param_lower_bounds = dict(dim_param_lower_bounds or {})
+        self._dim_lower_bounds_by_c_name: dict[str, int] = {}
         # C parameter name -> upper bound, set by _build_variable_dim_names.
         self._dim_upper_bounds_by_c_name: dict[str, int] = {}
         self._emit_state: _EmitState | None = None
@@ -2712,10 +2715,11 @@ class CEmitter:
             # keeps compilers from diagnosing negative VLA bounds on paths
             # they cannot rule out (gcc -Wstringop-overflow). A declared upper
             # bound (--input-dim NAME<=N) was relied on by shape inference, so
-            # a larger value would index past fixed-size tables.
+            # a larger value would index past fixed-size tables; likewise a
+            # value below a declared lower bound (--input-dim NAME>=N).
             checks = []
             for dim in dim_order:
-                checks.append(f"{dim} < 0")
+                checks.append(f"{dim} < {self._dim_lower_bounds_by_c_name.get(dim, 0)}")
                 bound = self._dim_upper_bounds_by_c_name.get(dim)
                 if bound is not None:
                     checks.append(f"{dim} > {bound}")
@@ -4499,6 +4503,11 @@ class CEmitter:
         self._dim_upper_bounds_by_c_name = {
             dim_aliases[name]: bound
             for name, bound in self._dim_param_upper_bounds.items()
+            if name in dim_aliases and dim_aliases[name] in dim_order
+        }
+        self._dim_lower_bounds_by_c_name = {
+            dim_aliases[name]: bound
+            for name, bound in self._dim_param_lower_bounds.items()
             if name in dim_aliases and dim_aliases[name] in dim_order
         }
         if derived_names:

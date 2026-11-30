@@ -182,6 +182,18 @@ def test_apply_keeps_declared_contrib_shapes() -> None:
     assert remaining == {"inner": [1, "seq", 3], "derived": [1, "seq + 1", 3]}
 
 
+def test_parse_lower_bounds() -> None:
+    ranged = parse_input_dim_overrides(["1<=seq<=64", "past>=0", "n<=8"])
+    assert ranged.lower_bounds == {"seq": 1, "past": 0}
+    assert ranged.upper_bounds == {"seq": 64, "n": 8}
+    with pytest.raises(ValueError, match="lower bound exceeds"):
+        parse_input_dim_overrides(["9<=seq<=8"])
+    with pytest.raises(ValueError, match="both pinned and bounded"):
+        parse_input_dim_overrides(["seq=4", "seq>=1"])
+    with pytest.raises(ValueError, match="Duplicate"):
+        parse_input_dim_overrides(["seq>=1", "1<=seq<=4"])
+
+
 def test_apply_noop_without_overrides() -> None:
     model = _relu_model(input_dims=["batch", 3], output_dims=["batch", 3])
     assert apply_input_dim_overrides(model, parse_input_dim_overrides([])) == []

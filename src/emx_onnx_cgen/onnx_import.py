@@ -2239,6 +2239,7 @@ def prepare_onnx_model(
     model: onnx.ModelProto,
     *,
     dim_param_upper_bounds: Mapping[str, int] | None = None,
+    dim_param_lower_bounds: Mapping[str, int] | None = None,
 ) -> onnx.ModelProto:
     prepared = onnx.ModelProto()
     prepared.CopyFrom(model)
@@ -2273,7 +2274,9 @@ def prepare_onnx_model(
     # inference loses when they travel through shape values into a Range.
     for _ in range(_MAX_SHAPE_FOLD_ROUNDS):
         prepared, named = infer_dim_param_shapes(
-            prepared, upper_bounds=dim_param_upper_bounds
+            prepared,
+            upper_bounds=dim_param_upper_bounds,
+            lower_bounds=dim_param_lower_bounds,
         )
         if not named:
             break
