@@ -1355,8 +1355,8 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="large_temp_threshold_bytes",
         help=(
             "Move temporary buffers larger than this byte threshold off the "
-            "stack: they are heap-allocated, or static if fixed-size and "
-            "--large-temp-storage static; smaller buffers stay on "
+            "stack into the storage of --large-temp-storage (default: a "
+            "static pool); smaller buffers stay on "
             "the stack (default: 1024; "
             "set to 0 to keep all temporaries on the stack)"
         ),
@@ -1455,8 +1455,8 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="large_temp_threshold_bytes",
         help=(
             "Move temporary buffers larger than this byte threshold off the "
-            "stack: they are heap-allocated, or static if fixed-size and "
-            "--large-temp-storage static; smaller buffers stay on "
+            "stack into the storage of --large-temp-storage (default: a "
+            "static pool); smaller buffers stay on "
             "the stack (default: 1024; "
             "set to 0 to keep all temporaries on the stack)"
         ),

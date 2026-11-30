@@ -21,7 +21,7 @@ Key characteristics:
 - **Memory report**: `compile` and `verify` print, and the header comment of the generated C file lists, the memory of the weights, the state arrays and the temporaries (heap peak, static, stack) and their total; runtime-sized buffers are counted at the `--input-dim NAME<=N` bounds (see [`docs/output-format.md`](docs/output-format.md))
 - **Deterministic control flow** (explicit loops, no hidden dispatch or callbacks)
 - **No OS dependencies**, using only standard C headers (for example, `stdint.h` and `stddef.h`)
-- **Single-threaded, non-reentrant execution model**: sequence temporaries, Tokenizer buffers, state arrays and, with `--large-temp-storage static` or `static-pool`, large temporaries have `static` storage (with `malloc-pool`, the pool is global as well), so a model function must not be entered again while a call of it is running (threads, interrupts, recursion). Calls of different models are independent. Weights loaded with `<model>_load()` must be loaded before the first call
+- **Single-threaded, non-reentrant execution model**: sequence temporaries, Tokenizer buffers, state arrays and, by default (`--large-temp-storage static-pool`) and with `static`, large temporaries have `static` storage (with `malloc-pool`, the pool is global as well), so a model function must not be entered again while a call of it is running (threads, interrupts, recursion). Calls of different models are independent. Weights loaded with `<model>_load()` must be loaded before the first call
 - **Bitwise-stable code generation** for reproducible builds
 - **Readable, auditable C code** suitable for certification and code reviews
 - **Generated C output format spec:** [`docs/output-format.md`](docs/output-format.md)

@@ -15,6 +15,10 @@ _COMMENT_TITLE = f" * {MEMORY_TITLE}"
 _COMMENT_ITEM = " *   "
 
 
+# The static data a Windows executable can hold.
+STATIC_DATA_LIMIT = 2 * 1024**3
+
+
 def format_bytes(size: int) -> str:
     if size < 1024:
         return f"{size} bytes"
@@ -118,7 +122,19 @@ class MemoryReport:
             total_line = f"total: {format_bytes(total)}"
             if temps.runtime_sized:
                 total_line += " (runtime dims at their upper bounds)"
-        return [weight_line, state_line, temp_line, total_line]
+        lines = [weight_line, state_line, temp_line, total_line]
+        static_data = (
+            self.weights_source
+            + temps.static
+            + (0 if self.state_on_heap else self.state)
+        )
+        if static_data > STATIC_DATA_LIMIT:
+            lines.append(
+                f"note: {format_bytes(static_data)} of static data is more than "
+                "a Windows executable can hold (2 GiB); --large-temp-storage "
+                "malloc-scoped and --state-storage malloc move it to the heap"
+            )
+        return lines
 
 
 def memory_section_lines(generated: str) -> list[str]:

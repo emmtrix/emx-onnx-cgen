@@ -61,6 +61,32 @@ def test_report_lines_and_total() -> None:
     ]
 
 
+def test_static_data_above_two_gib_gets_a_note() -> None:
+    # A 1.5 GiB pool and 1 GiB of static state: too much for Windows.
+    report = MemoryReport(
+        weights_file=0,
+        weights_source=0,
+        state=1024**3,
+        state_arrays=1,
+        state_on_heap=False,
+        temporaries=TemporaryMemory(stack=0, static=3 * 1024**3 // 2, heap_peak=0),
+        weight_file_name="model.bin",
+    )
+    assert report.lines()[-1].startswith(
+        "note: 2.50 GiB of static data is more than a Windows executable"
+    )
+    on_heap = MemoryReport(
+        weights_file=0,
+        weights_source=0,
+        state=1024**3,
+        state_arrays=1,
+        state_on_heap=True,
+        temporaries=TemporaryMemory(stack=0, static=3 * 1024**3 // 2, heap_peak=0),
+        weight_file_name="model.bin",
+    )
+    assert not on_heap.lines()[-1].startswith("note:")
+
+
 def test_unbounded_runtime_temporaries_have_no_total() -> None:
     report = MemoryReport(
         weights_file=0,
