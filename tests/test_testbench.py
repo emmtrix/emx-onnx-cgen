@@ -45,16 +45,24 @@ def test_decode_testbench_array_parses_hex_for_float8() -> None:
 
 
 def _large_input_model() -> onnx.ModelProto:
-    """``y = x + b`` with a runtime row count: x is large, b small."""
+    """``y = x + b`` with a runtime row count: x is large, b small; ``ids``
+    is a large int64 input whose rows are a derived dim (``n + 1``)."""
 
     graph = helper.make_graph(
-        [helper.make_node("Add", ["x", "b"], ["y"])],
+        [
+            helper.make_node("Add", ["x", "b"], ["y"]),
+            helper.make_node("Neg", ["ids"], ["neg_ids"]),
+        ],
         "large_input",
         [
             helper.make_tensor_value_info("x", TensorProto.FLOAT, ["n", 128]),
             helper.make_tensor_value_info("b", TensorProto.FLOAT, [128]),
+            helper.make_tensor_value_info("ids", TensorProto.INT64, ["n + 1", 128]),
         ],
-        [helper.make_tensor_value_info("y", TensorProto.FLOAT, ["n", 128])],
+        [
+            helper.make_tensor_value_info("y", TensorProto.FLOAT, ["n", 128]),
+            helper.make_tensor_value_info("neg_ids", TensorProto.INT64, ["n + 1", 128]),
+        ],
     )
     model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)])
     model.ir_version = 9
@@ -62,7 +70,8 @@ def _large_input_model() -> onnx.ModelProto:
 
 
 def test_verify_reads_large_inputs_from_the_input_file(tmp_path: Path) -> None:
-    # 40 x 128 values go to testbench_inputs.bin, the 128 of b stay a literal.
+    # x (40 x 128) and ids (41 x 128) go to testbench_inputs.bin, b stays a
+    # literal.
     onnx.save(_large_input_model(), tmp_path / "model.onnx")
     data_dir = tmp_path / "data"
     data_dir.mkdir()
@@ -70,6 +79,7 @@ def test_verify_reads_large_inputs_from_the_input_file(tmp_path: Path) -> None:
     inputs = {
         "x": rng.standard_normal((40, 128)).astype(np.float32),
         "b": rng.standard_normal(128).astype(np.float32),
+        "ids": rng.integers(-1000, 1000, (41, 128), dtype=np.int64),
     }
     for index, (name, array) in enumerate(inputs.items()):
         (data_dir / f"input_{index}.pb").write_bytes(
@@ -99,7 +109,10 @@ def test_verify_reads_large_inputs_from_the_input_file(tmp_path: Path) -> None:
     assert "x_testbench_data" not in generated
     digest = FileTestbenchInput(inputs["x"]).digest()
     assert f"/* x: sha256 {digest} */" in generated
-    assert (work_dir / "testbench_inputs.bin").stat().st_size == 40 * 128 * 4
+    assert "ids_testbench_data" not in generated
+    assert (work_dir / "testbench_inputs.bin").stat().st_size == 40 * 128 * (
+        4 + 8
+    ) + 128 * 8
 
 
 def test_file_input_suits_only_large_plain_arrays() -> None:

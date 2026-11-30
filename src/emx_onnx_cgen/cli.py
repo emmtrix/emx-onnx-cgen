@@ -2556,8 +2556,17 @@ def _verify_model(
         testbench_input_path: Path | None = None
         if testbench_inputs is not None:
             testbench_input_path = temp_path / "testbench_inputs.bin"
+            # testbench_read_input_file() reads in the lowered input order.
+            lowered_position = {
+                name: index
+                for index, name in enumerate(compile_ctx.lowered.input_names)
+            }
+            file_order = sorted(
+                (value for value in graph.inputs if value.name in lowered_position),
+                key=lambda value: lowered_position[value.name],
+            )
             with testbench_input_path.open("wb") as handle:
-                for value in graph.inputs:
+                for value in file_order:
                     name = value.name
                     input_data = testbench_inputs.get(name)
                     if input_data is None:
