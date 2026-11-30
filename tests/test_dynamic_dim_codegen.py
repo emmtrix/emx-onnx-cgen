@@ -548,8 +548,33 @@ def _last_token_model() -> onnx.ModelProto:
     )
 
 
+def _einsum_runtime_reduce_model() -> onnx.ModelProto:
+    """Einsum summing over a runtime axis: the loop runs to its dim name."""
+
+    return _make_model(
+        [helper.make_node("Einsum", ["x", "y"], ["z"], equation="bs,bs->b")],
+        [_float("x", [2, "s"]), _float("y", [2, "s"])],
+        [_float("z", [2])],
+    )
+
+
+def _einsum_runtime_broadcast_model() -> onnx.ModelProto:
+    """An ellipsis dim of size 1 broadcasts against a runtime one."""
+
+    return _make_model(
+        [helper.make_node("Einsum", ["x", "y"], ["z"], equation="...i,...i->...i")],
+        [_float("x", ["b", 3]), _float("y", [1, 3])],
+        [_float("z", ["b", 3])],
+    )
+
+
 _MODELS = {
     "kv_cache_concat": (_kv_cache_concat_model, [{"p": 1}, {"p": 5}]),
+    "einsum_runtime_reduce": (_einsum_runtime_reduce_model, [{"s": 1}, {"s": 6}]),
+    "einsum_runtime_broadcast": (
+        _einsum_runtime_broadcast_model,
+        [{"b": 1}, {"b": 4}],
+    ),
     "colliding_dim_names": (
         _colliding_dim_names_model,
         [{"n + 1": 3, "n - 1": 1}, {"n + 1": 6, "n - 1": 4}],
@@ -629,6 +654,17 @@ def test_generated_code_has_no_placeholder_dims(case: str) -> None:
 def test_verify_against_onnxruntime(case: str, tmp_path: Path) -> None:
     builder, dim_sets = _MODELS[case]
     verify_for_dims(builder(), tmp_path, dim_sets)
+
+
+def test_einsum_label_needs_one_runtime_dim() -> None:
+    # s and t may differ at runtime; the kernel would loop to one of them.
+    model = _make_model(
+        [helper.make_node("Einsum", ["x", "y"], ["z"], equation="bs,bs->b")],
+        [_float("x", [2, "s"]), _float("y", [2, "t"])],
+        [_float("z", [2])],
+    )
+    with pytest.raises(Exception, match="they must be equal"):
+        Compiler(CompilerOptions()).compile(model)
 
 
 def test_kernel_parameter_does_not_shadow_a_dim_parameter() -> None:

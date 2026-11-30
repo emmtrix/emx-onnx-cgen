@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass
-from enum import Enum
 
 import numpy as np
 
@@ -22,15 +21,6 @@ from ..op_base import (
     window_bounds_checks,
 )
 from ..op_context import OpContext
-
-
-class EinsumKind(str, Enum):
-    REDUCE_ALL = "reduce_all"
-    SUM_J = "sum_j"
-    TRANSPOSE = "transpose"
-    DOT = "dot"
-    BATCH_MATMUL = "batch_matmul"
-    BATCH_DIAGONAL = "batch_diagonal"
 
 
 def _shape_product(shape: tuple[int, ...]) -> int:
@@ -1491,20 +1481,38 @@ class MatMulBnb4Op(RenderableOpBase):
 
 @dataclass(frozen=True)
 class EinsumOp(MatMulLikeOpBase):
+    """``output[out] = sum over the other labels of prod(input_k[labels_k])``.
+
+    One loop per output label, then one per summed label (in the order they
+    first appear in the inputs); a repeated label indexes the same loop
+    variable (a diagonal), the ``broadcast_axes`` of an input (ellipsis dims
+    of size 1 against larger ones) index 0.
+    """
+
     __io_inputs__ = ("inputs",)
     inputs: tuple[str, ...]
     output: str
-    kind: EinsumKind
+    input_labels: tuple[tuple[str, ...], ...]
+    output_labels: tuple[str, ...]
+    broadcast_axes: tuple[tuple[int, ...], ...]
     input_shapes: tuple[tuple[int, ...], ...]
     output_shape: tuple[int, ...]
     dtype: ScalarType
     input_dtype: ScalarType
 
+    @property
+    def reduce_labels(self) -> tuple[str, ...]:
+        labels: list[str] = []
+        for input_labels in self.input_labels:
+            for label in input_labels:
+                if label not in self.output_labels and label not in labels:
+                    labels.append(label)
+        return tuple(labels)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
-        dim_args = emitter.dim_args_str()
         params = emitter.shared_param_map(
             [
                 *((f"input{idx}", name) for idx, name in enumerate(self.inputs)),
@@ -1512,32 +1520,42 @@ class EinsumOp(MatMulLikeOpBase):
             ]
         )
         output_dim_names = emitter.dim_names_for(self.output)
-        output_shape = CEmitterCompat.shape_dim_exprs(
+        input_dim_names = [emitter.dim_names_for(name) for name in self.inputs]
+        loop_var: dict[str, str] = {}
+        output_loops: list[tuple[str, str | int]] = []
+        output_bounds = CEmitterCompat.shape_dim_exprs(
             self.output_shape, output_dim_names
         )
-        output_loop_vars = CEmitterCompat.loop_vars(self.output_shape)
-        if self.output_shape:
-            output_expr = f"{params['output']}" + "".join(
-                f"[{var}]" for var in output_loop_vars
+        for index, label in enumerate(self.output_labels):
+            loop_var[label] = f"i{index}"
+            output_loops.append((loop_var[label], output_bounds[index]))
+        reduce_loops: list[tuple[str, str | int]] = []
+        for index, label in enumerate(self.reduce_labels):
+            loop_var[label] = f"r{index}"
+            reduce_loops.append((loop_var[label], self._reduce_bound(label, emitter)))
+        input_exprs = []
+        for idx, labels in enumerate(self.input_labels):
+            subscripts = [
+                "0" if axis in self.broadcast_axes[idx] else loop_var[label]
+                for axis, label in enumerate(labels)
+            ]
+            input_exprs.append(
+                params[f"input{idx}"]
+                + "".join(f"[{sub}]" for sub in subscripts or ["0"])
             )
-        else:
-            output_expr = f"{params['output']}[0]"
-        input_shapes = self.input_shapes
-        input_dim_names = [emitter.dim_names_for(name) for name in self.inputs]
-        input_suffixes = [
-            emitter.param_array_suffix(shape, dim_names)
-            for shape, dim_names in zip(input_shapes, input_dim_names)
-        ]
+        output_expr = params["output"] + "".join(
+            f"[{var}]" for var, _ in output_loops or [("0", 1)]
+        )
         param_decls = emitter.build_param_decls(
             [
                 *(
                     (
                         params[f"input{idx}"],
                         self.input_dtype.c_type,
-                        input_suffixes[idx],
+                        emitter.param_array_suffix(shape, input_dim_names[idx]),
                         True,
                     )
-                    for idx in range(len(self.inputs))
+                    for idx, shape in enumerate(self.input_shapes)
                 ),
                 (
                     params["output"],
@@ -1548,88 +1566,35 @@ class EinsumOp(MatMulLikeOpBase):
             ]
         )
         acc_dtype = emitter.accumulation_dtype(emitter.ctx_dtype(self.output))
-        acc_zero_literal = emitter.format_literal(acc_dtype, 0)
-        input_loop_vars: tuple[str, ...] = ()
-        input_loop_bounds: tuple[str | int, ...] = ()
-        reduce_loop_var = "k"
-        reduce_loop_bound: str | int | None = None
-        input_expr = None
-        input0_expr = None
-        input1_expr = None
-        if self.kind == EinsumKind.REDUCE_ALL:
-            input_loop_vars = CEmitterCompat.loop_vars(input_shapes[0])
-            input_loop_bounds = tuple(
-                CEmitterCompat.shape_dim_exprs(input_shapes[0], input_dim_names[0])
-            )
-            if input_loop_vars:
-                input_expr = f"{params['input0']}" + "".join(
-                    f"[{var}]" for var in input_loop_vars
-                )
-            else:
-                input_expr = f"{params['input0']}[0]"
-        elif self.kind == EinsumKind.SUM_J:
-            input_shape_exprs = CEmitterCompat.shape_dim_exprs(
-                input_shapes[0], input_dim_names[0]
-            )
-            reduce_loop_bound = input_shape_exprs[1]
-            input_expr = f"{params['input0']}[{output_loop_vars[0]}][{reduce_loop_var}]"
-        elif self.kind == EinsumKind.TRANSPOSE:
-            input_expr = (
-                f"{params['input0']}[{output_loop_vars[1]}][{output_loop_vars[0]}]"
-            )
-        elif self.kind == EinsumKind.DOT:
-            input_shape_exprs = CEmitterCompat.shape_dim_exprs(
-                input_shapes[0], input_dim_names[0]
-            )
-            reduce_loop_bound = input_shape_exprs[0]
-            input0_expr = f"{params['input0']}[{reduce_loop_var}]"
-            input1_expr = f"{params['input1']}[{reduce_loop_var}]"
-        elif self.kind == EinsumKind.BATCH_MATMUL:
-            input_shape_exprs = CEmitterCompat.shape_dim_exprs(
-                input_shapes[0], input_dim_names[0]
-            )
-            reduce_loop_bound = input_shape_exprs[2]
-            input0_expr = (
-                f"{params['input0']}"
-                f"[{output_loop_vars[0]}]"
-                f"[{output_loop_vars[1]}][{reduce_loop_var}]"
-            )
-            input1_expr = (
-                f"{params['input1']}"
-                f"[{output_loop_vars[0]}]"
-                f"[{reduce_loop_var}][{output_loop_vars[2]}]"
-            )
-        elif self.kind == EinsumKind.BATCH_DIAGONAL:
-            diag_var = output_loop_vars[-1]
-            prefix_vars = output_loop_vars[:-1]
-            input_expr = f"{params['input0']}" + "".join(
-                f"[{var}]" for var in prefix_vars
-            )
-            input_expr += f"[{diag_var}][{diag_var}]"
         rendered = (
             state.templates["einsum"]
             .render(
-                model_name=model.name,
                 op_name=op_name,
                 params=param_decls,
-                dim_args=dim_args,
-                kind=self.kind.value,
-                output_loop_vars=output_loop_vars,
-                output_loop_bounds=output_shape,
+                dim_args=emitter.dim_args_str(),
+                output_loops=output_loops,
+                reduce_loops=reduce_loops,
                 output_expr=output_expr,
+                product_expr=" * ".join(input_exprs),
                 acc_type=acc_dtype.c_type,
-                zero_literal=acc_zero_literal,
-                input_loop_vars=input_loop_vars,
-                input_loop_bounds=input_loop_bounds,
-                reduce_loop_var=reduce_loop_var,
-                reduce_loop_bound=reduce_loop_bound,
-                input_expr=input_expr,
-                input0_expr=input0_expr,
-                input1_expr=input1_expr,
+                zero_literal=emitter.format_literal(acc_dtype, 0),
             )
             .rstrip()
         )
         return emitter.with_node_comment(model, ctx.op_index, rendered)
+
+    def _reduce_bound(self, label: str, emitter: Emitter) -> str | int:
+        """The size of a summed label, by its dim name if it is a runtime dim
+        (lowering made all occurrences of a label agree)."""
+
+        for name, labels, shape in zip(
+            self.inputs, self.input_labels, self.input_shapes
+        ):
+            dim_names = emitter.dim_names_for(name)
+            for axis, input_label in enumerate(labels):
+                if input_label == label:
+                    return dim_names.get(axis, shape[axis])
+        raise CodegenError(f"Einsum summed label '{label}' has no input axis")
 
     def computed_output_shape(self, emitter: "Emitter") -> tuple[int, ...]:
         return self.output_shape

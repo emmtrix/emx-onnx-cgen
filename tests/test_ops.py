@@ -23,7 +23,6 @@ from shared.scalar_types import ScalarType
 
 from emx_onnx_cgen.ir.ops import (
     AdamOp,
-    EinsumKind,
     EinsumOp,
     MultiInputBinaryOp,
 )
@@ -6669,6 +6668,46 @@ OPERATOR_CASES = [
         "attrs": {"equation": "...ii->...i"},
     },
     {
+        "name": "EinsumSsmReadout",
+        "op_type": "Einsum",
+        "input_shapes": [[1, 4, 3, 5], [1, 4, 5]],
+        "output_shape": [1, 4, 3],
+        "dtype": TensorProto.FLOAT,
+        "attrs": {"equation": "bnhs,bns->bnh"},
+    },
+    {
+        "name": "EinsumImplicitMatMul",
+        "op_type": "Einsum",
+        "input_shapes": [[2, 3], [3, 4]],
+        "output_shape": [2, 4],
+        "dtype": TensorProto.FLOAT,
+        "attrs": {"equation": "ij,jk"},
+    },
+    {
+        "name": "EinsumEllipsisBroadcast",
+        "op_type": "Einsum",
+        "input_shapes": [[2, 1, 3, 4], [1, 3, 4, 5]],
+        "output_shape": [2, 3, 3, 5],
+        "dtype": TensorProto.FLOAT,
+        "attrs": {"equation": "...ij,...jk->...ik"},
+    },
+    {
+        "name": "EinsumTrace",
+        "op_type": "Einsum",
+        "input_shapes": [[4, 4]],
+        "output_shape": [],
+        "dtype": TensorProto.FLOAT,
+        "attrs": {"equation": "ii"},
+    },
+    {
+        "name": "EinsumOuterOfThree",
+        "op_type": "Einsum",
+        "input_shapes": [[2], [3], [4]],
+        "output_shape": [2, 3, 4],
+        "dtype": TensorProto.FLOAT,
+        "attrs": {"equation": "i,j,k->ijk"},
+    },
+    {
         "name": "Gemm",
         "op_type": "Gemm",
         "input_shapes": [[2, 3], [3, 4]],
@@ -7890,7 +7929,8 @@ def test_lower_einsum_transpose() -> None:
     assert lowering is not None
     op = lowering(graph, graph.nodes[0])
     assert isinstance(op, EinsumOp)
-    assert op.kind == EinsumKind.TRANSPOSE
+    assert op.input_labels == (("i", "j"),)
+    assert op.output_labels == ("j", "i")
     assert op.output_shape == (3, 2)
 
 
