@@ -1159,7 +1159,9 @@ def _build_parser() -> argparse.ArgumentParser:
                 "Use a dim parameter name (--input-dim batch=1) to fix every axis "
                 "carrying that name, or an input position (--input-dim images:0=1) "
                 "to fix a single axis. NAME<=N keeps the dimension dynamic with an "
-                "upper bound; NAME=EXPRESSION makes it an expression of other "
+                "upper bound, NAME>=N or N<=NAME<=M adds a lower bound (the model "
+                "function rejects smaller values); NAME=EXPRESSION makes it an "
+                "expression of other "
                 "dynamic input dimensions "
                 "(--input-dim total_sequence_length=past_sequence_length+1)."
             ),
@@ -1702,6 +1704,7 @@ def _compile_model(
         separate_testbench = bool(args.testbench_file)
         options = CompilerOptions(
             dim_param_upper_bounds=_input_dim_overrides(args).upper_bounds,
+            dim_param_lower_bounds=_input_dim_overrides(args).lower_bounds,
             model_name=model_name,
             emit_testbench=args.emit_testbench and not separate_testbench,
             testbench_output_format=args.testbench_output_format,
@@ -1825,6 +1828,7 @@ def _compile_testbench_declarations(
         raise
     options = CompilerOptions(
         dim_param_upper_bounds=_input_dim_overrides(args).upper_bounds,
+        dim_param_lower_bounds=_input_dim_overrides(args).lower_bounds,
         model_name=model_name,
         emit_testbench=False,
         command_line=args.command_line,
@@ -2362,6 +2366,7 @@ def _verify_model(
             )
         options = CompilerOptions(
             dim_param_upper_bounds=_input_dim_overrides(args).upper_bounds,
+            dim_param_lower_bounds=_input_dim_overrides(args).lower_bounds,
             model_name=model_name,
             emit_testbench=True,
             command_line=None,

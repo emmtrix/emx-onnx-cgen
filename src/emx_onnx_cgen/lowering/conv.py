@@ -34,7 +34,10 @@ def resolve_conv_spec(
     weight_name: str,
     bias_name: str | None,
     require_output_shape: bool = True,
+    allow_runtime_spatial: bool = False,
 ) -> ConvSpec:
+    """The Conv geometry; ``allow_runtime_spatial`` for kernels that loop to
+    the dim names of a runtime spatial length (``ConvOp``)."""
     supported_attrs = {
         "auto_pad",
         "dilations",
@@ -138,6 +141,21 @@ def resolve_conv_spec(
     for dim, stride, dilation, kernel, pad_start, pad_finish in zip(
         in_spatial, strides, dilations, kernel_shape, pad_begin, pad_end
     ):
+        if dim < 0:
+            # A runtime length (named by symbolic shapes); the kernel loops to
+            # the output's dim name and bounds-checks every input index.
+            if not allow_runtime_spatial:
+                raise UnsupportedOpError(
+                    f"{node.op_type} needs static spatial dims, got input shape "
+                    f"{input_shape}; export with static shapes"
+                )
+            if stride != 1 or auto_pad in {"SAME_UPPER", "SAME_LOWER"}:
+                raise UnsupportedOpError(
+                    "Conv over a runtime spatial length needs stride 1 and "
+                    "explicit pads; export with static shapes"
+                )
+            out_spatial.append(-1)
+            continue
         effective_kernel = dilation * (kernel - 1) + 1
         out_dim = (dim + pad_start + pad_finish - effective_kernel) // stride + 1
         if out_dim < 0:
@@ -185,6 +203,7 @@ def lower_conv(graph: Graph, node: Node) -> ConvOp:
         input_name=node.inputs[0],
         weight_name=node.inputs[1],
         bias_name=node.inputs[2] if len(node.inputs) == 3 else None,
+        allow_runtime_spatial=True,
     )
     return ConvOp(
         input0=node.inputs[0],

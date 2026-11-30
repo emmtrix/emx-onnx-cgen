@@ -7145,9 +7145,10 @@ class SplitOp(RenderableOpBase):
         output_names = tuple(
             params[f"output_{index}"] for index in range(len(self.outputs))
         )
+        # Dim names are looked up by the ONNX value names, not the C names.
         output_suffixes = tuple(
             emitter.param_array_suffix(shape, emitter.dim_names_for(name))
-            for name, shape in zip(output_names, output_shapes)
+            for name, shape in zip(self.outputs, output_shapes)
         )
         parts = ConcatPart.along(
             self.axis,

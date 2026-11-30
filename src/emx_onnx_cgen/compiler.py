@@ -150,6 +150,9 @@ class CompilerOptions:
     # Upper bounds of dynamic dim_params (``--input-dim NAME<=N``); symbolic
     # shape inference relies on them, the model function rejects larger values.
     dim_param_upper_bounds: Mapping[str, int] | None = None
+    # Smallest values of dynamic dim_params (``--input-dim NAME>=N``); shape
+    # inference may rely on them, the model function rejects smaller values.
+    dim_param_lower_bounds: Mapping[str, int] | None = None
     image_decoder_libs: tuple[str, ...] = DEFAULT_IMAGE_DECODER_LIBS
     # Move the padding of Conv nodes into Pad nodes (see explicit_padding)
     explicit_padding: bool = False
@@ -204,6 +207,7 @@ class Compiler:
             sequence_element_shapes=options.sequence_element_shapes,
             image_decoder_libs=options.image_decoder_libs,
             dim_param_upper_bounds=options.dim_param_upper_bounds,
+            dim_param_lower_bounds=options.dim_param_lower_bounds,
         )
         load_lowering_registry()
 
@@ -238,6 +242,7 @@ class Compiler:
             lambda: prepare_onnx_model(
                 model,
                 dim_param_upper_bounds=self._options.dim_param_upper_bounds,
+                dim_param_lower_bounds=self._options.dim_param_lower_bounds,
             ),
         )
         if self._options.explicit_padding:

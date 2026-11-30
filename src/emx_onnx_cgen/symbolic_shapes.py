@@ -433,6 +433,8 @@ class _SymbolicEvaluator:
             return self._eval_range_shape(node, depth)
         if op == "Expand":
             return self._eval_expand_shape(node, depth)
+        if op == "Conv":
+            return self._eval_conv_shape(node, attrs, depth)
         if op in self._ELEMENTWISE_BINARY:
             return self._eval_broadcast_shape(node, depth)
         return None
@@ -454,6 +456,54 @@ class _SymbolicEvaluator:
             "Or",
         }
     )
+
+    def _eval_conv_shape(
+        self, node: onnx.NodeProto, attrs: dict, depth: int
+    ) -> tuple | None:
+        """Conv output shape; a runtime spatial length needs stride 1.
+
+        ``out = in + pad_begin + pad_end - dilation * (kernel - 1)`` for stride
+        1 (e.g. LFM2's short conv over past state ++ new tokens); a larger
+        stride divides with a floor, which no dim name can spell.
+        """
+
+        data = self.eval_shape(node.input[0], depth + 1)
+        weight = self.eval_shape(node.input[1], depth + 1)
+        if data is None or weight is None or len(data) != len(weight) or len(data) < 3:
+            return None
+        rank = len(data) - 2
+        auto_pad = attrs.get("auto_pad", b"NOTSET")
+        if isinstance(auto_pad, bytes):
+            auto_pad = auto_pad.decode()
+        if auto_pad not in ("NOTSET", "VALID", ""):
+            return None
+        strides = list(attrs.get("strides", [1] * rank))
+        dilations = list(attrs.get("dilations", [1] * rank))
+        pads = (
+            [0] * (2 * rank)
+            if auto_pad == "VALID"
+            else list(attrs.get("pads", [0] * (2 * rank)))
+        )
+        spatial = []
+        for axis in range(rank):
+            size, kernel = data[2 + axis], weight[2 + axis]
+            if not kernel.is_Integer:
+                return None
+            span = (
+                size
+                + pads[axis]
+                + pads[rank + axis]
+                - dilations[axis] * (int(kernel) - 1)
+                - 1
+            )
+            stride = int(strides[axis])
+            if stride == 1:
+                spatial.append(sympy.expand(span + 1))
+            elif span.is_Integer:
+                spatial.append(sympy.Integer(int(span) // stride + 1))
+            else:
+                return None
+        return (data[0], weight[0], *spatial)
 
     def _eval_range_shape(self, node: onnx.NodeProto, depth: int) -> tuple | None:
         start = self.eval_value(node.input[0], depth + 1)
@@ -841,7 +891,10 @@ def _interface_dim_params(graph: onnx.GraphProto) -> dict[str, sympy.Expr]:
 
 
 def infer_dim_param_shapes(
-    model: onnx.ModelProto, *, upper_bounds: Mapping[str, int] | None = None
+    model: onnx.ModelProto,
+    *,
+    upper_bounds: Mapping[str, int] | None = None,
+    lower_bounds: Mapping[str, int] | None = None,
 ) -> tuple[onnx.ModelProto, bool]:
     """Name unknown internal dimensions after the graph's interface dim_params.
 
@@ -855,8 +908,10 @@ def infer_dim_param_shapes(
     no symbol is ever solved for a number.
 
     ``upper_bounds`` maps dim_param identifiers to their largest value
-    (``--input-dim NAME<=N``); with them, ``Min``/``Max`` terms such as the
-    length of a fixed-size table sliced to the current length can be decided.
+    (``--input-dim NAME<=N``), ``lower_bounds`` to their smallest (``NAME>=N``,
+    default 0); with them, ``Min``/``Max`` terms such as the length of a
+    fixed-size table sliced to the current length, or ``x[:, -1:]`` of a
+    length of at least 1, can be decided.
 
     Returns ``(model, changed)``.
     """
@@ -880,6 +935,10 @@ def infer_dim_param_shapes(
         sympy.Symbol(name, integer=True, nonnegative=True): int(bound)
         for name, bound in (upper_bounds or {}).items()
     }
+    lows = {
+        sympy.Symbol(name, integer=True, nonnegative=True): int(bound)
+        for name, bound in (lower_bounds or {}).items()
+    }
     changed = False
     for value_info in (*graph.value_info, *graph.output):
         tensor_type = value_info.type.tensor_type
@@ -897,7 +956,7 @@ def infer_dim_param_shapes(
         if inferred is None or len(inferred) != len(dims):
             continue
         for index in unknown:
-            expression = sympy.expand(_decide_min_max(inferred[index], bounds))
+            expression = sympy.expand(_decide_min_max(inferred[index], bounds, lows))
             if expression.is_Integer:
                 # A dimension can become concrete once the shape values that
                 # sized it were folded to constants after an earlier inference.
@@ -973,23 +1032,27 @@ def _drop_stale_internal_shapes(
         graph.value_info.remove(value_info)
 
 
-def _decide_min_max(expression: sympy.Expr, bounds: dict) -> sympy.Expr:
+def _decide_min_max(
+    expression: sympy.Expr, bounds: dict, lows: dict | None = None
+) -> sympy.Expr:
     """Resolve the ``Min``/``Max`` terms whose order the symbol ranges prove.
 
-    Every symbol is a non-negative dimension, bounded above by ``bounds`` where
-    given. Terms whose order cannot be proven stay unevaluated.
+    Every symbol is a non-negative dimension, bounded above by ``bounds`` and
+    below by ``lows`` where given. Terms whose order cannot be proven stay
+    unevaluated.
     """
 
+    lows = lows or {}
     if not expression.args:
         return expression
-    args = [_decide_min_max(arg, bounds) for arg in expression.args]
+    args = [_decide_min_max(arg, bounds, lows) for arg in expression.args]
     if isinstance(expression, (sympy.Min, sympy.Max)):
         keep_smaller = isinstance(expression, sympy.Min)
         remaining: list = []
         for candidate in args:
             dominated = False
             for other in list(remaining):
-                low, high = _linear_range(candidate - other, bounds)
+                low, high = _linear_range(candidate - other, bounds, lows)
                 if keep_smaller and low is not None and low >= 0:
                     dominated = True  # candidate >= other: Min never picks it
                 elif keep_smaller and high is not None and high <= 0:
@@ -1008,12 +1071,16 @@ def _decide_min_max(expression: sympy.Expr, bounds: dict) -> sympy.Expr:
     return expression.func(*args)
 
 
-def _linear_range(expression: sympy.Expr, bounds: dict) -> tuple:
+def _linear_range(
+    expression: sympy.Expr, bounds: dict, lows: dict | None = None
+) -> tuple:
     """``(low, high)`` of a linear expression over the symbol ranges.
 
-    Symbols range over ``[0, bounds.get(symbol, inf)]``; ``None`` marks an
-    unbounded or undecidable side (non-linear terms).
+    Symbols range over ``[lows.get(symbol, 0), bounds.get(symbol, inf)]``;
+    ``None`` marks an unbounded or undecidable side (non-linear terms).
     """
+
+    lows = lows or {}
 
     expanded = sympy.expand(expression)
     if expanded.is_Number:
@@ -1035,10 +1102,13 @@ def _linear_range(expression: sympy.Expr, bounds: dict) -> tuple:
         if not isinstance(term, sympy.Symbol):
             return None, None
         upper = float(bounds[term]) if term in bounds else float("inf")
+        lower = float(lows.get(term, 0))
         if value > 0:
             high += value * upper
+            low += value * lower
         else:
             low += value * upper
+            high += value * lower
     return (
         None if low == float("-inf") else low,
         None if high == float("inf") else high,

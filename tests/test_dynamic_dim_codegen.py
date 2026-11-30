@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 import onnx
 import pytest
+import sympy
 from onnx import TensorProto, helper, numpy_helper
 
 from dynamic_dim_verify import verify_for_dims
@@ -439,6 +440,114 @@ def _slice_mask_to_new_tokens_model() -> onnx.ModelProto:
     )
 
 
+def _short_conv_with_state_model() -> onnx.ModelProto:
+    """LFM2's short conv: past state ++ s new tokens, Conv, last s outputs.
+
+    ``conv[1, 4, s + 3]`` -> depthwise Conv (kernel 3) -> ``[1, 4, s + 1]``
+    -> ``[:, :, -s:]``; the new state is ``conv[:, :, -3:]``.
+    """
+
+    rng = np.random.default_rng(0)
+    weight = numpy_helper.from_array(
+        rng.standard_normal((4, 1, 3)).astype(np.float32), "weight"
+    )
+    one = numpy_helper.from_array(np.array(1, dtype=np.int64), "one")
+    minus = numpy_helper.from_array(np.array(-1, dtype=np.int64), "minus")
+    zero = numpy_helper.from_array(np.array([0], dtype=np.int64), "zero")
+    end = numpy_helper.from_array(np.array([2**63 - 1], dtype=np.int64), "end")
+    axis = numpy_helper.from_array(np.array([2], dtype=np.int64), "axis")
+    last3 = numpy_helper.from_array(np.array([-3], dtype=np.int64), "last3")
+    return _make_model(
+        [
+            helper.make_node("Shape", ["x"], ["x_shape"]),
+            helper.make_node("Gather", ["x_shape", "one"], ["count"], axis=0),
+            helper.make_node("Mul", ["count", "minus"], ["neg"]),
+            helper.make_node("Unsqueeze", ["neg", "zero"], ["start"]),
+            helper.make_node("Transpose", ["x"], ["xt"], perm=[0, 2, 1]),
+            helper.make_node("Concat", ["past", "xt"], ["joined"], axis=2),
+            helper.make_node(
+                "Conv", ["joined", "weight"], ["conv"], kernel_shape=[3], group=4
+            ),
+            helper.make_node("Slice", ["conv", "start", "end", "axis"], ["tail"]),
+            helper.make_node("Transpose", ["tail"], ["y"], perm=[0, 2, 1]),
+            helper.make_node("Slice", ["joined", "last3", "end", "axis"], ["present"]),
+        ],
+        [_float("x", [1, "s", 4]), _float("past", [1, 4, 3])],
+        [_float("y", [1, "s", 4]), _float("present", [1, 4, 3])],
+        [weight, one, minus, zero, end, axis, last3],
+    )
+
+
+def _padded_dilated_conv_model() -> onnx.ModelProto:
+    """Conv over a runtime length with pads [1, 2] and dilation 2: s - 1."""
+
+    rng = np.random.default_rng(1)
+    weight = numpy_helper.from_array(
+        rng.standard_normal((2, 2, 3)).astype(np.float32), "weight"
+    )
+    return _make_model(
+        [
+            helper.make_node(
+                "Conv",
+                ["x", "weight"],
+                ["y"],
+                kernel_shape=[3],
+                pads=[1, 2],
+                dilations=[2],
+            )
+        ],
+        [_float("x", [1, 2, "s"])],
+        [_float("y", [1, 2, "s - 1"])],
+        [weight],
+    )
+
+
+def test_runtime_spatial_length_is_conv_only() -> None:
+    # The other conv kernels do not loop to dim names.
+    from emx_onnx_cgen.errors import UnsupportedOpError
+
+    model = _padded_dilated_conv_model()
+    node = model.graph.node[0]
+    node.op_type = "FusedConv"
+    node.domain = "com.microsoft"
+    node.attribute.append(helper.make_attribute("activation", "Relu"))
+    model.opset_import.append(helper.make_operatorsetid("com.microsoft", 1))
+    with pytest.raises(UnsupportedOpError, match="needs static spatial dims"):
+        Compiler(CompilerOptions()).compile(model)
+
+
+def _split_runtime_rows_model() -> onnx.ModelProto:
+    """Split of a static axis with a runtime axis behind it (LFM2 in_proj)."""
+
+    sizes = numpy_helper.from_array(np.array([2, 2, 2], dtype=np.int64), "sizes")
+    return _make_model(
+        [helper.make_node("Split", ["x", "sizes"], ["a", "b", "c"], axis=1)],
+        [_float("x", [1, 6, "s"])],
+        [_float("a", [1, 2, "s"]), _float("b", [1, 2, "s"]), _float("c", [1, 2, "s"])],
+        [sizes],
+    )
+
+
+def _last_token_model() -> onnx.ModelProto:
+    """hidden[:, -1:] of s >= 1 tokens: length 1 only with the lower bound."""
+
+    inits = [
+        numpy_helper.from_array(np.array([-1], dtype=np.int64), "starts"),
+        numpy_helper.from_array(np.array([2**63 - 1], dtype=np.int64), "ends"),
+        numpy_helper.from_array(np.array([1], dtype=np.int64), "axes"),
+        numpy_helper.from_array(np.array(2.0, dtype=np.float32), "two"),
+    ]
+    return _make_model(
+        [
+            helper.make_node("Slice", ["x", "starts", "ends", "axes"], ["last"]),
+            helper.make_node("Mul", ["last", "two"], ["y"]),
+        ],
+        [_float("x", [1, "s", 4])],
+        [_float("y", [1, 1, 4])],
+        inits,
+    )
+
+
 _MODELS = {
     "kv_cache_concat": (_kv_cache_concat_model, [{"p": 1}, {"p": 5}]),
     "colliding_dim_names": (
@@ -462,6 +571,12 @@ _MODELS = {
     "embedding_runtime_tokens": (_embedding_runtime_tokens_model, [{"s": 1}, {"s": 5}]),
     "rotary_runtime_tokens": (_rotary_runtime_tokens_model, [{"s": 1}, {"s": 4}]),
     "gather_last_token": (_gather_last_token_model, [{"s": 2}, {"s": 5}]),
+    "split_runtime_rows": (_split_runtime_rows_model, [{"s": 1}, {"s": 5}]),
+    "padded_dilated_conv": (_padded_dilated_conv_model, [{"s": 3}, {"s": 7}]),
+    "short_conv_with_state": (
+        _short_conv_with_state_model,
+        [{"s": 1}, {"s": 6}],
+    ),
     "slice_last_two": (_slice_last_two_model, [{"n": 2}, {"n": 5}]),
     "slice_mask_to_new_tokens": (
         _slice_mask_to_new_tokens_model,
@@ -584,6 +699,28 @@ def test_zero_size_dims_broadcast_like_other_sizes() -> None:
     assert BroadcastingOpBase.broadcast_shapes((2, 0), (1,)) == (2, 0)
     with pytest.raises(ShapeInferenceError):
         BroadcastingOpBase.broadcast_shapes((2, 0), (3,))
+
+
+def test_lower_bound_decides_the_length_of_the_last_token(tmp_path: Path) -> None:
+    # min(1, s) is 1 only for s >= 1; the model function checks the bound.
+    model = _last_token_model()
+    generated = Compiler(CompilerOptions(dim_param_lower_bounds={"s": 1})).compile(
+        model
+    )
+    assert "if (s_dim < 1) {" in generated
+    assert "float y[restrict 1][1][4]" in generated
+    verify_for_dims(
+        model, tmp_path, [{"s": 1}, {"s": 4}], extra_args=["--input-dim", "s>=1"]
+    )
+
+
+def test_lower_bounds_decide_min_and_max() -> None:
+    from emx_onnx_cgen.symbolic_shapes import _decide_min_max
+
+    seq = sympy.Symbol("s", integer=True, nonnegative=True)
+    term = sympy.Max(sympy.Integer(0), seq - 1)
+    assert _decide_min_max(term, {}) == term
+    assert _decide_min_max(term, {}, {seq: 1}) == seq - 1
 
 
 def test_constant_slice_of_a_runtime_axis_keeps_its_checks() -> None:

@@ -61,6 +61,14 @@ from .dim_params import parse_dim_param
 _PARAM_KEY_RE = re.compile(r"^(?P<name>[A-Za-z_][A-Za-z0-9_]*)$")
 _POSITION_KEY_RE = re.compile(r"^(?P<name>.+):(?P<axis>0|[1-9][0-9]*)$")
 _VALUE_RE = re.compile(r"^[1-9][0-9]*$")
+# N<=NAME<=M and NAME>=N (lower bounds may be 0)
+_RANGE_RE = re.compile(
+    r"^\s*(?P<low>[0-9]+)\s*<=\s*(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*<=\s*"
+    r"(?P<high>[1-9][0-9]*)\s*$"
+)
+_LOWER_RE = re.compile(
+    r"^\s*(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*>=\s*(?P<low>[0-9]+)\s*$"
+)
 
 
 @dataclass(frozen=True)
@@ -96,10 +104,16 @@ class InputDimOverrides:
     upper_bounds: dict[str, int] = field(default_factory=dict)
     # dim_param -> expression of other dim_params (``past_sequence_length + 1``)
     aliases: dict[str, str] = field(default_factory=dict)
+    # NAME>=N or N<=NAME<=M: the smallest value (default 0)
+    lower_bounds: dict[str, int] = field(default_factory=dict)
 
     def is_empty(self) -> bool:
         return not (
-            self.by_param or self.by_position or self.upper_bounds or self.aliases
+            self.by_param
+            or self.by_position
+            or self.upper_bounds
+            or self.aliases
+            or self.lower_bounds
         )
 
 
@@ -109,8 +123,27 @@ def parse_input_dim_overrides(specs: list[str] | tuple[str, ...]) -> InputDimOve
     by_param: dict[str, int] = {}
     by_position: dict[tuple[str, int], int] = {}
     upper_bounds: dict[str, int] = {}
+    lower_bounds: dict[str, int] = {}
     aliases: dict[str, str] = {}
     for spec in specs:
+        range_match = _RANGE_RE.match(spec)
+        lower_match = _LOWER_RE.match(spec)
+        if range_match or lower_match:
+            match = range_match or lower_match
+            name = match.group("name")
+            if name in lower_bounds:
+                raise ValueError(f"Duplicate --input-dim lower bound for {name}.")
+            lower_bounds[name] = int(match.group("low"))
+            if range_match:
+                if name in upper_bounds:
+                    raise ValueError(f"Duplicate --input-dim bound for {name}.")
+                upper_bounds[name] = int(range_match.group("high"))
+                if upper_bounds[name] < lower_bounds[name]:
+                    raise ValueError(
+                        f"Invalid --input-dim {spec!r}: the lower bound exceeds "
+                        "the upper bound."
+                    )
+            continue
         bound_key, bound_sep, bound_value = spec.partition("<=")
         if bound_sep:
             if not _PARAM_KEY_RE.match(bound_key) or not _VALUE_RE.match(bound_value):
@@ -161,13 +194,13 @@ def parse_input_dim_overrides(specs: list[str] | tuple[str, ...]) -> InputDimOve
             f"Invalid --input-dim {spec!r}: key must be a dim parameter name "
             "(batch) or an input position (images:0)."
         )
-    for name in upper_bounds:
+    for name in (*upper_bounds, *lower_bounds):
         if name in by_param:
             raise ValueError(
                 f"--input-dim {name} is both pinned and bounded; use one of them."
             )
     for name, expression in aliases.items():
-        if name in by_param or name in upper_bounds:
+        if name in by_param or name in upper_bounds or name in lower_bounds:
             raise ValueError(
                 f"--input-dim {name}={expression} also pins or bounds {name}; "
                 "use one of them."
@@ -188,6 +221,7 @@ def parse_input_dim_overrides(specs: list[str] | tuple[str, ...]) -> InputDimOve
         by_position=by_position,
         upper_bounds=upper_bounds,
         aliases=aliases,
+        lower_bounds=lower_bounds,
     )
 
 
@@ -367,7 +401,10 @@ def apply_input_dim_overrides(
     dynamic_params = {dim.dim_param for dim in dynamic_dims if dim.dim_param}
     dynamic_positions = {(dim.input_name, dim.axis) for dim in dynamic_dims}
 
-    for bounded_name, bound in overrides.upper_bounds.items():
+    for bounded_name, bound in (
+        *overrides.upper_bounds.items(),
+        *overrides.lower_bounds.items(),
+    ):
         uses_name = re.compile(rf"\b{re.escape(bounded_name)}\b")
         if not any(uses_name.search(dim_param) for dim_param in dynamic_params):
             raise ValueError(
