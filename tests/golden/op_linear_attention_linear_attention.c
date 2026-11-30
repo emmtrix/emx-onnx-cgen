@@ -75,7 +75,7 @@ static inline float ref_scalar_f32_exp(float a) {
  *   scale: 0.5
  *   update_rule: gated_delta
  */
-EMX_NODE_FN void node0_linearattention(const float query[1][2][8], const float key[1][2][4], const float value[1][2][6], const float past_state[1][2][2][3], const float decay[1][2][2], const float beta[1][2][2], float output[1][2][12], float present_state[1][2][2][3]) {
+EMX_NODE_FN void node0_linearattention(const float query[restrict 1][2][8], const float key[restrict 1][2][4], const float value[restrict 1][2][6], const float past_state[restrict 1][2][2][3], const float decay[restrict 1][2][2], const float beta[restrict 1][2][2], float output[restrict 1][2][12], float present_state[restrict 1][2][2][3]) {
     const float scale = 0.5f;
     for (int b = 0; b < 1; ++b) {
         for (int h = 0; h < 2; ++h) {

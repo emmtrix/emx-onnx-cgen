@@ -69,7 +69,7 @@
  * Attrs:
  *   is_case_sensitive: 1
  */
-EMX_NODE_FN void node0_stringnormalizer(const char input0[2][EMX_STRING_MAX_LEN], char output[2][EMX_STRING_MAX_LEN]) {
+EMX_NODE_FN void node0_stringnormalizer(const char input0[restrict 2][EMX_STRING_MAX_LEN], char output[restrict 2][EMX_STRING_MAX_LEN]) {
     const char (*input0_flat)[EMX_STRING_MAX_LEN] =
     (const char (*)[EMX_STRING_MAX_LEN])input0;
     char (*output_flat)[EMX_STRING_MAX_LEN] =

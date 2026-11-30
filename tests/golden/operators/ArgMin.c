@@ -65,7 +65,7 @@
  * Attrs:
  *   keepdims: 1
  */
-EMX_NODE_FN void node0_argmin(const float input0[2][2], int64_t output[1][2]) {
+EMX_NODE_FN void node0_argmin(const float input0[restrict 2][2], int64_t output[restrict 1][2]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         for (idx_t i1 = 0; i1 < 2; ++i1) {
             float best = input0[0][i1];

@@ -64,7 +64,7 @@
  * Outputs: output
  * Attrs: n/a
  */
-void node0_optionalgetelement(const float input_sequence[EMX_SEQUENCE_MAX_LEN][4], const idx_t input_sequence__count, float output_sequence[EMX_SEQUENCE_MAX_LEN][4], idx_t * output_sequence__count) {
+void node0_optionalgetelement(const float input_sequence[restrict EMX_SEQUENCE_MAX_LEN][4], const idx_t input_sequence__count, float output_sequence[restrict EMX_SEQUENCE_MAX_LEN][4], idx_t * output_sequence__count) {
     idx_t input_count = input_sequence__count;
     if (input_count > EMX_SEQUENCE_MAX_LEN) {
         input_count = EMX_SEQUENCE_MAX_LEN;

@@ -64,7 +64,7 @@
  * Outputs: output, present_state
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_causalconvwithstate(const _Float16 input0[2][4][8], const _Float16 weights[4][1][4], _Float16 output[2][4][8], _Float16 present_state[2][4][3]) {
+EMX_NODE_FN void node0_causalconvwithstate(const _Float16 input0[restrict 2][4][8], const _Float16 weights[restrict 4][1][4], _Float16 output[restrict 2][4][8], _Float16 present_state[restrict 2][4][3]) {
     for (idx_t b = 0; b < 2; ++b) {
         for (idx_t c = 0; c < 4; ++c) {
             for (idx_t out_idx = 0; out_idx < 8; ++out_idx) {

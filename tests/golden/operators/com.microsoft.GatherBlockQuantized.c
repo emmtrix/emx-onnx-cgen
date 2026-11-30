@@ -81,7 +81,7 @@ const EMX_UNUSED int32_t weight1_indices[1] = {
  *   gather_axis: 0
  *   quantize_axis: 2
  */
-EMX_NODE_FN void node0_node1(const uint8_t data[2][3][4], const int32_t indices[1], const float scales[2][3][1], float output[1][3][16]) {
+EMX_NODE_FN void node0_node1(const uint8_t data[restrict 2][3][4], const int32_t indices[restrict 1], const float scales[restrict 2][3][1], float output[restrict 1][3][16]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             for (idx_t i2 = 0; i2 < 16; ++i2) {

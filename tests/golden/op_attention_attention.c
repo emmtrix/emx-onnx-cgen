@@ -78,7 +78,7 @@ static inline float ref_scalar_f32_exp(float a) {
  * Outputs: out
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_attention(const float input_q[1][2][3][4], const float input_k[1][2][5][4], const float input_v[1][2][5][4], float output[1][2][3][4]) {
+EMX_NODE_FN void node0_attention(const float input_q[restrict 1][2][3][4], const float input_k[restrict 1][2][5][4], const float input_v[restrict 1][2][5][4], float output[restrict 1][2][3][4]) {
     const float sqrt_scale = 0.707106769f;
     const float softcap = 0.0f;
     for (int b = 0; b < 1; ++b) {

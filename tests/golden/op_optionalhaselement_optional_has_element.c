@@ -65,7 +65,7 @@
  * Outputs: output
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_optionalhaselement(const float input0[4], const _Bool optional_input_present, bool output[1]) {
+EMX_NODE_FN void node0_optionalhaselement(const float input0[restrict 4], const _Bool optional_input_present, bool output[restrict 1]) {
     (void)input0;
     output[0] = optional_input_present;
 }

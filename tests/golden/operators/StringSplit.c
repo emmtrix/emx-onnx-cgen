@@ -65,7 +65,7 @@
  * Outputs: substrings, length
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_stringsplit(int unk__0, const char input0[1][EMX_STRING_MAX_LEN], char output_y[1][unk__0][EMX_STRING_MAX_LEN], int64_t output_z[1]) {
+EMX_NODE_FN void node0_stringsplit(int unk__0, const char input0[restrict 1][EMX_STRING_MAX_LEN], char output_y[restrict 1][unk__0][EMX_STRING_MAX_LEN], int64_t output_z[restrict 1]) {
     const char (*x_flat)[EMX_STRING_MAX_LEN] =
     (const char (*)[EMX_STRING_MAX_LEN])input0;
     char (*y_flat)[EMX_STRING_MAX_LEN] =

@@ -89,7 +89,7 @@ const EMX_UNUSED int16_t weight2_zero_point[1] = {
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_node1(const int16_t input0[4], const float scale[1], const int16_t zero_point[1], float output[4]) {
+EMX_NODE_FN void node0_node1(const int16_t input0[restrict 4], const float scale[restrict 1], const int16_t zero_point[restrict 1], float output[restrict 4]) {
     for (idx_t i0 = 0; i0 < 4; ++i0) {
         float dequantized = ((float)input0[i0] - (float)zero_point[0]) * (float)scale[0];
         output[i0] = (float)dequantized;

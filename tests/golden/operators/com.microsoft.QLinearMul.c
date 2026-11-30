@@ -164,7 +164,7 @@ static inline float ref_scalar_f32_minimum(float a, float b) {
  * Outputs: C
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_node1(const int8_t input0[63], const float input0_scale[1], const int8_t input0_zero_point[1], const int8_t input1[1], const float input1_scale[1], const int8_t input1_zero_point[1], const float output_scale[1], const int8_t output_zero_point[1], int8_t output[63]) {
+EMX_NODE_FN void node0_node1(const int8_t input0[restrict 63], const float input0_scale[restrict 1], const int8_t input0_zero_point[restrict 1], const int8_t input1[restrict 1], const float input1_scale[restrict 1], const int8_t input1_zero_point[restrict 1], const float output_scale[restrict 1], const int8_t output_zero_point[restrict 1], int8_t output[restrict 63]) {
     const float scale = ((float)input0_scale[0]) * ((float)input1_scale[0]) / ((float)output_scale[0]);
     const int32_t input0_zero = (int32_t)input0_zero_point[0];
     const int32_t input1_zero = (int32_t)input1_zero_point[0];

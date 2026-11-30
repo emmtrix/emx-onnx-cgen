@@ -66,7 +66,7 @@
  * Attrs:
  *   ngram_size: 3
  */
-EMX_NODE_FN void node0_node1(const int64_t input_ids[3][6], const float scores[3][4], float output[3][4]) {
+EMX_NODE_FN void node0_node1(const int64_t input_ids[restrict 3][6], const float scores[restrict 3][4], float output[restrict 3][4]) {
     for (idx_t b0 = 0; b0 < 3; ++b0) {
         for (idx_t v0 = 0; v0 < 4; ++v0) {
             output[b0][v0] = scores[b0][v0];

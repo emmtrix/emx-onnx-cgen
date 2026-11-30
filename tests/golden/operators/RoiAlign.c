@@ -75,7 +75,7 @@ static inline float ref_scalar_f32_maximum(float a, float b) {
  *   sampling_ratio: 2
  *   spatial_scale: 1.0
  */
-EMX_NODE_FN void node0_roialign(const float input0[1][1][10][10], const float rois[3][4], const int64_t batch_indices[3], float output[3][1][5][5]) {
+EMX_NODE_FN void node0_roialign(const float input0[restrict 1][1][10][10], const float rois[restrict 3][4], const int64_t batch_indices[restrict 3], float output[restrict 3][1][5][5]) {
     for (idx_t roi_idx = 0; roi_idx < 3; ++roi_idx) {
         const idx_t batch_index = (idx_t)batch_indices[roi_idx];
         const float x1 = rois[roi_idx][0] * (float)(1.0);

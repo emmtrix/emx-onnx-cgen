@@ -73,7 +73,7 @@ static inline float ref_scalar_f32_neg(float a) {
  * OpType: Relu
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_relu(const float input0[2][3], float output[2][3]) {
+EMX_NODE_FN void node0_relu(const float input0[restrict 2][3], float output[restrict 2][3]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             output[i0][i1] = ref_scalar_f32_relu(input0[i0][i1]);
@@ -87,7 +87,7 @@ EMX_NODE_FN void node0_relu(const float input0[2][3], float output[2][3]) {
  * OpType: Neg
  * Attrs: n/a
  */
-EMX_NODE_FN void node1_neg(const float input0[2][3], float output[2][3]) {
+EMX_NODE_FN void node1_neg(const float input0[restrict 2][3], float output[restrict 2][3]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             output[i0][i1] = ref_scalar_f32_neg(input0[i0][i1]);

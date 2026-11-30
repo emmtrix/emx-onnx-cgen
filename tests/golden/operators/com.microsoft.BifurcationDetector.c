@@ -78,7 +78,7 @@ static idx_t node0_node1_search(const int64_t haystack[26], idx_t haystack_start
     return -1;
 }
 
-EMX_NODE_FN void node0_node1(const int64_t src_tokens[26], const int64_t cur_tokens[6], const int64_t match_idx_in[1], int64_t tokens[6], int64_t match_idx_out[1]) {
+EMX_NODE_FN void node0_node1(const int64_t src_tokens[restrict 26], const int64_t cur_tokens[restrict 6], const int64_t match_idx_in[restrict 1], int64_t tokens[restrict 6], int64_t match_idx_out[restrict 1]) {
     idx_t actual_len;
 
     for (idx_t i = 0; i < (idx_t)(6); ++i) {

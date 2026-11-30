@@ -66,7 +66,7 @@
  *   blocksize: 2
  *   mode: DCR
  */
-EMX_NODE_FN void node0_depthtospace(const float input0[1][4][2][2], float output[1][1][4][4]) {
+EMX_NODE_FN void node0_depthtospace(const float input0[restrict 1][4][2][2], float output[restrict 1][1][4][4]) {
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t c_out = 0; c_out < 1; ++c_out) {
             for (idx_t h_out = 0; h_out < 4; ++h_out) {

@@ -66,7 +66,7 @@
  * Attrs:
  *   to: 2
  */
-EMX_NODE_FN void node0_bitcast(const bool input0[4], uint8_t output[4]) {
+EMX_NODE_FN void node0_bitcast(const bool input0[restrict 4], uint8_t output[restrict 4]) {
     for (idx_t i0 = 0; i0 < 4; ++i0) {
         const unsigned char *src = (const unsigned char *)&input0[i0];
         unsigned char *dst = (unsigned char *)&output[i0];

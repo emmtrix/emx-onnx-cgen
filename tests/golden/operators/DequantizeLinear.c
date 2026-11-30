@@ -76,7 +76,7 @@ static inline float ref_scalar_f8e5m2_to_f32(emx_float8e5m2_t v) {
  * Attrs:
  *   axis: 0
  */
-EMX_NODE_FN void node0_dequantizelinear(const emx_float8e5m2_t input0[5], const float scale[1], float output[5]) {
+EMX_NODE_FN void node0_dequantizelinear(const emx_float8e5m2_t input0[restrict 5], const float scale[restrict 1], float output[restrict 5]) {
     for (idx_t i0 = 0; i0 < 5; ++i0) {
         float dequantized = (ref_scalar_f8e5m2_to_f32(input0[i0]) - ref_scalar_f8e5m2_to_f32(0)) * (float)scale[0];
         output[i0] = (float)dequantized;

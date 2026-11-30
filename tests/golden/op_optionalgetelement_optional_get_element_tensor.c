@@ -64,7 +64,7 @@
  * Outputs: output
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_optionalgetelement(const float input0[4], float output[4]) {
+EMX_NODE_FN void node0_optionalgetelement(const float input0[restrict 4], float output[restrict 4]) {
     for (idx_t i0 = 0; i0 < 4; ++i0) {
         output[i0] = input0[i0];
     }

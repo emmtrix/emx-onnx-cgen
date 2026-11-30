@@ -166,7 +166,7 @@ static void emx_fft_kernel_f32_16_radix4(
  * Outputs: output
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_stft(const float signal[1][128][1], const int64_t frame_step[1], const int64_t frame_length_input[1], float output[1][15][9][2]) {
+EMX_NODE_FN void node0_stft(const float signal[restrict 1][128][1], const int64_t frame_step[restrict 1], const int64_t frame_length_input[restrict 1], float output[restrict 1][15][9][2]) {
     const idx_t batch_count = (idx_t)(1);
     const idx_t signal_length = (idx_t)(128);
     const idx_t frame_count = (idx_t)(15);

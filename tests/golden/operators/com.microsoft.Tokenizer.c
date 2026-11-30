@@ -69,7 +69,7 @@
  *   pad_value: 0xdeadbeaf
  *   separators: []
  */
-EMX_NODE_FN void node0_node1(const char input0[1][EMX_STRING_MAX_LEN], char output[1][EMX_STRING_MAX_LEN]) {
+EMX_NODE_FN void node0_node1(const char input0[restrict 1][EMX_STRING_MAX_LEN], char output[restrict 1][EMX_STRING_MAX_LEN]) {
     const char (*emx_in_flat_)[EMX_STRING_MAX_LEN] =
     (const char (*)[EMX_STRING_MAX_LEN])input0;
     char (*emx_out_flat_)[EMX_STRING_MAX_LEN] =

@@ -66,7 +66,7 @@
  *   kernel_shape: [2, 2]
  *   strides: [2, 2]
  */
-EMX_NODE_FN void node0_averagepool(const float input0[1][1][4][4], float output[1][1][2][2]) {
+EMX_NODE_FN void node0_averagepool(const float input0[restrict 1][1][4][4], float output[restrict 1][1][2][2]) {
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t c = 0; c < 1; ++c) {
             for (idx_t od0 = 0; od0 < 2; ++od0) {

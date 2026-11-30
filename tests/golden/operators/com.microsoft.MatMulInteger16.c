@@ -64,7 +64,7 @@
  * Outputs: T3
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_node1(const int16_t input0[1][1], const int16_t input1[1][1], int32_t output[1][1]) {
+EMX_NODE_FN void node0_node1(const int16_t input0[restrict 1][1], const int16_t input1[restrict 1][1], int32_t output[restrict 1][1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         for (idx_t i1 = 0; i1 < 1; ++i1) {
             int32_t acc = 0;

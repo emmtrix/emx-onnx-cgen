@@ -64,7 +64,7 @@
  * Outputs: output
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_gathernd(const int32_t data[2][2], const int64_t indices[2][2], int32_t output[2]) {
+EMX_NODE_FN void node0_gathernd(const int32_t data[restrict 2][2], const int64_t indices[restrict 2][2], int32_t output[restrict 2]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         idx_t index0 = indices[i0][0];
         if (index0 < 0) {

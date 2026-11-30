@@ -65,7 +65,7 @@
  * Attrs:
  *   k: 0
  */
-EMX_NODE_FN void node0_eyelike(const float input0[3][3], float output[3][3]) {
+EMX_NODE_FN void node0_eyelike(const float input0[restrict 3][3], float output[restrict 3][3]) {
     (void)input0;
     for (idx_t row = 0; row < 3; ++row) {
         for (idx_t col = 0; col < 3; ++col) {

@@ -65,7 +65,7 @@
  * Attrs:
  *   equation: ->
  */
-EMX_NODE_FN void node0_einsum(const double input0[1], double output[1]) {
+EMX_NODE_FN void node0_einsum(const double input0[restrict 1], double output[restrict 1]) {
     output[0] = input0[0];
 }
 

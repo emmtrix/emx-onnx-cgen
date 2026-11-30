@@ -75,7 +75,7 @@ static inline float ref_scalar_f32_mul(float a, float b) {
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_swiglu(const float input_a[2][4], const float input_b[2][4], float output[2][4]) {
+EMX_NODE_FN void node0_swiglu(const float input_a[restrict 2][4], const float input_b[restrict 2][4], float output[restrict 2][4]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             output[i0][i1] = ref_scalar_f32_mul(ref_scalar_f32_swish__1(input_a[i0][i1]), input_b[i0][i1]);

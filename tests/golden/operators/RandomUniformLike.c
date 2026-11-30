@@ -81,7 +81,7 @@ static inline double node0_randomuniformlike_rng_next_double(uint64_t *state) {
     return (double)node0_randomuniformlike_rng_next_u64(state) * (1.0 / 18446744073709551616.0);
 }
 
-EMX_NODE_FN void node0_randomuniformlike(const double input0[10], double output[10]) {
+EMX_NODE_FN void node0_randomuniformlike(const double input0[restrict 10], double output[restrict 10]) {
     uint64_t rng_state = 0ull;
     if (!rng_state) {
         rng_state = 0x243f6a8885a308d3ull;
@@ -101,7 +101,7 @@ EMX_NODE_FN void node0_randomuniformlike(const double input0[10], double output[
  * Outputs: Bernoulli_test_bernoulli_expanded_function_X_greater
  * Attrs: n/a
  */
-EMX_NODE_FN void node1_greater(const double input0[10], const double input1[10], bool output[10]) {
+EMX_NODE_FN void node1_greater(const double input0[restrict 10], const double input1[restrict 10], bool output[restrict 10]) {
     for (idx_t i0 = 0; i0 < 10; ++i0) {
         output[i0] = input0[i0] > input1[i0];
     }
@@ -116,7 +116,7 @@ EMX_NODE_FN void node1_greater(const double input0[10], const double input1[10],
  * Attrs:
  *   to: 11
  */
-EMX_NODE_FN void node2_cast(const bool input0[10], double output[10]) {
+EMX_NODE_FN void node2_cast(const bool input0[restrict 10], double output[restrict 10]) {
     for (idx_t i0 = 0; i0 < 10; ++i0) {
         output[i0] = (double)input0[i0];
     }

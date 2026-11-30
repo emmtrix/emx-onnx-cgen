@@ -66,7 +66,7 @@
  *   batch_axis: 1
  *   time_axis: 0
  */
-EMX_NODE_FN void node0_reversesequence(const float input0[4][4], const int64_t sequence_lens[4], float output[4][4]) {
+EMX_NODE_FN void node0_reversesequence(const float input0[restrict 4][4], const int64_t sequence_lens[restrict 4], float output[restrict 4][4]) {
     for (idx_t i0 = 0; i0 < 4; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             idx_t seq_len = (idx_t)sequence_lens[i1];

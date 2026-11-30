@@ -66,7 +66,7 @@
  * Outputs: z
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_equal(const char input0[2][EMX_STRING_MAX_LEN], const char input1[2][EMX_STRING_MAX_LEN], bool output[2]) {
+EMX_NODE_FN void node0_equal(const char input0[restrict 2][EMX_STRING_MAX_LEN], const char input1[restrict 2][EMX_STRING_MAX_LEN], bool output[restrict 2]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         output[i0] = (strcmp(input0[i0], input1[i0]) == 0);
     }

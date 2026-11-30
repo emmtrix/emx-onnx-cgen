@@ -65,7 +65,7 @@
  * Outputs: out
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_identity(const char input0[2][EMX_STRING_MAX_LEN], char output[2][EMX_STRING_MAX_LEN]) {
+EMX_NODE_FN void node0_identity(const char input0[restrict 2][EMX_STRING_MAX_LEN], char output[restrict 2][EMX_STRING_MAX_LEN]) {
     memcpy(output, input0, sizeof(char) * 2 * EMX_STRING_MAX_LEN);
 }
 

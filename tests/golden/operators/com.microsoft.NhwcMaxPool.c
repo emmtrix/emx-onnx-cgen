@@ -73,7 +73,7 @@ static inline int8_t ref_scalar_i8_maximum(int8_t a, int8_t b) {
  *   kernel_shape: [5]
  *   pads: [2, 2]
  */
-EMX_NODE_FN void node0_node1(const int8_t input0[1][23][1], int8_t output[1][23][1]) {
+EMX_NODE_FN void node0_node1(const int8_t input0[restrict 1][23][1], int8_t output[restrict 1][23][1]) {
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t ox = 0; ox < 23; ++ox) {
             for (idx_t c = 0; c < 1; ++c) {

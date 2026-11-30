@@ -64,7 +64,7 @@
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_det(const float input0[2][2], float output[1]) {
+EMX_NODE_FN void node0_det(const float input0[restrict 2][2], float output[restrict 1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         float mat[2][2];
         for (idx_t r0 = 0; r0 < 2; ++r0) {

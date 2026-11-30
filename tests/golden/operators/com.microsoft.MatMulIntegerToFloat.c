@@ -65,7 +65,7 @@
  * Outputs: Y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_node1(const int8_t input_a[4][128], const int8_t input_b[128][128], const float a_scale[1], const float b_scale[1], float output[4][128]) {
+EMX_NODE_FN void node0_node1(const int8_t input_a[restrict 4][128], const int8_t input_b[restrict 128][128], const float a_scale[restrict 1], const float b_scale[restrict 1], float output[restrict 4][128]) {
     for (idx_t i = 0; i < 4; ++i) {
         for (idx_t j = 0; j < 128; ++j) {
             const float a_scale_val = (float)a_scale[0];

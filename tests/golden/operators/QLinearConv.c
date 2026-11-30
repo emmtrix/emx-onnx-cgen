@@ -78,7 +78,7 @@ static inline float ref_scalar_f32_nearbyint(float a) {
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_qlinearconv(const uint8_t input0[1][1][7][7], const float input_scale[1], const uint8_t input_zero_point[1], const uint8_t weights[1][1][1][1], const float weight_scale[1], const uint8_t weight_zero_point[1], const float output_scale[1], const uint8_t output_zero_point[1], uint8_t output[1][1][7][7]) {
+EMX_NODE_FN void node0_qlinearconv(const uint8_t input0[restrict 1][1][7][7], const float input_scale[restrict 1], const uint8_t input_zero_point[restrict 1], const uint8_t weights[restrict 1][1][1][1], const float weight_scale[restrict 1], const uint8_t weight_zero_point[restrict 1], const float output_scale[restrict 1], const uint8_t output_zero_point[restrict 1], uint8_t output[restrict 1][1][7][7]) {
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t g = 0; g < 1; ++g) {
             for (idx_t oc = 0; oc < 1; ++oc) {

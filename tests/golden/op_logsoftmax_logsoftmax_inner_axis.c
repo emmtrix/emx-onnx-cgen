@@ -79,7 +79,7 @@ static inline float ref_scalar_f32_log(float a) {
  * Attrs:
  *   axis: 1
  */
-EMX_NODE_FN void node0_logsoftmax(const float input0[2][3][4], float output[2][3][4]) {
+EMX_NODE_FN void node0_logsoftmax(const float input0[restrict 2][3][4], float output[restrict 2][3][4]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i2 = 0; i2 < 4; ++i2) {
             float max_value = input0[i0][0][i2];

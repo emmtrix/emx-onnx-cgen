@@ -70,7 +70,7 @@ static inline float ref_scalar_f32_div(float a, float b) {
  * Outputs: z
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_div(const float input0[2], const float input1[2], float output[2]) {
+EMX_NODE_FN void node0_div(const float input0[restrict 2], const float input1[restrict 2], float output[restrict 2]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         output[i0] = ref_scalar_f32_div(input0[i0], input1[i0]);
     }

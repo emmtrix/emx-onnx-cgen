@@ -81,7 +81,7 @@ static inline float ref_scalar_f32_maximum(float a, float b) {
  *   swiglu_fusion: 1
  *   use_sparse_mixer: 0
  */
-EMX_NODE_FN void node0_node1(const float input[2][4], const float router_probs[2][2], const float fc1_w[2][4][16], const float fc2_w[2][8][4], float output[2][4]) {
+EMX_NODE_FN void node0_node1(const float input[restrict 2][4], const float router_probs[restrict 2][2], const float fc1_w[restrict 2][4][16], const float fc2_w[restrict 2][8][4], float output[restrict 2][4]) {
     /* ORT reads expert weights as [E][out][in] in memory, whatever shape they
     are declared with; view the [E, in, out] declarations accordingly. */
     const float (*fc1_view)[16][4] = (const float (*)[16][4])fc1_w;

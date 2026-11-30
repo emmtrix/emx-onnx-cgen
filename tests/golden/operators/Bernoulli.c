@@ -77,7 +77,7 @@ static inline double node0_bernoulli_rng_next_double(uint64_t *state) {
     return (double)node0_bernoulli_rng_next_u64(state) * (1.0 / 18446744073709551616.0);
 }
 
-EMX_NODE_FN void node0_bernoulli(const double input0[10], double output[10]) {
+EMX_NODE_FN void node0_bernoulli(const double input0[restrict 10], double output[restrict 10]) {
     uint64_t rng_state = 0ull;
     if (!rng_state) {
         rng_state = 0x243f6a8885a308d3ull;

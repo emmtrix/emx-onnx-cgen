@@ -127,7 +127,7 @@ static inline int32_t ref_scalar_i32_maximum(int32_t a, int32_t b) {
  *   smooth_softmax: -1
  *   v_quant_type: NONE
  */
-EMX_NODE_FN void node0_groupqueryattention(const float query[1][1][16], const float key[1][1][8], const float value[1][1][8], const float past_key[1][1][4][8], const float past_value[1][1][4][8], const int32_t seqlens_k[1], const int32_t total_sequence_length[1], float output[1][1][16], float present_key[1][1][4][8], float present_value[1][1][4][8]) {
+EMX_NODE_FN void node0_groupqueryattention(const float query[restrict 1][1][16], const float key[restrict 1][1][8], const float value[restrict 1][1][8], const float past_key[restrict 1][1][4][8], const float past_value[restrict 1][1][4][8], const int32_t seqlens_k[restrict 1], const int32_t total_sequence_length[restrict 1], float output[restrict 1][1][16], float present_key[restrict 1][1][4][8], float present_value[restrict 1][1][4][8]) {
     const float scale_ = 0.353553391f;
     /* A runtime present length of 0 leaves no key to attend to. */
     if (4 < 1) {

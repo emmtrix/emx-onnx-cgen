@@ -64,7 +64,7 @@
  * Outputs: Y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_node1(const float input0[5], float output[5]) {
+EMX_NODE_FN void node0_node1(const float input0[restrict 5], float output[restrict 5]) {
     for (idx_t i0 = 0; i0 < 5; ++i0) {
         output[i0] = input0[i0];
     }

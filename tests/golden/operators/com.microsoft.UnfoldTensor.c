@@ -67,7 +67,7 @@
  *   size: 3
  *   step: 2
  */
-EMX_NODE_FN void node0_node1(const int64_t input0[2][6][4], int64_t output[2][2][4][3]) {
+EMX_NODE_FN void node0_node1(const int64_t input0[restrict 2][6][4], int64_t output[restrict 2][2][4][3]) {
     for (idx_t od0 = 0; od0 < 2; ++od0) {
         for (idx_t od1 = 0; od1 < 2; ++od1) {
             for (idx_t od2 = 0; od2 < 4; ++od2) {

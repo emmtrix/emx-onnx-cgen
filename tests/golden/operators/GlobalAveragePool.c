@@ -64,7 +64,7 @@
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_globalaveragepool(const float input0[1][3][5][5], float output[1][3][1][1]) {
+EMX_NODE_FN void node0_globalaveragepool(const float input0[restrict 1][3][5][5], float output[restrict 1][3][1][1]) {
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t c = 0; c < 3; ++c) {
             for (idx_t od0 = 0; od0 < 1; ++od0) {

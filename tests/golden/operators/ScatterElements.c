@@ -64,7 +64,7 @@
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_scatterelements(const float data[3][3], const int64_t indices[2][3], const float updates[2][3], float output[3][3]) {
+EMX_NODE_FN void node0_scatterelements(const float data[restrict 3][3], const int64_t indices[restrict 2][3], const float updates[restrict 2][3], float output[restrict 3][3]) {
     for (idx_t i0 = 0; i0 < 3; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             output[i0][i1] = data[i0][i1];

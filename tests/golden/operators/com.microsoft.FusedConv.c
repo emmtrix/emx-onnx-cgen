@@ -71,7 +71,7 @@
  *   pads: [0, 0, 0, 0]
  *   strides: [1, 1]
  */
-EMX_NODE_FN void node0_node1(const float input0[1][1][3][3], const float weights[2][1][2][2], float output[1][2][2][2]) {
+EMX_NODE_FN void node0_node1(const float input0[restrict 1][1][3][3], const float weights[restrict 2][1][2][2], float output[restrict 1][2][2][2]) {
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t g = 0; g < 1; ++g) {
             for (idx_t oc = 0; oc < 2; ++oc) {

@@ -70,7 +70,7 @@ static inline float ref_scalar_f32_nearbyint(float a) {
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_round(const float input0[15], float output[15]) {
+EMX_NODE_FN void node0_round(const float input0[restrict 15], float output[restrict 15]) {
     for (idx_t i0 = 0; i0 < 15; ++i0) {
         output[i0] = ref_scalar_f32_nearbyint(input0[i0]);
     }

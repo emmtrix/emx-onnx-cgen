@@ -78,7 +78,7 @@ const EMX_UNUSED bool weight1_sequencemap_0_cond[1] = {
  * Outputs: SequenceMap_0_trip_count
  * Attrs: n/a
  */
-void node0_sequencemap_0_length(const float input_sequence[EMX_SEQUENCE_MAX_LEN][10], const idx_t input_sequence__count, int64_t output[1]) {
+void node0_sequencemap_0_length(const float input_sequence[restrict EMX_SEQUENCE_MAX_LEN][10], const idx_t input_sequence__count, int64_t output[restrict 1]) {
     (void)input_sequence;
     idx_t input_count = input_sequence__count;
     if (input_count < 0) {
@@ -99,7 +99,7 @@ void node0_sequencemap_0_length(const float input_sequence[EMX_SEQUENCE_MAX_LEN]
  * Attrs:
  *   body: GraphProto('SequenceMap_0_body', input=<3 inputs>, output=<2 outputs>, node=<4 nodes>, value_info=<3 value_info>)
  */
-void node1_sequencemap_0_loop(const int64_t trip_count[1], const bool cond[1], const float input_sequence_0[EMX_SEQUENCE_MAX_LEN][10], const idx_t input_sequence_0__count, float output_sequence_0[EMX_SEQUENCE_MAX_LEN][10], idx_t * output_sequence_0__count) {
+void node1_sequencemap_0_loop(const int64_t trip_count[restrict 1], const bool cond[restrict 1], const float input_sequence_0[restrict EMX_SEQUENCE_MAX_LEN][10], const idx_t input_sequence_0__count, float output_sequence_0[restrict EMX_SEQUENCE_MAX_LEN][10], idx_t * output_sequence_0__count) {
     const int64_t trip_raw = (int64_t)trip_count[0];
     const bool enabled = cond[0];
     int64_t iter_limit = (enabled && trip_raw > 0) ? trip_raw : 0;

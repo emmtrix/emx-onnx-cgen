@@ -70,7 +70,7 @@ static inline float ref_scalar_f32_relu(float a) {
  * Outputs: out
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_relu(int N, int C, const float input0[N][C], float output[N][C]) {
+EMX_NODE_FN void node0_relu(int N, int C, const float input0[restrict N][C], float output[restrict N][C]) {
     for (idx_t i0 = 0; i0 < N; ++i0) {
         for (idx_t i1 = 0; i1 < C; ++i1) {
             output[i0][i1] = ref_scalar_f32_relu(input0[i0][i1]);

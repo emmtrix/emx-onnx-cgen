@@ -73,7 +73,7 @@ static inline float ref_scalar_f32_sqrt(float a) {
  *   epsilon: 9.999999747378752e-06
  *   norm_coefficient: 0.0010000000474974513
  */
-EMX_NODE_FN void node0_adagrad(const float rate[1], const int64_t timestep[1], const float input0[1], const float grad0[1], const float acc0[1], float output0[1], float acc_output0[1]) {
+EMX_NODE_FN void node0_adagrad(const float rate[restrict 1], const int64_t timestep[restrict 1], const float input0[restrict 1], const float grad0[restrict 1], const float acc0[restrict 1], float output0[restrict 1], float acc_output0[restrict 1]) {
     const float r = rate[0] / (1.0f + (float)timestep[0] * 0.100000001f);
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         float g_regularized = 0.00100000005f * input0[i0] + grad0[i0];

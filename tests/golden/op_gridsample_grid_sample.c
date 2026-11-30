@@ -69,7 +69,7 @@
  *   padding_mode: zeros
  */
 
-EMX_NODE_FN void node0_gridsample(const float x[1][1][2][2], const float grid[1][2][2][2], float y[1][1][2][2]) {
+EMX_NODE_FN void node0_gridsample(const float x[restrict 1][1][2][2], const float grid[restrict 1][2][2][2], float y[restrict 1][1][2][2]) {
     const int input_spatial[2] = { 2, 2 };
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         for (idx_t i1 = 0; i1 < 1; ++i1) {

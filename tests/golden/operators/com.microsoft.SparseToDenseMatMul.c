@@ -67,7 +67,7 @@
  *   transA: 0
  *   transB: 0
  */
-EMX_NODE_FN void node0_node1(int A_nnz, const float values[A_nnz], const int64_t indices[A_nnz][2], const float input_b[9][9], float output[9][9]) {
+EMX_NODE_FN void node0_node1(int A_nnz, const float values[restrict A_nnz], const int64_t indices[restrict A_nnz][2], const float input_b[restrict 9][9], float output[restrict 9][9]) {
     for (idx_t i = 0; i < 9; ++i) {
         for (idx_t j = 0; j < 9; ++j) {
             output[i][j] = 0.0f;

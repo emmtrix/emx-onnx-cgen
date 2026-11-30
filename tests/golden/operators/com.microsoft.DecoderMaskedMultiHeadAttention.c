@@ -68,7 +68,7 @@
  *   output_qk: 1
  *   past_present_share_buffer: 0
  */
-EMX_NODE_FN void node0_node1(const float query[8][1][384], const float key[8][12][16][32], const float value[8][12][16][32], const int32_t mask_index[8][16], float output[8][1][384], float qk_output[8][12][1][16]) {
+EMX_NODE_FN void node0_node1(const float query[restrict 8][1][384], const float key[restrict 8][12][16][32], const float value[restrict 8][12][16][32], const int32_t mask_index[restrict 8][16], float output[restrict 8][1][384], float qk_output[restrict 8][12][1][16]) {
     const float scale = 0.176776695f;
     const float mask_filter_value = -10000.0f;
     /* Cross-attention: K/V already [batch,heads,kv_seq,head_size] */

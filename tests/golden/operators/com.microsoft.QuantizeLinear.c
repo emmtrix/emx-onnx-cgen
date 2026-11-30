@@ -104,7 +104,7 @@ static inline float ref_scalar_f32_nearbyint(float a) {
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_node1(const float input0[16], const float scale[1], const int16_t zero_point[1], int16_t output[16]) {
+EMX_NODE_FN void node0_node1(const float input0[restrict 16], const float scale[restrict 1], const int16_t zero_point[restrict 1], int16_t output[restrict 16]) {
     for (idx_t i0 = 0; i0 < 16; ++i0) {
         float scaled = ((float)input0[i0] / (float)scale[0]);
         scaled = ref_scalar_f32_maximum(scaled, (float)(INT16_MIN - (int32_t)zero_point[0]));

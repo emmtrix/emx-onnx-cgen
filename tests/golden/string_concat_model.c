@@ -65,7 +65,7 @@
  * Outputs: out
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_stringconcat(const char input0[3][EMX_STRING_MAX_LEN], const char input1[1][EMX_STRING_MAX_LEN], char output[3][EMX_STRING_MAX_LEN]) {
+EMX_NODE_FN void node0_stringconcat(const char input0[restrict 3][EMX_STRING_MAX_LEN], const char input1[restrict 1][EMX_STRING_MAX_LEN], char output[restrict 3][EMX_STRING_MAX_LEN]) {
     for (idx_t i0 = 0; i0 < 3; ++i0) {
         const char *src0 = input0[i0];
         const char *src1 = input1[0];

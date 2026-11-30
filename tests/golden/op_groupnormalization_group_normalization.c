@@ -72,7 +72,7 @@ static inline float ref_scalar_f32_sqrt(float a) {
  *   epsilon: 9.999999747378752e-06
  *   num_groups: 2
  */
-EMX_NODE_FN void node0_groupnormalization(const float input0[1][4][2][2], const float scale[4], const float bias[4], float output[1][4][2][2]) {
+EMX_NODE_FN void node0_groupnormalization(const float input0[restrict 1][4][2][2], const float scale[restrict 4], const float bias[restrict 4], float output[restrict 1][4][2][2]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         for (idx_t g = 0; g < 2; ++g) {
             float sum = 0.0f;

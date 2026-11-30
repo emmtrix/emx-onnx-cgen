@@ -92,7 +92,7 @@ const EMX_UNUSED float weight1_values__const[5][5] = {
  * Outputs: values
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_materialize_output_0(const float input0[5][5], float output[5][5]) {
+EMX_NODE_FN void node0_materialize_output_0(const float input0[restrict 5][5], float output[restrict 5][5]) {
     for (idx_t i0 = 0; i0 < 5; ++i0) {
         for (idx_t i1 = 0; i1 < 5; ++i1) {
             output[i0][i1] = input0[i0][i1];

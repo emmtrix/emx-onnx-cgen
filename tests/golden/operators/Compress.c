@@ -65,7 +65,7 @@
  * Outputs: output
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_compress(const float data[3][2], const bool condition[5], float output[2]) {
+EMX_NODE_FN void node0_compress(const float data[restrict 3][2], const bool condition[restrict 5], float output[restrict 2]) {
     idx_t out_index = 0;
     for (idx_t cond_index = 0; cond_index < 5; ++cond_index) {
         if (!condition[cond_index]) {

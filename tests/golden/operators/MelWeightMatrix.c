@@ -65,7 +65,7 @@
  * Outputs: output
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_melweightmatrix(const int32_t num_mel_bins[1], const int32_t dft_length[1], const int32_t sample_rate[1], const float lower_edge_hertz[1], const float upper_edge_hertz[1], float output[9][8]) {
+EMX_NODE_FN void node0_melweightmatrix(const int32_t num_mel_bins[restrict 1], const int32_t dft_length[restrict 1], const int32_t sample_rate[restrict 1], const float lower_edge_hertz[restrict 1], const float upper_edge_hertz[restrict 1], float output[restrict 9][8]) {
     const int64_t mel_bins = (int64_t)num_mel_bins[0];
     const int64_t dft_len = (int64_t)dft_length[0];
     const int64_t sample_rate_value = (int64_t)sample_rate[0];

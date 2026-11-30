@@ -158,7 +158,7 @@ static inline int node0_nonmaxsuppression_suppress_by_iou(
     return intersection_over_union > iou_threshold;
 }
 
-EMX_NODE_FN void node0_nonmaxsuppression(const float boxes[1][1][4], const float scores[1][1][1], const int64_t max_output_boxes_per_class[1], const float iou_threshold[1], const float score_threshold[1], int64_t output[1][3]) {
+EMX_NODE_FN void node0_nonmaxsuppression(const float boxes[restrict 1][1][4], const float scores[restrict 1][1][1], const int64_t max_output_boxes_per_class[restrict 1], const float iou_threshold[restrict 1], const float score_threshold[restrict 1], int64_t output[restrict 1][3]) {
     idx_t output_index = 0;
     const idx_t output_capacity = 1;
     int64_t max_output_boxes_per_class_value = 0;

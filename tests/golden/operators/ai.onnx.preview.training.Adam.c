@@ -78,7 +78,7 @@ static inline float ref_scalar_f32_pow(float a, float b) {
  *   epsilon: 1.0000000116860974e-07
  *   norm_coefficient: 0.0010000000474974513
  */
-EMX_NODE_FN void node0_adam(const float rate[1], const int64_t timestep[1], const float input0[2], const float grad0[2], const float vel0[2], const float acc0[2], float output0[2], float vel_output0[2], float acc_output0[2]) {
+EMX_NODE_FN void node0_adam(const float rate[restrict 1], const int64_t timestep[restrict 1], const float input0[restrict 2], const float grad0[restrict 2], const float vel0[restrict 2], const float acc0[restrict 2], float output0[restrict 2], float vel_output0[restrict 2], float acc_output0[restrict 2]) {
     const float r = rate[0];
     const int64_t t = timestep[0];
     const float one_minus_alpha = 1.0f - 0.949999988f;

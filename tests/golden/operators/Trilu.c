@@ -64,7 +64,7 @@
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_trilu(const int64_t input0[4][5], int64_t output[4][5]) {
+EMX_NODE_FN void node0_trilu(const int64_t input0[restrict 4][5], int64_t output[restrict 4][5]) {
     const idx_t k = 0;
     for (idx_t row = 0; row < 4; ++row) {
         for (idx_t col = 0; col < 5; ++col) {

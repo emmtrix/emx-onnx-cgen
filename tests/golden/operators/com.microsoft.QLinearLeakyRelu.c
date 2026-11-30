@@ -66,7 +66,7 @@
  * Attrs:
  *   alpha: 0.10000000149011612
  */
-EMX_NODE_FN void node0_node1(const int8_t input0[16], const float x_scale[1], const float y_scale[1], const int8_t y_zero_point[1], int8_t output[16]) {
+EMX_NODE_FN void node0_node1(const int8_t input0[restrict 16], const float x_scale[restrict 1], const float y_scale[restrict 1], const int8_t y_zero_point[restrict 1], int8_t output[restrict 16]) {
     const float x_scale_val = (float)x_scale[0];
     const float y_scale_val = (float)y_scale[0];
     const int32_t x_zero_val = 0;

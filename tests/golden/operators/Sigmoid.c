@@ -70,7 +70,7 @@ static inline float ref_scalar_f32_sigmoid(float a) {
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_sigmoid(const float input0[3], float output[3]) {
+EMX_NODE_FN void node0_sigmoid(const float input0[restrict 3], float output[restrict 3]) {
     for (idx_t i0 = 0; i0 < 3; ++i0) {
         output[i0] = ref_scalar_f32_sigmoid(input0[i0]);
     }

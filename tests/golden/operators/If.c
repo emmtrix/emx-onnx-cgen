@@ -90,7 +90,7 @@ const EMX_UNUSED float weight2_if_0_else_value_0_0[5] = {
  * Outputs: res
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_if_0_select_0(const bool condition[1], const float input_x[5], const float input_y[5], float output[5]) {
+EMX_NODE_FN void node0_if_0_select_0(const bool condition[restrict 1], const float input_x[restrict 5], const float input_y[restrict 5], float output[restrict 5]) {
     for (idx_t i0 = 0; i0 < 5; ++i0) {
         output[i0] = condition[0] ? input_x[i0] : input_y[i0];
     }

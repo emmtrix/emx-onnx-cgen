@@ -160,7 +160,7 @@ static inline float ref_scalar_f32_exp(float a) {
  * OpType: Unsqueeze
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_unsqueeze(const float input0[2][4][6][16], float output[2][4][1][6][16]) {
+EMX_NODE_FN void node0_unsqueeze(const float input0[restrict 2][4][6][16], float output[restrict 2][4][1][6][16]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             for (idx_t i2 = 0; i2 < 1; ++i2) {
@@ -180,7 +180,7 @@ EMX_NODE_FN void node0_unsqueeze(const float input0[2][4][6][16], float output[2
  * OpType: Expand
  * Attrs: n/a
  */
-EMX_NODE_FN void node1_expand(const float input0[2][4][1][6][16], float output[2][4][1][6][16]) {
+EMX_NODE_FN void node1_expand(const float input0[restrict 2][4][1][6][16], float output[restrict 2][4][1][6][16]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             for (idx_t i2 = 0; i2 < 1; ++i2) {
@@ -200,7 +200,7 @@ EMX_NODE_FN void node1_expand(const float input0[2][4][1][6][16], float output[2
  * OpType: Reshape
  * Attrs: n/a
  */
-EMX_NODE_FN void node2_reshape(const float input0[2][4][1][6][16], float output[2][4][6][16]) {
+EMX_NODE_FN void node2_reshape(const float input0[restrict 2][4][1][6][16], float output[restrict 2][4][6][16]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             for (idx_t i2 = 0; i2 < 6; ++i2) {
@@ -220,7 +220,7 @@ EMX_NODE_FN void node2_reshape(const float input0[2][4][1][6][16], float output[
  * Outputs: _flexattn_0_QShapeAll
  * Attrs: n/a
  */
-EMX_NODE_FN void node6_shape(const float input0[2][4][8][16], int64_t output[4]) {
+EMX_NODE_FN void node6_shape(const float input0[restrict 2][4][8][16], int64_t output[restrict 4]) {
     (void)input0;
     output[0] = 2LL;
     output[1] = 4LL;
@@ -237,7 +237,7 @@ EMX_NODE_FN void node6_shape(const float input0[2][4][8][16], int64_t output[4])
  * Attrs:
  *   axis: 0
  */
-EMX_NODE_FN void node7_gather(const int64_t data[4], const int64_t indices[1], int64_t output[1]) {
+EMX_NODE_FN void node7_gather(const int64_t data[restrict 4], const int64_t indices[restrict 1], int64_t output[restrict 1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         idx_t gather_index = indices[0];
         if (gather_index < 0) {
@@ -256,7 +256,7 @@ EMX_NODE_FN void node7_gather(const int64_t data[4], const int64_t indices[1], i
  * Attrs:
  *   to: 1
  */
-EMX_NODE_FN void node8_cast(const int64_t input0[1], float output[1]) {
+EMX_NODE_FN void node8_cast(const int64_t input0[restrict 1], float output[restrict 1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         output[i0] = (float)input0[i0];
     }
@@ -268,7 +268,7 @@ EMX_NODE_FN void node8_cast(const int64_t input0[1], float output[1]) {
  * OpType: Sqrt
  * Attrs: n/a
  */
-EMX_NODE_FN void node9_sqrt(const float input0[1], float output[1]) {
+EMX_NODE_FN void node9_sqrt(const float input0[restrict 1], float output[restrict 1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         output[i0] = ref_scalar_f32_sqrt(input0[i0]);
     }
@@ -282,7 +282,7 @@ EMX_NODE_FN void node9_sqrt(const float input0[1], float output[1]) {
  * Outputs: _flexattn_0_CalculatedScale
  * Attrs: n/a
  */
-EMX_NODE_FN void node10_div(const float input0[1], const float input1[1], float output[1]) {
+EMX_NODE_FN void node10_div(const float input0[restrict 1], const float input1[restrict 1], float output[restrict 1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         output[i0] = ref_scalar_f32_div(input0[0], input1[0]);
     }
@@ -296,7 +296,7 @@ EMX_NODE_FN void node10_div(const float input0[1], const float input1[1], float 
  * Outputs: _flexattn_0_ScaleFactorF32
  * Attrs: n/a
  */
-EMX_NODE_FN void node11_identity(const float input0[1], float output[1]) {
+EMX_NODE_FN void node11_identity(const float input0[restrict 1], float output[restrict 1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         output[i0] = input0[i0];
     }
@@ -311,7 +311,7 @@ EMX_NODE_FN void node11_identity(const float input0[1], float output[1]) {
  * Attrs:
  *   to: 1
  */
-EMX_NODE_FN void node13_cast(const float input0[1], float output[1]) {
+EMX_NODE_FN void node13_cast(const float input0[restrict 1], float output[restrict 1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         output[i0] = (float)input0[i0];
     }
@@ -325,7 +325,7 @@ EMX_NODE_FN void node13_cast(const float input0[1], float output[1]) {
  * Outputs: _flexattn_0_QScaled
  * Attrs: n/a
  */
-EMX_NODE_FN void node14_mul(const float input0[2][4][8][16], const float input1[1], float output[2][4][8][16]) {
+EMX_NODE_FN void node14_mul(const float input0[restrict 2][4][8][16], const float input1[restrict 1], float output[restrict 2][4][8][16]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             for (idx_t i2 = 0; i2 < 8; ++i2) {
@@ -345,7 +345,7 @@ EMX_NODE_FN void node14_mul(const float input0[2][4][8][16], const float input1[
  * Outputs: _flexattn_0_KScaled
  * Attrs: n/a
  */
-EMX_NODE_FN void node15_mul(const float input0[2][4][6][16], const float input1[1], float output[2][4][6][16]) {
+EMX_NODE_FN void node15_mul(const float input0[restrict 2][4][6][16], const float input1[restrict 1], float output[restrict 2][4][6][16]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             for (idx_t i2 = 0; i2 < 6; ++i2) {
@@ -366,7 +366,7 @@ EMX_NODE_FN void node15_mul(const float input0[2][4][6][16], const float input1[
  * Attrs:
  *   perm: [0, 1, 3, 2]
  */
-EMX_NODE_FN void node16_transpose(const float input0[2][4][6][16], float output[2][4][16][6]) {
+EMX_NODE_FN void node16_transpose(const float input0[restrict 2][4][6][16], float output[restrict 2][4][16][6]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             for (idx_t i2 = 0; i2 < 16; ++i2) {
@@ -386,7 +386,7 @@ EMX_NODE_FN void node16_transpose(const float input0[2][4][6][16], float output[
  * Outputs: _flexattn_0_Score
  * Attrs: n/a
  */
-EMX_NODE_FN void node17_matmul(const float input0[2][4][8][16], const float input1[2][4][16][6], float output[2][4][8][6]) {
+EMX_NODE_FN void node17_matmul(const float input0[restrict 2][4][8][16], const float input1[restrict 2][4][16][6], float output[restrict 2][4][8][6]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             for (idx_t i2 = 0; i2 < 8; ++i2) {
@@ -411,7 +411,7 @@ EMX_NODE_FN void node17_matmul(const float input0[2][4][8][16], const float inpu
  * Attrs:
  *   to: 1
  */
-EMX_NODE_FN void node18_cast(const float input0[2][4][8][6], float output[2][4][8][6]) {
+EMX_NODE_FN void node18_cast(const float input0[restrict 2][4][8][6], float output[restrict 2][4][8][6]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             for (idx_t i2 = 0; i2 < 8; ++i2) {
@@ -429,7 +429,7 @@ EMX_NODE_FN void node18_cast(const float input0[2][4][8][6], float output[2][4][
  * OpType: Identity
  * Attrs: n/a
  */
-EMX_NODE_FN void node19_identity(const float input0[2][4][8][6], float output[2][4][8][6]) {
+EMX_NODE_FN void node19_identity(const float input0[restrict 2][4][8][6], float output[restrict 2][4][8][6]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             for (idx_t i2 = 0; i2 < 8; ++i2) {
@@ -450,7 +450,7 @@ EMX_NODE_FN void node19_identity(const float input0[2][4][8][6], float output[2]
  * Attrs:
  *   axis: 3
  */
-EMX_NODE_FN void node20_softmax(const float input0[2][4][8][6], float output[2][4][8][6]) {
+EMX_NODE_FN void node20_softmax(const float input0[restrict 2][4][8][6], float output[restrict 2][4][8][6]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             for (idx_t i2 = 0; i2 < 8; ++i2) {
@@ -480,7 +480,7 @@ EMX_NODE_FN void node20_softmax(const float input0[2][4][8][6], float output[2][
  * Outputs: Y
  * Attrs: n/a
  */
-EMX_NODE_FN void node22_matmul(const float input0[2][4][8][6], const float input1[2][4][6][16], float output[2][4][8][16]) {
+EMX_NODE_FN void node22_matmul(const float input0[restrict 2][4][8][6], const float input1[restrict 2][4][6][16], float output[restrict 2][4][8][16]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             for (idx_t i2 = 0; i2 < 8; ++i2) {

@@ -100,7 +100,7 @@ const EMX_UNUSED float weight2_scales[1][1] = {
  *   bits: 2
  *   block_size: 16
  */
-EMX_NODE_FN void node0_node1(const float input0[1][16], const uint8_t input1[1][1][4], const float scales[1][1], float output[1][1]) {
+EMX_NODE_FN void node0_node1(const float input0[restrict 1][16], const uint8_t input1[restrict 1][1][4], const float scales[restrict 1][1], float output[restrict 1][1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         for (idx_t i1 = 0; i1 < 1; ++i1) {
             float acc = 0.0f;

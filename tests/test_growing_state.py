@@ -93,10 +93,16 @@ def test_growing_state_is_one_buffer_with_capacity() -> None:
     generated = Compiler(_options()).compile(_kv_cache_model())
     assert "float model_state_past[2][8][3]; /* state: past -> present */" in generated
     # Concat only writes the new row; the old rows already are in place.
-    assert "void node1_concat(int p_dim, const float input_1[2][1][3], " in generated
+    assert (
+        "void node1_concat(int p_dim, const float input_1[restrict 2][1][3], "
+        in generated
+    )
     assert "output[i0][i1 + p_dim][i2] = input_1[i0][i1][i2];" in generated
     # Readers declare the capacity and loop over the valid rows only.
-    assert "const float input0[2][8][3], float output[2][3][(p_dim + 1)]" in generated
+    assert (
+        "const float input0[restrict 2][8][3], float output[restrict 2][3][(p_dim + 1)]"
+        in generated
+    )
     assert "for (idx_t i2 = 0; i2 < (p_dim + 1); ++i2)" in generated
     assert "    if (p_dim < 0 || p_dim > 7) {" in generated
     assert "node1_concat(p_dim, tmp0_new, model_state_past);" in generated
@@ -311,8 +317,9 @@ def test_group_query_attention_appends_to_growing_state() -> None:
     )
     # past_k/past_v are the first rows of the present buffers: no parameters.
     assert "past_key" not in signature and "past_value" not in signature
-    assert "float present_key[1][2][8][8], float present_value[1][2][8][8]" in (
-        signature
+    assert (
+        "float present_key[restrict 1][2][8][8], float present_value[restrict 1][2][8][8]"
+        in (signature)
     )
     assert "for (idx_t s_ = past_len_; s_ < (p_dim + 1); ++s_) {" in generated
 
@@ -480,7 +487,7 @@ def test_group_query_attention_can_append_to_the_key_cache_only() -> None:
         if line.startswith("EMX_NODE_FN void") and "groupqueryattention" in line
     )
     assert "past_key" not in signature
-    assert "const float past_value[1][2][p_dim][8]" in signature
+    assert "const float past_value[restrict 1][2][p_dim][8]" in signature
     call = next(
         line
         for line in generated.splitlines()

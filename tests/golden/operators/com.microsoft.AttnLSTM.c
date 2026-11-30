@@ -79,7 +79,7 @@ static inline float ref_scalar_f32_tanh(float a) {
  *   hidden_size: 3
  *   input_forget: 0
  */
-EMX_NODE_FN void node0_node1(const float input_x[3][1][3], const float input_w[1][12][5], const float input_r[1][12][3], const float input_b[1][24], const int32_t input_sequence_lens[1], const float input_qw[1][3][2], const float input_mw[1][3][2], const float input_v[1][2], const float input_m[1][3][3], const int32_t input_memory_seq_lens[1], const float input_aw[1][6][2], float output_y[3][1][1][3]) {
+EMX_NODE_FN void node0_node1(const float input_x[restrict 3][1][3], const float input_w[restrict 1][12][5], const float input_r[restrict 1][12][3], const float input_b[restrict 1][24], const int32_t input_sequence_lens[restrict 1], const float input_qw[restrict 1][3][2], const float input_mw[restrict 1][3][2], const float input_v[restrict 1][2], const float input_m[restrict 1][3][3], const int32_t input_memory_seq_lens[restrict 1], const float input_aw[restrict 1][6][2], float output_y[restrict 3][1][1][3]) {
     {
         const int dir = 0;
         const int reverse = 0;

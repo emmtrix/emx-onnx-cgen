@@ -71,7 +71,7 @@ static inline float ref_scalar_f32_sqrt(float a) {
  * Attrs:
  *   axes: [-1]
  */
-EMX_NODE_FN void node0_meanvariancenormalization(const float input0[2][3][4], float output[2][3][4]) {
+EMX_NODE_FN void node0_meanvariancenormalization(const float input0[restrict 2][3][4], float output[restrict 2][3][4]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             float sum = 0.0f;

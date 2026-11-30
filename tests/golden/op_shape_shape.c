@@ -64,7 +64,7 @@
  * Outputs: out
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_shape(const float input0[2][3][4], int64_t output[3]) {
+EMX_NODE_FN void node0_shape(const float input0[restrict 2][3][4], int64_t output[restrict 3]) {
     (void)input0;
     output[0] = 2LL;
     output[1] = 3LL;

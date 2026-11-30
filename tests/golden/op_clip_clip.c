@@ -99,7 +99,7 @@ static inline float ref_scalar_f32_minimum(float a, float b) {
  * Outputs: output
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_clip(const float input0[2][3], const float input_min[1], const float input_max[1], float output[2][3]) {
+EMX_NODE_FN void node0_clip(const float input0[restrict 2][3], const float input_min[restrict 1], const float input_max[restrict 1], float output[restrict 2][3]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             float value = input0[i0][i1];

@@ -64,7 +64,7 @@
  * Outputs: output
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_castlike(const _BitInt(2) input0[7][1], int8_t output[7][1]) {
+EMX_NODE_FN void node0_castlike(const _BitInt(2) input0[restrict 7][1], int8_t output[restrict 7][1]) {
     for (idx_t i0 = 0; i0 < 7; ++i0) {
         for (idx_t i1 = 0; i1 < 1; ++i1) {
             output[i0][i1] = (int8_t)input0[i0][i1];

@@ -66,7 +66,7 @@
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_isnan(const float input0[6], bool output[6]) {
+EMX_NODE_FN void node0_isnan(const float input0[restrict 6], bool output[restrict 6]) {
     for (idx_t i0 = 0; i0 < 6; ++i0) {
         output[i0] = isnan(input0[i0]);
     }

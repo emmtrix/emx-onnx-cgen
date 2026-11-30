@@ -83,3 +83,32 @@ Small models keep the code they had; for Granite 4.0 H decode the runtime did
 not change without inlining (219 ms per token at `-O2`, same tokens), because
 its kernels are large loops. Models with many tiny ops below the limit keep
 inlining, where the call overhead would show.
+
+## `restrict` on node function parameters
+
+Inlined kernels see the model's buffers directly, so the compiler knows they
+are distinct. Once kernels stay real functions (`noinline`), their array
+parameters are plain pointers that may overlap, and the compiler has to reload
+inputs after every store to the output. TinyLlama 1.1B decode (gcc 14.4,
+`-O2`, 24 steps):
+
+| `EMX_NODE_FN` | `restrict` on node params | ms per step |
+|---|---|---|
+| `static inline` | (inlined) | 270 |
+| `static EMX_NOINLINE` | no | 1150 |
+| `static EMX_NOINLINE` | yes | 236 |
+
+Granite 4.0 H decode (`noinline` by the node limit) took 219 ms per token
+with or without inlining; with `restrict` it takes 172 to 188 ms (same
+tokens).
+
+The array parameters of node functions therefore get `restrict` (unless
+`--no-restrict-arrays`), decided per call before functions are shared
+(`_with_restrict_params`, `codegen/c_emitter.py`): a parameter stays plain
+when its buffer is passed to another array parameter of the same call too
+(in-place state updates, `Add(x, x)`), and a call with an argument that is no
+plain buffer name (a pointer expression) gets no `restrict` at all. Read-only
+duplicates stay plain as well, because gcc's `-Wrestrict` warns about them.
+Nodes with the same kernel but different aliasing thus get different code and
+are shared as separate variants, e.g. the in-place layers of a state model
+and the layers that write a separate output.

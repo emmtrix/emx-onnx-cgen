@@ -66,7 +66,7 @@
  * Attrs:
  *   body: GraphProto('loop_body', input=<3 inputs>, output=<3 outputs>, node=<9 nodes>)
  */
-EMX_NODE_FN void node0_loop(const int64_t trip_count[1], const bool cond[1], const float start[1], const float delta[1], float final[1], float output[5][1]) {
+EMX_NODE_FN void node0_loop(const int64_t trip_count[restrict 1], const bool cond[restrict 1], const float start[1], const float delta[1], float final[restrict 1], float output[restrict 5][1]) {
     const int64_t trip = (int64_t)trip_count[0];
     const bool enabled = cond[0];
     static const float loop_add_table[5] = { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f };

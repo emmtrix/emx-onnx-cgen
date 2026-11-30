@@ -80,7 +80,7 @@ static inline void node0_node1_cubic_coeffs(double x, double coeffs[4]) {
     coeffs[3] = ((alpha * span - 5.0 * alpha) * span + 8.0 * alpha) * span - 4.0 * alpha;
 }
 
-EMX_NODE_FN void node0_node1(const float X[1][1][3][2], const float Grid[1][2][4][2], float Y[1][1][2][4]) {
+EMX_NODE_FN void node0_node1(const float X[restrict 1][1][3][2], const float Grid[restrict 1][2][4][2], float Y[restrict 1][1][2][4]) {
     const int input_spatial[2] = { 3, 2 };
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         for (idx_t i1 = 0; i1 < 1; ++i1) {

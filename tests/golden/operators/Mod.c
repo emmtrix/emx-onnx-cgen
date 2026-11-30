@@ -78,7 +78,7 @@ static inline uint8_t ref_scalar_u8_remainder(uint8_t a, uint8_t b) {
  * Outputs: z
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_mod(const uint8_t input0[3], const uint8_t input1[3], uint8_t output[3]) {
+EMX_NODE_FN void node0_mod(const uint8_t input0[restrict 3], const uint8_t input1[restrict 3], uint8_t output[restrict 3]) {
     for (idx_t i0 = 0; i0 < 3; ++i0) {
         output[i0] = ref_scalar_u8_remainder(input0[i0], input1[i0]);
     }

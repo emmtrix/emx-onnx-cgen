@@ -70,7 +70,7 @@ static inline float ref_scalar_f32_sub(float a, float b) {
  * Outputs: z
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_sub(const float input0[3], const float input1[3], float output[3]) {
+EMX_NODE_FN void node0_sub(const float input0[restrict 3], const float input1[restrict 3], float output[restrict 3]) {
     for (idx_t i0 = 0; i0 < 3; ++i0) {
         output[i0] = ref_scalar_f32_sub(input0[i0], input1[i0]);
     }

@@ -64,7 +64,7 @@
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_scatternd(const float data[4][4][4], const int64_t indices[2][1], const float updates[2][4][4], float output[4][4][4]) {
+EMX_NODE_FN void node0_scatternd(const float data[restrict 4][4][4], const int64_t indices[restrict 2][1], const float updates[restrict 2][4][4], float output[restrict 4][4][4]) {
     for (idx_t i0 = 0; i0 < 4; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             for (idx_t i2 = 0; i2 < 4; ++i2) {

@@ -75,7 +75,7 @@ static inline _Float16 ref_scalar_f16_celu__2(_Float16 a) {
  * Attrs:
  *   alpha: 2.0
  */
-EMX_NODE_FN void node0_celu(const _Float16 input0[5], _Float16 output[5]) {
+EMX_NODE_FN void node0_celu(const _Float16 input0[restrict 5], _Float16 output[restrict 5]) {
     for (idx_t i0 = 0; i0 < 5; ++i0) {
         output[i0] = ref_scalar_f16_celu__2(input0[i0]);
     }

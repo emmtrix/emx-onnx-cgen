@@ -79,7 +79,7 @@ static inline float ref_scalar_f32_sign(float a) {
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_sign(const float input0[11], float output[11]) {
+EMX_NODE_FN void node0_sign(const float input0[restrict 11], float output[restrict 11]) {
     for (idx_t i0 = 0; i0 < 11; ++i0) {
         output[i0] = ref_scalar_f32_sign(input0[i0]);
     }

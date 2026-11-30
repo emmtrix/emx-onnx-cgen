@@ -75,7 +75,7 @@ static inline float ref_scalar_f32_selu__1p6732632423543772_1p0507009873554805(f
  * Outputs: 1
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_selu(const float input0[3][2][5], float output[3][2][5]) {
+EMX_NODE_FN void node0_selu(const float input0[restrict 3][2][5], float output[restrict 3][2][5]) {
     for (idx_t i0 = 0; i0 < 3; ++i0) {
         for (idx_t i1 = 0; i1 < 2; ++i1) {
             for (idx_t i2 = 0; i2 < 5; ++i2) {

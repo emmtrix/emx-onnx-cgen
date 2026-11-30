@@ -74,7 +74,7 @@
  *   swiglu_fusion: 1
  *   use_sparse_mixer: 0
  */
-EMX_NODE_FN void node0_node1(const _Float16 input[2][16], const _Float16 router_probs[2][2], const uint8_t fc1_w[2][32][16], const float fc1_scales[2][32], const uint8_t fc2_w[2][16][16], const float fc2_scales[2][16], const _Float16 fc2_bias[2][16], const _Float16 router_weights[2][2], _Float16 output[2][16]) {
+EMX_NODE_FN void node0_node1(const _Float16 input[restrict 2][16], const _Float16 router_probs[restrict 2][2], const uint8_t fc1_w[restrict 2][32][16], const float fc1_scales[restrict 2][32], const uint8_t fc2_w[restrict 2][16][16], const float fc2_scales[restrict 2][16], const _Float16 fc2_bias[restrict 2][16], const _Float16 router_weights[restrict 2][2], _Float16 output[restrict 2][16]) {
     for (int b = 0; b < 2; ++b) {
         for (int j = 0; j < 16; ++j) {
             output[b][j] = 0.0f;

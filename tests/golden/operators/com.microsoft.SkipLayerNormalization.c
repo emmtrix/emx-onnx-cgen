@@ -71,7 +71,7 @@ static inline float ref_scalar_f32_sqrt(float a) {
  * Attrs:
  *   epsilon: 9.999999960041972e-13
  */
-EMX_NODE_FN void node0_node1(const float input0[1][2][4], const float skip[1][2][4], const float gamma[4], float output[1][2][4]) {
+EMX_NODE_FN void node0_node1(const float input0[restrict 1][2][4], const float skip[restrict 1][2][4], const float gamma[restrict 4], float output[restrict 1][2][4]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         for (idx_t i1 = 0; i1 < 2; ++i1) {
             float sum = 0.0f;

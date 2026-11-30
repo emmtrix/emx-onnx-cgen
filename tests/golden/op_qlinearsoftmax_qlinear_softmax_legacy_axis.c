@@ -138,7 +138,7 @@ static inline float ref_scalar_f32_nearbyint(float a) {
  *   axis: 1
  *   opset: 11
  */
-EMX_NODE_FN void node0_qlinearsoftmax(const uint8_t input0[2][3][4], const float input_scale[1], const uint8_t input_zero_point[1], const float output_scale[1], const uint8_t output_zero_point[1], uint8_t output[2][3][4]) {
+EMX_NODE_FN void node0_qlinearsoftmax(const uint8_t input0[restrict 2][3][4], const float input_scale[restrict 1], const uint8_t input_zero_point[restrict 1], const float output_scale[restrict 1], const uint8_t output_zero_point[restrict 1], uint8_t output[restrict 2][3][4]) {
     const float input_scale_value = (float)input_scale[0];
     const float output_scale_value = (float)output_scale[0];
     const int32_t input_zero = (int32_t)input_zero_point[0];
