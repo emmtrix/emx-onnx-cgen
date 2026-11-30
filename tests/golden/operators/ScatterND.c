@@ -88,6 +88,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float data[restrict 4][4][4], const int64_t indices[restrict 2][1], const float updates[restrict 2][4][4], float y[restrict 4][4][4]) {
     node0_scatternd(data, indices, updates, y);
 }

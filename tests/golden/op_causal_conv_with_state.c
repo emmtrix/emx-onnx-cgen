@@ -140,6 +140,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float input[restrict 1][2][4], const float past_state[restrict 1][2][2], float output[restrict 1][2][4], float present_state[restrict 1][2][2]) {
     node0_causalconvwithstate(input, weight1_weight, weight2_bias, past_state, output, present_state);
 }

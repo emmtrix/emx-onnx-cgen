@@ -82,6 +82,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const int32_t x[restrict 1], float y[restrict 10]) {
     node0_blackmanwindow(x, y);
 }

@@ -133,6 +133,9 @@ _Bool kv_cache_state_model_load(const char *path) {
     return 1;
 }
 
+void kv_cache_state_model_unload(void) {
+}
+
 void kv_cache_state_model_state_reset(void) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 8; ++i1) {
@@ -319,6 +322,7 @@ static int testbench_run(const char *input_path) {
     }
 
     testbench_print_json(new_k_steps, scores_steps);
+    kv_cache_state_model_unload();
     return 0;
 }
 

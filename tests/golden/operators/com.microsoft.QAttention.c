@@ -140,6 +140,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const uint8_t input[restrict 1][2][4], const uint8_t weight[restrict 4][12], const float bias[restrict 12], const float input_scale[restrict 1], const float weight_scale[restrict 1], const uint8_t input_zero_point[restrict 1], const uint8_t weight_zero_point[restrict 1], float output[restrict 1][2][4]) {
     node0_node1(input, weight, bias, input_scale, weight_scale, input_zero_point, weight_zero_point, output);
 }

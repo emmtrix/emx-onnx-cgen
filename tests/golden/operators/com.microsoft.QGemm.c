@@ -90,6 +90,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const uint8_t A[restrict 2][40], const float a_scale[restrict 1], const uint8_t a_zero_point[restrict 1], const int8_t B[restrict 40][2], const float b_scale[restrict 1], const int8_t b_zero_point[restrict 1], float Y[restrict 2][2]) {
     node0_node1(A, a_scale, a_zero_point, B, b_scale, b_zero_point, Y);
 }

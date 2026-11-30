@@ -99,6 +99,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const char in0[restrict 2][EMX_STRING_MAX_LEN], bool out[restrict 2]) {
     node0_regexfullmatch(in0, out);
 }

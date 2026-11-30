@@ -86,6 +86,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float past_cache[restrict 3][4][5], const float update[restrict 3][2][5], const int64_t write_indices[restrict 3], float present_cache[restrict 3][4][5]) {
     node0_tensorscatter(past_cache, update, write_indices, present_cache);
 }

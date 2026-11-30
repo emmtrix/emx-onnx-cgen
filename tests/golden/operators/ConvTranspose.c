@@ -95,6 +95,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float X[restrict 1][1][3], const float W[restrict 1][2][3], float Y[restrict 1][2][5]) {
     node0_convtranspose(X, W, Y);
 }

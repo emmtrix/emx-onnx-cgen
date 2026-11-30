@@ -214,6 +214,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float initial[restrict 1], const float x[restrict 5], float y[restrict 1], float z[restrict 5]) {
     float tmp0_scan_1_iter0_scan0_slice[1];
     float tmp1_scan_1_iter0_scan0_value[1];

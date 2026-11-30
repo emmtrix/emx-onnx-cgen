@@ -85,6 +85,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const uint8_t x[restrict 3], const uint8_t y[restrict 3], uint8_t z[restrict 3]) {
     node0_mod(x, y, z);
 }

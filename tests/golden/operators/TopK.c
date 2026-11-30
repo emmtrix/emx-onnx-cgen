@@ -113,6 +113,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float x[restrict 3][4], const int64_t k[restrict 1], float values[restrict 3][3], int64_t indices[restrict 3][3]) {
     node0_topk(x, values, indices);
 }

@@ -144,6 +144,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float X[restrict 1][1][2][2], const float scales[restrict 4], float Y[restrict 1][1][4][6]) {
     node0_upsample(X, scales, Y);
 }

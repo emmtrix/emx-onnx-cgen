@@ -75,6 +75,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float input[restrict 3][3], float output[restrict 3][3]) {
     node0_eyelike(input, output);
 }

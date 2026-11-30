@@ -136,6 +136,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float X[restrict 1][3][2], const float W[restrict 1][15][2], const float R[restrict 1][15][5], float Y_h[restrict 1][3][5]) {
     node0_gru(X, W, R, Y_h);
 }

@@ -138,6 +138,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float X[restrict 1][1][3][3], const float offset[restrict 1][8][2][2], float Y[restrict 1][1][2][2]) {
     node0_deformconv(X, weight1_w, offset, Y);
 }

@@ -79,6 +79,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float in0[restrict 2][3], const float in1[restrict 2][3], float out[restrict 2][3]) {
     node0_mul(in0, in1, out);
 }

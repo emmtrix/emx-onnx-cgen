@@ -79,6 +79,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float x[restrict 3][4], const int64_t y[restrict 2], float z[restrict 3][2]) {
     node0_arrayfeatureextractor(x, y, z);
 }

@@ -80,6 +80,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float seq_input[EMX_SEQUENCE_MAX_LEN][4], idx_t seq_input__count, float output[EMX_SEQUENCE_MAX_LEN][4], idx_t *output__count) {
     node0_optionalgetelement(seq_input, seq_input__count, output, output__count);
 }

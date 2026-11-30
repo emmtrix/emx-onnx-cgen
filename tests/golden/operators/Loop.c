@@ -94,6 +94,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const int64_t trip_count[restrict 1], const bool cond[restrict 1], const float y[restrict 1], float res_y[restrict 1], float res_scan[restrict 5][1]) {
     node0_loop(trip_count, cond, y, y, res_y, res_scan);
 }

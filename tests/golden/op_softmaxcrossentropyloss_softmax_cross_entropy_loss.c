@@ -109,6 +109,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float scores[restrict 2][3], const int64_t labels[restrict 2], float loss[restrict 1], float log_prob[restrict 2][3]) {
     node0_softmaxcrossentropyloss(scores, labels, loss, log_prob);
 }

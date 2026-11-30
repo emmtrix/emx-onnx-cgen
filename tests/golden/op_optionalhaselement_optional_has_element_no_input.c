@@ -70,6 +70,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(bool output[restrict 1]) {
     node0_optionalhaselement(output);
 }

@@ -82,6 +82,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const _Float16 X[restrict 5], _Float16 Y[restrict 5]) {
     node0_celu(X, Y);
 }

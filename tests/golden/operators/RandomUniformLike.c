@@ -123,6 +123,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const double x[restrict 10], double y[restrict 10]) {
     double tmp0_Bernoulli_test_bernoulli_expanded_function_X_random[10];
     bool tmp1_Bernoulli_test_bernoulli_expanded_function_X_greater[10];

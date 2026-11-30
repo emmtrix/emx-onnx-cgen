@@ -77,6 +77,9 @@ _Bool string_concat_model_load(const char *path) {
     return 1;
 }
 
+void string_concat_model_unload(void) {
+}
+
 void string_concat_model(const char x[restrict 3][EMX_STRING_MAX_LEN], const char y[restrict 1][EMX_STRING_MAX_LEN], char out[restrict 3][EMX_STRING_MAX_LEN]) {
     node0_stringconcat(x, y, out);
 }

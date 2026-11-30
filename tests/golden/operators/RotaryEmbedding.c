@@ -87,6 +87,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float input[restrict 2][4][3][8], const float cos_cache[restrict 2][3][4], const float sin_cache[restrict 2][3][4], float output[restrict 2][4][3][8]) {
     node0_rotaryembedding(input, cos_cache, sin_cache, output);
 }

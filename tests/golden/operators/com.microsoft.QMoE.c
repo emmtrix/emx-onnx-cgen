@@ -148,6 +148,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const _Float16 input[restrict 2][16], const _Float16 router_probs[restrict 2][2], const uint8_t fc1_experts_weights[restrict 2][32][16], const float fc1_scales[restrict 2][32], const uint8_t fc2_experts_weights[restrict 2][16][16], const float fc2_scales[restrict 2][16], const _Float16 fc2_experts_bias[restrict 2][16], const _Float16 router_weights[restrict 2][2], _Float16 output[restrict 2][16]) {
     node0_node1(input, router_probs, fc1_experts_weights, fc1_scales, fc2_experts_weights, fc2_scales, fc2_experts_bias, router_weights, output);
 }

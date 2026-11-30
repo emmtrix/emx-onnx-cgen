@@ -96,6 +96,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float input[restrict 1][2][4], const float weight[restrict 2][1][3], float output[restrict 1][2][4], float present_state[restrict 1][2][2]) {
     node0_node1(input, weight, output, present_state);
 }

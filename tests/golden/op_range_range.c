@@ -111,6 +111,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(int64_t output[restrict 4]) {
     node0_range(weight1_start, weight2_limit, weight3_delta, output);
 }

@@ -101,6 +101,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(float values[restrict 5][5]) {
     node0_materialize_output_0(weight1_values__const, values);
 }

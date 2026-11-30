@@ -100,6 +100,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float data[restrict 3][6], const int64_t split[restrict 1], float seq[EMX_SEQUENCE_MAX_LEN][3][10], idx_t *seq__count, idx_t seq__dim_1[EMX_SEQUENCE_MAX_LEN]) {
     node0_splittosequence(data, split, seq, seq__count, seq__dim_1);
 }

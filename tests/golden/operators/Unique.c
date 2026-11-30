@@ -116,6 +116,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float X[restrict 6], float Y[restrict 6], idx_t *Y__dim_0, int64_t indices[restrict 6], idx_t *indices__dim_0, int64_t inverse_indices[restrict 6], int64_t counts[restrict 6], idx_t *counts__dim_0) {
     node0_unique(X, Y, indices, inverse_indices, counts, Y__dim_0, indices__dim_0, counts__dim_0);
 }

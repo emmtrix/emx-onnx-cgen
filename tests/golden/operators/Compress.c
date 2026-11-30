@@ -79,6 +79,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float input[restrict 3][2], const bool condition[restrict 5], float output[restrict 2]) {
     node0_compress(input, condition, output);
 }

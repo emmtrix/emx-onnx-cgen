@@ -99,6 +99,9 @@ _Bool string_normalizer_model_load(const char *path) {
     return 1;
 }
 
+void string_normalizer_model_unload(void) {
+}
+
 void string_normalizer_model(const char x[restrict 4][EMX_STRING_MAX_LEN], char out[restrict 3][EMX_STRING_MAX_LEN]) {
     node0_stringnormalizer(x, out);
 }

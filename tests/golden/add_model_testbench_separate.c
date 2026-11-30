@@ -17,6 +17,7 @@
 #endif
 
 _Bool model_load(const char *path);
+void model_unload(void);
 void model(const float a[restrict 2][3][4], const float b[restrict 2][3][4], float out[restrict 2][3][4]);
 
 static uint64_t rng_state = 0x243f6a8885a308d3ull;
@@ -151,6 +152,7 @@ static int testbench_run(const char *input_path) {
     timer_stop();
 
     testbench_print_json(out);
+    model_unload();
     return 0;
 }
 

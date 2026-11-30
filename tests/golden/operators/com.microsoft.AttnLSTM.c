@@ -217,6 +217,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float X[restrict 3][1][3], const float W[restrict 1][12][5], const float R[restrict 1][12][3], const float B[restrict 1][24], const int32_t sequence_lens[restrict 1], const float QW[restrict 1][3][2], const float MW[restrict 1][3][2], const float V[restrict 1][2], const float M[restrict 1][3][3], const int32_t memory_seq_lens[restrict 1], const float AW[restrict 1][6][2], float Y[restrict 3][1][1][3]) {
     node0_node1(X, W, R, B, sequence_lens, QW, MW, V, M, memory_seq_lens, AW, Y);
 }

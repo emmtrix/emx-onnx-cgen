@@ -94,6 +94,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(float out[restrict 2][3][4]) {
     node0_constantofshape(weight1_shape, out);
 }

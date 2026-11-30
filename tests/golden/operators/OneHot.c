@@ -89,6 +89,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const int64_t indices[restrict 3], const float depth[restrict 1], const int32_t values[restrict 2], int32_t y[restrict 3][12]) {
     node0_onehot(indices, depth, values, y);
 }

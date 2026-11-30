@@ -77,6 +77,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float x[restrict 15], float y[restrict 15]) {
     node0_round(x, y);
 }

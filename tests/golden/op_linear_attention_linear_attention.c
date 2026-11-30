@@ -127,6 +127,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float query[restrict 1][2][8], const float key[restrict 1][2][4], const float value[restrict 1][2][6], const float past_state[restrict 1][2][2][3], const float decay[restrict 1][2][2], const float beta[restrict 1][2][2], float output[restrict 1][2][12], float present_state[restrict 1][2][2][3]) {
     node0_linearattention(query, key, value, past_state, decay, beta, output, present_state);
 }

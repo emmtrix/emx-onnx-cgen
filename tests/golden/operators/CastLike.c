@@ -73,6 +73,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const _BitInt(2) input[restrict 7][1], const int8_t like[restrict 1], int8_t output[restrict 7][1]) {
     node0_castlike(input, output);
 }

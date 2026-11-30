@@ -101,6 +101,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float in0[restrict 1][2][4][3], float out[restrict 1][2][1][1]) {
     node0_globalmaxpool(in0, out);
 }

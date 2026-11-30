@@ -74,6 +74,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float in0[restrict 2][3], int32_t out[restrict 2][3]) {
     node0_cast(in0, out);
 }

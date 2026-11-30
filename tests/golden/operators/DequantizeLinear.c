@@ -83,6 +83,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const emx_float8e5m2_t x[restrict 5], const float x_scale[restrict 1], float y[restrict 5]) {
     node0_dequantizelinear(x, x_scale, y);
 }

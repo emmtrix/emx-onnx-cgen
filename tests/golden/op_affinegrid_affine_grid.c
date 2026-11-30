@@ -80,6 +80,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float theta[restrict 2][2][3], const int64_t size[restrict 4], float grid[restrict 2][5][6][2]) {
     node0_affinegrid(theta, size, grid);
 }

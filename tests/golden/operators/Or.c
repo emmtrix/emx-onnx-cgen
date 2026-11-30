@@ -79,6 +79,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const bool x[restrict 3][4], const bool y[restrict 3][4], bool or[restrict 3][4]) {
     node0_or(x, y, or);
 }

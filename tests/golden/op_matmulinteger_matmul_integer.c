@@ -124,6 +124,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const uint8_t in0[restrict 2][3], int32_t out[restrict 2][4]) {
     node0_matmulinteger(in0, weight1_in1, weight2_a_zero_point, weight3_b_zero_point, out);
 }

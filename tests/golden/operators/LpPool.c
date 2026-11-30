@@ -102,6 +102,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float x[restrict 1][3][32][32], float y[restrict 1][3][31][31]) {
     node0_lppool(x, y);
 }

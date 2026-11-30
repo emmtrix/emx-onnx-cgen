@@ -96,6 +96,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const double x[restrict 10], double y[restrict 10]) {
     node0_bernoulli(x, y);
 }

@@ -71,6 +71,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float tensor_input[restrict 4], float output[restrict 4]) {
     node0_optionalgetelement(tensor_input, output);
 }

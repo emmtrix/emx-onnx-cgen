@@ -120,6 +120,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float query[restrict 1][2][8], const float key[restrict 1][3][8], const float value[restrict 1][3][8], const float bias[restrict 24], float output[restrict 1][2][8]) {
     node0_multiheadattention(query, key, value, bias, output);
 }

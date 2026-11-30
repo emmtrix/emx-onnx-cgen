@@ -221,6 +221,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float signal[restrict 1][128][1], const int64_t frame_step[restrict 1], const int64_t frame_length[restrict 1], float output[restrict 1][15][9][2]) {
     node0_stft(signal, frame_step, frame_length, output);
 }

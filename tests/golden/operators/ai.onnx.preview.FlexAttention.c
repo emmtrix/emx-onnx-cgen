@@ -496,6 +496,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][16], const float V[restrict 2][4][6][16], float Y[restrict 2][4][8][16]) {
     int64_t tmp6__flexattn_0_QShapeAll[4];
     int64_t tmp7__flexattn_0_QKHeadSize[1];

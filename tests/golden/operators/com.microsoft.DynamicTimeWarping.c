@@ -123,6 +123,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float input[restrict 6][10], int32_t output[restrict 2][12]) {
     node0_node1(input, output);
 }

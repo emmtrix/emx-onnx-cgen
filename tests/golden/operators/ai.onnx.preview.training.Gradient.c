@@ -103,6 +103,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float a[restrict 1], const float b[restrict 1], float c[restrict 1], float dc_da[restrict 1], float dc_db[restrict 1]) {
     node0_my_add(a, b, c);
     /* Node 1: Identity __grad_out_1_dc_da (__grad_seed_1_c -> dc_da) */

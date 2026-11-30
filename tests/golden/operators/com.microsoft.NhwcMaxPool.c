@@ -91,6 +91,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const int8_t x[restrict 1][23][1], int8_t y[restrict 1][23][1]) {
     node0_node1(x, y);
 }

@@ -84,6 +84,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const emx_float8e4m3fn_t x[restrict 2][3], float y[restrict 2][3]) {
     node0_cast(x, y);
 }

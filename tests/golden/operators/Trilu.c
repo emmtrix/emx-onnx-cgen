@@ -74,6 +74,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const int64_t x[restrict 4][5], int64_t y[restrict 4][5]) {
     node0_trilu(x, y);
 }

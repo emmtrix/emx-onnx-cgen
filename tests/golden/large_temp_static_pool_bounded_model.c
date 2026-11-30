@@ -129,6 +129,9 @@ _Bool large_temp_static_pool_bounded_model_load(const char *path) {
     return 1;
 }
 
+void large_temp_static_pool_bounded_model_unload(void) {
+}
+
 void large_temp_static_pool_bounded_model(int N, const float a[restrict N][257], const float b[restrict 1][257], float out[restrict N][257]) {
     if (N < 0 || N > 4) {
         return;

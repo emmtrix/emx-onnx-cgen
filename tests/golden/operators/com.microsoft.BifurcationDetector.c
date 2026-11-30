@@ -102,6 +102,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const int64_t src_tokens[restrict 26], const int64_t cur_tokens[restrict 6], const int64_t find_end_idx[restrict 1], int64_t tokens[restrict 6], int64_t new_end_idx[restrict 1]) {
     node0_node1(src_tokens, cur_tokens, find_end_idx, tokens, new_end_idx);
 }

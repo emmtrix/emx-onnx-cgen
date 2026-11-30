@@ -103,6 +103,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float X[restrict 1][1][3][3], const float rois[restrict 3][4], const int32_t batch_indices[restrict 3], const int32_t crop_size[restrict 2], float output[restrict 3][1][2][2]) {
     node0_node1(X, rois, batch_indices, output);
 }

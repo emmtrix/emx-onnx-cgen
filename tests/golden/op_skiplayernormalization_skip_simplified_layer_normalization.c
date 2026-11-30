@@ -94,6 +94,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float input[restrict 2][3][4], const float skip[restrict 2][3][4], const float gamma[restrict 4], const float bias[restrict 4], float output[restrict 2][3][4], float skip_add_output[restrict 2][3][4]) {
     node0_skipsimplifiedlayernormalization(input, skip, gamma, bias, output, skip_add_output);
 }

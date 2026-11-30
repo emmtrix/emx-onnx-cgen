@@ -114,6 +114,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float X[restrict 2][3][4], int64_t len[restrict 1]) {
     float tmp0_seq_1[EMX_SEQUENCE_MAX_LEN][2][3][1];
     idx_t tmp0_seq_1__count = 0;

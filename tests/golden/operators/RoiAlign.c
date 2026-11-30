@@ -168,6 +168,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float X[restrict 1][1][10][10], const float rois[restrict 3][4], const int64_t batch_indices[restrict 3], float Y[restrict 3][1][5][5]) {
     node0_roialign(X, rois, batch_indices, Y);
 }

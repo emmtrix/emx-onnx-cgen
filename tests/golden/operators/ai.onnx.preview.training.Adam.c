@@ -102,6 +102,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float R[restrict 1], const int64_t T[restrict 1], const float X[restrict 2], const float G[restrict 2], const float V[restrict 2], const float H[restrict 2], float X_new[restrict 2], float V_new[restrict 2], float H_new[restrict 2]) {
     node0_adam(R, T, X, G, V, H, X_new, V_new, H_new);
 }

@@ -135,6 +135,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float in0[restrict 2][3][2][2], float out[restrict 2][3][2][2]) {
     node0_batchnormalization(in0, weight1_scale, weight2_bias, weight3_mean, weight4_var, out);
 }

@@ -75,6 +75,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float v_0[restrict 1], float v_1[restrict 1][1]) {
     node0_flatten(v_0, v_1);
 }

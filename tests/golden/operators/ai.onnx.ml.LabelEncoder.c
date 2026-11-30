@@ -79,6 +79,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const char X[restrict 5][EMX_STRING_MAX_LEN], int64_t Y[restrict 5]) {
     node0_labelencoder(X, Y);
 }

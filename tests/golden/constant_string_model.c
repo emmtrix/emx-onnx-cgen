@@ -83,6 +83,9 @@ _Bool constant_string_model_load(const char *path) {
     return 1;
 }
 
+void constant_string_model_unload(void) {
+}
+
 void constant_string_model(char out[restrict 2][EMX_STRING_MAX_LEN]) {
     node0_identity(weight1_const_out, out);
 }
