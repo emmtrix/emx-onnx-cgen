@@ -628,14 +628,18 @@ class _SymbolicEvaluator:
         dimension is that large. ``dim`` is a non-negative symbol, so sympy
         decides the clamps it can prove and leaves the others as unevaluated
         ``Min``/``Max``, which never match a dim_param and therefore keep the
-        dimension unknown. ``None`` means a symbolic bound that may be negative.
+        dimension unknown. A symbolic bound that is never positive (``-s``)
+        counts from the end. ``None`` means a symbolic bound of unknown sign.
         """
 
         def clamp(bound):
             if not bound.is_Integer:
-                if not bound.is_nonnegative:
-                    return None
-                return sympy.Min(bound, dim)
+                if bound.is_nonnegative:
+                    return sympy.Min(bound, dim)
+                if (-bound).is_nonnegative:
+                    # x[-s:] counts from the end: dim - s, at least 0.
+                    return sympy.Max(sympy.Integer(0), dim + bound)
+                return None
             if int(bound) >= 2**62:
                 return dim
             if int(bound) <= -(2**62):

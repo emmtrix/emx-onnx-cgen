@@ -9,6 +9,7 @@ import re
 
 import numpy as np
 
+from shared.scalar_functions import ScalarFunction
 from shared.scalar_types import ScalarType
 
 from ...errors import CodegenError, ShapeInferenceError, UnsupportedOpError
@@ -3278,6 +3279,8 @@ class SliceOp(RenderableOpBase):
                     emitter.ctx_shape(self.starts_input)[0] if self.starts_input else 0
                 ),
                 is_string=output_dtype == ScalarType.STRING,
+                i64_min=emitter.scalar_fn(ScalarFunction.MINIMUM, ScalarType.I64),
+                i64_max=emitter.scalar_fn(ScalarFunction.MAXIMUM, ScalarType.I64),
             )
             .rstrip()
         )

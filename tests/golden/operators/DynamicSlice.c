@@ -31,6 +31,7 @@
  */
 
 #include <stdint.h>
+#include <limits.h>
 
 #ifndef idx_t
 #define idx_t int32_t
@@ -51,6 +52,14 @@
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
+
+static inline int64_t ref_scalar_i64_minimum(int64_t a, int64_t b) {
+    return a < b ? a : b;
+}
+
+static inline int64_t ref_scalar_i64_maximum(int64_t a, int64_t b) {
+    return a > b ? a : b;
+}
 
 /*
  * Node 0:
@@ -79,9 +88,13 @@ EMX_NODE_FN void node0_node1(const int32_t input0[3][3], const int32_t starts_in
         }
         idx_t axis = axis_value;
         idx_t dim = input_dims[axis];
-        idx_t start_value = starts_input[i];
+        /* starts/ends/steps are int64 (INT64_MAX means "to the end"): clamp
+        them to [-dim - 1, dim + 1] before they become idx_t; any value
+        beyond selects the same elements. */
+        const int64_t bound = (int64_t)dim + 1;
+        idx_t start_value = (idx_t)ref_scalar_i64_maximum(ref_scalar_i64_minimum((int64_t)starts_input[i], bound), -bound);
         idx_t step_value = 1;
-        idx_t end_value = ends_input[i];
+        idx_t end_value = (idx_t)ref_scalar_i64_maximum(ref_scalar_i64_minimum((int64_t)ends_input[i], bound), -bound);
         if (start_value < 0) {
             start_value += dim;
         }
