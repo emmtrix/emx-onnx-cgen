@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+from dataclasses import dataclass, field
 from typing import Callable, Iterable, Mapping
 
 import onnx
@@ -1001,10 +1003,31 @@ def _find_producer(graph: onnx.GraphProto, output_name: str) -> onnx.NodeProto |
     return None
 
 
+@dataclass(frozen=True)
+class _DimBounds:
+    """The ``--input-dim`` bounds of named runtime dims (``2<=seq<=256``)."""
+
+    lower: Mapping[str, int] = field(default_factory=dict)
+    upper: Mapping[str, int] = field(default_factory=dict)
+
+    def value_range(self, dim: onnx.TensorShapeProto.Dimension) -> tuple[float, float]:
+        if dim.HasField("dim_value") and dim.dim_value >= 0:
+            return float(dim.dim_value), float(dim.dim_value)
+        name = dim.dim_param if dim.HasField("dim_param") else ""
+        return (
+            float(self.lower.get(name, 0)),
+            float(self.upper.get(name, math.inf)),
+        )
+
+
+_NO_BOUNDS = _DimBounds()
+
+
 def _constant_scalar_value(
     graph: onnx.GraphProto,
     output_name: str,
     *,
+    bounds: _DimBounds = _NO_BOUNDS,
     seen: frozenset[str] = frozenset(),
 ) -> int | float | bool | None:
     # ``seen`` holds the names on the path to this value (a cycle guard), not
@@ -1036,7 +1059,9 @@ def _constant_scalar_value(
                     return array[0].item()
         return None
     if producer.op_type in {"Identity", "Cast", "CastLike"} and producer.input:
-        return _constant_scalar_value(graph, producer.input[0], seen=seen)
+        return _constant_scalar_value(
+            graph, producer.input[0], bounds=bounds, seen=seen
+        )
     if producer.op_type == "Size" and len(producer.input) == 1:
         shape = _static_dims(graph, producer.input[0])
         if shape is None:
@@ -1045,43 +1070,90 @@ def _constant_scalar_value(
     if producer.op_type == "Gather" and len(producer.input) == 2:
         # One dim of a static shape: the sequence length a decode/prefill If
         # branches on (Granite's Mamba layers).
-        return _static_shape_element(graph, producer, seen=seen)
-    if producer.op_type == "Equal" and len(producer.input) == 2:
-        lhs = _constant_scalar_value(graph, producer.input[0], seen=seen)
-        rhs = _constant_scalar_value(graph, producer.input[1], seen=seen)
-        if lhs is None or rhs is None:
+        dim = _shape_element(graph, producer, bounds=bounds, seen=seen)
+        if dim is None or not dim.HasField("dim_value") or dim.dim_value < 0:
             return None
-        return bool(lhs == rhs)
+        return int(dim.dim_value)
+    if producer.op_type == "Equal" and len(producer.input) == 2:
+        lhs = _constant_scalar_value(graph, producer.input[0], bounds=bounds, seen=seen)
+        rhs = _constant_scalar_value(graph, producer.input[1], bounds=bounds, seen=seen)
+        if lhs is not None and rhs is not None:
+            return bool(lhs == rhs)
+        # A runtime dim whose bounds exclude the other side: a prompt of
+        # ``2<=seq`` never takes the ``seq == 1`` decode branch.
+        lhs_range = _scalar_range(graph, producer.input[0], bounds=bounds, seen=seen)
+        rhs_range = _scalar_range(graph, producer.input[1], bounds=bounds, seen=seen)
+        if lhs_range is None or rhs_range is None:
+            return None
+        if lhs_range[1] < rhs_range[0] or rhs_range[1] < lhs_range[0]:
+            return False
+        return None
+    return None
+
+
+def _scalar_range(
+    graph: onnx.GraphProto,
+    output_name: str,
+    *,
+    bounds: _DimBounds,
+    seen: frozenset[str],
+) -> tuple[float, float] | None:
+    """The smallest and largest value of a constant or of one dim of a shape."""
+
+    value = _constant_scalar_value(graph, output_name, bounds=bounds, seen=seen)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value), float(value)
+    if output_name in seen:
+        return None
+    producer = _find_producer(graph, output_name)
+    if producer is None:
+        return None
+    seen = seen | {output_name}
+    if producer.op_type in {"Identity", "Cast"} and producer.input:
+        return _scalar_range(graph, producer.input[0], bounds=bounds, seen=seen)
+    if producer.op_type == "Gather" and len(producer.input) == 2:
+        dim = _shape_element(graph, producer, bounds=bounds, seen=seen)
+        return None if dim is None else bounds.value_range(dim)
     return None
 
 
 def _static_dims(graph: onnx.GraphProto, name: str) -> list[int] | None:
+    dims = _declared_dims(graph, name)
+    if dims is None:
+        return None
+    if any(not dim.HasField("dim_value") or dim.dim_value < 0 for dim in dims):
+        return None
+    return [int(dim.dim_value) for dim in dims]
+
+
+def _declared_dims(
+    graph: onnx.GraphProto, name: str
+) -> list[onnx.TensorShapeProto.Dimension] | None:
     value_info = _find_value_info(graph, name)
     if value_info is None or value_info.type.WhichOneof("value") != "tensor_type":
         return None
     tensor_type = value_info.type.tensor_type
     if not tensor_type.HasField("shape"):
         return None
-    dims = []
-    for dim in tensor_type.shape.dim:
-        if not dim.HasField("dim_value") or dim.dim_value < 0:
-            return None
-        dims.append(int(dim.dim_value))
-    return dims
+    return list(tensor_type.shape.dim)
 
 
-def _static_shape_element(
-    graph: onnx.GraphProto, gather: onnx.NodeProto, *, seen: frozenset[str]
-) -> int | None:
-    """``Gather(Shape(x), i)`` with a static dim ``i`` of ``x``."""
+def _shape_element(
+    graph: onnx.GraphProto,
+    gather: onnx.NodeProto,
+    *,
+    bounds: _DimBounds,
+    seen: frozenset[str],
+) -> onnx.TensorShapeProto.Dimension | None:
+    """The dim ``Gather(Shape(x), i)`` reads: ``x``'s declared dim ``i``."""
 
     if any(attr.name == "axis" and attr.i != 0 for attr in gather.attribute):
         return None
     shape_node = _find_producer(graph, gather.input[0])
     if shape_node is None or shape_node.op_type != "Shape" or not shape_node.input:
         return None
-    dims = _static_dims(graph, shape_node.input[0])
-    index = _constant_scalar_value(graph, gather.input[1], seen=seen)
+    dims = _declared_dims(graph, shape_node.input[0])
+    index = _constant_scalar_value(graph, gather.input[1], bounds=bounds, seen=seen)
     if dims is None or not isinstance(index, int) or isinstance(index, bool):
         return None
     attrs = {attr.name: attr.i for attr in shape_node.attribute}
@@ -1095,8 +1167,10 @@ def _static_shape_element(
     return selected[index]
 
 
-def _constant_bool_value(graph: onnx.GraphProto, output_name: str) -> bool | None:
-    value = _constant_scalar_value(graph, output_name)
+def _constant_bool_value(
+    graph: onnx.GraphProto, output_name: str, bounds: _DimBounds
+) -> bool | None:
+    value = _constant_scalar_value(graph, output_name, bounds=bounds)
     if isinstance(value, bool):
         return value
     if isinstance(value, (int, np.integer)):
@@ -1110,6 +1184,7 @@ def _expand_if_node(
     node_index: int,
     *,
     new_initializers: list[onnx.TensorProto],
+    bounds: _DimBounds,
 ) -> list[onnx.NodeProto] | None:
     if len(node.input) != 1:
         return None
@@ -1126,7 +1201,7 @@ def _expand_if_node(
 
     prefix_base = node.name or f"if_{node_index}"
     cond_name = node.input[0]
-    cond_constant = _constant_bool_value(graph, cond_name)
+    cond_constant = _constant_bool_value(graph, cond_name, bounds)
     if cond_constant is not None:
         chosen_branch = then_branch if cond_constant else else_branch
         chosen_prefix = f"{prefix_base}_{'then' if cond_constant else 'else'}"
@@ -1190,7 +1265,9 @@ def _expand_if_node(
     return [*then_nodes, *else_nodes, *select_nodes]
 
 
-def _expand_if_nodes(model: onnx.ModelProto) -> tuple[onnx.ModelProto, bool]:
+def _expand_if_nodes(
+    model: onnx.ModelProto, bounds: _DimBounds = _NO_BOUNDS
+) -> tuple[onnx.ModelProto, bool]:
     graph = model.graph
     expanded = False
     while True:
@@ -1206,6 +1283,7 @@ def _expand_if_nodes(model: onnx.ModelProto) -> tuple[onnx.ModelProto, bool]:
                 node,
                 node_index,
                 new_initializers=new_initializers,
+                bounds=bounds,
             )
             if replacement is None:
                 new_nodes.append(node)
@@ -2290,7 +2368,12 @@ def prepare_onnx_model(
             break
         prepared = _maybe_infer_shapes(prepared)
     prepared, _ = _expand_scan_nodes(prepared)
-    prepared, _ = _expand_if_nodes(prepared)
+    prepared, _ = _expand_if_nodes(
+        prepared,
+        _DimBounds(
+            lower=dim_param_lower_bounds or {}, upper=dim_param_upper_bounds or {}
+        ),
+    )
     prepared, _ = _expand_sequence_map_nodes(prepared)
     prepared, _ = _expand_gradient_nodes(prepared)
     prepared = _maybe_infer_shapes(prepared)
