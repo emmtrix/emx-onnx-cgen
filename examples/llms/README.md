@@ -13,17 +13,20 @@ exports from [`onnx-community`](https://huggingface.co/onnx-community).
 ```bash
 python examples/llms/llms.py list
 python examples/llms/llms.py run smollm2-360m
-python examples/llms/llms.py run all --context 4096
+python examples/llms/llms.py run all
+python examples/llms/llms.py run qwen3-0.6b --context 8192
 python examples/llms/llms.py run gemma3-270m -- --state-storage malloc
 ```
 
 `run` downloads the ONNX files of a model into
-`examples/llms/downloads/<model>/` unless they are already there (pinned
-revision; size and SHA-256 are checked), then runs `emx-onnx-cgen
-compile` with the arguments below and writes
+`examples/llms/downloads/<model>/` unless they are already there, then
+runs `emx-onnx-cgen compile` with the arguments below and writes
 `examples/llms/out/<model>/model.c` and its weight file `model.bin`.
 `--download-dir` and `--out-dir` choose other directories; arguments
-after `--` are passed to `emx-onnx-cgen compile`.
+after `--` are passed to `emx-onnx-cgen compile`. Downloads come from the
+pinned revision and are checked against size and SHA-256; files that are
+already there are checked against their size, with `--verify` also
+against their SHA-256.
 
 `--context` sets the number of tokens the KV cache holds (default
 2048, at most the model's context). Above roughly 2 GB of

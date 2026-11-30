@@ -2,13 +2,16 @@
 
     python examples/llms/llms.py list
     python examples/llms/llms.py run smollm2-360m
-    python examples/llms/llms.py run all --context 4096
+    python examples/llms/llms.py run all
+    python examples/llms/llms.py run qwen3-0.6b --context 8192
     python examples/llms/llms.py run gemma3-270m -- --state-storage malloc
+    python examples/llms/llms.py download all --verify
     python examples/llms/llms.py markdown
 
 ``run`` downloads the ONNX files of a model from Hugging Face unless they are
-already in the download directory (pinned revision, size and SHA-256 checked)
-and compiles them with emx-onnx-cgen. Arguments after ``--`` go to
+already in the download directory (pinned revision; downloads are checked
+against size and SHA-256, present files against their size, or also their
+SHA-256 with ``--verify``) and compiles them with emx-onnx-cgen. Arguments after ``--`` go to
 ``emx-onnx-cgen compile``. ``markdown`` regenerates ``README.md`` from
 ``models.json``.
 """
@@ -17,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import subprocess
@@ -109,7 +113,9 @@ def load_models(path: Path = MODELS_JSON) -> list[LlmModel]:
 
 
 def select_models(models: Sequence[LlmModel], names: Sequence[str]) -> list[LlmModel]:
-    if list(names) == ["all"]:
+    if "all" in names:
+        if len(names) > 1:
+            raise LlmExampleError("'all' cannot be combined with model names")
         return list(models)
     by_name = {model.name: model for model in models}
     unknown = [name for name in names if name not in by_name]
@@ -134,17 +140,20 @@ def _download(url: str, dest: Path, file: ModelFile, log: Log) -> None:
     received = 0
     reported = 0
     request = urllib.request.Request(url, headers={"User-Agent": "emx-onnx-cgen"})
-    with (
-        urllib.request.urlopen(request, timeout=60) as response,
-        partial.open("wb") as out,
-    ):
-        while chunk := response.read(_CHUNK):
-            out.write(chunk)
-            digest.update(chunk)
-            received += len(chunk)
-            if received - reported >= file.size // 10 and file.size >= 100 * _CHUNK:
-                reported = received
-                log(f"  {received * 100 // file.size}% of {file.path}")
+    try:
+        with (
+            urllib.request.urlopen(request, timeout=60) as response,
+            partial.open("wb") as out,
+        ):
+            while chunk := response.read(_CHUNK):
+                out.write(chunk)
+                digest.update(chunk)
+                received += len(chunk)
+                if received - reported >= file.size // 10 and file.size >= 100 * _CHUNK:
+                    reported = received
+                    log(f"  {received * 100 // file.size}% of {file.path}")
+    except (OSError, http.client.HTTPException) as error:
+        raise LlmExampleError(f"{url}: download failed: {error}") from error
     if received != file.size or digest.hexdigest() != file.sha256:
         partial.unlink()
         raise LlmExampleError(
@@ -160,17 +169,21 @@ def ensure_files(
     *,
     url_template: str = HF_URL,
     log: Log = print,
+    verify: bool = False,
 ) -> Path:
     """The local path of the model's ONNX file, downloading what is missing.
 
-    A file counts as available when it exists with the expected size; new
-    downloads are also checked against their SHA-256.
+    A file counts as available when it exists with the expected size (with
+    `verify` also the expected SHA-256); downloads are always checked against
+    both.
     """
     model_dir = download_dir / model.name
     for file in model.files:
         dest = model_dir / file.path
         if dest.is_file() and dest.stat().st_size == file.size:
-            continue
+            if not verify or _sha256(dest) == file.sha256:
+                continue
+            log(f"{model.name}: {dest} has a different SHA-256")
         dest.parent.mkdir(parents=True, exist_ok=True)
         url = url_template.format(
             repo=model.repo, revision=model.revision, path=file.path
@@ -242,17 +255,20 @@ def render_markdown(models: Sequence[LlmModel]) -> str:
         "```bash",
         "python examples/llms/llms.py list",
         "python examples/llms/llms.py run smollm2-360m",
-        "python examples/llms/llms.py run all --context 4096",
+        "python examples/llms/llms.py run all",
+        "python examples/llms/llms.py run qwen3-0.6b --context 8192",
         "python examples/llms/llms.py run gemma3-270m -- --state-storage malloc",
         "```",
         "",
         "`run` downloads the ONNX files of a model into",
-        "`examples/llms/downloads/<model>/` unless they are already there (pinned",
-        "revision; size and SHA-256 are checked), then runs `emx-onnx-cgen",
-        "compile` with the arguments below and writes",
+        "`examples/llms/downloads/<model>/` unless they are already there, then",
+        "runs `emx-onnx-cgen compile` with the arguments below and writes",
         "`examples/llms/out/<model>/model.c` and its weight file `model.bin`.",
         "`--download-dir` and `--out-dir` choose other directories; arguments",
-        "after `--` are passed to `emx-onnx-cgen compile`.",
+        "after `--` are passed to `emx-onnx-cgen compile`. Downloads come from the",
+        "pinned revision and are checked against size and SHA-256; files that are",
+        "already there are checked against their size, with `--verify` also",
+        "against their SHA-256.",
         "",
         "`--context` sets the number of tokens the KV cache holds (default",
         f"{DEFAULT_CONTEXT}, at most the model's context). Above roughly 2 GB of",
@@ -328,6 +344,11 @@ def _build_parser() -> argparse.ArgumentParser:
         command = commands.add_parser(name, help=help_text)
         command.add_argument("models", nargs="+", help="Model names or 'all'")
         command.add_argument("--download-dir", type=Path, default=DEFAULT_DOWNLOAD_DIR)
+        command.add_argument(
+            "--verify",
+            action="store_true",
+            help="Also check the SHA-256 of files that are already there",
+        )
         if name == "run":
             command.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
             command.add_argument(
@@ -381,7 +402,7 @@ def _download_and_compile(
     failed: list[str] = []
     for model in models:
         try:
-            onnx_path = ensure_files(model, args.download_dir)
+            onnx_path = ensure_files(model, args.download_dir, verify=args.verify)
             if args.command == "run":
                 _compile(
                     model,

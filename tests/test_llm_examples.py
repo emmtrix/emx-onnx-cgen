@@ -70,6 +70,11 @@ def test_unknown_model_is_rejected() -> None:
         llms.select_models(llms.load_models(), ["gpt-5"])
 
 
+def test_all_cannot_be_combined_with_names() -> None:
+    with pytest.raises(llms.LlmExampleError, match="'all' cannot be combined"):
+        llms.select_models(llms.load_models(), ["all", "smollm2-360m"])
+
+
 def test_compile_command_passes_extra_arguments(tmp_path: Path) -> None:
     command = llms.compile_command(
         _model("smollm2-360m"),
@@ -79,7 +84,8 @@ def test_compile_command_passes_extra_arguments(tmp_path: Path) -> None:
         ["--state-storage", "malloc"],
     )
     assert command[1:4] == ["-m", "emx_onnx_cgen", "compile"]
-    assert command[5] == str(tmp_path / "out" / "smollm2-360m" / "model.c")
+    expected = tmp_path / "out" / "smollm2-360m" / "model.c"
+    assert command[5] == str(expected.resolve())
     assert command[-2:] == ["--state-storage", "malloc"]
 
 
@@ -107,6 +113,27 @@ def test_missing_files_are_downloaded_and_present_ones_reused(tmp_path: Path) ->
     assert len(logged) == 1
     llms.ensure_files(model, downloads, url_template=url, log=logged.append)
     assert len(logged) == 1
+
+
+def test_verify_downloads_a_present_file_with_another_hash(tmp_path: Path) -> None:
+    model, url = _fake_model(tmp_path / "hub", b"onnx bytes")
+    downloads = tmp_path / "downloads"
+    present = downloads / "fake" / "onnx" / "model.onnx"
+    present.parent.mkdir(parents=True)
+    present.write_bytes(b"ONNX BYTES")
+    llms.ensure_files(model, downloads, url_template=url, log=print)
+    assert present.read_bytes() == b"ONNX BYTES"
+    llms.ensure_files(model, downloads, url_template=url, log=print, verify=True)
+    assert present.read_bytes() == b"onnx bytes"
+
+
+def test_failed_connection_is_reported_as_error(tmp_path: Path) -> None:
+    model, _ = _fake_model(tmp_path / "hub", b"onnx bytes")
+    missing = (tmp_path / "nowhere").as_uri() + "/{path}"
+    with pytest.raises(llms.LlmExampleError, match="download failed"):
+        llms.ensure_files(
+            model, tmp_path / "downloads", url_template=missing, log=print
+        )
 
 
 def test_download_with_a_wrong_hash_leaves_no_file(tmp_path: Path) -> None:
