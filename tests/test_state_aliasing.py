@@ -841,6 +841,9 @@ def test_state_pair_patterns_expand_per_matching_input() -> None:
         model,
     )
     assert split == everything
+    # Several stars fill the output in order (layer, then kind).
+    swapped = resolve_state_pairs(parse_state_pairs(["past.*.*=present.*.*"]), model)
+    assert swapped == everything
     generated = _compile(model, "past.*=present.*")
     for name in ("past_0_key", "past_0_value", "past_1_key", "past_1_value"):
         assert f"model_state_{name}[" in generated

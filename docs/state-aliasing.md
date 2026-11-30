@@ -39,7 +39,8 @@ pairs from name patterns: a wrong guess would silently change the ABI.
 
 A pair may be a pattern the user writes, `past_conv.*=present_conv.*`: it
 expands to one pair per graph input that matches (each `*` matches one or
-more characters), with the output that gets the same `*` parts. A pattern that
+more characters; a tensor name with a literal `*` cannot be paired), with the
+output that gets the same `*` parts. A pattern that
 matches no input, or an input without that output, is an error. The expanded
 pairs are sorted by graph input, so the ABI does not depend on how the
 patterns are written (three patterns `past_conv.*`, `past_ssm.*`,
