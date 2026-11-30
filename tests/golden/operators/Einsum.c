@@ -62,11 +62,7 @@
  *   equation: ->
  */
 EMX_NODE_FN void node0_einsum(const double input0[1], double output[1]) {
-    double acc = 0.0;
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        acc += input0[i0];
-    }
-    output[0] = acc;
+    output[0] = input0[0];
 }
 
 _Bool model_load(const char *path) {

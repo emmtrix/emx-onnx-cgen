@@ -548,8 +548,19 @@ def _last_token_model() -> onnx.ModelProto:
     )
 
 
+def _einsum_runtime_reduce_model() -> onnx.ModelProto:
+    """Einsum summing over a runtime axis: the loop runs to its dim name."""
+
+    return _make_model(
+        [helper.make_node("Einsum", ["x", "y"], ["z"], equation="bs,bs->b")],
+        [_float("x", [2, "s"]), _float("y", [2, "s"])],
+        [_float("z", [2])],
+    )
+
+
 _MODELS = {
     "kv_cache_concat": (_kv_cache_concat_model, [{"p": 1}, {"p": 5}]),
+    "einsum_runtime_reduce": (_einsum_runtime_reduce_model, [{"s": 1}, {"s": 6}]),
     "colliding_dim_names": (
         _colliding_dim_names_model,
         [{"n + 1": 3, "n - 1": 1}, {"n + 1": 6, "n - 1": 4}],
