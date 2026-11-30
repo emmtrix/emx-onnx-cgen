@@ -28,14 +28,16 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+import numpy as np
 import onnx
 import sympy
 from onnx import helper, numpy_helper
 
 from .dim_params import parse_dim_param
 
-
 _MAX_DEPTH = 256
+# Sizes a bounded dim is tried at to prove another dim constant.
+_MAX_RANGE_POINTS = 4096
 
 
 def _static_shape(value_info: onnx.ValueInfoProto) -> tuple[int, ...] | None:
@@ -433,6 +435,8 @@ class _SymbolicEvaluator:
             return self._eval_range_shape(node, depth)
         if op == "Expand":
             return self._eval_expand_shape(node, depth)
+        if op == "Tile":
+            return self._eval_tile_shape(node, depth)
         if op == "Conv":
             return self._eval_conv_shape(node, attrs, depth)
         if op in self._ELEMENTWISE_BINARY:
@@ -528,6 +532,13 @@ class _SymbolicEvaluator:
             return None
         return self._broadcast(source, tuple(target))
 
+    def _eval_tile_shape(self, node: onnx.NodeProto, depth: int) -> tuple | None:
+        source = self.eval_shape(node.input[0], depth + 1)
+        repeats = self.eval_value(node.input[1], depth + 1)
+        if source is None or repeats is None or len(repeats) != len(source):
+            return None
+        return tuple(dim * repeat for dim, repeat in zip(source, repeats))
+
     def _eval_broadcast_shape(self, node: onnx.NodeProto, depth: int) -> tuple | None:
         result: tuple | None = ()
         for input_name in node.input:
@@ -561,8 +572,12 @@ class _SymbolicEvaluator:
             return None
         source = self.eval_shape(node.input[0], depth + 1)
         dims = list(target)
+        copies_dims = not self._attrs(node).get("allowzero", 0)
         for index, dim in enumerate(dims):
-            if dim == 0 and source is not None and index < len(source):
+            if dim == 0 and copies_dims:
+                # 0 copies the input dim; without the input shape it is unknown.
+                if source is None or index >= len(source):
+                    return None
                 dims[index] = source[index]
         if any(dim == -1 for dim in dims):
             if source is None:
@@ -957,6 +972,8 @@ def infer_dim_param_shapes(
             continue
         for index in unknown:
             expression = sympy.expand(_decide_min_max(inferred[index], bounds, lows))
+            if not expression.is_Integer:
+                expression = _constant_over_range(expression, bounds, lows)
             if expression.is_Integer:
                 # A dimension can become concrete once the shape values that
                 # sized it were folded to constants after an earlier inference.
@@ -1069,6 +1086,37 @@ def _decide_min_max(
             return remaining[0]
         return type(expression)(*remaining)
     return expression.func(*args)
+
+
+def _constant_over_range(
+    expression: sympy.Expr, bounds: dict, lows: dict
+) -> sympy.Expr:
+    """The value a dim of one bounded symbol takes at every size, if the same.
+
+    A length padded to the next multiple of 256 is
+    ``s + Mod(256 - Mod(s, 256), 256)``, which is 256 for each ``1<=s<=256``
+    but no linear range argument shows (``Mod`` wraps at 256). Otherwise the
+    expression is returned unchanged.
+    """
+
+    symbols = list(expression.free_symbols)
+    if len(symbols) != 1 or symbols[0] not in bounds:
+        return expression
+    symbol = symbols[0]
+    low, high = int(lows.get(symbol, 0)), int(bounds[symbol])
+    if not 0 < high - low + 1 <= _MAX_RANGE_POINTS:
+        return expression
+    sizes = np.arange(low, high + 1, dtype=np.int64)
+    try:
+        values = np.broadcast_to(
+            sympy.lambdify(symbol, expression, "numpy")(sizes), sizes.shape
+        )
+    except (TypeError, ValueError, NameError):
+        return expression
+    first = values[0]
+    if not np.all(values == first) or first != np.round(first):
+        return expression
+    return sympy.Integer(int(first))
 
 
 def _linear_range(
