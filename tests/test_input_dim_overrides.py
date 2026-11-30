@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from pathlib import Path
+
+import numpy as np
 import onnx
 import pytest
-from onnx import TensorProto, helper
+from onnx import TensorProto, helper, numpy_helper
 
+from emx_onnx_cgen import cli
 from emx_onnx_cgen.input_dim_overrides import (
     apply_input_dim_overrides,
     collect_dynamic_input_dims,
@@ -47,7 +51,7 @@ def test_parse_param_and_position_forms() -> None:
 
 @pytest.mark.parametrize(
     "spec",
-    ["batch", "batch=0", "batch=-1", "batch=x", ":0=1", "1bad=2"],
+    ["batch", "batch=0", "batch=-1", ":0=1", "1bad=2"],
 )
 def test_parse_rejects_invalid_specs(spec: str) -> None:
     with pytest.raises(ValueError):
@@ -253,6 +257,13 @@ def test_parse_alias_form() -> None:
     assert overrides.upper_bounds == {"p": 7}
 
 
+def test_parse_alias_of_a_bounded_name() -> None:
+    # A prompt without past: the total length is the bounded prompt length.
+    overrides = parse_input_dim_overrides(["t=s", "2<=s<=64"])
+    assert overrides.aliases == {"t": "s"}
+    assert overrides.lower_bounds == {"s": 2}
+
+
 @pytest.mark.parametrize(
     ("specs", "match"),
     [
@@ -279,8 +290,88 @@ def test_apply_alias_rewrites_the_dim_graph_wide() -> None:
 
 @pytest.mark.parametrize(
     ("spec", "match"),
-    [("u=p+1", "parameter 'u'"), ("t=q+1", "parameter 'q', so its value")],
+    [
+        ("u=p+1", "parameter 'u'"),
+        ("t=q+1", "parameter 'q', so its value"),
+        # A bare name that is no dim of the model is a typo, not an alias.
+        ("t=q", "parameter 'q', so its value"),
+    ],
 )
 def test_apply_rejects_alias_of_unknown_params(spec: str, match: str) -> None:
     with pytest.raises(ValueError, match=match):
         apply_input_dim_overrides(_kv_step_model(), parse_input_dim_overrides([spec]))
+
+
+def _decode_or_prompt_model() -> onnx.ModelProto:
+    """``If(len(x) == 1)``: the then branch only type-checks for one row."""
+
+    then_branch = helper.make_graph(
+        [
+            helper.make_node("Squeeze", ["x", "zero"], ["row"]),
+            helper.make_node("Unsqueeze", ["row", "zero"], ["then_y"]),
+        ],
+        "decode",
+        [],
+        [helper.make_tensor_value_info("then_y", TensorProto.FLOAT, None)],
+    )
+    else_branch = helper.make_graph(
+        [helper.make_node("Neg", ["x"], ["else_y"])],
+        "prompt",
+        [],
+        [helper.make_tensor_value_info("else_y", TensorProto.FLOAT, None)],
+    )
+    nodes = [
+        helper.make_node("Shape", ["x"], ["shape"]),
+        helper.make_node("Gather", ["shape", "zero_scalar"], ["rows"]),
+        helper.make_node("Equal", ["rows", "one"], ["is_decode"]),
+        helper.make_node(
+            "If",
+            ["is_decode"],
+            ["y"],
+            then_branch=then_branch,
+            else_branch=else_branch,
+        ),
+    ]
+    graph = helper.make_graph(
+        nodes,
+        "decode_or_prompt",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, ["s", 4])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, ["s", 4])],
+        [
+            numpy_helper.from_array(np.array([0], dtype=np.int64), "zero"),
+            numpy_helper.from_array(np.array(0, dtype=np.int64), "zero_scalar"),
+            numpy_helper.from_array(np.array(1, dtype=np.int64), "one"),
+        ],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)])
+    model.ir_version = 9
+    return model
+
+
+def test_verify_runs_the_reference_on_the_model_before_the_overrides(
+    tmp_path: Path,
+) -> None:
+    # With s pinned to 3, ORT would type-check the then branch and reject its
+    # Squeeze; the reference runs the model as exported.
+    onnx.save(_decode_or_prompt_model(), tmp_path / "model.onnx")
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    x = np.arange(12, dtype=np.float32).reshape(3, 4)
+    (data_dir / "input_0.pb").write_bytes(
+        numpy_helper.from_array(x, "x").SerializeToString()
+    )
+    result = cli.run_cli_command(
+        [
+            "verify",
+            "--model-base-dir",
+            str(tmp_path),
+            "model.onnx",
+            "--test-data-dir",
+            "data",
+            "--test-data-inputs-only",
+            "--input-dim",
+            "s=3",
+        ]
+    )
+    assert result.exit_code == 0, result.result
+    assert result.result is not None and result.result.startswith("OK")
