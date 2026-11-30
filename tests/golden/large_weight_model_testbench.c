@@ -38,6 +38,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -45,12 +46,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -132,19 +136,15 @@ static float rng_next_float(void) {
     return (float)((double)rng_next_u64() * (1.0 / 18446744073709551616.0));
 }
 
-
-
-
 __attribute__((weak, noinline)) void timer_start(void) {}
 __attribute__((weak, noinline)) void timer_stop(void) {}
-
 
 static void testbench_init_constant_input(void) {
     (void)0;
 }
 
 static int testbench_read_input_file(
-const char *input_path, float in0[2][3]) {
+    const char *input_path, float in0[2][3]) {
     FILE *input_file = fopen(input_path, "rb");
     if (!input_file) {
         fprintf(stderr, "Failed to open input file: %s\n", input_path);
@@ -172,9 +172,8 @@ static void testbench_fill_random_input(float in0[2][3]) {
     }
 }
 
-
 static void testbench_print_json(
-float out[2][3]) {
+    float out[2][3]) {
     printf("{\n  \"outputs\": {\n");
     printf("    \"out\": {\"shape\": [2,3], \"data\":\n      ");
     printf("[");
@@ -196,7 +195,6 @@ float out[2][3]) {
 }
 
 static int testbench_run(const char *input_path) {
-
     float in0[2][3];
 
     testbench_init_constant_input();

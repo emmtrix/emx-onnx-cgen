@@ -36,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -43,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -147,6 +151,7 @@ void kv_cache_state_model_state_reset(void) {
 
 void kv_cache_state_model(const float k_row[restrict 2][1][3], const int64_t pos[restrict 2], const float q[restrict 2][1][3], float scores[restrict 2][1][8]) {
     float tmp0_new_k_t[2][3][8];
+
     node0_write_cache(k_row, pos, kv_cache_state_model_state_past_k);
     node1_transpose(kv_cache_state_model_state_past_k, tmp0_new_k_t);
     node2_attend(q, tmp0_new_k_t, scores);

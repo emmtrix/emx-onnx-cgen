@@ -38,6 +38,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -45,12 +46,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -72,11 +76,11 @@ static inline float ref_scalar_f32_maximum(float a, float b) {
  * Attrs: n/a
  */
 static inline int node0_nonmaxsuppression_suppress_by_iou(
-const float boxes[][4],
-idx_t box_index1,
-idx_t box_index2,
-int center_point_box,
-float iou_threshold
+    const float boxes[][4],
+    idx_t box_index1,
+    idx_t box_index2,
+    int center_point_box,
+    float iou_threshold
 ) {
     float box1_0 = (float)boxes[box_index1][0];
     float box1_1 = (float)boxes[box_index1][1];
@@ -145,8 +149,8 @@ float iou_threshold
     float area2 = (x2_max - x2_min) * (y2_max - y2_min);
     float union_area = area1 + area2 - intersection_area;
     if (area1 <= (float)0
-    || area2 <= (float)0
-    || union_area <= (float)0) {
+        || area2 <= (float)0
+        || union_area <= (float)0) {
         return 0;
     }
 
@@ -199,9 +203,9 @@ EMX_NODE_FN void node0_nonmaxsuppression(const float boxes[1][1][4], const float
                 idx_t candidate_index = candidate_indices[i];
                 idx_t j = i;
                 while (j > 0
-                && (candidate_scores[j - 1] > candidate_score
-                || (candidate_scores[j - 1] == candidate_score
-                && candidate_indices[j - 1] < candidate_index))) {
+                    && (candidate_scores[j - 1] > candidate_score
+                    || (candidate_scores[j - 1] == candidate_score
+                    && candidate_indices[j - 1] < candidate_index))) {
                     candidate_scores[j] = candidate_scores[j - 1];
                     candidate_indices[j] = candidate_indices[j - 1];
                     --j;
@@ -218,11 +222,11 @@ EMX_NODE_FN void node0_nonmaxsuppression(const float boxes[1][1][4], const float
                 int selected = 1;
                 for (idx_t selected_idx = 0; selected_idx < selected_count; ++selected_idx) {
                     if (node0_nonmaxsuppression_suppress_by_iou(
-                    boxes[batch_index],
-                    candidate_index,
-                    selected_indices[selected_idx],
-                    0,
-                    iou_threshold_value)) {
+                        boxes[batch_index],
+                        candidate_index,
+                        selected_indices[selected_idx],
+                        0,
+                        iou_threshold_value)) {
                         selected = 0;
                         break;
                     }

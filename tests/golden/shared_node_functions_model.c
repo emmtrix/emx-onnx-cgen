@@ -37,6 +37,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -44,12 +45,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -177,6 +181,7 @@ void model(const float x[restrict 2][3], float y[restrict 2][3]) {
     float tmp3_act1[2][3];
     float tmp4_scaled2[2][3];
     float tmp5_act2[2][3];
+
     /* Node 0: Mul (x, w0 -> scaled0) */
     node0_mul(x, weight1_w0, tmp0_scaled0);
     /* Node 1: Relu (scaled0 -> act0) */

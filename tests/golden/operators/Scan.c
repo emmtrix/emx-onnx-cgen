@@ -38,6 +38,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -45,12 +46,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -243,6 +247,7 @@ void model(const float initial[restrict 1], const float x[restrict 5], float y[r
     float tmp22_scan_1_iter4_sum_out[1];
     float tmp23_scan_1_iter4_scan_out[1];
     float tmp24_scan_1_iter4_scanout0[1];
+
     node0_scan_1_iter0_scan0_slice_node(x, tmp0_scan_1_iter0_scan0_slice);
     /* Node 1: Squeeze scan_1_iter0_scan0_value_node (scan_1_iter0_scan0_slice -> scan_1_iter0_scan0_value) */
     node1_scan_1_iter0_scan0_value_node(tmp0_scan_1_iter0_scan0_slice, tmp1_scan_1_iter0_scan0_value);

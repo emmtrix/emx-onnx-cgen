@@ -38,6 +38,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -45,12 +46,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -213,6 +217,7 @@ void loop_range_float_model(const float start[restrict 1], const float limit[res
     int64_t tmp6_Range_test_range_float_type_positive_delta_expanded_function_ceil_result_relu_int[1];
     bool tmp7_Range_test_range_float_type_positive_delta_expanded_function_ceil_result_relu_bool[1];
     float tmp8_Range_test_range_float_type_positive_delta_expanded_function_variadic_output[1];
+
     node0_sub(limit, start, tmp0_Range_test_range_float_type_positive_delta_expanded_function_sub_result);
     /* Node 1: Cast (Range_test_range_float_type_positive_delta_expanded_function_sub_result -> Range_test_range_float_type_positive_delta_expanded_function_sub_result_casted) */
     node1_cast(tmp0_Range_test_range_float_type_positive_delta_expanded_function_sub_result, tmp1_Range_test_range_float_type_positive_delta_expanded_function_sub_result_casted);

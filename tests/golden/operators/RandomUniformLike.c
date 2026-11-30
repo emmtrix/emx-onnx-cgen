@@ -36,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -43,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -129,6 +133,7 @@ void model_unload(void) {
 void model(const double x[restrict 10], double y[restrict 10]) {
     double tmp0_Bernoulli_test_bernoulli_expanded_function_X_random[10];
     bool tmp1_Bernoulli_test_bernoulli_expanded_function_X_greater[10];
+
     node0_randomuniformlike(x, tmp0_Bernoulli_test_bernoulli_expanded_function_X_random);
     node1_greater(tmp0_Bernoulli_test_bernoulli_expanded_function_X_random, x, tmp1_Bernoulli_test_bernoulli_expanded_function_X_greater);
     node2_cast(tmp1_Bernoulli_test_bernoulli_expanded_function_X_greater, y);

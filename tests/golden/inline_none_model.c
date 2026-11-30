@@ -38,6 +38,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -45,12 +46,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -103,6 +107,7 @@ void inline_none_model(const float x[restrict 2][3], float y[restrict 2][3]) {
     float tmp0_t0[2][3];
     float tmp1_t1[2][3];
     float tmp2_t2[2][3];
+
     /* Node 0: Relu (x -> t0) */
     node0_relu(x, tmp0_t0);
     /* Node 1: Neg (t0 -> t1) */

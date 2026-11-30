@@ -35,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -42,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -120,6 +124,7 @@ void model_unload(void) {
 void model(const float X[restrict 2][3][4], int64_t len[restrict 1]) {
     float tmp0_seq_1[EMX_SEQUENCE_MAX_LEN][2][3][1];
     idx_t tmp0_seq_1__count = 0;
+
     node0_splittosequence(X, tmp0_seq_1, &tmp0_seq_1__count);
     node1_sequencelength(tmp0_seq_1, tmp0_seq_1__count, len);
 }

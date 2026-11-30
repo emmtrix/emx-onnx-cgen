@@ -35,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -42,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -76,7 +80,7 @@ EMX_NODE_FN void node0_topk(const float input0[3][4], float output_values[3][3],
         for (idx_t i = 1; i < 3; ++i) {
             idx_t j = i;
             while (j > 0
-            && node0_topk_better(best_values[j], best_indices[j], best_values[j - 1], best_indices[j - 1])) {
+                && node0_topk_better(best_values[j], best_indices[j], best_values[j - 1], best_indices[j - 1])) {
                 float temp_value = best_values[j - 1];
                 int64_t temp_index = best_indices[j - 1];
                 best_values[j - 1] = best_values[j];
@@ -92,7 +96,7 @@ EMX_NODE_FN void node0_topk(const float input0[3][4], float output_values[3][3],
             if (node0_topk_better(candidate, candidate_index, best_values[2], best_indices[2])) {
                 idx_t pos = 2;
                 while (pos > 0
-                && node0_topk_better(candidate, candidate_index, best_values[pos - 1], best_indices[pos - 1])) {
+                    && node0_topk_better(candidate, candidate_index, best_values[pos - 1], best_indices[pos - 1])) {
                     best_values[pos] = best_values[pos - 1];
                     best_indices[pos] = best_indices[pos - 1];
                     --pos;

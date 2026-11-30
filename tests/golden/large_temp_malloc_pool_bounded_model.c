@@ -39,6 +39,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -46,12 +47,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -141,17 +145,20 @@ void large_temp_malloc_pool_bounded_model(int N, const float a[restrict N][257],
     if (N < 0 || N > 4) {
         return;
     }
+
 #ifndef EMX_LARGE_TEMPS_ON_STACK
     if (large_temp_malloc_pool_bounded_model_tmp_pool == NULL) {
         return;
     }
 #endif
+
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp0_fixed[1][257];
 #else
     float (*tmp0_fixed)[257] = (void *)(large_temp_malloc_pool_bounded_model_tmp_pool + 4112);
 #endif
     node0_relu(N, b, tmp0_fixed);
+
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp1_runtime[N][257];
 #else
