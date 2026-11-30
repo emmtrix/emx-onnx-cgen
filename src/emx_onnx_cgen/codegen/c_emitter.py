@@ -49,7 +49,7 @@ from ..ir.op_base import (
 from ..ir.op_context import OpContext
 from ..ir.model import SequenceType, TensorType, ValueType
 from ..ir.state import StateBinding, index_input_bounds
-from ..testbench import StateTestbenchData
+from ..testbench import FileTestbenchInput, StateTestbenchData
 from ..ir.ops import (
     ArgReduceOp,
     ImageDecoderOp,
@@ -4966,6 +4966,15 @@ class CEmitter:
             dim_names = input_dim_names.get(index) or self.dim_names_for(name)
             is_sequence_input = isinstance(value_type, SequenceType)
             constant_values = testbench_inputs.get(name)
+            # Its values size the input like a literal, but the binary reads
+            # them from the input file.
+            file_input = (
+                constant_values
+                if isinstance(constant_values, FileTestbenchInput)
+                else None
+            )
+            if file_input is not None:
+                constant_values = file_input.values
             sequence_dim_axes = (
                 self._sequence_dynamic_axes(name) if is_sequence_input else ()
             )
@@ -5051,6 +5060,10 @@ class CEmitter:
                 runtime_shape = (1,)
                 input_file_shape = (1,)
             loop_vars = self._loop_vars(loop_shape)
+            if file_input is not None:
+                constant_values = None
+                # The dims are known from the values: no runtime dims in the file.
+                input_file_shape = loop_shape
             if constant_values is None:
                 if dtype in {ScalarType.F16, ScalarType.BF16, ScalarType.F32}:
                     rng_requires_u64 = True
@@ -5182,6 +5195,9 @@ class CEmitter:
                     "optional_flag_name": optional_flag,
                     "optional_present": optional_present,
                     "is_sequence": is_sequence_input,
+                    "file_digest": (
+                        file_input.digest() if file_input is not None else None
+                    ),
                     "runtime_dim_reads": (
                         tuple(
                             {
@@ -5192,7 +5208,7 @@ class CEmitter:
                             }
                             for axis, dim_ref in sorted((dim_names or {}).items())
                         )
-                        if not is_sequence_input
+                        if not is_sequence_input and file_input is None
                         else ()
                     ),
                     "count_name": f"{name}__count",
@@ -5601,6 +5617,8 @@ class CEmitter:
         for name, values in testbench_inputs.items():
             if dtype_map.get(name) not in float_dtypes:
                 continue
+            if isinstance(values, FileTestbenchInput):
+                continue  # read from the file, no literal
             if isinstance(values, np.ndarray):
                 flat_values = values.reshape(-1).tolist()
             elif isinstance(values, list):
