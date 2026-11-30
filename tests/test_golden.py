@@ -21,6 +21,7 @@ from emx_onnx_cgen.errors import CodegenError
 from emx_onnx_cgen.codegen.memory_report import without_memory_section
 from emx_onnx_cgen.compiler import CompilerOptions
 from emx_onnx_cgen.sequence_shape_hints import parse_sequence_element_shape_hints
+from dynamic_dim_verify import verify_for_dims
 from golden_utils import assert_golden
 
 
@@ -1108,6 +1109,33 @@ def test_static_pool_runtime_sized_temp_is_scoped_heap() -> None:
     # The static pool is never freed.
     assert lines[start + 1] == "        return;"
     assert [line for line in lines if "free(" in line] == ["    free(tmp1_runtime);"]
+
+
+@pytest.mark.parametrize(
+    ("storage", "pool"),
+    [("static-pool", "tmp_pool"), ("malloc-pool", "model_tmp_pool")],
+)
+def test_pool_places_bounded_runtime_sized_temps(storage: str, pool: str) -> None:
+    # With N<=4 the runtime-sized temporary gets the room of 4 rows in the pool
+    # (larger ones are placed first).
+    generated = Compiler(
+        CompilerOptions(large_temp_storage=storage, dim_param_upper_bounds={"N": 4})
+    ).compile(_make_mixed_size_large_temp_model())
+    lines = _model_function_lines(generated)
+    assert f"    float (*tmp1_runtime)[257] = (void *)({pool} + 0);" in lines
+    assert f"    float (*tmp0_fixed)[257] = (void *)({pool} + 4112);" in lines
+    assert not [line for line in lines if "malloc(" in line or "free(" in line]
+
+
+def test_static_pool_bounded_runtime_sized_temps_match_onnxruntime(
+    tmp_path: Path,
+) -> None:
+    verify_for_dims(
+        _make_mixed_size_large_temp_model(),
+        tmp_path,
+        [{"N": 1}, {"N": 4}],
+        ["--input-dim=N<=4", "--large-temp-storage=static-pool"],
+    )
 
 
 def test_static_pool_mixed_sizes_match_onnxruntime(tmp_path: Path) -> None:
