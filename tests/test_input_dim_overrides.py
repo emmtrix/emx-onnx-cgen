@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 
 import numpy as np
@@ -348,8 +349,12 @@ def _decode_or_prompt_model() -> onnx.ModelProto:
     return model
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [["--input-dim", "s=3"], ["--input-dim", "2<=s<=8", "--per-node-accuracy"]],
+)
 def test_verify_runs_the_reference_on_the_model_before_the_overrides(
-    tmp_path: Path,
+    tmp_path: Path, extra: list[str]
 ) -> None:
     # With s pinned to 3, ORT would type-check the then branch and reject its
     # Squeeze; the reference runs the model as exported.
@@ -369,9 +374,18 @@ def test_verify_runs_the_reference_on_the_model_before_the_overrides(
             "--test-data-dir",
             "data",
             "--test-data-inputs-only",
-            "--input-dim",
-            "s=3",
+            *extra,
         ]
     )
     assert result.exit_code == 0, result.result
     assert result.result is not None and result.result.startswith("OK")
+
+
+def test_verify_imports_with_the_bounds_like_compile() -> None:
+    # verify's own import (output names, per-node accuracy) must keep only the
+    # branch the bounds decide, as the compiler does.
+    args = argparse.Namespace(input_dim=["2<=s<=8"])
+    graph = cli._import_with_bounds(_decode_or_prompt_model(), args)
+    op_types = {node.op_type for node in graph.nodes}
+    assert "Neg" in op_types
+    assert not op_types & {"Squeeze", "Where"}

@@ -93,4 +93,10 @@ def test_reshape_zero_copies_the_input_dim_or_stays_unknown() -> None:
     evaluator = _SymbolicEvaluator(graph)
 
     assert evaluator.eval_shape("from_split") is None
+    # allowzero=1: the 0 is a size of 0, the input shape is not needed.
+    graph.node.append(
+        helper.make_node("Reshape", ["a", "target"], ["zero_sized"], allowzero=1)
+    )
+    evaluator = _SymbolicEvaluator(graph)
+    assert tuple(int(dim) for dim in evaluator.eval_shape("zero_sized")) == (0, 3, 1)
     assert tuple(int(dim) for dim in evaluator.eval_shape("from_input")) == (2, 3, 1)

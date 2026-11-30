@@ -1108,10 +1108,12 @@ def _constant_over_range(
         return expression
     sizes = np.arange(low, high + 1, dtype=np.int64)
     try:
-        values = np.broadcast_to(
-            sympy.lambdify(symbol, expression, "numpy")(sizes), sizes.shape
-        )
-    except (TypeError, ValueError, NameError):
+        # A size of 0 may divide by zero; the NaN it gives keeps the expression.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            values = np.broadcast_to(
+                sympy.lambdify(symbol, expression, "numpy")(sizes), sizes.shape
+            )
+    except (TypeError, ValueError, NameError, ZeroDivisionError):
         return expression
     first = values[0]
     if not np.all(values == first) or first != np.round(first):

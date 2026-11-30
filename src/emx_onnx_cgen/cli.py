@@ -48,7 +48,7 @@ from .codegen.image_decoder_libs import (
 )
 from .errors import CodegenError, ShapeInferenceError, UnsupportedOpError
 from .ir.model import SequenceType, TensorType
-from .onnx_import import import_onnx
+from .onnx_import import import_onnx, prepare_onnx_model
 from .determinism import deterministic_reference_runtime
 from .input_dim_overrides import (
     AppliedInputDim,
@@ -2278,7 +2278,7 @@ def _verify_model(
     )
 
     try:
-        graph = import_onnx(model)
+        graph = _import_with_bounds(model, args)
     except (KeyError, UnsupportedOpError, ShapeInferenceError) as exc:
         return (
             None,
@@ -2300,7 +2300,7 @@ def _verify_model(
                 f"Per-node accuracy enabled: added {added_outputs} tensor node outputs."
             )
         try:
-            graph = import_onnx(model)
+            graph = _import_with_bounds(model, args)
         except (KeyError, UnsupportedOpError, ShapeInferenceError) as exc:
             return (
                 None,
@@ -3624,6 +3624,18 @@ def _sequence_element_shape_map(
     args: argparse.Namespace,
 ) -> dict[str, SequenceElementShapeHint]:
     return parse_sequence_element_shape_hints(args.sequence_element_shape)
+
+
+def _import_with_bounds(model: onnx.ModelProto, args: argparse.Namespace):
+    """Import as the compiler does: the --input-dim bounds decide If branches."""
+
+    overrides = _input_dim_overrides(args)
+    prepared = prepare_onnx_model(
+        model,
+        dim_param_upper_bounds=overrides.upper_bounds,
+        dim_param_lower_bounds=overrides.lower_bounds,
+    )
+    return import_onnx(prepared, _prepared=True)
 
 
 def _input_dim_overrides(args: argparse.Namespace) -> InputDimOverrides:
