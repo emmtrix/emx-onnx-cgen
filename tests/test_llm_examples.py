@@ -1,0 +1,119 @@
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import importlib.util
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "examples" / "llms" / "llms.py"
+
+
+def _load_script():
+    spec = importlib.util.spec_from_file_location("llm_examples", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+llms = _load_script()
+
+
+def _model(name: str):
+    return next(model for model in llms.load_models() if model.name == name)
+
+
+def test_readme_is_up_to_date() -> None:
+    text = llms.render_markdown(llms.load_models())
+    if os.getenv("UPDATE_REFS"):
+        llms.README_PATH.write_text(text, encoding="utf-8")
+    assert llms.README_PATH.read_text(encoding="utf-8") == text, (
+        "Run `python examples/llms/llms.py markdown` after changing models.json"
+    )
+
+
+def test_models_are_consistent() -> None:
+    models = llms.load_models()
+    assert len({model.name for model in models}) == len(models)
+    for model in models:
+        assert model.onnx_file in {file.path for file in model.files}
+        assert all(len(file.sha256) == 64 for file in model.files)
+        assert len(model.revision) == 40
+        args = model.compile_arguments(llms.DEFAULT_CONTEXT)
+        assert not any("{" in arg for arg in args)
+        assert "--state-pair" in args
+
+
+def test_decode_model_bounds_the_past_by_context_minus_one() -> None:
+    args = _model("smollm2-360m").compile_arguments(4096)
+    assert "past_sequence_length<=4095" in args
+    assert "sequence_length=1" in args
+
+
+def test_prefill_model_leaves_room_for_a_full_chunk() -> None:
+    args = _model("qwen3-0.6b").compile_arguments(2048)
+    assert "past_sequence_length<=1984" in args
+    assert "sequence_length<=64" in args
+
+
+def test_context_above_the_model_maximum_is_rejected() -> None:
+    with pytest.raises(llms.LlmExampleError, match="context 4096"):
+        _model("tinyllama-1.1b").compile_arguments(4096)
+
+
+def test_unknown_model_is_rejected() -> None:
+    with pytest.raises(llms.LlmExampleError, match="Unknown model"):
+        llms.select_models(llms.load_models(), ["gpt-5"])
+
+
+def test_compile_command_passes_extra_arguments(tmp_path: Path) -> None:
+    command = llms.compile_command(
+        _model("smollm2-360m"),
+        tmp_path / "model.onnx",
+        tmp_path / "out",
+        2048,
+        ["--state-storage", "malloc"],
+    )
+    assert command[1:4] == ["-m", "emx_onnx_cgen", "compile"]
+    assert command[5] == str(tmp_path / "out" / "smollm2-360m" / "model.c")
+    assert command[-2:] == ["--state-storage", "malloc"]
+
+
+def _fake_model(source: Path, content: bytes):
+    file = llms.ModelFile(
+        path="onnx/model.onnx",
+        size=len(content),
+        sha256=hashlib.sha256(content).hexdigest(),
+    )
+    source.joinpath("onnx").mkdir(parents=True)
+    source.joinpath(file.path).write_bytes(content)
+    model = dataclasses.replace(
+        _model("smollm2-360m"), name="fake", files=(file,), onnx_file=file.path
+    )
+    return model, source.as_uri() + "/{path}"
+
+
+def test_missing_files_are_downloaded_and_present_ones_reused(tmp_path: Path) -> None:
+    model, url = _fake_model(tmp_path / "hub", b"onnx bytes")
+    downloads = tmp_path / "downloads"
+    logged: list[str] = []
+    path = llms.ensure_files(model, downloads, url_template=url, log=logged.append)
+    assert path == downloads / "fake" / "onnx" / "model.onnx"
+    assert path.read_bytes() == b"onnx bytes"
+    assert len(logged) == 1
+    llms.ensure_files(model, downloads, url_template=url, log=logged.append)
+    assert len(logged) == 1
+
+
+def test_download_with_a_wrong_hash_leaves_no_file(tmp_path: Path) -> None:
+    model, url = _fake_model(tmp_path / "hub", b"onnx bytes")
+    file = dataclasses.replace(model.files[0], sha256="0" * 64)
+    model = dataclasses.replace(model, files=(file,))
+    downloads = tmp_path / "downloads"
+    with pytest.raises(llms.LlmExampleError, match="SHA-256"):
+        llms.ensure_files(model, downloads, url_template=url, log=lambda _: None)
+    assert not any(path.is_file() for path in downloads.rglob("*"))

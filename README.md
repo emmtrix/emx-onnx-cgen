@@ -61,6 +61,7 @@ For PyTorch models, see the related project [`emx-pytorch-cgen`](https://github.
 - Full standard ONNX opset 26 support on top of ONNX v1.21.0.
 - Auto-generated operator and model coverage tracking (see [`SUPPORT_OPS.md`](SUPPORT_OPS.md), [`ONNX_SUPPORT.md`](ONNX_SUPPORT.md), and [`ONNX_ERRORS.md`](ONNX_ERRORS.md)).
 - Broad support for ONNX Runtime test artifacts beyond the core standard operator set.
+- Ten small LLMs from Hugging Face (Qwen, Llama, Gemma, Granite, LFM2, ...) compile with their KV cache as persistent state: [`examples/llms/`](examples/llms/README.md) downloads and compiles each with one command.
 - Supported data types:
   - `bfloat16`, `float16`, `float`, `double`
   - `float8e4m3fn`, `float8e4m3fnuz`, `float8e5m2`, `float8e5m2fnuz`, `float8e8m0` (stored as `uint8_t` with manual conversion to/from `float`)
