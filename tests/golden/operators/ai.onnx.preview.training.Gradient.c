@@ -87,28 +87,12 @@ EMX_NODE_FN void node0_my_add(const float input0[1], const float input1[1], floa
 }
 
 /*
- * Node 1:
+ * Shared by nodes 1, 2
+ * Named after node 1, the first of them
  * OpType: Identity
- * Name: __grad_out_1_dc_da
- * Inputs: __grad_seed_1_c
- * Outputs: dc_da
  * Attrs: n/a
  */
 EMX_NODE_FN void node1___grad_out_1_dc_da(const float input0[1], float output[1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = input0[i0];
-    }
-}
-
-/*
- * Node 2:
- * OpType: Identity
- * Name: __grad_out_1_dc_db
- * Inputs: __grad_seed_1_c
- * Outputs: dc_db
- * Attrs: n/a
- */
-EMX_NODE_FN void node2___grad_out_1_dc_db(const float input0[1], float output[1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         output[i0] = input0[i0];
     }
@@ -121,6 +105,8 @@ _Bool model_load(const char *path) {
 
 void model(const float a[restrict 1], const float b[restrict 1], float c[restrict 1], float dc_da[restrict 1], float dc_db[restrict 1]) {
     node0_my_add(a, b, c);
+    /* Node 1: Identity __grad_out_1_dc_da (__grad_seed_1_c -> dc_da) */
     node1___grad_out_1_dc_da(weight1___grad_seed_1_c, dc_da);
-    node2___grad_out_1_dc_db(weight1___grad_seed_1_c, dc_db);
+    /* Node 2: Identity __grad_out_1_dc_db (__grad_seed_1_c -> dc_db) */
+    node1___grad_out_1_dc_da(weight1___grad_seed_1_c, dc_db);
 }

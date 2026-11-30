@@ -81,11 +81,9 @@ static inline float ref_scalar_f32_add(float a, float b) {
 }
 
 /*
- * Node 0:
+ * Shared by nodes 0, 3
+ * Named after node 0, the first of them
  * OpType: Relu
- * Name: n/a
- * Inputs: a
- * Outputs: t1
  * Attrs: n/a
  */
 EMX_NODE_FN void node0_relu(const float input0[1][257], float output[1][257]) {
@@ -128,22 +126,6 @@ EMX_NODE_FN void node2_add(const float input0[1][257], const float input1[1][257
     }
 }
 
-/*
- * Node 3:
- * OpType: Relu
- * Name: n/a
- * Inputs: t3
- * Outputs: out
- * Attrs: n/a
- */
-EMX_NODE_FN void node3_relu(const float input0[1][257], float output[1][257]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        for (idx_t i1 = 0; i1 < 257; ++i1) {
-            output[i0][i1] = ref_scalar_f32_relu(input0[i0][i1]);
-        }
-    }
-}
-
 _Bool large_temp_static_pool_model_load(const char *path) {
     (void)path;
     return 1;
@@ -159,6 +141,7 @@ void large_temp_static_pool_model(const float a[restrict 1][257], float out[rest
 #else
     float (*tmp0_t1)[257] = (void *)(tmp_pool + 0);
 #endif
+    /* Node 0: Relu (a -> t1) */
     node0_relu(a, tmp0_t1);
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp1_t2[1][257];
@@ -172,5 +155,6 @@ void large_temp_static_pool_model(const float a[restrict 1][257], float out[rest
     float (*tmp2_t3)[257] = (void *)(tmp_pool + 0);
 #endif
     node2_add(tmp1_t2, a, tmp2_t3);
-    node3_relu(tmp2_t3, out);
+    /* Node 3: Relu (t3 -> out) */
+    node0_relu(tmp2_t3, out);
 }

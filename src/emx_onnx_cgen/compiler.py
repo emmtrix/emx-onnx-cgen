@@ -15,6 +15,7 @@ from shared.scalar_types import ScalarType
 
 from .codegen.c_emitter import (
     DEFAULT_LARGE_TEMP_STORAGE,
+    DEFAULT_SHARE_NODE_FUNCTIONS,
     DEFAULT_STATE_STORAGE,
     CEmitter,
     ConstTensor,
@@ -132,6 +133,8 @@ class CompilerOptions:
     command_line: str | None = None
     model_checksum: str | None = None
     restrict_arrays: bool = True
+    # Which nodes call one shared node function (--share-node-functions).
+    share_node_functions: str = DEFAULT_SHARE_NODE_FUNCTIONS
     fp32_accumulation_strategy: str = "simple"
     fp16_accumulation_strategy: str = "fp32"
     testbench_inputs: (
@@ -196,6 +199,7 @@ class Compiler:
         self._emitter = CEmitter(
             options.template_dir,
             restrict_arrays=options.restrict_arrays,
+            share_node_functions=options.share_node_functions,
             fp32_accumulation_strategy=options.fp32_accumulation_strategy,
             fp16_accumulation_strategy=options.fp16_accumulation_strategy,
             truncate_weights_after=options.truncate_weights_after,
@@ -1234,6 +1238,10 @@ class Compiler:
             )
         if self._options.state_storage != DEFAULT_STATE_STORAGE:
             codegen_settings.append(("state_storage", self._options.state_storage))
+        if self._options.share_node_functions != DEFAULT_SHARE_NODE_FUNCTIONS:
+            codegen_settings.append(
+                ("share_node_functions", self._options.share_node_functions)
+            )
         codegen_settings.extend(
             [
                 (

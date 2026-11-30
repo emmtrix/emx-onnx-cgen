@@ -28,8 +28,10 @@ from ._build_info import BUILD_DATE, GIT_VERSION
 from .compiler import Compiler, CompilerOptions
 from .codegen.c_emitter import (
     DEFAULT_LARGE_TEMP_STORAGE,
+    DEFAULT_SHARE_NODE_FUNCTIONS,
     DEFAULT_STATE_STORAGE,
     LARGE_TEMP_STORAGE_CHOICES,
+    SHARE_NODE_FUNCTIONS_CHOICES,
     STATE_STORAGE_CHOICES,
 )
 from .input_values import apply_input_values, parse_input_values
@@ -1082,6 +1084,18 @@ def _build_parser() -> argparse.ArgumentParser:
         )
         subparser.set_defaults(restrict_arrays=True)
 
+    def add_share_node_functions_flag(subparser: argparse.ArgumentParser) -> None:
+        subparser.add_argument(
+            "--share-node-functions",
+            choices=SHARE_NODE_FUNCTIONS_CHOICES,
+            default=DEFAULT_SHARE_NODE_FUNCTIONS,
+            help=(
+                "Which nodes call one shared node function: identical (nodes "
+                "whose kernel code is the same) or off (one node function per "
+                "node) (default: %(default)s)"
+            ),
+        )
+
     def add_fp32_accumulation_strategy_flag(
         subparser: argparse.ArgumentParser,
     ) -> None:
@@ -1378,6 +1392,7 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     add_restrict_flags(compile_parser)
+    add_share_node_functions_flag(compile_parser)
     add_fp32_accumulation_strategy_flag(compile_parser)
     add_fp16_accumulation_strategy_flag(compile_parser)
     add_runtime_compat_flag(compile_parser)
@@ -1553,6 +1568,7 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     add_restrict_flags(verify_parser)
+    add_share_node_functions_flag(verify_parser)
     add_fp32_accumulation_strategy_flag(verify_parser)
     add_fp16_accumulation_strategy_flag(verify_parser)
     add_runtime_compat_flag(verify_parser)
@@ -1745,6 +1761,7 @@ def _compile_model(
             command_line=args.command_line,
             model_checksum=model_checksum,
             restrict_arrays=args.restrict_arrays,
+            share_node_functions=args.share_node_functions,
             fp32_accumulation_strategy=args.fp32_accumulation_strategy,
             fp16_accumulation_strategy=args.fp16_accumulation_strategy,
             replicate_ort_bugs=args.replicate_ort_bugs,
@@ -1869,6 +1886,7 @@ def _compile_testbench_declarations(
         model_checksum=None,
         state_pairs=state_pairs,
         restrict_arrays=args.restrict_arrays,
+        share_node_functions=args.share_node_functions,
         fp32_accumulation_strategy=args.fp32_accumulation_strategy,
         fp16_accumulation_strategy=args.fp16_accumulation_strategy,
         replicate_ort_bugs=args.replicate_ort_bugs,
@@ -2411,6 +2429,7 @@ def _verify_model(
             command_line=None,
             model_checksum=model_checksum,
             restrict_arrays=args.restrict_arrays,
+            share_node_functions=args.share_node_functions,
             fp32_accumulation_strategy=args.fp32_accumulation_strategy,
             fp16_accumulation_strategy=args.fp16_accumulation_strategy,
             replicate_ort_bugs=args.replicate_ort_bugs,
