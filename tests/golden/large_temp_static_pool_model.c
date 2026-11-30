@@ -93,7 +93,7 @@ static inline float ref_scalar_f32_add(float a, float b) {
  * Inputs: a
  * Outputs: t1
  * Attrs: n/a
- * Shared by nodes: 3
+ * Shared by node 3
  */
 EMX_NODE_FN void node0_relu(const float input0[1][257], float output[1][257]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {

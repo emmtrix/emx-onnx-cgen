@@ -90,7 +90,15 @@ EMX_NODE_FN void node0_scan_1_iter0_scan0_slice_node(const float input0[5], floa
  * Outputs: scan_1_iter0_scan0_value
  * Attrs:
  *   axes: [0]
- * Shared by nodes: 4, 6, 9, 11, 14, 16, 19, 21, 24
+ * Shared by node 4 (scan_1_iter0_scanout0_node)
+ * Shared by node 6 (scan_1_iter1_scan0_value_node)
+ * Shared by node 9 (scan_1_iter1_scanout0_node)
+ * Shared by node 11 (scan_1_iter2_scan0_value_node)
+ * Shared by node 14 (scan_1_iter2_scanout0_node)
+ * Shared by node 16 (scan_1_iter3_scan0_value_node)
+ * Shared by node 19 (scan_1_iter3_scanout0_node)
+ * Shared by node 21 (scan_1_iter4_scan0_value_node)
+ * Shared by node 24 (scan_1_iter4_scanout0_node)
  */
 EMX_NODE_FN void node1_scan_1_iter0_scan0_value_node(const float input0[1], float output[1]) {
     const float *input0_data = (const float *)input0;
@@ -106,7 +114,10 @@ EMX_NODE_FN void node1_scan_1_iter0_scan0_value_node(const float input0[1], floa
  * Inputs: initial, scan_1_iter0_scan0_value
  * Outputs: scan_1_iter0_sum_out
  * Attrs: n/a
- * Shared by nodes: 7, 12, 17, 22
+ * Shared by node 7
+ * Shared by node 12
+ * Shared by node 17
+ * Shared by node 22
  */
 EMX_NODE_FN void node2_add(const float input0[1], const float input1[1], float output[1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
@@ -121,7 +132,11 @@ EMX_NODE_FN void node2_add(const float input0[1], const float input1[1], float o
  * Inputs: scan_1_iter0_sum_out
  * Outputs: scan_1_iter0_scan_out
  * Attrs: n/a
- * Shared by nodes: 8, 13, 18, 23, 25
+ * Shared by node 8
+ * Shared by node 13
+ * Shared by node 18
+ * Shared by node 23
+ * Shared by node 25 (scan_1_state_output_0)
  */
 EMX_NODE_FN void node3_identity(const float input0[1], float output[1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {

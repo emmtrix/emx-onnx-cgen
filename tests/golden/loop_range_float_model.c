@@ -99,7 +99,7 @@ EMX_NODE_FN void node0_sub(const float input0[1], const float input1[1], float o
  * Outputs: Range_test_range_float_type_positive_delta_expanded_function_sub_result_casted
  * Attrs:
  *   to: 1
- * Shared by nodes: 2
+ * Shared by node 2
  */
 EMX_NODE_FN void node1_cast(const float input0[1], float output[1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {

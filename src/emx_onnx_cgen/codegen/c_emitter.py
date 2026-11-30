@@ -443,14 +443,15 @@ _LEADING_COMMENT = re.compile(r"\A/\*.*?\*/\n", re.DOTALL)
 
 
 def _share_node_functions(
-    rendered: Sequence[str], names: Sequence[str]
+    rendered: Sequence[str], names: Sequence[str], labels: Sequence[str]
 ) -> tuple[list[str], tuple[str, ...]]:
     """Emit each distinct node function once; nodes with the same code share it.
 
     Two functions are the same when their code is, apart from the node comment
     and their own name (also the prefix of their helpers and tables): the 28
     Mamba layers of Granite 4.0 H need 338 functions instead of 4398. The kept
-    function is the first one; its comment names the nodes that share it.
+    function is the first one; its comment names the nodes that share it
+    (``labels``: index and ONNX name).
     """
 
     kept: dict[str, int] = {}
@@ -474,7 +475,7 @@ def _share_node_functions(
     for position, nodes in enumerate(sharers):
         text = functions[position]
         if nodes and _LEADING_COMMENT.match(text):
-            shared = " * Shared by nodes: " + ", ".join(map(str, nodes)) + "\n"
+            shared = "".join(f" * Shared by node {labels[node]}\n" for node in nodes)
             end = text.index(" */\n")
             functions[position] = text[:end] + shared + text[end:]
     return functions, tuple(call_names)
@@ -3804,11 +3805,17 @@ class CEmitter:
                     op_index=index,
                 )
                 raise type(exc)(f"{exc} ({summary})") from exc
+        indices = range(len(rendered_ops))
         functions, call_names = _share_node_functions(
             rendered_ops,
+            [self._op_function_name(model, index) for index in indices],
             [
-                self._op_function_name(model, index)
-                for index in range(len(rendered_ops))
+                (
+                    f"{index} ({model.node_infos[index].name})"
+                    if model.node_infos[index].name
+                    else str(index)
+                )
+                for index in indices
             ],
         )
         return "\n\n".join(functions), call_names

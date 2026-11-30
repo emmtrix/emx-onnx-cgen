@@ -645,7 +645,7 @@ Macros:
 
 - `idx_t`: loop index type; defaults to `int32_t` but can be overridden.
 - `EMX_UNUSED`: attribute/helper for unused parameters.
-- `EMX_NODE_FN`: storage specifier for generated per-node kernel functions; defaults to `static` with `noinline` (`__attribute__((noinline))` for gcc/clang, `__declspec(noinline)` for MSVC), so the model function stays a sequence of calls, and can be overridden at compile time by defining `EMX_NODE_FN` before compiling the generated translation unit (e.g. `-DEMX_NODE_FN="static inline"`). Nodes whose kernel code is identical (apart from the node comment and the function name) share one function; its comment lists the other nodes (`Shared by nodes: ...`), see [`node-functions.md`](node-functions.md).
+- `EMX_NODE_FN`: storage specifier for generated per-node kernel functions; defaults to `static` with `noinline` (`__attribute__((noinline))` for gcc/clang, `__declspec(noinline)` for MSVC), so the model function stays a sequence of calls, and can be overridden at compile time by defining `EMX_NODE_FN` before compiling the generated translation unit (e.g. `-DEMX_NODE_FN="static inline"`). Nodes whose kernel code is identical (apart from the node comment and the function name) share one function; its comment lists the other nodes (`Shared by node N (name)`), see [`node-functions.md`](node-functions.md).
 - `EMX_STRING_MAX_LEN`: fixed upper bound for string element storage.
 - `EMX_POOL_ALIGN`: alignment specifier of the `--large-temp-storage static-pool` pool, emitted only when the file has such a pool; defaults to 64-byte alignment via `_Alignas`, `__attribute__((aligned))` or `__declspec(align)` and can be defined before compiling for other compilers.
 

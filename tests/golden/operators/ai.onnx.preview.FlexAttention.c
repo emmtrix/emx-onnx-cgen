@@ -150,7 +150,7 @@ static inline float ref_scalar_f32_exp(float a) {
  * Inputs: K, _flexattn_0_Axis2
  * Outputs: _flexattn_0_KUnsqueezed
  * Attrs: n/a
- * Shared by nodes: 3
+ * Shared by node 3
  */
 EMX_NODE_FN void node0_unsqueeze(const float input0[2][4][6][16], float output[2][4][1][6][16]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
@@ -173,7 +173,7 @@ EMX_NODE_FN void node0_unsqueeze(const float input0[2][4][6][16], float output[2
  * Inputs: _flexattn_0_KUnsqueezed, _flexattn_0_KExpanded_folded_input_1
  * Outputs: _flexattn_0_KExpanded
  * Attrs: n/a
- * Shared by nodes: 4
+ * Shared by node 4
  */
 EMX_NODE_FN void node1_expand(const float input0[2][4][1][6][16], float output[2][4][1][6][16]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
@@ -196,7 +196,7 @@ EMX_NODE_FN void node1_expand(const float input0[2][4][1][6][16], float output[2
  * Inputs: _flexattn_0_KExpanded, _flexattn_0_KAlignedShape
  * Outputs: _flexattn_0_KAligned
  * Attrs: n/a
- * Shared by nodes: 5
+ * Shared by node 5
  */
 EMX_NODE_FN void node2_reshape(const float input0[2][4][1][6][16], float output[2][4][6][16]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
@@ -267,7 +267,7 @@ EMX_NODE_FN void node8_cast(const int64_t input0[1], float output[1]) {
  * Inputs: _flexattn_0_QKHeadSizeF
  * Outputs: _flexattn_0_SqrtHeadSize
  * Attrs: n/a
- * Shared by nodes: 12
+ * Shared by node 12
  */
 EMX_NODE_FN void node9_sqrt(const float input0[1], float output[1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
@@ -431,7 +431,7 @@ EMX_NODE_FN void node18_cast(const float input0[2][4][8][6], float output[2][4][
  * Inputs: _flexattn_0_SoftmaxCast
  * Outputs: _flexattn_0_ScoreAfterScoreMod
  * Attrs: n/a
- * Shared by nodes: 21
+ * Shared by node 21
  */
 EMX_NODE_FN void node19_identity(const float input0[2][4][8][6], float output[2][4][8][6]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {

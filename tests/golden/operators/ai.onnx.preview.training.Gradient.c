@@ -99,7 +99,7 @@ EMX_NODE_FN void node0_my_add(const float input0[1], const float input1[1], floa
  * Inputs: __grad_seed_1_c
  * Outputs: dc_da
  * Attrs: n/a
- * Shared by nodes: 2
+ * Shared by node 2 (__grad_out_1_dc_db)
  */
 EMX_NODE_FN void node1___grad_out_1_dc_da(const float input0[1], float output[1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {

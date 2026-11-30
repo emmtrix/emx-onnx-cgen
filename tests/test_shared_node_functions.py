@@ -52,7 +52,7 @@ def test_identical_nodes_call_one_function(tmp_path: Path) -> None:
     mul, relu = definitions[0], definitions[1]
     assert generated.count(f"    {mul}(") == 3
     assert generated.count(f"    {relu}(") == 3
-    assert " * Shared by nodes: 2, 4" in generated
+    assert " * Shared by node 2\n * Shared by node 4\n" in generated
     verify_for_dims(_repeated_layers_model(), tmp_path, [{}])
 
 
@@ -66,10 +66,14 @@ def test_share_node_functions_ignores_comment_and_own_name() -> None:
         function(2, "node2_neg", "    x[0] = -x[0];"),
     ]
     functions, call_names = _share_node_functions(
-        rendered, ["node0_relu", "node1_relu", "node2_neg"]
+        rendered,
+        ["node0_relu", "node1_relu", "node2_neg"],
+        ["0 (first)", "1 (second)", "2 (third)"],
     )
 
     assert call_names == ("node0_relu", "node0_relu", "node2_neg")
     assert len(functions) == 2
-    assert functions[0].startswith("/*\n * Node 0:\n * Shared by nodes: 1\n */\n")
+    assert functions[0].startswith(
+        "/*\n * Node 0:\n * Shared by node 1 (second)\n */\n"
+    )
     assert functions[1] == rendered[2]

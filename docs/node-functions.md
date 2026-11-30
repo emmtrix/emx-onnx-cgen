@@ -39,12 +39,16 @@ load from parallel runs, so the times compare only with each other:
   once. Two kernels are the same when their code is, apart from the node
   comment and their own name (which also prefixes their helpers and tables).
   The first node keeps its function; its comment lists the nodes that share
-  it, and their calls use its name.
+  it (`Shared by node 40 (/model/layers.1/...)`), and their calls use its
+  name.
 
 ## Consequences
 
 - Granite 4.0 H decode (`gcc -O2`, 8 steps): 219 ms per token before and after,
   same tokens. The kernels are large loops, so the call overhead does not show.
+- Not measured: models whose ops do only a few elements each (small CNNs,
+  scalar shape arithmetic) pay one call per op and may get slower; define
+  `EMX_NODE_FN` as `static inline` for them.
 - Most of the remaining gcc time of Granite's prefill is
   `-Wfree-nonheap-object`, on by default: it inspects each of the 3405
   `free()` calls of the heap temporaries (199 s, 23 s without it). A
