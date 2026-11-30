@@ -76,6 +76,11 @@ select `static` or `static-pool`, or define `EMX_LARGE_TEMPS_ON_STACK`.
   temporaries in a 53.6 MiB pool (8.3 GB without sharing), the same total
   memory as before. The pairs also made gcc slow: `-Wfree-nonheap-object`,
   on by default, inspects every `free()`.
+- A large bound grows the pool by the room of those temporaries. With
+  `static-pool` that is static data: a decode step with
+  `past_sequence_length<=32767` can exceed the 2 GB a Windows executable can
+  hold, where the scoped heap held only one step's temporaries at a time.
+  `malloc-scoped` keeps runtime-sized temporaries on the heap.
 
 - By default every model with large temporaries needs `malloc`/`free` and
   includes `<stdlib.h>`; a failed allocation returns early with incomplete
