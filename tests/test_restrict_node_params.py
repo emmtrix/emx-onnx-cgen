@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from dynamic_dim_verify import verify_for_dims
-from emx_onnx_cgen.codegen.c_emitter import _split_c_params
+from emx_onnx_cgen.codegen.c_emitter import CEmitter, _split_c_params
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
 from emx_onnx_cgen.state_aliasing import parse_state_pairs
 from test_inline_node_functions import _chain_model
@@ -54,3 +54,11 @@ def test_split_c_params_keeps_pointer_to_array_whole() -> None:
         "float (*x)[3]",
         "const float y[restrict N][2]",
     ]
+
+
+def test_buffer_passed_to_a_pointer_parameter_stays_plain() -> None:
+    emitter = CEmitter(None, restrict_arrays=True)
+    text = "EMX_NODE_FN void f(const float x[4], float *y, float z[4]) {\n}"
+    assert emitter._with_restrict_params(text, "f", ["a", "a", "b"]) == (
+        "EMX_NODE_FN void f(const float x[4], float *y, float z[restrict 4]) {\n}"
+    )

@@ -4035,12 +4035,13 @@ class CEmitter:
         if any(not re.fullmatch(r"[A-Za-z_]\w*", args[index]) for index in arrays):
             # An argument that is no plain buffer name may overlap another one.
             return text
-        # Two parameters with the same buffer keep their plain declaration, also
-        # when both are only read: C allows that, but gcc -Wrestrict warns.
+        # An array parameter whose buffer the call passes to another parameter
+        # (array or pointer) keeps its plain declaration, also when both are
+        # only read: C allows that, but gcc -Wrestrict warns.
         aliased = {
             index
             for index in arrays
-            for other in arrays
+            for other in range(len(args))
             if other != index and args[other] == args[index]
         }
         declared = [
