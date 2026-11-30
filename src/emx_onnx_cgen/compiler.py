@@ -259,6 +259,9 @@ class Compiler:
             ),
         )
         explicit_padding = self._options.explicit_padding
+        if isinstance(explicit_padding, bool):
+            # The option was a flag before it got the internal mode.
+            explicit_padding = "all" if explicit_padding else "off"
         if explicit_padding not in EXPLICIT_PADDING_MODES:
             raise ValueError(
                 f"Unknown explicit padding mode {explicit_padding!r}; expected one of "

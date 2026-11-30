@@ -498,7 +498,19 @@ def test_c_explicit_padding_modes(mode: str, tmp_path: Path) -> None:
         _two_conv_model()
     )
     pads = {"off": 0, "internal": 1, "all": 2}[mode]
-    assert generated.count("_explicit_pad(") == 2 * pads  # definition and call
+    calls = [
+        line
+        for line in generated.splitlines()
+        if line.startswith("    node") and "_explicit_pad(" in line
+    ]
+    assert len(calls) == pads
+
+
+def test_boolean_option_still_works() -> None:
+    generated = Compiler(CompilerOptions(explicit_padding=True)).compile(
+        _two_conv_model()
+    )
+    assert "_conv0_explicit_pad(" in generated
 
 
 def test_bare_flag_means_all() -> None:
