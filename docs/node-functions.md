@@ -98,6 +98,10 @@ inputs after every store to the output. TinyLlama 1.1B decode (gcc 14.4,
 | `static EMX_NOINLINE` | no | 1150 |
 | `static EMX_NOINLINE` | yes | 236 |
 
+Granite 4.0 H decode (`noinline` by the node limit) took 219 ms per token
+with or without inlining; with `restrict` it takes 172 to 188 ms (same
+tokens).
+
 The array parameters of node functions therefore get `restrict` (unless
 `--no-restrict-arrays`), decided per call before functions are shared
 (`_with_restrict_params`, `codegen/c_emitter.py`): a parameter stays plain

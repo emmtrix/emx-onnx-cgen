@@ -1753,17 +1753,17 @@ class CEmitter:
         pool_align_define = self._pool_align_defines(
             temp_buffers.values(), tensor_dim_names
         )
+        call_args = self._call_arg_lists(
+            model, resolved_ops, tuple(temp_buffers.values()), dim_order
+        )
         operator_fns, call_names, call_comments = self._emit_operator_functions(
-            model,
-            resolved_ops,
-            self._call_arg_lists(
-                model, resolved_ops, tuple(temp_buffers.values()), dim_order
-            ),
+            model, resolved_ops, call_args
         )
         wrapper_fn, pool_plan, temp_memory = self._emit_model_wrapper(
             model,
             resolved_ops,
             tuple(temp_buffers.values()),
+            call_args=call_args,
             call_names=call_names,
             call_comments=call_comments,
             dim_order=dim_order,
@@ -2041,17 +2041,17 @@ class CEmitter:
         pool_align_define = self._pool_align_defines(
             temp_buffers.values(), tensor_dim_names
         )
+        call_args = self._call_arg_lists(
+            model, resolved_ops, tuple(temp_buffers.values()), dim_order
+        )
         operator_fns, call_names, call_comments = self._emit_operator_functions(
-            model,
-            resolved_ops,
-            self._call_arg_lists(
-                model, resolved_ops, tuple(temp_buffers.values()), dim_order
-            ),
+            model, resolved_ops, call_args
         )
         wrapper_fn, pool_plan, temp_memory = self._emit_model_wrapper(
             model,
             resolved_ops,
             tuple(temp_buffers.values()),
+            call_args=call_args,
             call_names=call_names,
             call_comments=call_comments,
             dim_order=dim_order,
@@ -2917,6 +2917,7 @@ class CEmitter:
         ],
         temp_buffers: tuple[TempBuffer, ...],
         *,
+        call_args: Sequence[Sequence[str]],
         call_names: Sequence[str],
         call_comments: Mapping[int, str],
         dim_order: Sequence[str],
@@ -2950,12 +2951,6 @@ class CEmitter:
             # Without a successful <model>_load() there is no state.
             first = model.state_bindings[0].input_name
             lines.extend([f"    if ({first} == NULL) {{", "        return;", "    }"])
-        # A growing state's output is the same buffer (more valid rows).
-        growing_state_args = {
-            binding.output_name: binding.input_name
-            for binding in model.state_bindings
-            if binding.is_growing
-        }
         heap_temp_names: list[str] = []
         scoped_heap = self._large_temp_storage in (
             "malloc-scoped",
@@ -3030,28 +3025,13 @@ class CEmitter:
                     lines.append(f"    {declaration}")
                     # A VLA if runtime-sized (no heap below the threshold).
                     stack_sizes.append(self._worst_case_bytes(temp))
-        sequence_temp_count_names = {
-            f"{temp.name}__count" for temp in temp_buffers if temp.is_sequence
-        }
-        temp_runtime_dim_names = {
-            runtime_dim_name(name, axis)
-            for name, axes in self._runtime_output_dims(resolved_ops).items()
-            if name not in model.output_names
-            for axis in axes
-        }
         lines.extend(
-            f"    idx_t {dim_name} = 0;" for dim_name in sorted(temp_runtime_dim_names)
+            f"    idx_t {dim_name} = 0;"
+            for dim_name in sorted(self._temp_runtime_dim_names(model, resolved_ops))
         )
-        for index, op in enumerate(resolved_ops):
-            op_name = call_names[index]
-            op_args = self._op_call_args(
-                op,
-                sequence_temp_count_names=sequence_temp_count_names,
-                temp_runtime_dim_names=temp_runtime_dim_names,
-                growing_state_args=growing_state_args,
-            )
-            args = [*dim_order, *op_args]
-            call = f"    {op_name}({', '.join(args)});"
+        for index, args in enumerate(call_args):
+            op_args = list(args[len(dim_order) :])
+            call = f"    {call_names[index]}({', '.join(args)});"
             if index in call_comments:
                 call = f"    {call_comments[index]}\n{call}"
             calls.append((call, op_args))
@@ -3983,6 +3963,17 @@ class CEmitter:
         op_args = [growing_state_args.get(arg, arg) for arg in op_args]
         return op_args
 
+    def _temp_runtime_dim_names(
+        self, model: LoweredModel, resolved_ops: Sequence[OpBase]
+    ) -> set[str]:
+        """Runtime dims of temporaries, locals of the model function."""
+        return {
+            runtime_dim_name(name, axis)
+            for name, axes in self._runtime_output_dims(resolved_ops).items()
+            if name not in model.output_names
+            for axis in axes
+        }
+
     def _call_arg_lists(
         self,
         model: LoweredModel,
@@ -3991,6 +3982,7 @@ class CEmitter:
         dim_order: Sequence[str],
     ) -> list[list[str]]:
         """Per op, all arguments of its call (dims first), before emitting."""
+        # A growing state's output is the same buffer (more valid rows).
         growing_state_args = {
             binding.output_name: binding.input_name
             for binding in model.state_bindings
@@ -3999,12 +3991,7 @@ class CEmitter:
         sequence_temp_count_names = {
             f"{temp.name}__count" for temp in temp_buffers if temp.is_sequence
         }
-        temp_runtime_dim_names = {
-            runtime_dim_name(name, axis)
-            for name, axes in self._runtime_output_dims(resolved_ops).items()
-            if name not in model.output_names
-            for axis in axes
-        }
+        temp_runtime_dim_names = self._temp_runtime_dim_names(model, resolved_ops)
         return [
             [
                 *dim_order,
