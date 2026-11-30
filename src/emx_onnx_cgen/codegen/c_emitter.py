@@ -282,6 +282,10 @@ LARGE_TEMP_STORAGE_CHOICES = (
     "malloc-scoped",
     "malloc-pool",
 )
+# --share-node-functions: off, or identical (nodes whose kernel code is the
+# same, apart from the node comment and the name, call one function).
+SHARE_NODE_FUNCTIONS_CHOICES = ("off", "identical")
+DEFAULT_SHARE_NODE_FUNCTIONS = "identical"
 DEFAULT_LARGE_TEMP_STORAGE = "malloc-scoped"
 # Storage of the state arrays (--state-pair): "static" globals, or "malloc":
 # global pointers that <model>_load() points at zeroed heap buffers and
@@ -443,42 +447,29 @@ _LEADING_COMMENT = re.compile(r"\A/\*.*?\*/\n", re.DOTALL)
 
 
 def _share_node_functions(
-    rendered: Sequence[str], names: Sequence[str], labels: Sequence[str]
-) -> tuple[list[str], tuple[str, ...]]:
-    """Emit each distinct node function once; nodes with the same code share it.
+    rendered: Sequence[str], names: Sequence[str]
+) -> tuple[list[list[int]], tuple[str, ...]]:
+    """Group the nodes whose node functions are the same.
 
     Two functions are the same when their code is, apart from the node comment
     and their own name (also the prefix of their helpers and tables): the 28
-    Mamba layers of Granite 4.0 H need 338 functions instead of 4398. The kept
-    function is the first one; its comment names the nodes that share it
-    (``labels``: index and ONNX name).
+    Mamba layers of Granite 4.0 H need 338 functions instead of 4398. Returns
+    the groups in the order of their first node, which keeps its function,
+    and per node the name of the function it calls.
     """
 
-    kept: dict[str, int] = {}
-    functions: list[str] = []
-    kept_names: list[str] = []
-    sharers: list[list[int]] = []
+    position_of: dict[str, int] = {}
+    groups: list[list[int]] = []
     call_names: list[str] = []
     for index, (text, name) in enumerate(zip(rendered, names)):
         body = _LEADING_COMMENT.sub("", text, count=1)
         canonical = re.sub(rf"\b{re.escape(name)}", "\0", body)
-        position = kept.get(canonical)
-        if position is None:
-            kept[canonical] = len(functions)
-            functions.append(text)
-            kept_names.append(name)
-            sharers.append([])
-            call_names.append(name)
-            continue
-        sharers[position].append(index)
-        call_names.append(kept_names[position])
-    for position, nodes in enumerate(sharers):
-        text = functions[position]
-        if nodes and _LEADING_COMMENT.match(text):
-            shared = "".join(f" * Shared by node {labels[node]}\n" for node in nodes)
-            end = text.index(" */\n")
-            functions[position] = text[:end] + shared + text[end:]
-    return functions, tuple(call_names)
+        position = position_of.setdefault(canonical, len(groups))
+        if position == len(groups):
+            groups.append([])
+        groups[position].append(index)
+        call_names.append(names[groups[position][0]])
+    return groups, tuple(call_names)
 
 
 class CEmitter:
@@ -487,6 +478,7 @@ class CEmitter:
         template_dir: Path | None,
         *,
         restrict_arrays: bool = True,
+        share_node_functions: str = DEFAULT_SHARE_NODE_FUNCTIONS,
         fp32_accumulation_strategy: str = "simple",
         fp16_accumulation_strategy: str = "fp32",
         truncate_weights_after: int | None = None,
@@ -512,6 +504,12 @@ class CEmitter:
             lstrip_blocks=True,
         )
         self._restrict_arrays = restrict_arrays
+        if share_node_functions not in SHARE_NODE_FUNCTIONS_CHOICES:
+            raise CodegenError(
+                "share_node_functions must be one of "
+                f"{', '.join(SHARE_NODE_FUNCTIONS_CHOICES)}"
+            )
+        self._share_node_functions = share_node_functions
         if fp32_accumulation_strategy not in {"simple", "fp64"}:
             raise CodegenError("fp32_accumulation_strategy must be 'simple' or 'fp64'")
         self._fp32_accumulation_strategy = fp32_accumulation_strategy
@@ -1654,12 +1652,15 @@ class CEmitter:
         pool_align_define = self._pool_align_defines(
             temp_buffers.values(), tensor_dim_names
         )
-        operator_fns, call_names = self._emit_operator_functions(model, resolved_ops)
+        operator_fns, call_names, call_comments = self._emit_operator_functions(
+            model, resolved_ops
+        )
         wrapper_fn, pool_plan, temp_memory = self._emit_model_wrapper(
             model,
             resolved_ops,
             tuple(temp_buffers.values()),
             call_names=call_names,
+            call_comments=call_comments,
             dim_order=dim_order,
             input_dim_names=input_dim_names,
             output_dim_names=output_dim_names,
@@ -1902,12 +1903,15 @@ class CEmitter:
         pool_align_define = self._pool_align_defines(
             temp_buffers.values(), tensor_dim_names
         )
-        operator_fns, call_names = self._emit_operator_functions(model, resolved_ops)
+        operator_fns, call_names, call_comments = self._emit_operator_functions(
+            model, resolved_ops
+        )
         wrapper_fn, pool_plan, temp_memory = self._emit_model_wrapper(
             model,
             resolved_ops,
             tuple(temp_buffers.values()),
             call_names=call_names,
+            call_comments=call_comments,
             dim_order=dim_order,
             input_dim_names=input_dim_names,
             output_dim_names=output_dim_names,
@@ -2538,17 +2542,7 @@ class CEmitter:
         return "\n".join(
             (
                 "#ifndef EMX_NODE_FN",
-                # Inlined into the model function, every kernel made it one
-                # huge function: gcc -O1 took 940 s instead of 200 s for
-                # Granite 4.0 H. Static functions called once are inlined even
-                # at -O1, so the attribute is needed.
-                "#if defined(__GNUC__) || defined(__clang__)",
-                "#define EMX_NODE_FN static __attribute__((noinline))",
-                "#elif defined(_MSC_VER)",
-                "#define EMX_NODE_FN static __declspec(noinline)",
-                "#else",
-                "#define EMX_NODE_FN static",
-                "#endif",
+                "#define EMX_NODE_FN static inline",
                 "#endif",
             )
         )
@@ -2754,6 +2748,7 @@ class CEmitter:
         temp_buffers: tuple[TempBuffer, ...],
         *,
         call_names: Sequence[str],
+        call_comments: Mapping[int, str],
         dim_order: Sequence[str],
         input_dim_names: Mapping[int, Mapping[int, CodegenDim]],
         output_dim_names: Mapping[int, Mapping[int, CodegenDim]],
@@ -2988,7 +2983,10 @@ class CEmitter:
             ]
             op_args = [growing_state_args.get(arg, arg) for arg in op_args]
             args = [*dim_order, *op_args]
-            calls.append((f"    {op_name}({', '.join(args)});", op_args))
+            call = f"    {op_name}({', '.join(args)});"
+            if index in call_comments:
+                call = f"    {call_comments[index]}\n{call}"
+            calls.append((call, op_args))
         if self._large_temp_storage == "static-pool":
             taken = {
                 *model.input_names,
@@ -3791,8 +3789,12 @@ class CEmitter:
         self,
         model: LoweredModel,
         resolved_ops: Sequence[OpBase],
-    ) -> tuple[str, tuple[str, ...]]:
-        """The node functions and, per op, the name of the function it calls."""
+    ) -> tuple[str, tuple[str, ...], dict[int, str]]:
+        """The node functions and, per op, the function it calls.
+
+        Also the comments in front of the calls of shared functions: such a
+        function's comment describes the kernel, each call names its node.
+        """
 
         rendered_ops: list[str] = []
         for index, op in enumerate(resolved_ops):
@@ -3806,19 +3808,48 @@ class CEmitter:
                 )
                 raise type(exc)(f"{exc} ({summary})") from exc
         indices = range(len(rendered_ops))
-        functions, call_names = _share_node_functions(
-            rendered_ops,
-            [self._op_function_name(model, index) for index in indices],
-            [
-                (
-                    f"{index} ({model.node_infos[index].name})"
-                    if model.node_infos[index].name
-                    else str(index)
-                )
-                for index in indices
-            ],
-        )
-        return "\n\n".join(functions), call_names
+        names = tuple(self._op_function_name(model, index) for index in indices)
+        if self._share_node_functions == "off":
+            return "\n\n".join(rendered_ops), names, {}
+        groups, call_names = _share_node_functions(rendered_ops, names)
+        functions: list[str] = []
+        call_comments: dict[int, str] = {}
+        for group in groups:
+            text = rendered_ops[group[0]]
+            if len(group) > 1:
+                comment = self._shared_function_comment(model, group)
+                text = _LEADING_COMMENT.sub(lambda _: comment, text, count=1)
+                for index in group:
+                    call_comments[index] = self._node_call_comment(model, index)
+            functions.append(text)
+        return "\n\n".join(functions), call_names, call_comments
+
+    @staticmethod
+    def _shared_function_comment(model: LoweredModel, group: Sequence[int]) -> str:
+        """The comment of a shared node function: the kernel, not one node."""
+        node_info = model.node_infos[group[0]]
+        lines = [
+            "Shared by nodes " + ", ".join(map(str, group)),
+            f"OpType: {node_info.op_type}",
+        ]
+        if node_info.attrs:
+            lines.append("Attrs:")
+            for key, value in sorted(node_info.attrs.items()):
+                rendered = CEmitter._format_node_attr_value(value)
+                lines.append(f"  {key}: {rendered}")
+        else:
+            lines.append("Attrs: n/a")
+        return "/*\n" + "".join(f" * {line}\n" for line in lines) + " */\n"
+
+    @staticmethod
+    def _node_call_comment(model: LoweredModel, index: int) -> str:
+        """``/* Node 2: Mul name (in -> out) */`` in front of a shared call."""
+        node_info = model.node_infos[index]
+        name = f" {node_info.name}" if node_info.name else ""
+        inputs = ", ".join(node_info.inputs) or "n/a"
+        outputs = ", ".join(node_info.outputs) or "n/a"
+        text = f"Node {index}: {node_info.op_type}{name} ({inputs} -> {outputs})"
+        return "/* " + text.replace("*/", "* /") + " */"
 
     def require_emit_state(self) -> _EmitState:
         if self._emit_state is None:

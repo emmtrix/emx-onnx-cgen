@@ -10,8 +10,12 @@ import onnx
 from onnx import TensorProto, helper, numpy_helper
 
 from dynamic_dim_verify import verify_for_dims
+from emx_onnx_cgen import cli
 from emx_onnx_cgen.codegen.c_emitter import _share_node_functions
 from emx_onnx_cgen.compiler import Compiler
+from golden_utils import assert_golden
+
+_GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
 
 
 def _repeated_layers_model() -> onnx.ModelProto:
@@ -52,7 +56,10 @@ def test_identical_nodes_call_one_function(tmp_path: Path) -> None:
     mul, relu = definitions[0], definitions[1]
     assert generated.count(f"    {mul}(") == 3
     assert generated.count(f"    {relu}(") == 3
-    assert " * Shared by node 2\n * Shared by node 4\n" in generated
+    # The shared function describes the kernel, each call names its node.
+    assert " * Shared by nodes 0, 2, 4\n * OpType: Mul\n" in generated
+    assert f"    /* Node 2: Mul (act0, w1 -> scaled1) */\n    {mul}(" in generated
+    assert "/* Node 6:" not in generated
     verify_for_dims(_repeated_layers_model(), tmp_path, [{}])
 
 
@@ -65,15 +72,31 @@ def test_share_node_functions_ignores_comment_and_own_name() -> None:
         function(1, "node1_relu", "    node1_relu_helper(x);"),
         function(2, "node2_neg", "    x[0] = -x[0];"),
     ]
-    functions, call_names = _share_node_functions(
-        rendered,
-        ["node0_relu", "node1_relu", "node2_neg"],
-        ["0 (first)", "1 (second)", "2 (third)"],
+    groups, call_names = _share_node_functions(
+        rendered, ["node0_relu", "node1_relu", "node2_neg"]
     )
 
+    assert groups == [[0, 1], [2]]
     assert call_names == ("node0_relu", "node0_relu", "node2_neg")
-    assert len(functions) == 2
-    assert functions[0].startswith(
-        "/*\n * Node 0:\n * Shared by node 1 (second)\n */\n"
+
+
+def test_shared_node_functions_golden() -> None:
+    generated = Compiler().compile(_repeated_layers_model())
+    assert_golden(generated, _GOLDEN_DIR / "shared_node_functions_model.c")
+
+
+def test_no_share_node_functions_emits_one_function_per_node(tmp_path: Path) -> None:
+    model_path = tmp_path / "model.onnx"
+    onnx.save(_repeated_layers_model(), model_path)
+    output_path = tmp_path / "model.c"
+    result = cli.run_cli_command(
+        ["compile", str(model_path), str(output_path), "--share-node-functions", "off"]
     )
-    assert functions[1] == rendered[2]
+    assert result.exit_code == 0, result.result
+    generated = result.generated
+    assert generated is not None
+    definitions = re.findall(r"^EMX_NODE_FN void (\w+)\(", generated, re.MULTILINE)
+    assert len(definitions) == 7
+    assert "Shared by nodes" not in generated
+    assert "/* Node 2:" not in generated
+    assert "share_node_functions: off" in generated

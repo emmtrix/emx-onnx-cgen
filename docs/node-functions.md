@@ -1,59 +1,47 @@
-# Node functions: no inlining, one function per distinct kernel
+# Node functions: one function per distinct kernel
 
 ## Problem
 
 Every node becomes its own kernel function (`EMX_NODE_FN void nodeN_...`),
-called once from the model function. `EMX_NODE_FN` was `static inline`, so gcc
-copied all kernels into the model function. For Granite 4.0 H 350M (prefill,
-runtime `sequence_length`, 4398 nodes) that made one huge function, and
-`gcc -O1` of the 9.5 MB `model.c` took 940 s. `-ftime-report` showed the time
-in "dominator optimization" (864 s), which grows faster than linearly with the
-size of a function. The 28 Mamba layers also repeat the same kernels: the
-4398 functions have only 338 distinct bodies.
+called once from the model function. Models with repeated layers repeat the
+same kernels: Granite 4.0 H 350M (prefill, 4398 nodes, 28 Mamba layers) has
+only 338 distinct kernel bodies, so 2.6 of its 3.1 MB of kernel code are
+copies that the C compiler parses and optimizes again.
 
 ## Options
 
-Measured with gcc 14.4 on the same deduplicated `model.c`, the machine under
-load from parallel runs, so the times compare only with each other:
-
-| `EMX_NODE_FN` | functions | gcc -O1 |
-|---|---|---|
-| `static inline` | 4398 | 940 s |
-| `static inline` | 338 (shared) | 640 s |
-| `static __attribute__((noinline))` | 4398 | 200 s |
-| `static __attribute__((noinline))` | 338 (shared) | 190 s |
-| `static` | 338 (shared) | 184 s |
-
-- Sharing alone does not help while the functions are `inline`: gcc copies
-  the shared ones into every call site again.
-- Plain `static` works for shared functions, but gcc inlines static functions
-  that are called only once even at `-O1` (`-finline-functions-called-once`),
-  so a model without repeated layers would be one function again.
+- Keep one function per node (before): simple, but the code grows with the
+  number of layers.
+- Share a function between nodes with identical code, compared on the
+  rendered C text.
+- Share by op parameters (op type, shapes, attributes) before rendering:
+  needs a key per op class, which every op would have to define and keep
+  complete; the rendered text already is that key.
 
 ## Decision
 
-- `EMX_NODE_FN` defaults to `static` with `noinline` (`__attribute__((noinline))`
-  for gcc/clang, `__declspec(noinline)` for MSVC, plain `static` otherwise). It
-  stays overridable with `-DEMX_NODE_FN=...`.
-- `_share_node_functions` (`codegen/c_emitter.py`) emits each distinct kernel
-  once. Two kernels are the same when their code is, apart from the node
-  comment and their own name (which also prefixes their helpers and tables).
-  The first node keeps its function; its comment lists the nodes that share
-  it (`Shared by node 40 (/model/layers.1/...)`), and their calls use its
-  name.
+`--share-node-functions identical` (default; `off` keeps one function per
+node) lets `_share_node_functions` (`codegen/c_emitter.py`) emit each
+distinct kernel once. Two kernels are the same when their code is, apart from
+the node comment and their own name (which also prefixes their helpers and
+tables). The first node keeps its function and all of them call it. The
+comment of a shared function describes the kernel (`Shared by nodes 0, 2, 4`,
+the op type and the attributes), and in the model function each call of it has
+a one-line comment that names its node (`/* Node 2: Mul name (in -> out) */`),
+so the model function still reads as the graph.
 
 ## Consequences
 
-- Granite 4.0 H decode (`gcc -O2`, 8 steps): 219 ms per token before and after,
-  same tokens. The kernels are large loops, so the call overhead does not show.
-- Not measured: models whose ops do only a few elements each (small CNNs,
-  scalar shape arithmetic) pay one call per op and may get slower; define
-  `EMX_NODE_FN` as `static inline` for them.
-- Most of the remaining gcc time of Granite's prefill is
-  `-Wfree-nonheap-object`, on by default: it inspects each of the 3405
-  `free()` calls of the heap temporaries (199 s, 23 s without it). A
-  `#pragma GCC diagnostic ignored` does not skip the analysis; fewer heap
-  temporaries do (`static-pool` with bounded runtime-sized temporaries).
-- Every generated file changes: the `EMX_NODE_FN` block, and models with
-  repeated nodes lose the duplicate functions. A few verify results change
-  their last ULP, because gcc no longer optimizes across kernels.
+- Granite 4.0 H prefill: 4398 node functions become 338. `gcc -O1` of the file
+  takes 640 s instead of 940 s (gcc 14.4, machine under load). Most of the
+  rest is gcc inlining the `static inline` kernels into the model function,
+  which this change leaves as it is.
+- Every generated file of a model with repeated nodes changes: the duplicate
+  functions go away and the calls use the shared name. The C code of the
+  kernels themselves is unchanged.
+- The full node comment (name, inputs, outputs) of a shared function's nodes
+  moves to the one-line comments at their calls; functions used by one node
+  keep their node comment as before.
+- The option takes a level rather than on/off, so that a more aggressive one
+  can follow (e.g. kernels that differ only in constants or dims, shared as
+  one parameterized function).

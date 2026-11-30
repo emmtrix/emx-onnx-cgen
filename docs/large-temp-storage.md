@@ -98,7 +98,7 @@ select `static` or `static-pool`, or define `EMX_LARGE_TEMPS_ON_STACK`.
   600 ms, as with `malloc-scoped`, against 415 ms with `static`. Aligning
   offsets and the pool base to 64 bytes made no measurable difference.
 - The rest of the gap to `static` is aliasing, not the memory: the ops are
-  `static inline` (at the time; node functions are `noinline` now, see `node-functions.md`), and with the pool behind a global pointer gcc cannot tell
+  `static inline`, and with the pool behind a global pointer gcc cannot tell
   that the input and output of an op do not overlap. The same layout in a
   `static` array takes 380 to 410 ms; a `.bss` pool whose address gcc cannot
   see takes 520 to 575 ms. `restrict` on the array parameters of the op
