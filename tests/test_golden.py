@@ -1510,11 +1510,6 @@ def test_large_temps_on_stack_macro_with_scoped_declarations(
     )
     assert on_stack != _without_threshold_traces(unbounded)
     on_stack_lines = on_stack.splitlines()
-    if storage == "malloc-pool":
-        # The stack variant keeps an empty model_unload.
-        start = on_stack_lines.index("void model_unload(void) {")
-        assert on_stack_lines[start + 1] == "}"
-        del on_stack_lines[start : start + 2]
     assert sorted(filter(None, on_stack_lines)) == sorted(
         filter(None, _without_threshold_traces(unbounded).splitlines())
     )

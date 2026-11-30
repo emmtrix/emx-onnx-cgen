@@ -3281,8 +3281,12 @@ class CEmitter:
         return "\n".join(lines)
 
     def _has_unload(self) -> bool:
-        """``<model>_unload()`` frees the ``malloc-pool`` pool and heap state."""
-        return self._large_temp_storage == "malloc-pool" or self._state_on_heap()
+        """``<model>_unload()`` always exists, the counterpart of ``_load()``.
+
+        It frees the ``malloc-pool`` pool and heap state, and is empty
+        without them, so that the API does not depend on the storage options.
+        """
+        return True
 
     def _state_on_heap(self, model: LoweredModel | None = None) -> bool:
         """State arrays are heap buffers (``--state-storage malloc``).
