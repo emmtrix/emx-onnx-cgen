@@ -230,22 +230,22 @@ fractional digits of π) if not provided.
 **Bernoulli** samples from a Bernoulli distribution using the same PRNG
 infrastructure with a per-element probability threshold.
 
-## Einsum (Limited Patterns)
+## Einsum
 
-Einsum is *not* implemented as a general-purpose tensor contraction engine.
-Instead, only a fixed set of patterns is recognized and lowered to specialized
-loop nests:
+One contraction kernel serves every equation: a loop per output label, then
+one per summed label (in the order they first appear in the inputs), and
+`acc += input0[...] * input1[...] * ...`. A label repeated within one input
+indexes the same loop variable (a diagonal, e.g. `ii->i`), so it needs no
+special case; without summed labels the product is assigned directly.
 
-| Pattern | Semantics |
-| --- | --- |
-| `->` | Scalar reduction of a single tensor |
-| `ij->i` | Row-wise sum (contract j) |
-| `ij->ji` | Matrix transpose |
-| `i,i->` | Vector dot product |
-| `bij,bjk->bik` | Batched matrix multiplication |
-| `...ii->...i` | Batched diagonal extraction |
-
-Unrecognized patterns raise an error at lowering time.
+- Implicit mode (no `->`): the output is the ellipsis dims followed by the
+  labels used exactly once, in ASCII order.
+- Ellipsis: ONNX requires the same number of dims in every term. A dim of
+  size 1 broadcasts (it is indexed with 0); other dims of one label must
+  agree.
+- Runtime dims: every occurrence of a label must have the same dim name (or
+  the same static size); different names are rejected, because the kernel
+  loops to one of them. Summed runtime dims loop to their dim names.
 
 ## Mel-Frequency Filter Banks (MelWeightMatrix)
 

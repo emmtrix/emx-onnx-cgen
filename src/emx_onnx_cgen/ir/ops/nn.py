@@ -1485,7 +1485,8 @@ class EinsumOp(MatMulLikeOpBase):
 
     One loop per output label, then one per summed label (in the order they
     first appear in the inputs); a repeated label indexes the same loop
-    variable (a diagonal), a broadcast ellipsis dim of size 1 index 0.
+    variable (a diagonal), the ``broadcast_axes`` of an input (ellipsis dims
+    of size 1 against larger ones) index 0.
     """
 
     __io_inputs__ = ("inputs",)
@@ -1493,6 +1494,7 @@ class EinsumOp(MatMulLikeOpBase):
     output: str
     input_labels: tuple[tuple[str, ...], ...]
     output_labels: tuple[str, ...]
+    broadcast_axes: tuple[tuple[int, ...], ...]
     input_shapes: tuple[tuple[int, ...], ...]
     output_shape: tuple[int, ...]
     dtype: ScalarType
@@ -1532,19 +1534,10 @@ class EinsumOp(MatMulLikeOpBase):
             loop_var[label] = f"r{index}"
             reduce_loops.append((loop_var[label], self._reduce_bound(label, emitter)))
         input_exprs = []
-        for idx, (labels, shape) in enumerate(
-            zip(self.input_labels, self.input_shapes)
-        ):
+        for idx, labels in enumerate(self.input_labels):
             subscripts = [
-                (
-                    "0"
-                    if dim == 1
-                    and axis not in input_dim_names[idx]
-                    and label.startswith(".")
-                    and self._label_size(label) != 1
-                    else loop_var[label]
-                )
-                for axis, (label, dim) in enumerate(zip(labels, shape))
+                "0" if axis in self.broadcast_axes[idx] else loop_var[label]
+                for axis, label in enumerate(labels)
             ]
             input_exprs.append(
                 params[f"input{idx}"]
@@ -1590,28 +1583,18 @@ class EinsumOp(MatMulLikeOpBase):
         )
         return emitter.with_node_comment(model, ctx.op_index, rendered)
 
-    def _label_size(self, label: str) -> int:
-        sizes = [
-            dim
-            for labels, shape in zip(self.input_labels, self.input_shapes)
-            for input_label, dim in zip(labels, shape)
-            if input_label == label
-        ]
-        return max(sizes)
-
     def _reduce_bound(self, label: str, emitter: Emitter) -> str | int:
-        """The size of a summed label, by the dim name of an input axis."""
+        """The size of a summed label, by its dim name if it is a runtime dim
+        (lowering made all occurrences of a label agree)."""
 
         for name, labels, shape in zip(
             self.inputs, self.input_labels, self.input_shapes
         ):
             dim_names = emitter.dim_names_for(name)
             for axis, input_label in enumerate(labels):
-                if input_label != label:
-                    continue
-                if axis in dim_names:
-                    return dim_names[axis]
-        return self._label_size(label)
+                if input_label == label:
+                    return dim_names.get(axis, shape[axis])
+        raise CodegenError(f"Einsum summed label '{label}' has no input axis")
 
     def computed_output_shape(self, emitter: "Emitter") -> tuple[int, ...]:
         return self.output_shape

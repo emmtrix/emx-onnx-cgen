@@ -7,6 +7,7 @@ from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import EinsumOp
 from .common import node_dtype as _node_dtype
+from .common import value_dim_params
 from .common import value_shape as _value_shape
 from .registry import register_lowering
 
@@ -115,23 +116,60 @@ def parse_einsum_equation(
     return input_labels, output_labels
 
 
-def _label_sizes(
+def _is_ellipsis(label: str) -> bool:
+    return label.startswith(".")
+
+
+def _resolve_labels(
     equation: str,
     input_labels: Sequence[tuple[str, ...]],
-    input_shapes: Sequence[tuple[int, ...]],
-) -> dict[str, int]:
+    input_dims: Sequence[tuple[tuple[int, str | None], ...]],
+) -> tuple[dict[str, int], tuple[tuple[int, ...], ...]]:
+    """The size of every label and, per input, the axes that broadcast.
+
+    An ellipsis dim that is a static 1 broadcasts against the others; all
+    other occurrences of a label must agree: the same static size, or the
+    same dim name (placeholder sizes of different runtime dims may match).
+    """
+
+    occurrences: dict[str, list[tuple[int, str | None]]] = {}
+    for labels, dims in zip(input_labels, input_dims):
+        for label, dim in zip(labels, dims):
+            occurrences.setdefault(label, []).append(dim)
     sizes: dict[str, int] = {}
-    for labels, shape in zip(input_labels, input_shapes):
-        for label, dim in zip(labels, shape):
-            known = sizes.get(label)
-            if known is None or known == 1 and label.startswith("."):
-                sizes[label] = dim
-            elif dim != known and not (dim == 1 and label.startswith(".")):
-                raise ShapeInferenceError(
-                    f"Einsum '{equation}' label '{label}' has sizes {known} and "
-                    f"{dim} (input shapes {list(input_shapes)})"
-                )
-    return sizes
+    broadcasting: set[str] = set()
+    for label, dims in occurrences.items():
+        kept = [dim for dim in dims if not (_is_ellipsis(label) and dim == (1, None))]
+        if kept and len(kept) < len(dims):
+            broadcasting.add(label)
+        kept = kept or dims[:1]
+        keys = {name if name is not None else size for size, name in kept}
+        if len(keys) > 1:
+            raise ShapeInferenceError(
+                f"Einsum '{equation}' label '{label}' has dims "
+                f"{sorted(map(str, keys))}; they must be equal. Hint: export "
+                "with static shapes or the same dim name"
+            )
+        sizes[label] = kept[0][0]
+    broadcast_axes = tuple(
+        tuple(
+            axis
+            for axis, (label, dim) in enumerate(zip(labels, dims))
+            if label in broadcasting and dim == (1, None)
+        )
+        for labels, dims in zip(input_labels, input_dims)
+    )
+    return sizes, broadcast_axes
+
+
+def _value_dims(
+    graph: Graph, name: str, shape: tuple[int, ...]
+) -> tuple[tuple[int, str | None], ...]:
+    dim_params = value_dim_params(graph, name)
+    return tuple(
+        (dim, dim_params[axis] if axis < len(dim_params) else None)
+        for axis, dim in enumerate(shape)
+    )
 
 
 @register_lowering("Einsum")
@@ -152,7 +190,14 @@ def lower_einsum(graph: Graph, node: Node) -> EinsumOp:
     input_labels, output_labels = parse_einsum_equation(
         equation, [len(shape) for shape in input_shapes]
     )
-    sizes = _label_sizes(equation, input_labels, input_shapes)
+    sizes, broadcast_axes = _resolve_labels(
+        equation,
+        input_labels,
+        [
+            _value_dims(graph, name, shape)
+            for name, shape in zip(node.inputs, input_shapes)
+        ],
+    )
     expected = tuple(sizes[label] for label in output_labels)
     if output_shape != expected:
         raise ShapeInferenceError(
@@ -164,6 +209,7 @@ def lower_einsum(graph: Graph, node: Node) -> EinsumOp:
         output=node.outputs[0],
         input_labels=input_labels,
         output_labels=output_labels,
+        broadcast_axes=broadcast_axes,
         input_shapes=input_shapes,
         output_shape=output_shape,
         dtype=op_dtype,

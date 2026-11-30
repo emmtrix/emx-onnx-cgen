@@ -188,6 +188,46 @@ def test_import_if_on_a_static_dim_keeps_only_the_chosen_branch() -> None:
     assert "Neg" not in op_types and "Where" not in op_types
 
 
+def test_import_if_on_a_sliced_shape_counts_from_the_end() -> None:
+    # Shape(x, start=1)[-1] is the last dim of x.
+    def branch(op_type: str) -> onnx.GraphProto:
+        return helper.make_graph(
+            [helper.make_node(op_type, ["x"], [f"{op_type}_out"])],
+            op_type,
+            [],
+            [helper.make_tensor_value_info(f"{op_type}_out", TensorProto.FLOAT, None)],
+        )
+
+    nodes = [
+        helper.make_node("Shape", ["x"], ["shape"], start=1),
+        helper.make_node("Gather", ["shape", "last"], ["length"]),
+        helper.make_node("Equal", ["length", "five"], ["cond"]),
+        helper.make_node(
+            "If",
+            ["cond"],
+            ["out"],
+            then_branch=branch("Relu"),
+            else_branch=branch("Neg"),
+        ),
+    ]
+    graph = helper.make_graph(
+        nodes,
+        "if_on_sliced_shape",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [5, 3, 4])],
+        [helper.make_tensor_value_info("out", TensorProto.FLOAT, [5, 3, 4])],
+        [
+            helper.make_tensor("last", TensorProto.INT64, [], [-1]),
+            helper.make_tensor("five", TensorProto.INT64, [], [5]),
+        ],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 15)])
+
+    op_types = [node.op_type for node in import_onnx(model).nodes]
+    # The last dim is 4, not 5 (dim 0 would be): the else branch.
+    assert "Neg" in op_types
+    assert "Relu" not in op_types and "Where" not in op_types
+
+
 def test_import_if_with_sequence_construct_branches_keeps_if_node() -> None:
     cond = helper.make_tensor_value_info("cond", TensorProto.BOOL, [])
     output = helper.make_tensor_sequence_value_info("out", TensorProto.FLOAT, [2])
