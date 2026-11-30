@@ -202,6 +202,58 @@ def _resolve_inputs(graph: Graph, node: Node) -> SliceInputs:
     )
 
 
+def _slices_runtime_axis(
+    input_shape: tuple[int, ...], inputs: SliceInputs, node: Node
+) -> bool:
+    """Whether a constant slice touches an axis of runtime length."""
+
+    axes = inputs.axes if inputs.axes is not None else range(len(inputs.starts or ()))
+    rank = len(input_shape)
+    return any(
+        0 <= (int(axis) + rank if int(axis) < 0 else int(axis)) < rank
+        and input_shape[int(axis) + rank if int(axis) < 0 else int(axis)] < 0
+        for axis in axes
+    )
+
+
+def _as_runtime_inputs(graph: Graph, node: Node) -> SliceInputs:
+    """The tensor inputs of a Slice, read at runtime instead of folded."""
+
+    names = list(node.inputs) + [""] * (5 - len(node.inputs))
+    starts_name, ends_name, axes_name, steps_name = names[1:5]
+    starts_shape, starts_dtype = _validate_int_input(
+        graph, starts_name, node, label="starts"
+    )
+    ends_shape, ends_dtype = _validate_int_input(graph, ends_name, node, label="ends")
+    axes_shape = axes_dtype = steps_shape = steps_dtype = None
+    if axes_name:
+        axes_shape, axes_dtype = _validate_int_input(
+            graph, axes_name, node, label="axes"
+        )
+    if steps_name:
+        steps_shape, steps_dtype = _validate_int_input(
+            graph, steps_name, node, label="steps"
+        )
+    return SliceInputs(
+        starts=None,
+        ends=None,
+        axes=None,
+        steps=None,
+        starts_input=starts_name,
+        ends_input=ends_name,
+        axes_input=axes_name or None,
+        steps_input=steps_name or None,
+        starts_shape=starts_shape,
+        ends_shape=ends_shape,
+        axes_shape=axes_shape,
+        steps_shape=steps_shape,
+        starts_dtype=starts_dtype,
+        ends_dtype=ends_dtype,
+        axes_dtype=axes_dtype,
+        steps_dtype=steps_dtype,
+    )
+
+
 def _normalize_slices(
     input_shape: tuple[int, ...],
     starts: list[int],
@@ -315,6 +367,16 @@ def lower_slice(graph: Graph, node: Node) -> SliceOp:
             f"got {input_dtype} and {output_dtype}"
         )
     inputs = _resolve_inputs(graph, node)
+    if (
+        inputs.starts is not None
+        and inputs.ends is not None
+        and _slices_runtime_axis(input_shape, inputs, node)
+        and len(node.inputs) >= 3
+    ):
+        # Constant starts/ends on a runtime-sized axis (attention_mask[:, -s:]
+        # with a pinned s): the kernel that reads starts/ends at runtime
+        # clamps them against the runtime length.
+        inputs = _as_runtime_inputs(graph, node)
     if inputs.starts is not None and inputs.ends is not None:
         normalized_starts, normalized_steps, computed_output_shape = _normalize_slices(
             input_shape, inputs.starts, inputs.ends, inputs.axes, inputs.steps, node

@@ -32,6 +32,7 @@ from .codegen.c_emitter import (
     LARGE_TEMP_STORAGE_CHOICES,
     STATE_STORAGE_CHOICES,
 )
+from .input_values import apply_input_values, parse_input_values
 from .codegen.memory_report import (
     MEMORY_TITLE,
     memory_section_lines,
@@ -350,6 +351,22 @@ def _parse_input_dim_arg(value: str) -> str:
     except ValueError as exc:
         raise argparse.ArgumentTypeError(str(exc)) from exc
     return value
+
+
+def _parse_input_value_arg(value: str) -> str:
+    try:
+        parse_input_values([value])
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+    return value
+
+
+def _apply_input_overrides(model: onnx.ModelProto, args: argparse.Namespace):
+    """--input-dim, then --input-value (which needs the static shapes)."""
+
+    fixed = apply_input_dim_overrides(model, _input_dim_overrides(args))
+    apply_input_values(model, parse_input_values(getattr(args, "input_value", [])))
+    return fixed
 
 
 @dataclass(frozen=True)
@@ -1117,6 +1134,21 @@ def _build_parser() -> argparse.ArgumentParser:
 
     def add_input_dim_flag(subparser: argparse.ArgumentParser) -> None:
         subparser.add_argument(
+            "--input-value",
+            action="append",
+            default=[],
+            type=_parse_input_value_arg,
+            metavar="NAME=VALUE",
+            help=(
+                "Pin a graph input to a constant value (a number, or [v0,v1,...] "
+                "for a static non-scalar shape), e.g. --input-value "
+                "num_logits_to_keep=1. The input gets that value as its default: "
+                "the model function no longer takes it and shapes that depend "
+                "on it become static. Test data for it must hold the same value. "
+                "Repeatable."
+            ),
+        )
+        subparser.add_argument(
             "--input-dim",
             action="append",
             default=[],
@@ -1648,7 +1680,7 @@ def _compile_model(
     opset_version = _model_opset_version(model)
     dynamic_input_dims = collect_dynamic_input_dims(model)
     try:
-        fixed_input_dims = apply_input_dim_overrides(model, _input_dim_overrides(args))
+        fixed_input_dims = _apply_input_overrides(model, args)
     except ValueError as exc:
         return _CompileModelResult(error=str(exc))
     _report_model_details(
@@ -1783,7 +1815,7 @@ def _compile_testbench_declarations(
     except OSError as exc:
         raise CodegenError(str(exc)) from exc
     try:
-        apply_input_dim_overrides(model, _input_dim_overrides(args))
+        _apply_input_overrides(model, args)
     except ValueError as exc:
         raise CodegenError(str(exc)) from exc
     try:
@@ -2194,7 +2226,7 @@ def _verify_model(
     opset_version = _model_opset_version(model)
     dynamic_input_dims = collect_dynamic_input_dims(model)
     try:
-        fixed_input_dims = apply_input_dim_overrides(model, _input_dim_overrides(args))
+        fixed_input_dims = _apply_input_overrides(model, args)
     except ValueError as exc:
         return None, str(exc), operators, opset_version, None
     _report_model_details(
@@ -3230,6 +3262,29 @@ def _load_test_data_inputs(
     ]
     if not input_files and model_inputs:
         raise CodegenError(f"No input_*.pb files found in {data_dir}")
+    if len(input_files) == len(model.graph.input) != len(model_inputs):
+        # Files for every graph input, also for those with a value
+        # (--input-value): those must match it and are left out.
+        pinned = {
+            init.name: numpy_helper.to_array(init) for init in model.graph.initializer
+        }
+        kept_files = []
+        for path, value_info in zip(input_files, model.graph.input):
+            if value_info.name not in initializer_names:
+                kept_files.append(path)
+                continue
+            tensor = onnx.TensorProto()
+            tensor.ParseFromString(path.read_bytes())
+            given = numpy_helper.to_array(tensor)
+            expected = pinned.get(value_info.name)
+            if expected is not None and not np.array_equal(
+                np.asarray(given).reshape(expected.shape), expected
+            ):
+                raise CodegenError(
+                    f"Test data {path.name} gives {value_info.name}={given.tolist()}, "
+                    f"but the model pins it to {expected.tolist()} (--input-value)."
+                )
+        input_files = kept_files
     if len(input_files) != len(model_inputs):
         raise CodegenError(
             "Test data input count does not match model inputs: "

@@ -395,6 +395,50 @@ def _gather_last_token_model() -> onnx.ModelProto:
     )
 
 
+def _slice_last_two_model() -> onnx.ModelProto:
+    """x[:, -2:] on a runtime axis, ends INT64_MAX (int32 idx_t overflow)."""
+
+    inits = [
+        numpy_helper.from_array(np.array([-2], dtype=np.int64), "starts"),
+        numpy_helper.from_array(np.array([2**63 - 1], dtype=np.int64), "ends"),
+        numpy_helper.from_array(np.array([1], dtype=np.int64), "axes"),
+    ]
+    return _make_model(
+        [helper.make_node("Slice", ["x", "starts", "ends", "axes"], ["y"])],
+        [_float("x", [2, "n"])],
+        [_float("y", [2, 2])],
+        inits,
+    )
+
+
+def _slice_mask_to_new_tokens_model() -> onnx.ModelProto:
+    """mask[:, -s:] with s from Shape(ids), as the LFM2 conv layers."""
+
+    one = numpy_helper.from_array(np.array(1, dtype=np.int64), "one")
+    minus = numpy_helper.from_array(np.array(-1, dtype=np.int64), "minus")
+    zero = numpy_helper.from_array(np.array([0], dtype=np.int64), "zero")
+    end = numpy_helper.from_array(np.array([2**63 - 1], dtype=np.int64), "end")
+    axis = numpy_helper.from_array(np.array([1], dtype=np.int64), "axis")
+    return _make_model(
+        [
+            helper.make_node("Shape", ["ids"], ["ids_shape"]),
+            helper.make_node("Gather", ["ids_shape", "one"], ["count"], axis=0),
+            helper.make_node("Mul", ["count", "minus"], ["neg"]),
+            helper.make_node("Unsqueeze", ["neg", "zero"], ["start"]),
+            helper.make_node("Slice", ["mask", "start", "end", "axis"], ["tail"]),
+            helper.make_node("Cast", ["tail"], ["tail_f"], to=TensorProto.FLOAT),
+            helper.make_node("Add", ["tail_f", "x"], ["y"]),
+        ],
+        [
+            helper.make_tensor_value_info("ids", TensorProto.INT64, [1, "s"]),
+            helper.make_tensor_value_info("mask", TensorProto.INT64, [1, "p + s"]),
+            _float("x", [1, "s"]),
+        ],
+        [_float("y", [1, "s"])],
+        [one, minus, zero, end, axis],
+    )
+
+
 _MODELS = {
     "kv_cache_concat": (_kv_cache_concat_model, [{"p": 1}, {"p": 5}]),
     "colliding_dim_names": (
@@ -418,6 +462,11 @@ _MODELS = {
     "embedding_runtime_tokens": (_embedding_runtime_tokens_model, [{"s": 1}, {"s": 5}]),
     "rotary_runtime_tokens": (_rotary_runtime_tokens_model, [{"s": 1}, {"s": 4}]),
     "gather_last_token": (_gather_last_token_model, [{"s": 2}, {"s": 5}]),
+    "slice_last_two": (_slice_last_two_model, [{"n": 2}, {"n": 5}]),
+    "slice_mask_to_new_tokens": (
+        _slice_mask_to_new_tokens_model,
+        [{"p": 0, "s": 2, "p + s": 2}, {"p": 3, "s": 4, "p + s": 7}],
+    ),
     "range_from_past": (_range_from_past_model, [{"p": 0, "s": 2}, {"p": 3, "s": 4}]),
     "gqa_attention_bias_runtime_total": (
         lambda: _gqa_separate_kv_cache_model(bias=True),

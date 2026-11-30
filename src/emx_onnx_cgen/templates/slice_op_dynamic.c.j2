@@ -21,12 +21,16 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
         }
         idx_t axis = axis_value;
         idx_t dim = input_dims[axis];
-        idx_t start_value = {{ starts_input }}[i];
+        /* starts/ends/steps are int64 (INT64_MAX means "to the end"): clamp
+           them to [-dim - 1, dim + 1] before they become idx_t; any value
+           beyond selects the same elements. */
+        const int64_t bound = (int64_t)dim + 1;
+        idx_t start_value = (idx_t){{ i64_max }}({{ i64_min }}((int64_t){{ starts_input }}[i], bound), -bound);
         idx_t step_value = 1;
 {% if steps_input %}
-        step_value = {{ steps_input }}[i];
+        step_value = (idx_t){{ i64_max }}({{ i64_min }}((int64_t){{ steps_input }}[i], bound), -bound);
 {% endif %}
-        idx_t end_value = {{ ends_input }}[i];
+        idx_t end_value = (idx_t){{ i64_max }}({{ i64_min }}((int64_t){{ ends_input }}[i], bound), -bound);
         if (start_value < 0) {
             start_value += dim;
         }
