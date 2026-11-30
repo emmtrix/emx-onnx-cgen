@@ -1094,8 +1094,8 @@ def _build_parser() -> argparse.ArgumentParser:
             default=DEFAULT_INLINE_NODE_FUNCTIONS,
             help=(
                 "Whether node functions are inlined into the model function: "
-                "always (static inline), none (static, the compiler decides), "
-                "noinline (static, inlining forbidden) or auto "
+                "always (inline), none (no specifier, the compiler decides), "
+                "noinline (EMX_NOINLINE, inlining forbidden) or auto "
                 f"(always below {AUTO_INLINE_MAX_NODES} nodes of the lowered model, noinline from there "
                 "on, so that large models compile fast) (default: %(default)s)"
             ),
