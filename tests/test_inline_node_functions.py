@@ -1,4 +1,4 @@
-"""--inline-node-functions: static inline, or static noinline for large models."""
+"""--inline-node-functions: static inline, or plain static for large models."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from golden_utils import assert_golden
 
 _GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
 _INLINE = "#define EMX_NODE_FN static inline"
-_NOINLINE = "#define EMX_NODE_FN static __attribute__((noinline))"
+_STATIC = "#define EMX_NODE_FN static\n"
 
 
 def _chain_model(nodes: int) -> onnx.ModelProto:
@@ -41,7 +41,7 @@ def _chain_model(nodes: int) -> onnx.ModelProto:
 
 
 @pytest.mark.parametrize(
-    ("mode", "expected"), [("auto", _INLINE), ("always", _INLINE), ("none", _NOINLINE)]
+    ("mode", "expected"), [("auto", _INLINE), ("always", _INLINE), ("none", _STATIC)]
 )
 def test_small_model_define(mode: str, expected: str) -> None:
     generated = Compiler(CompilerOptions(inline_node_functions=mode)).compile(
@@ -56,8 +56,8 @@ def test_auto_stops_inlining_from_the_node_limit(
     monkeypatch.setattr(c_emitter, "AUTO_INLINE_MAX_NODES", 4)
     below = Compiler().compile(_chain_model(3))
     at_limit = Compiler().compile(_chain_model(4))
-    assert _INLINE in below and _NOINLINE not in below
-    assert _NOINLINE in at_limit and _INLINE not in at_limit
+    assert _INLINE in below and _STATIC not in below
+    assert _STATIC in at_limit and _INLINE not in at_limit
 
 
 def test_cli_lists_a_non_default_setting(tmp_path: Path) -> None:
@@ -75,7 +75,7 @@ def test_cli_lists_a_non_default_setting(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.result
     assert result.generated is not None
     assert "inline_node_functions: none" in result.generated
-    assert _NOINLINE in result.generated
+    assert _STATIC in result.generated
 
 
 def test_inline_none_golden() -> None:

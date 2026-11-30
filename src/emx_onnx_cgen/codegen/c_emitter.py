@@ -289,11 +289,11 @@ LARGE_TEMP_STORAGE_CHOICES = (
 # same, apart from the node comment and the name, call one function).
 SHARE_NODE_FUNCTIONS_CHOICES = ("off", "identical")
 DEFAULT_SHARE_NODE_FUNCTIONS = "identical"
-# --inline-node-functions: always (static inline), none (static and
-# noinline), or auto: always below AUTO_INLINE_MAX_NODES nodes, none from
-# there on. Inlined into the model function, the kernels of a large model
-# make one huge function that gcc optimizes for minutes (Granite 4.0 H,
-# 4398 nodes: gcc -O1 640 s inline, 190 s noinline).
+# --inline-node-functions: always (static inline), none (static, the
+# compiler decides), or auto: always below AUTO_INLINE_MAX_NODES nodes, none
+# from there on. Inlined into the model function, the kernels of a large
+# model make one huge function that gcc optimizes for minutes (Granite 4.0 H,
+# 4398 nodes: gcc -O1 640 s with static inline, 184 s with static).
 INLINE_NODE_FUNCTIONS_CHOICES = ("auto", "always", "none")
 DEFAULT_INLINE_NODE_FUNCTIONS = "auto"
 AUTO_INLINE_MAX_NODES = 1000
@@ -2647,21 +2647,10 @@ class CEmitter:
         return self._inline_node_functions == "always"
 
     def _emit_node_function_define(self, model: LoweredModel) -> str:
-        if self._inlines_node_functions(model):
-            lines: tuple[str, ...] = ("#define EMX_NODE_FN static inline",)
-        else:
-            # Plain static is not enough: gcc inlines static functions called
-            # once even at -O1, and more of them at -O2.
-            lines = (
-                "#if defined(__GNUC__) || defined(__clang__)",
-                "#define EMX_NODE_FN static __attribute__((noinline))",
-                "#elif defined(_MSC_VER)",
-                "#define EMX_NODE_FN static __declspec(noinline)",
-                "#else",
-                "#define EMX_NODE_FN static",
-                "#endif",
-            )
-        return "\n".join(("#ifndef EMX_NODE_FN", *lines, "#endif"))
+        specifier = "static inline" if self._inlines_node_functions(model) else "static"
+        return "\n".join(
+            ("#ifndef EMX_NODE_FN", f"#define EMX_NODE_FN {specifier}", "#endif")
+        )
 
     @staticmethod
     def _emit_string_max_len_define() -> str:
