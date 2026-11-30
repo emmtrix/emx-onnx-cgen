@@ -69,7 +69,8 @@ once even at `-O1` (`-finline-functions-called-once`), and more of them at
 `--inline-node-functions` therefore chooses: `always` (`static inline`),
 `none` (`static` with `noinline` for gcc/clang/MSVC, plain `static` for other
 compilers) or `auto` (default): `always` below `AUTO_INLINE_MAX_NODES` (1000)
-nodes, counted over all nodes of the model, and `none` from there on. Small
+nodes, counted as the ops of the lowered model (after constant folding and
+inlined subgraphs, before node functions are shared), and `none` from there on. Small
 models keep the code they had; for Granite 4.0 H decode the runtime did not
 change without inlining (219 ms per token at `-O2`, same tokens), because its
 kernels are large loops. Models with many tiny ops below the limit keep

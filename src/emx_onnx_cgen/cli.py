@@ -1095,7 +1095,7 @@ def _build_parser() -> argparse.ArgumentParser:
             help=(
                 "Whether node functions are inlined into the model function: "
                 "always (static inline), none (static, noinline) or auto "
-                f"(always below {AUTO_INLINE_MAX_NODES} nodes, none from there "
+                f"(always below {AUTO_INLINE_MAX_NODES} nodes of the lowered model, none from there "
                 "on, so that large models compile fast) (default: %(default)s)"
             ),
         )

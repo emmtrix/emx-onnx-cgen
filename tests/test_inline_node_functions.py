@@ -8,6 +8,7 @@ import onnx
 import pytest
 from onnx import TensorProto, helper
 
+from dynamic_dim_verify import verify_for_dims
 from emx_onnx_cgen import cli
 from emx_onnx_cgen.codegen import c_emitter
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
@@ -82,3 +83,7 @@ def test_inline_none_golden() -> None:
         CompilerOptions(model_name="inline_none_model", inline_node_functions="none")
     ).compile(_chain_model(4))
     assert_golden(generated, _GOLDEN_DIR / "inline_none_model.c")
+
+
+def test_none_compiles_and_matches_onnxruntime(tmp_path: Path) -> None:
+    verify_for_dims(_chain_model(6), tmp_path, [{}], ["--inline-node-functions=none"])
