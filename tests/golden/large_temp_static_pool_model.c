@@ -7,7 +7,6 @@
  *   fp32_accumulation_strategy: simple
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
- *   large_temp_storage: static-pool
  *   large_weight_threshold: 102400
  * Memory:
  *   weights: 0 bytes
