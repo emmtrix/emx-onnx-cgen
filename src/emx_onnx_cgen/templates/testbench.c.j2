@@ -172,6 +172,9 @@ static int testbench_read_input_file(
 {% endif %}
     }
 {% endfor %}
+{% if input.file_digest %}
+    /* {{ input.json_name }}: sha256 {{ input.file_digest }} */
+{% endif %}
 {% for depth in range(input.rank) %}
     for (idx_t {{ input.loop_vars[depth] }} = 0; {{ input.loop_vars[depth] }} < {{ input.input_file_shape[depth] }}; ++{{ input.loop_vars[depth] }}) {
 {% endfor %}
