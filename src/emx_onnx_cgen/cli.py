@@ -1355,8 +1355,8 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="large_temp_threshold_bytes",
         help=(
             "Move temporary buffers larger than this byte threshold off the "
-            "stack: they are heap-allocated, or static if fixed-size and "
-            "--large-temp-storage static; smaller buffers stay on "
+            "stack into the storage of --large-temp-storage (default: a "
+            "static pool); smaller buffers stay on "
             "the stack (default: 1024; "
             "set to 0 to keep all temporaries on the stack)"
         ),
@@ -1366,20 +1366,17 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=LARGE_TEMP_STORAGE_CHOICES,
         default=DEFAULT_LARGE_TEMP_STORAGE,
         help=(
-            "Storage of fixed-size temporaries above --large-temp-threshold: "
-            "static (one buffer for the program's lifetime, no allocator), "
-            "malloc (allocated and freed on every call, so the memory is only "
-            "taken while the model runs) or malloc-scoped (like malloc, but "
-            "each heap temporary, runtime-sized ones included, is allocated "
-            "right before its first use and freed right after its last one, "
-            "which lowers the peak) or malloc-pool (one pool, allocated by "
-            "<model>_load() and freed by <model>_unload(); fixed-size "
-            "temporaries get planned offsets in it and share memory when "
-            "their uses do not overlap, runtime-sized ones get the room of "
-            "their --input-dim bounds) or static-pool (like malloc-pool, but "
-            "the pool is a static array, so they need no allocator). "
-            "Runtime-sized temporaries without a bound always use "
-            "malloc (default: %(default)s)"
+            "Storage of temporaries above --large-temp-threshold: "
+            "static-pool (one static array for the program's lifetime, no "
+            "allocator; temporaries get planned offsets in it and share "
+            "memory when their uses do not overlap, runtime-sized ones get "
+            "the room of their --input-dim bounds), malloc-pool (the same "
+            "pool, allocated by <model>_load() and freed by "
+            "<model>_unload()), static (one static buffer each), malloc "
+            "(allocated and freed on every call) or malloc-scoped (like "
+            "malloc, but each one is allocated right before its first use "
+            "and freed right after its last one). Runtime-sized temporaries "
+            "without a bound always use malloc (default: %(default)s)"
         ),
     )
     compile_parser.add_argument(
@@ -1458,8 +1455,8 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="large_temp_threshold_bytes",
         help=(
             "Move temporary buffers larger than this byte threshold off the "
-            "stack: they are heap-allocated, or static if fixed-size and "
-            "--large-temp-storage static; smaller buffers stay on "
+            "stack into the storage of --large-temp-storage (default: a "
+            "static pool); smaller buffers stay on "
             "the stack (default: 1024; "
             "set to 0 to keep all temporaries on the stack)"
         ),
@@ -1469,20 +1466,17 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=LARGE_TEMP_STORAGE_CHOICES,
         default=DEFAULT_LARGE_TEMP_STORAGE,
         help=(
-            "Storage of fixed-size temporaries above --large-temp-threshold: "
-            "static (one buffer for the program's lifetime, no allocator), "
-            "malloc (allocated and freed on every call, so the memory is only "
-            "taken while the model runs) or malloc-scoped (like malloc, but "
-            "each heap temporary, runtime-sized ones included, is allocated "
-            "right before its first use and freed right after its last one, "
-            "which lowers the peak) or malloc-pool (one pool, allocated by "
-            "<model>_load() and freed by <model>_unload(); fixed-size "
-            "temporaries get planned offsets in it and share memory when "
-            "their uses do not overlap, runtime-sized ones get the room of "
-            "their --input-dim bounds) or static-pool (like malloc-pool, but "
-            "the pool is a static array, so they need no allocator). "
-            "Runtime-sized temporaries without a bound always use "
-            "malloc (default: %(default)s)"
+            "Storage of temporaries above --large-temp-threshold: "
+            "static-pool (one static array for the program's lifetime, no "
+            "allocator; temporaries get planned offsets in it and share "
+            "memory when their uses do not overlap, runtime-sized ones get "
+            "the room of their --input-dim bounds), malloc-pool (the same "
+            "pool, allocated by <model>_load() and freed by "
+            "<model>_unload()), static (one static buffer each), malloc "
+            "(allocated and freed on every call) or malloc-scoped (like "
+            "malloc, but each one is allocated right before its first use "
+            "and freed right after its last one). Runtime-sized temporaries "
+            "without a bound always use malloc (default: %(default)s)"
         ),
     )
     verify_parser.add_argument(

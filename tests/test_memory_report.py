@@ -61,6 +61,32 @@ def test_report_lines_and_total() -> None:
     ]
 
 
+def test_static_data_above_two_gib_gets_a_note() -> None:
+    # A 1.5 GiB pool and 1 GiB of static state: too much for Windows.
+    report = MemoryReport(
+        weights_file=0,
+        weights_source=0,
+        state=1024**3,
+        state_arrays=1,
+        state_on_heap=False,
+        temporaries=TemporaryMemory(stack=0, static=3 * 1024**3 // 2, heap_peak=0),
+        weight_file_name="model.bin",
+    )
+    assert report.lines()[-1].startswith(
+        "note: 2.50 GiB of static data is more than a Windows executable"
+    )
+    on_heap = MemoryReport(
+        weights_file=0,
+        weights_source=0,
+        state=1024**3,
+        state_arrays=1,
+        state_on_heap=True,
+        temporaries=TemporaryMemory(stack=0, static=3 * 1024**3 // 2, heap_peak=0),
+        weight_file_name="model.bin",
+    )
+    assert not on_heap.lines()[-1].startswith("note:")
+
+
 def test_unbounded_runtime_temporaries_have_no_total() -> None:
     report = MemoryReport(
         weights_file=0,
@@ -79,7 +105,9 @@ def test_unbounded_runtime_temporaries_have_no_total() -> None:
 def test_scoped_heap_peak_counts_only_live_temporaries() -> None:
     # a (2 KiB) dies after Neg, b (2 KiB) is created by Neg: both are alive
     # during Neg, so the peak is 4 KiB, not more.
-    generated = Compiler(CompilerOptions()).compile(_chain_model())
+    generated = Compiler(CompilerOptions(large_temp_storage="malloc-scoped")).compile(
+        _chain_model()
+    )
     lines = memory_section_lines(generated)
     assert lines[0] == "weights: 0 bytes"
     assert lines[1] == "state: none"
@@ -148,11 +176,17 @@ def test_runtime_temporaries_are_sized_at_their_bounds() -> None:
         [helper.make_tensor_value_info("y", TensorProto.FLOAT, ["n", 256])],
     )
     model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)])
-    unbounded = Compiler(CompilerOptions()).compile(model)
+    unbounded = Compiler(CompilerOptions(large_temp_storage="malloc-scoped")).compile(
+        model
+    )
     assert memory_section_lines(unbounded)[2].startswith(
         "temporaries: heap peak unbounded"
     )
-    bounded = Compiler(CompilerOptions(dim_param_upper_bounds={"n": 4})).compile(model)
+    bounded = Compiler(
+        CompilerOptions(
+            large_temp_storage="malloc-scoped", dim_param_upper_bounds={"n": 4}
+        )
+    ).compile(model)
     lines = memory_section_lines(bounded)
     # One float[4][256] temporary at the bound.
     assert lines[2] == "temporaries: heap peak 4.0 KiB, static 0 bytes, stack 0 bytes"
@@ -223,16 +257,26 @@ def test_runtime_temporaries_are_placed_by_their_bound() -> None:
     # float[n][16] is 640 bytes for the placeholder n of 10 but 4 KiB at the
     # bound 64: the bound decides, so it leaves the stack.
     model = _runtime_rows_model(16)
-    bounded = Compiler(CompilerOptions(dim_param_upper_bounds={"n": 64})).compile(model)
+    bounded = Compiler(
+        CompilerOptions(
+            large_temp_storage="malloc-scoped", dim_param_upper_bounds={"n": 64}
+        )
+    ).compile(model)
     assert memory_section_lines(bounded)[2] == (
         "temporaries: heap peak 4.0 KiB, static 0 bytes, stack 0 bytes"
     )
-    small = Compiler(CompilerOptions(dim_param_upper_bounds={"n": 4})).compile(model)
+    small = Compiler(
+        CompilerOptions(
+            large_temp_storage="malloc-scoped", dim_param_upper_bounds={"n": 4}
+        )
+    ).compile(model)
     assert memory_section_lines(small)[2] == (
         "temporaries: heap peak 0 bytes, static 0 bytes, stack 256 bytes"
     )
     # Without a bound the size is unknown: heap, unless the threshold is 0.
-    unbounded = Compiler(CompilerOptions()).compile(model)
+    unbounded = Compiler(CompilerOptions(large_temp_storage="malloc-scoped")).compile(
+        model
+    )
     assert memory_section_lines(unbounded)[2].startswith(
         "temporaries: heap peak unbounded"
     )

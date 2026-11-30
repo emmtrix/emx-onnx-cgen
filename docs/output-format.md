@@ -538,10 +538,11 @@ model entrypoint by default.
 
 Large temporaries:
 
-- A temporary above `--large-temp-threshold` is heap-allocated by default
-  (`--large-temp-storage malloc-scoped`): right before the first op call that
-  uses it and freed right after the last one, so only the temporaries alive at
-  the same time occupy memory.
+- By default (`--large-temp-storage static-pool`) the temporaries above
+  `--large-temp-threshold` share one `static` pool, see below.
+- `--large-temp-storage malloc-scoped` heap-allocates each of them right
+  before the first op call that uses it and frees it right after the last
+  one, so only the temporaries alive at the same time occupy memory.
 - `--large-temp-storage malloc` allocates all of them at the start of the
   entrypoint and frees them before returning, so the peak is their sum.
 - `--large-temp-storage malloc-pool` puts the fixed-size ones into one
@@ -562,7 +563,7 @@ Large temporaries:
   entrypoint, which needs no allocator. Such buffers stay reserved for the
   whole program run, one set per model. A temporary whose size depends on a
   runtime dimension cannot be `static`; it is heap-allocated as with `malloc`.
-- `--large-temp-storage static-pool` lays out the fixed-size ones as
+- `--large-temp-storage static-pool` (default) lays out the fixed-size ones as
   `malloc-pool` does, but the pool is a `static` array inside the entrypoint,
   so they need no allocator and the pool stays reserved for the whole program
   run. Large fixed-size string temporaries stay out of the pool and are
