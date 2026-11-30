@@ -45,7 +45,7 @@
       "notes_anchor": "quantization-quantizelinear-dequantizelinear"
     },
     "Einsum": {
-      "notes_anchor": "einsum-limited-patterns",
+      "notes_anchor": "einsum",
       "cli_options": ["--fp32-accumulation-strategy", "--fp16-accumulation-strategy"]
     },
     "GRU": {

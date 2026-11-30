@@ -65,7 +65,7 @@ Supported operators: 266 / 266
 | Dropout | ✅ |  |  |
 | DynamicQuantizeLinear | ✅ |  |  |
 | DynamicSlice | ✅ |  |  |
-| Einsum | ✅ | [Notes](docs/operator-notes.md#einsum-limited-patterns) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |
+| Einsum | ✅ | [Notes](docs/operator-notes.md#einsum) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |
 | Elu | ✅ |  |  |
 | Equal | ✅ |  |  |
 | Erf | ✅ |  |  |
