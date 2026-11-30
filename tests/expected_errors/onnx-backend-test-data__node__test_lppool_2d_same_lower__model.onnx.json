@@ -1,10 +1,10 @@
 {
-  "error": "OK (max ULP 0)",
+  "error": "OK (max ULP 1)",
   "command_line": "verify --model-base-dir onnx-backend-test-data/node/test_lppool_2d_same_lower model.onnx --test-data-dir test_data_set_0",
   "verification_mode": "Data/Data",
   "operators": [
     "LpPool"
   ],
   "opset_version": 22,
-  "generated_checksum": "ba94a05d5ad9bc24db7528be70c03a58d09d684039b3daf622c5af07e6dd2bdb"
+  "generated_checksum": "5dbb33192a7096fefc856137720e879f19f0b2b3a186f53e807d1cbeb6811b75"
 }

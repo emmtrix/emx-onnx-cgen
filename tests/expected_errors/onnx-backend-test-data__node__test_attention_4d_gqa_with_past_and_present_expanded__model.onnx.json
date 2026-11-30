@@ -1,5 +1,5 @@
 {
-  "error": "OK (max ULP 5)",
+  "error": "OK (max ULP 7)",
   "command_line": "verify --model-base-dir onnx-backend-test-data/node/test_attention_4d_gqa_with_past_and_present_expanded model.onnx --test-data-dir test_data_set_0",
   "verification_mode": "Data/Data",
   "operators": [
@@ -27,5 +27,5 @@
     "CastLike"
   ],
   "opset_version": 23,
-  "generated_checksum": "a3a06290083ea09d7029df95f0ade01ade5959f8470478f0e14e223bd0b7aaac"
+  "generated_checksum": "4c4f1876dd1928ec95ad3b4bf9317e2fc079d5c6ecf8ad2a64ac9e8bdb17057b"
 }

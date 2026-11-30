@@ -1,5 +1,5 @@
 {
-  "error": "OK (max ULP 0)",
+  "error": "OK (max ULP 3)",
   "command_line": "verify --model-base-dir onnx-backend-test-data/node/test_attention_local_window_ext_cache_rank2_mask_expanded model.onnx --test-data-dir test_data_set_0",
   "verification_mode": "Data/Data",
   "operators": [
@@ -34,5 +34,5 @@
     "ReduceMax"
   ],
   "opset_version": 25,
-  "generated_checksum": "689e0f65807e0ef972dbe42995b639e0715532104aa4b9323237780b02c02c1e"
+  "generated_checksum": "dcb177673426caa73c6c8ec9ce09f1267b4ec18633f8f0e6d4f9f3f7f65ed89d"
 }

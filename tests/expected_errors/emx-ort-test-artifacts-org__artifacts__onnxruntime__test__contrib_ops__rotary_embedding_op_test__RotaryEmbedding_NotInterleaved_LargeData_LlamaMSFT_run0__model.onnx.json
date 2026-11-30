@@ -1,5 +1,5 @@
 {
-  "error": "OK (max ULP 0)",
+  "error": "OK (max ULP 1)",
   "command_line": "verify --model-base-dir emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/rotary_embedding_op_test/RotaryEmbedding_NotInterleaved_LargeData_LlamaMSFT_run0 model.onnx --test-data-dir test_data_set_0 --test-data-inputs-only",
   "extra_cli_args": [
     "--test-data-inputs-only"
@@ -8,5 +8,5 @@
   "operators": [
     "com.microsoft.RotaryEmbedding"
   ],
-  "generated_checksum": "d3fcd55f51849907ffa5e51189467b3becd455a8bb147a8858510fcdbe8144e7"
+  "generated_checksum": "5a5fd031c03a895c5f1f650b33673c21c20ab20db340820aef6dccfbb0474c7d"
 }

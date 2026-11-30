@@ -1,10 +1,10 @@
 {
-  "error": "OK (max ULP 5)",
+  "error": "OK (max ULP 4)",
   "command_line": "verify --model-base-dir onnx-backend-test-data/node/test_attention_3d_with_past_and_present_qk_matmul_bias model.onnx --test-data-dir test_data_set_0",
   "verification_mode": "Data/Data",
   "operators": [
     "Attention"
   ],
   "opset_version": 23,
-  "generated_checksum": "8c1d978c63d22f75686caea4abab24bc209c2c4febb2c30d36bde46fa6ba1ec2"
+  "generated_checksum": "6be77c613f952d5b90ae16c3c450add0c3c50b97a29e614ba7c6b3ff9b942f0f"
 }

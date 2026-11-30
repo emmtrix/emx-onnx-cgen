@@ -46,13 +46,7 @@
 #endif
 #endif
 #ifndef EMX_NODE_FN
-#if defined(__GNUC__) || defined(__clang__)
-#define EMX_NODE_FN static __attribute__((noinline))
-#elif defined(_MSC_VER)
-#define EMX_NODE_FN static __declspec(noinline)
-#else
-#define EMX_NODE_FN static
-#endif
+#define EMX_NODE_FN static inline
 #endif
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
@@ -74,13 +68,10 @@ static inline float ref_scalar_f32_add(float a, float b) {
 }
 
 /*
- * Node 0:
+ * Shared by nodes 0, 3
+ * Named after node 0, the first of them
  * OpType: Relu
- * Name: n/a
- * Inputs: a
- * Outputs: t1
  * Attrs: n/a
- * Shared by node 3
  */
 EMX_NODE_FN void node0_relu(const float input0[1][257], float output[1][257]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
@@ -136,6 +127,7 @@ void large_temp_malloc_scoped_model(const float a[restrict 1][257], float out[re
         return;
     }
 #endif
+    /* Node 0: Relu (a -> t1) */
     node0_relu(a, tmp0_t1);
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp1_t2[1][257];
@@ -163,6 +155,7 @@ void large_temp_malloc_scoped_model(const float a[restrict 1][257], float out[re
 #ifndef EMX_LARGE_TEMPS_ON_STACK
     free(tmp1_t2);
 #endif
+    /* Node 3: Relu (t3 -> out) */
     node0_relu(tmp2_t3, out);
 #ifndef EMX_LARGE_TEMPS_ON_STACK
     free(tmp2_t3);

@@ -44,13 +44,7 @@
 #endif
 #endif
 #ifndef EMX_NODE_FN
-#if defined(__GNUC__) || defined(__clang__)
-#define EMX_NODE_FN static __attribute__((noinline))
-#elif defined(_MSC_VER)
-#define EMX_NODE_FN static __declspec(noinline)
-#else
-#define EMX_NODE_FN static
-#endif
+#define EMX_NODE_FN static inline
 #endif
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
