@@ -289,6 +289,14 @@ LARGE_TEMP_STORAGE_CHOICES = (
 # same, apart from the node comment and the name, call one function).
 SHARE_NODE_FUNCTIONS_CHOICES = ("off", "identical")
 DEFAULT_SHARE_NODE_FUNCTIONS = "identical"
+# --inline-node-functions: always (static inline), none (static and
+# noinline), or auto: always below AUTO_INLINE_MAX_NODES nodes, none from
+# there on. Inlined into the model function, the kernels of a large model
+# make one huge function that gcc optimizes for minutes (Granite 4.0 H,
+# 4398 nodes: gcc -O1 640 s inline, 190 s noinline).
+INLINE_NODE_FUNCTIONS_CHOICES = ("auto", "always", "none")
+DEFAULT_INLINE_NODE_FUNCTIONS = "auto"
+AUTO_INLINE_MAX_NODES = 1000
 DEFAULT_LARGE_TEMP_STORAGE = "auto-pool"
 # auto-pool: the static-pool pool, moved to the heap (malloc-pool) from this
 # size on, so that large models do not need gigabytes of static data.
@@ -485,6 +493,7 @@ class CEmitter:
         *,
         restrict_arrays: bool = True,
         share_node_functions: str = DEFAULT_SHARE_NODE_FUNCTIONS,
+        inline_node_functions: str = DEFAULT_INLINE_NODE_FUNCTIONS,
         fp32_accumulation_strategy: str = "simple",
         fp16_accumulation_strategy: str = "fp32",
         truncate_weights_after: int | None = None,
@@ -510,6 +519,12 @@ class CEmitter:
             lstrip_blocks=True,
         )
         self._restrict_arrays = restrict_arrays
+        if inline_node_functions not in INLINE_NODE_FUNCTIONS_CHOICES:
+            raise CodegenError(
+                "inline_node_functions must be one of "
+                f"{', '.join(INLINE_NODE_FUNCTIONS_CHOICES)}"
+            )
+        self._inline_node_functions = inline_node_functions
         if share_node_functions not in SHARE_NODE_FUNCTIONS_CHOICES:
             raise CodegenError(
                 "share_node_functions must be one of "
@@ -1791,7 +1806,7 @@ class CEmitter:
             "",
             self._emit_index_type_define(),
             self._emit_unused_define(),
-            self._emit_node_function_define(),
+            self._emit_node_function_define(model),
             self._emit_string_max_len_define(),
             self._emit_sequence_max_len_define(),
             *pool_align_define,
@@ -2070,7 +2085,7 @@ class CEmitter:
             "",
             self._emit_index_type_define(),
             self._emit_unused_define(),
-            self._emit_node_function_define(),
+            self._emit_node_function_define(model),
             self._emit_string_max_len_define(),
             self._emit_sequence_max_len_define(),
             *pool_align_define,
@@ -2625,15 +2640,28 @@ class CEmitter:
             )
         )
 
-    @staticmethod
-    def _emit_node_function_define() -> str:
-        return "\n".join(
-            (
-                "#ifndef EMX_NODE_FN",
-                "#define EMX_NODE_FN static inline",
+    def _inlines_node_functions(self, model: LoweredModel) -> bool:
+        """Whether ``EMX_NODE_FN`` is ``static inline`` for this model."""
+        if self._inline_node_functions == "auto":
+            return len(model.ops) < AUTO_INLINE_MAX_NODES
+        return self._inline_node_functions == "always"
+
+    def _emit_node_function_define(self, model: LoweredModel) -> str:
+        if self._inlines_node_functions(model):
+            lines: tuple[str, ...] = ("#define EMX_NODE_FN static inline",)
+        else:
+            # Plain static is not enough: gcc inlines static functions called
+            # once even at -O1, and more of them at -O2.
+            lines = (
+                "#if defined(__GNUC__) || defined(__clang__)",
+                "#define EMX_NODE_FN static __attribute__((noinline))",
+                "#elif defined(_MSC_VER)",
+                "#define EMX_NODE_FN static __declspec(noinline)",
+                "#else",
+                "#define EMX_NODE_FN static",
                 "#endif",
             )
-        )
+        return "\n".join(("#ifndef EMX_NODE_FN", *lines, "#endif"))
 
     @staticmethod
     def _emit_string_max_len_define() -> str:

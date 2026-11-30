@@ -47,3 +47,31 @@ so the model function still reads as the graph.
 - The option takes a level rather than on/off, so that a more aggressive one
   can follow (e.g. kernels that differ only in constants or dims, shared as
   one parameterized function).
+
+## Inlining (`--inline-node-functions`)
+
+`EMX_NODE_FN` was always `static inline`, so gcc copied every kernel into the
+model function. For a large model that is one huge function, and passes such
+as gcc's dominator optimization grow faster than linearly with it. Granite
+4.0 H prefill (4398 nodes, functions shared, gcc 14.4 `-O1`, machine under
+load):
+
+| `EMX_NODE_FN` | gcc -O1 |
+|---|---|
+| `static inline` | 640 s |
+| `static __attribute__((noinline))` | 190 s |
+| `static` | 184 s |
+
+Plain `static` is not enough in general: gcc inlines static functions called
+once even at `-O1` (`-finline-functions-called-once`), and more of them at
+`-O2`, so a model without repeated layers would become one function again.
+
+`--inline-node-functions` therefore chooses: `always` (`static inline`),
+`none` (`static` with `noinline` for gcc/clang/MSVC, plain `static` for other
+compilers) or `auto` (default): `always` below `AUTO_INLINE_MAX_NODES` (1000)
+nodes, counted over all nodes of the model, and `none` from there on. Small
+models keep the code they had; for Granite 4.0 H decode the runtime did not
+change without inlining (219 ms per token at `-O2`, same tokens), because its
+kernels are large loops. Models with many tiny ops below the limit keep
+inlining, where the call overhead would show.
+
