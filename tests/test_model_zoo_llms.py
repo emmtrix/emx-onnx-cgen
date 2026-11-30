@@ -9,11 +9,11 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "examples" / "llms" / "llms.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "model-zoo" / "llms" / "llms.py"
 
 
 def _load_script():
-    spec = importlib.util.spec_from_file_location("llm_examples", SCRIPT)
+    spec = importlib.util.spec_from_file_location("model_zoo_llms", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
@@ -32,7 +32,7 @@ def test_readme_is_up_to_date() -> None:
     if os.getenv("UPDATE_REFS"):
         llms.README_PATH.write_text(text, encoding="utf-8")
     assert llms.README_PATH.read_text(encoding="utf-8") == text, (
-        "Run `python examples/llms/llms.py markdown` after changing models.json"
+        "Run `python model-zoo/llms/llms.py markdown` after changing models.json"
     )
 
 
@@ -61,17 +61,46 @@ def test_prefill_model_leaves_room_for_a_full_chunk() -> None:
 
 
 def test_context_above_the_model_maximum_is_rejected() -> None:
-    with pytest.raises(llms.LlmExampleError, match="context 4096"):
+    with pytest.raises(llms.ModelZooError, match="context 4096"):
         _model("tinyllama-1.1b").compile_arguments(4096)
 
 
+def test_max_context_is_the_model_context() -> None:
+    args = _model("smollm2-360m").compile_arguments("max")
+    assert "past_sequence_length<=8191" in args
+
+
+def test_large_kv_cache_goes_to_the_heap() -> None:
+    model = _model("qwen3-0.6b")
+    assert "--state-storage" not in model.compile_arguments(2048)
+    args = model.compile_arguments("max")
+    assert args[-2:] == ["--state-storage", "malloc"]
+
+
+def test_explicit_state_storage_wins(tmp_path: Path) -> None:
+    command = llms.compile_command(
+        _model("qwen3-0.6b"),
+        tmp_path / "model.onnx",
+        tmp_path / "out",
+        "max",
+        ["--state-storage", "static"],
+    )
+    assert command.count("--state-storage") == 1
+    assert command[-2:] == ["--state-storage", "static"]
+
+
+def test_kv_cache_size_matches_the_layer_shapes() -> None:
+    # 28 layers x (K, V) x 8 KV heads x head_dim 128 x 4 bytes
+    assert _model("qwen3-0.6b").kv_cache_bytes(2048) == 448 * 2**20
+
+
 def test_unknown_model_is_rejected() -> None:
-    with pytest.raises(llms.LlmExampleError, match="Unknown model"):
+    with pytest.raises(llms.ModelZooError, match="Unknown model"):
         llms.select_models(llms.load_models(), ["gpt-5"])
 
 
 def test_all_cannot_be_combined_with_names() -> None:
-    with pytest.raises(llms.LlmExampleError, match="'all' cannot be combined"):
+    with pytest.raises(llms.ModelZooError, match="'all' cannot be combined"):
         llms.select_models(llms.load_models(), ["all", "smollm2-360m"])
 
 
@@ -130,7 +159,7 @@ def test_verify_downloads_a_present_file_with_another_hash(tmp_path: Path) -> No
 def test_failed_connection_is_reported_as_error(tmp_path: Path) -> None:
     model, _ = _fake_model(tmp_path / "hub", b"onnx bytes")
     missing = (tmp_path / "nowhere").as_uri() + "/{path}"
-    with pytest.raises(llms.LlmExampleError, match="download failed"):
+    with pytest.raises(llms.ModelZooError, match="download failed"):
         llms.ensure_files(
             model, tmp_path / "downloads", url_template=missing, log=print
         )
@@ -141,6 +170,6 @@ def test_download_with_a_wrong_hash_leaves_no_file(tmp_path: Path) -> None:
     file = dataclasses.replace(model.files[0], sha256="0" * 64)
     model = dataclasses.replace(model, files=(file,))
     downloads = tmp_path / "downloads"
-    with pytest.raises(llms.LlmExampleError, match="SHA-256"):
+    with pytest.raises(llms.ModelZooError, match="SHA-256"):
         llms.ensure_files(model, downloads, url_template=url, log=lambda _: None)
     assert not any(path.is_file() for path in downloads.rglob("*"))

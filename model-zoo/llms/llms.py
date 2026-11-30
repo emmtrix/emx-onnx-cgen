@@ -1,18 +1,19 @@
-"""Download and compile the example LLMs listed in ``models.json``.
+"""Download and compile the LLMs listed in ``models.json``.
 
-    python examples/llms/llms.py list
-    python examples/llms/llms.py run smollm2-360m
-    python examples/llms/llms.py run all
-    python examples/llms/llms.py run qwen3-0.6b --context 8192
-    python examples/llms/llms.py run gemma3-270m -- --state-storage malloc
-    python examples/llms/llms.py download all --verify
-    python examples/llms/llms.py markdown
+    python model-zoo/llms/llms.py list
+    python model-zoo/llms/llms.py run smollm2-360m
+    python model-zoo/llms/llms.py run all
+    python model-zoo/llms/llms.py run qwen3-0.6b --context 8192
+    python model-zoo/llms/llms.py run all --context max
+    python model-zoo/llms/llms.py run tinyllama-1.1b -- --inline-node-functions always
+    python model-zoo/llms/llms.py download all --verify
+    python model-zoo/llms/llms.py markdown
 
 ``run`` downloads the ONNX files of a model from Hugging Face unless they are
 already in the download directory (pinned revision; downloads are checked
 against size and SHA-256, present files against their size, or also their
-SHA-256 with ``--verify``) and compiles them with emx-onnx-cgen. Arguments after ``--`` go to
-``emx-onnx-cgen compile``. ``markdown`` regenerates ``README.md`` from
+SHA-256 with ``--verify``) and compiles them with emx-onnx-cgen. Arguments
+after ``--`` go to ``emx-onnx-cgen compile``. ``markdown`` regenerates ``README.md`` from
 ``models.json``.
 """
 
@@ -37,13 +38,16 @@ README_PATH = HERE / "README.md"
 DEFAULT_DOWNLOAD_DIR = HERE / "downloads"
 DEFAULT_OUT_DIR = HERE / "out"
 DEFAULT_CONTEXT = 2048
+# A KV cache above this size goes to the heap (--state-storage malloc): static
+# data above 2 GB does not link on Windows, and the weights are static too.
+HEAP_STATE_THRESHOLD = 1 << 30
 HF_URL = "https://huggingface.co/{repo}/resolve/{revision}/{path}"
 _CHUNK = 1 << 20
 
 Log = Callable[[str], None]
 
 
-class LlmExampleError(RuntimeError):
+class ModelZooError(RuntimeError):
     pass
 
 
@@ -68,6 +72,7 @@ class LlmModel:
     max_context: int
     # Tokens per call: 1 for decode-only exports, the prefill bound otherwise
     max_tokens_per_call: int
+    kv_cache_bytes_per_token: int
     compile_args: tuple[str, ...]
     checked: str
 
@@ -85,6 +90,7 @@ class LlmModel:
             license=entry["license"],
             max_context=entry["max_context"],
             max_tokens_per_call=entry["max_tokens_per_call"],
+            kv_cache_bytes_per_token=entry["kv_cache_bytes_per_token"],
             compile_args=tuple(entry["compile_args"]),
             checked=entry["checked"],
         )
@@ -96,15 +102,27 @@ class LlmModel:
     def past_bound(self, context: int) -> int:
         """Upper bound of ``past_sequence_length`` for a total `context`."""
         if not self.max_tokens_per_call < context <= self.max_context:
-            raise LlmExampleError(
+            raise ModelZooError(
                 f"context {context} must be in "
                 f"{self.max_tokens_per_call + 1}..{self.max_context}"
             )
         return context - self.max_tokens_per_call
 
-    def compile_arguments(self, context: int) -> list[str]:
+    def resolve_context(self, context: int | str) -> int:
+        """`context` as a token count; ``"max"`` is the model's context."""
+        return self.max_context if context == "max" else int(context)
+
+    def kv_cache_bytes(self, context: int) -> int:
+        """The KV cache for `context` tokens (fixed-size states not counted)."""
+        return self.kv_cache_bytes_per_token * context
+
+    def compile_arguments(self, context: int | str) -> list[str]:
+        context = self.resolve_context(context)
         past_max = self.past_bound(context)
-        return [arg.format(past_max=past_max) for arg in self.compile_args]
+        args = [arg.format(past_max=past_max) for arg in self.compile_args]
+        if self.kv_cache_bytes(context) > HEAP_STATE_THRESHOLD:
+            args += ["--state-storage", "malloc"]
+        return args
 
 
 def load_models(path: Path = MODELS_JSON) -> list[LlmModel]:
@@ -115,12 +133,12 @@ def load_models(path: Path = MODELS_JSON) -> list[LlmModel]:
 def select_models(models: Sequence[LlmModel], names: Sequence[str]) -> list[LlmModel]:
     if "all" in names:
         if len(names) > 1:
-            raise LlmExampleError("'all' cannot be combined with model names")
+            raise ModelZooError("'all' cannot be combined with model names")
         return list(models)
     by_name = {model.name: model for model in models}
     unknown = [name for name in names if name not in by_name]
     if unknown:
-        raise LlmExampleError(
+        raise ModelZooError(
             f"Unknown model(s) {', '.join(unknown)}; known: {', '.join(by_name)} or all"
         )
     return [by_name[name] for name in names]
@@ -153,10 +171,10 @@ def _download(url: str, dest: Path, file: ModelFile, log: Log) -> None:
                     reported = received
                     log(f"  {received * 100 // file.size}% of {file.path}")
     except (OSError, http.client.HTTPException) as error:
-        raise LlmExampleError(f"{url}: download failed: {error}") from error
+        raise ModelZooError(f"{url}: download failed: {error}") from error
     if received != file.size or digest.hexdigest() != file.sha256:
         partial.unlink()
-        raise LlmExampleError(
+        raise ModelZooError(
             f"{url}: got {received} bytes with SHA-256 {digest.hexdigest()}, "
             f"expected {file.size} bytes with SHA-256 {file.sha256}"
         )
@@ -201,9 +219,14 @@ def compile_command(
     model: LlmModel,
     onnx_path: Path,
     out_dir: Path,
-    context: int,
+    context: int | str,
     extra_args: Sequence[str] = (),
 ) -> list[str]:
+    args = model.compile_arguments(context)
+    if "--state-storage" in extra_args:
+        index = args.index("--state-storage") if "--state-storage" in args else None
+        if index is not None:
+            del args[index : index + 2]
     return [
         sys.executable,
         "-m",
@@ -211,7 +234,7 @@ def compile_command(
         "compile",
         str(onnx_path.resolve()),
         str(output_path(model, out_dir).resolve()),
-        *model.compile_arguments(context),
+        *args,
         *extra_args,
     ]
 
@@ -231,7 +254,13 @@ def _compile(
     # directory, so it runs next to the model file.
     result = subprocess.run(command, env=env, cwd=onnx_path.parent, check=False)
     if result.returncode != 0:
-        raise LlmExampleError("emx-onnx-cgen compile failed")
+        raise ModelZooError("emx-onnx-cgen compile failed")
+
+
+def _format_bytes(size: int) -> str:
+    if size >= 1 << 30:
+        return f"{size / 2**30:.2f} GiB"
+    return f"{size / 2**20:.0f} MiB"
 
 
 def _shell_quote(arg: str) -> str:
@@ -241,9 +270,9 @@ def _shell_quote(arg: str) -> str:
 def render_markdown(models: Sequence[LlmModel]) -> str:
     lines = [
         "<!-- AUTO-GENERATED FILE. DO NOT EDIT. -->",
-        "<!-- Generated from models.json by: python examples/llms/llms.py markdown -->",
+        "<!-- Generated from models.json by: python model-zoo/llms/llms.py markdown -->",
         "",
-        "# Example LLMs",
+        "# Model zoo: LLMs",
         "",
         "Small ONNX language models from Hugging Face that emx-onnx-cgen compiles",
         "to C, each with its KV cache (and other recurrent state) kept in",
@@ -253,33 +282,37 @@ def render_markdown(models: Sequence[LlmModel]) -> str:
         "## Usage",
         "",
         "```bash",
-        "python examples/llms/llms.py list",
-        "python examples/llms/llms.py run smollm2-360m",
-        "python examples/llms/llms.py run all",
-        "python examples/llms/llms.py run qwen3-0.6b --context 8192",
-        "python examples/llms/llms.py run gemma3-270m -- --state-storage malloc",
+        "python model-zoo/llms/llms.py list",
+        "python model-zoo/llms/llms.py run smollm2-360m",
+        "python model-zoo/llms/llms.py run all",
+        "python model-zoo/llms/llms.py run qwen3-0.6b --context 8192",
+        "python model-zoo/llms/llms.py run all --context max",
+        "python model-zoo/llms/llms.py run tinyllama-1.1b -- --inline-node-functions always",
         "```",
         "",
         "`run` downloads the ONNX files of a model into",
-        "`examples/llms/downloads/<model>/` unless they are already there, then",
+        "`model-zoo/llms/downloads/<model>/` unless they are already there, then",
         "runs `emx-onnx-cgen compile` with the arguments below and writes",
-        "`examples/llms/out/<model>/model.c` and its weight file `model.bin`.",
+        "`model-zoo/llms/out/<model>/model.c` and its weight file `model.bin`.",
         "`--download-dir` and `--out-dir` choose other directories; arguments",
         "after `--` are passed to `emx-onnx-cgen compile`. Downloads come from the",
         "pinned revision and are checked against size and SHA-256; files that are",
         "already there are checked against their size, with `--verify` also",
         "against their SHA-256.",
         "",
-        "`--context` sets the number of tokens the KV cache holds (default",
-        f"{DEFAULT_CONTEXT}, at most the model's context). Above roughly 2 GB of",
-        "state, Windows cannot link static arrays; add `-- --state-storage",
-        "malloc` there.",
+        "`--context` sets the number of tokens the KV cache holds: a number up",
+        "to the model's context, or `max` for the model's context (default",
+        f"{DEFAULT_CONTEXT}). A KV cache above {HEAP_STATE_THRESHOLD >> 30} GiB "
+        "is allocated on the heap",
+        "(`--state-storage malloc`, added by `run`), because static data above",
+        "2 GB does not link on Windows; `-- --state-storage static` overrides it.",
         "",
         "## Models",
         "",
         "| Model | Hugging Face | Params | Architecture | License | Context | "
-        "Tokens per call | Download | Checked against ONNX Runtime |",
-        "|---|---|---|---|---|---:|---|---:|---|",
+        "KV cache at full context | Tokens per call | Download | "
+        "Checked against ONNX Runtime |",
+        "|---|---|---|---|---|---:|---:|---|---:|---|",
     ]
     for model in models:
         url = f"https://huggingface.co/{model.repo}"
@@ -291,6 +324,7 @@ def render_markdown(models: Sequence[LlmModel]) -> str:
         lines.append(
             f"| `{model.name}` | [{model.title}]({url}) | {model.params} | "
             f"{model.architecture} | {model.license} | {model.max_context} | "
+            f"{_format_bytes(model.kv_cache_bytes(model.max_context))} | "
             f"{per_call} | {model.download_size / 2**20:.0f} MiB | {model.checked} |"
         )
     lines += [
@@ -331,9 +365,20 @@ def _split_extra_args(argv: Sequence[str]) -> tuple[list[str], list[str]]:
     return argv, []
 
 
+def _context_argument(value: str) -> int | str:
+    if value == "max":
+        return value
+    try:
+        return int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"expected a token count or max, got {value!r}"
+        ) from None
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Download and compile the example LLMs of models.json"
+        description="Download and compile the LLMs of models.json"
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list", help="List the models")
@@ -353,9 +398,12 @@ def _build_parser() -> argparse.ArgumentParser:
             command.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
             command.add_argument(
                 "--context",
-                type=int,
+                type=_context_argument,
                 default=DEFAULT_CONTEXT,
-                help=f"Tokens the KV cache holds (default: {DEFAULT_CONTEXT})",
+                help=(
+                    "Tokens the KV cache holds, or max for the model's context "
+                    f"(default: {DEFAULT_CONTEXT})"
+                ),
             )
     markdown = commands.add_parser("markdown", help="Regenerate README.md")
     markdown.add_argument(
@@ -389,7 +437,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _download_and_compile(
                 select_models(models, args.models), args, extra_args
             )
-    except LlmExampleError as error:
+    except ModelZooError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     return 0
@@ -413,7 +461,7 @@ def _download_and_compile(
                     output_path(model, args.out_dir),
                     print,
                 )
-        except (LlmExampleError, OSError) as error:
+        except (ModelZooError, OSError) as error:
             print(f"error: {model.name}: {error}", file=sys.stderr)
             failed.append(model.name)
     if failed:

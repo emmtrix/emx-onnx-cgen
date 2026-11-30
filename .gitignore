@@ -15,5 +15,5 @@ src/emx_onnx_cgen/_version.py
 !/onnx-backend-test-data/README.md
 !/onnx-backend-test-data/generate.py
 /local/
-/examples/llms/downloads/
-/examples/llms/out/
+/model-zoo/llms/downloads/
+/model-zoo/llms/out/
