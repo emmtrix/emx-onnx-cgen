@@ -47,3 +47,39 @@ so the model function still reads as the graph.
 - The option takes a level rather than on/off, so that a more aggressive one
   can follow (e.g. kernels that differ only in constants or dims, shared as
   one parameterized function).
+
+## Inlining (`--inline-node-functions`)
+
+`EMX_NODE_FN` was always `static inline`, so gcc copied every kernel into the
+model function. For a large model that is one huge function, and passes such
+as gcc's dominator optimization grow faster than linearly with it. Granite
+4.0 H prefill (4398 nodes, functions shared, static pool of #839, gcc 14.4;
+single runs on a shared machine, so a few seconds of noise):
+
+| `EMX_NODE_FN` | gcc -O1 | gcc -O2 |
+|---|---|---|
+| `static inline` | 42.3 s | |
+| `static` | 16.1 to 18.5 s | 255 s |
+| `static __attribute__((noinline))` | 10.9 s | 18.5 s |
+
+(Before the static pool, with 3405 heap temporaries, `static inline` took
+640 s at `-O1`.)
+
+Plain `static` lets the compiler decide. At `-O1` that is nearly as fast as
+forbidding inlining, but at `-O2` gcc inlines most kernels again
+(`-finline-functions`, `-finline-small-functions`) and the model function
+grows back.
+
+`--inline-node-functions` therefore has four levels: `always`
+(`static inline`), `none` (plain `static`, the compiler decides), `noinline`
+(`static EMX_NOINLINE`; noinline is no standard C, so the macro holds the
+compiler's spelling: `__attribute__((noinline))` for gcc/clang,
+`__declspec(noinline)` for MSVC, empty otherwise, and can be defined before
+the file for other compilers) and
+`auto` (default): `always` below `AUTO_INLINE_MAX_NODES` (1000) nodes, counted
+as the ops of the lowered model (after constant folding and inlined
+subgraphs, before node functions are shared), and `noinline` from there on.
+Small models keep the code they had; for Granite 4.0 H decode the runtime did
+not change without inlining (219 ms per token at `-O2`, same tokens), because
+its kernels are large loops. Models with many tiny ops below the limit keep
+inlining, where the call overhead would show.
