@@ -82,6 +82,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float R[restrict 1], const int64_t T[restrict 1], const float X[restrict 2], const float G[restrict 2], const float V[restrict 2], float X_new[restrict 2], float V_new[restrict 2]) {
     node0_momentum(R, T, X, G, V, X_new, V_new);
 }

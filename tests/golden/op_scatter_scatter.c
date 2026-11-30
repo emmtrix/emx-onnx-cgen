@@ -102,6 +102,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float data[restrict 2][3], const float updates[restrict 2][3], float output[restrict 2][3]) {
     node0_scatter(data, weight1_indices, updates, output);
 }

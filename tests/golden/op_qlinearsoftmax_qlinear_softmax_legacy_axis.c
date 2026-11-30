@@ -176,6 +176,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const uint8_t in0[restrict 2][3][4], uint8_t out[restrict 2][3][4]) {
     node0_qlinearsoftmax(in0, weight1_x_scale, weight2_x_zero_point, weight3_y_scale, weight4_y_zero_point, out);
 }

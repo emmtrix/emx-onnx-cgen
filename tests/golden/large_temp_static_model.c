@@ -118,6 +118,9 @@ _Bool large_temp_static_model_load(const char *path) {
     return 1;
 }
 
+void large_temp_static_model_unload(void) {
+}
+
 void large_temp_static_model(const float a[restrict 1][257], float out[restrict 1][257]) {
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp0_t1[1][257];

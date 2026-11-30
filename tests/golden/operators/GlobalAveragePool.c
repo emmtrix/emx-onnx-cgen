@@ -85,6 +85,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float x[restrict 1][3][5][5], float y[restrict 1][3][1][1]) {
     node0_globalaveragepool(x, y);
 }

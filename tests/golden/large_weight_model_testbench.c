@@ -99,6 +99,9 @@ _Bool large_weight_model_load(const char *path) {
     return ok;
 }
 
+void large_weight_model_unload(void) {
+}
+
 static _Bool large_weight_model_load_file(FILE *file) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
@@ -216,6 +219,7 @@ static int testbench_run(const char *input_path) {
     timer_stop();
 
     testbench_print_json(out);
+    large_weight_model_unload();
     return 0;
 }
 

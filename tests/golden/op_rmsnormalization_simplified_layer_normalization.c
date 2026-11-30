@@ -91,6 +91,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float in0[restrict 2][3][4], const float scale[restrict 4], float out[restrict 2][3][4]) {
     node0_simplifiedlayernormalization(in0, scale, out);
 }

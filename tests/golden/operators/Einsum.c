@@ -70,6 +70,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const double x[restrict 1], double y[restrict 1]) {
     node0_einsum(x, y);
 }

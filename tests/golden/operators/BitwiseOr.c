@@ -79,6 +79,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const int32_t x[restrict 3][4], const int32_t y[restrict 3][4], int32_t bitwiseor[restrict 3][4]) {
     node0_bitwiseor(x, y, bitwiseor);
 }

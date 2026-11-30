@@ -238,6 +238,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(int out_dim_0, const float X[restrict 2][3][4], const float Y[restrict 1][3][4], const float Z[restrict 3][3][4], float out[restrict out_dim_0][3][4]) {
     if (out_dim_0 < 0) {
         return;

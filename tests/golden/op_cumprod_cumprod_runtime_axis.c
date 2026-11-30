@@ -117,6 +117,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float input[restrict 2][3][4], const int64_t axis[restrict 1], float output[restrict 2][3][4]) {
     node0_cumprod(input, axis, output);
 }

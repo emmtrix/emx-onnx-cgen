@@ -72,6 +72,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float data_0[restrict 3], float result[restrict 3]) {
     node0_mean(data_0, result);
 }

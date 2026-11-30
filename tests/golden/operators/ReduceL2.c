@@ -98,6 +98,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float data[restrict 2][1][4], const int64_t axes[restrict 1], float reduced[restrict 2][1][4]) {
     node0_reducel2(data, reduced);
 }

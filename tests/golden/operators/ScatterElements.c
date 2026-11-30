@@ -84,6 +84,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float data[restrict 3][3], const int64_t indices[restrict 2][3], const float updates[restrict 2][3], float y[restrict 3][3]) {
     node0_scatterelements(data, indices, updates, y);
 }

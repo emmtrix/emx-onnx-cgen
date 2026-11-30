@@ -114,6 +114,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const uint8_t x[restrict 1][1][7][7], const float x_scale[restrict 1], const uint8_t x_zero_point[restrict 1], const uint8_t w[restrict 1][1][1][1], const float w_scale[restrict 1], const uint8_t w_zero_point[restrict 1], const float y_scale[restrict 1], const uint8_t y_zero_point[restrict 1], uint8_t y[restrict 1][1][7][7]) {
     node0_qlinearconv(x, x_scale, x_zero_point, w, w_scale, w_zero_point, y_scale, y_zero_point, y);
 }

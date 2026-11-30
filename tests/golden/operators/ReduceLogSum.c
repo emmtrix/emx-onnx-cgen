@@ -101,6 +101,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float data[restrict 3][4][5], const int64_t axes[restrict 1], float reduced[restrict 1][1][1]) {
     node0_reducelogsum(data, reduced);
 }

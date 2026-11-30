@@ -81,6 +81,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float x[restrict 3][4][5], const float y[restrict 5], float sum[restrict 3][4][5]) {
     node0_add(x, y, sum);
 }

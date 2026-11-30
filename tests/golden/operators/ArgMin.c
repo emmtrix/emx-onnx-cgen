@@ -83,6 +83,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float data[restrict 2][2], int64_t result[restrict 1][2]) {
     node0_argmin(data, result);
 }

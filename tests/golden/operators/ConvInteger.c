@@ -93,6 +93,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const uint8_t x[restrict 1][1][3][3], const uint8_t w[restrict 1][1][2][2], const uint8_t x_zero_point[restrict 1], int32_t y[restrict 1][1][2][2]) {
     node0_convinteger(x, w, x_zero_point, y);
 }

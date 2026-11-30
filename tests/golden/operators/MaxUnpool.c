@@ -91,6 +91,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float xT[restrict 1][1][2][2], const int64_t xI[restrict 1][1][2][2], float y[restrict 1][1][4][4]) {
     node0_maxunpool(xT, xI, y);
 }

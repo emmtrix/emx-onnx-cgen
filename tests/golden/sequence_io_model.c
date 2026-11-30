@@ -72,6 +72,9 @@ _Bool sequence_io_model_load(const char *path) {
     return 1;
 }
 
+void sequence_io_model_unload(void) {
+}
+
 void sequence_io_model(const float seq_in[EMX_SEQUENCE_MAX_LEN][2][3], idx_t seq_in__count, const float x[restrict 1], float seq_out[EMX_SEQUENCE_MAX_LEN][2][3], idx_t *seq_out__count, float y[restrict 1]) {
     node0_identity(x, y);
 }

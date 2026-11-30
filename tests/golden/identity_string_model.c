@@ -70,6 +70,9 @@ _Bool identity_string_model_load(const char *path) {
     return 1;
 }
 
+void identity_string_model_unload(void) {
+}
+
 void identity_string_model(const char x[restrict 2][EMX_STRING_MAX_LEN], char out[restrict 2][EMX_STRING_MAX_LEN]) {
     node0_identity(x, out);
 }

@@ -143,6 +143,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const double X[restrict 2][3][4], double out[restrict 3][4]) {
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     double tmp0_seq_1[EMX_SEQUENCE_MAX_LEN][3][4];

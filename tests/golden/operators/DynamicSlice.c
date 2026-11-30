@@ -155,6 +155,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const int32_t data[restrict 3][3], const int32_t starts[restrict 2], const int32_t ends[restrict 2], int32_t output[restrict 2][2]) {
     node0_node1(data, starts, ends, output);
 }

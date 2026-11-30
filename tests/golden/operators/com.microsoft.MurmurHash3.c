@@ -103,6 +103,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const int32_t X[restrict 1], int32_t Y[restrict 1]) {
     node0_node1(X, Y);
 }

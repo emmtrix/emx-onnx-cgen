@@ -90,6 +90,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float input[restrict 2][3], float output[restrict 2][3]) {
     node0_cumprod(input, output);
 }

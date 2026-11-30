@@ -86,6 +86,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float x[restrict 5], float y[restrict 5]) {
     node0_shrink(x, y);
 }

@@ -73,6 +73,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float x[restrict 6], bool y[restrict 6]) {
     node0_isinf(x, y);
 }

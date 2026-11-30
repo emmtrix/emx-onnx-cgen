@@ -200,6 +200,9 @@ _Bool loop_range_float_model_load(const char *path) {
     return 1;
 }
 
+void loop_range_float_model_unload(void) {
+}
+
 void loop_range_float_model(const float start[restrict 1], const float limit[restrict 1], const float delta[restrict 1], float output[restrict 2]) {
     float tmp0_Range_test_range_float_type_positive_delta_expanded_function_sub_result[1];
     float tmp1_Range_test_range_float_type_positive_delta_expanded_function_sub_result_casted[1];

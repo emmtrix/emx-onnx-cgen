@@ -96,6 +96,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float input[restrict 1][5][5], const int64_t image_shape[restrict 2], const int64_t block_shape[restrict 2], float output[restrict 1][1][5][5]) {
     node0_col2im(input, output);
 }

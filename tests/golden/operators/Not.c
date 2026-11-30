@@ -78,6 +78,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const bool x[restrict 3][4], bool not[restrict 3][4]) {
     node0_not(x, not);
 }

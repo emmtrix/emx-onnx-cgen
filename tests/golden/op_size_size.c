@@ -70,6 +70,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float in0[restrict 2][3][4], int64_t out[restrict 1]) {
     node0_size(in0, out);
 }

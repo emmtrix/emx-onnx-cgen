@@ -99,6 +99,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float v_0[restrict 1][2][3][4], float v_1[restrict 1][2][4]) {
     node0_reducesum(v_0, v_1);
 }

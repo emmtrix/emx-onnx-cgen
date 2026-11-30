@@ -83,6 +83,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float x[restrict 4][4], const int64_t sequence_lens[restrict 4], float y[restrict 4][4]) {
     node0_reversesequence(x, sequence_lens, y);
 }

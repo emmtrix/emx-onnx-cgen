@@ -97,6 +97,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const bool cond[restrict 1], float res[restrict 5]) {
     node0_if_0_select_0(cond, weight1_if_0_then_value_0_0, weight2_if_0_else_value_0_0, res);
 }

@@ -112,6 +112,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float x[EMX_SEQUENCE_MAX_LEN][10], idx_t x__count, float y[EMX_SEQUENCE_MAX_LEN][10], idx_t *y__count) {
     int64_t tmp0_SequenceMap_0_trip_count[1];
     node0_sequencemap_0_length(x, x__count, tmp0_SequenceMap_0_trip_count);

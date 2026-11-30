@@ -79,6 +79,9 @@ _Bool dynamic_dims_model_load(const char *path) {
     return 1;
 }
 
+void dynamic_dims_model_unload(void) {
+}
+
 void dynamic_dims_model(int N, int C, const float x[restrict N][C], float out[restrict N][C]) {
     if (N < 0 || C < 0) {
         return;

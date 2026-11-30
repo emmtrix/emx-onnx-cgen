@@ -77,6 +77,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const bool x[restrict 4], uint8_t y[restrict 4]) {
     node0_bitcast(x, y);
 }

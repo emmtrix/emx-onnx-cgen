@@ -83,6 +83,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float in0[restrict 1][1][4][4], float out[restrict 1][4][2][2]) {
     node0_spacetodepth(in0, out);
 }

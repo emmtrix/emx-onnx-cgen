@@ -114,6 +114,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float x[restrict 16], int16_t y[restrict 16]) {
     node0_node1(x, weight1_scale, weight2_zero_point, y);
 }

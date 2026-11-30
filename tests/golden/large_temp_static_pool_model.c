@@ -130,6 +130,9 @@ _Bool large_temp_static_pool_model_load(const char *path) {
     return 1;
 }
 
+void large_temp_static_pool_model_unload(void) {
+}
+
 void large_temp_static_pool_model(const float a[restrict 1][257], float out[restrict 1][257]) {
 #ifndef EMX_LARGE_TEMPS_ON_STACK
     /* pool: 2068 bytes for 3 temporaries, 3084 without sharing */

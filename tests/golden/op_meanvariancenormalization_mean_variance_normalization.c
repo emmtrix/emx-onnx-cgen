@@ -93,6 +93,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float in0[restrict 2][3][4], float out[restrict 2][3][4]) {
     node0_meanvariancenormalization(in0, out);
 }

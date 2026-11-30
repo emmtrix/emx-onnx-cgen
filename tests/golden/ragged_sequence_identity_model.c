@@ -82,6 +82,9 @@ _Bool ragged_sequence_identity_model_load(const char *path) {
     return 1;
 }
 
+void ragged_sequence_identity_model_unload(void) {
+}
+
 void ragged_sequence_identity_model(const float seq_in[EMX_SEQUENCE_MAX_LEN][8], idx_t seq_in__count, const idx_t seq_in__dim_0[EMX_SEQUENCE_MAX_LEN], float seq_out[EMX_SEQUENCE_MAX_LEN][8], idx_t *seq_out__count, idx_t seq_out__dim_0[EMX_SEQUENCE_MAX_LEN]) {
     node0_identity(seq_in, seq_in__count, seq_out, seq_out__count, seq_in__dim_0, seq_out__dim_0);
 }

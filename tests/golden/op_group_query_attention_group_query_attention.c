@@ -225,6 +225,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float query[restrict 1][1][16], const float key[restrict 1][1][8], const float value[restrict 1][1][8], const float past_key[restrict 1][1][4][8], const float past_value[restrict 1][1][4][8], float output[restrict 1][1][16], float present_key[restrict 1][1][4][8], float present_value[restrict 1][1][4][8]) {
     node0_groupqueryattention(query, key, value, past_key, past_value, weight1_seqlens_k, weight2_total_sequence_length, output, present_key, present_value);
 }

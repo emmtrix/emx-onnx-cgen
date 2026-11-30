@@ -150,6 +150,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const int8_t X[restrict 1], const int8_t Y[restrict 1], const float z_scale[restrict 1], const int8_t z_zero_point[restrict 1], int8_t Z[restrict 1]) {
     node0_node1(weight1_condition, X, weight2_x_scale, weight3_x_zero_point, Y, weight4_y_scale, weight5_y_zero_point, z_scale, z_zero_point, Z);
 }

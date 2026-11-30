@@ -86,6 +86,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float v_0[restrict 3][2][5], float v_1[restrict 3][2][5]) {
     node0_selu(v_0, v_1);
 }

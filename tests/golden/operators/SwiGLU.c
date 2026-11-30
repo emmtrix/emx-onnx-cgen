@@ -84,6 +84,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float a[restrict 2][4], const float b[restrict 2][4], float y[restrict 2][4]) {
     node0_swiglu(a, b, y);
 }

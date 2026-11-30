@@ -79,6 +79,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const bool condition[restrict 2][2], int64_t result[restrict 2][3]) {
     node0_nonzero(condition, result);
 }

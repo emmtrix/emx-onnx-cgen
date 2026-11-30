@@ -132,6 +132,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const int32_t X[restrict 12], float Y[restrict 3]) {
     node0_tfidfvectorizer(X, Y);
 }

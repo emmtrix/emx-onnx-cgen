@@ -80,6 +80,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const double A[restrict 3], const double B[restrict 3], double Y[restrict 1]) {
     node0_node1(A, B, Y);
 }

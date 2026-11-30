@@ -96,6 +96,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const int8_t a[restrict 2][4], const _Float16 a_scale[restrict 1], const int8_t a_zero_point[restrict 1], const int8_t b[restrict 4][3], const _Float16 b_scale[restrict 1], const int8_t b_zero_point[restrict 1], const _Float16 y_scale[restrict 1], const int8_t y_zero_point[restrict 1], int8_t y[restrict 2][3]) {
     node0_qlinearmatmul(a, a_scale, a_zero_point, b, b_scale, b_zero_point, y_scale, y_zero_point, y);
 }

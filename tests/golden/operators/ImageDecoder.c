@@ -183,6 +183,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const uint8_t data[restrict 3126], uint8_t output[restrict 32][32][3]) {
     node0_imagedecoder(data, output);
 }

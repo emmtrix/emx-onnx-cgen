@@ -92,6 +92,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const int64_t input_ids[restrict 3][6], const float scores[restrict 3][4], float scores_out[restrict 3][4]) {
     node0_node1(input_ids, scores, scores_out);
 }

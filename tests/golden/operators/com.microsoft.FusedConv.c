@@ -98,6 +98,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float X[restrict 1][1][3][3], const float W[restrict 2][1][2][2], float Y[restrict 1][2][2][2]) {
     node0_node1(X, W, Y);
 }

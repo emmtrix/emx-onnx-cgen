@@ -79,6 +79,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const int32_t data[restrict 2][2], const int64_t indices[restrict 2][2], int32_t output[restrict 2]) {
     node0_gathernd(data, indices, output);
 }

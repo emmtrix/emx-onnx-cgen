@@ -151,6 +151,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const int32_t num_mel_bins[restrict 1], const int32_t dft_length[restrict 1], const int32_t sample_rate[restrict 1], const float lower_edge_hertz[restrict 1], const float upper_edge_hertz[restrict 1], float output[restrict 9][8]) {
     node0_melweightmatrix(num_mel_bins, dft_length, sample_rate, lower_edge_hertz, upper_edge_hertz, output);
 }

@@ -105,6 +105,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float query[restrict 2][4][32], const float key[restrict 2][4][32], const float value[restrict 2][4][32], float output[restrict 2][4][32], float present_state[restrict 2][4][8][8]) {
     node0_linearattention(query, key, value, output, present_state);
 }

@@ -88,6 +88,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float x[restrict 10][7][3], const int64_t shape[restrict 3], float y[restrict 20][10][3]) {
     node0_centercroppad(x, shape, y);
 }

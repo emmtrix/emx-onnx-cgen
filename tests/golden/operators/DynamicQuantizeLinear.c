@@ -106,6 +106,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float x[restrict 6], uint8_t y[restrict 6], float y_scale[restrict 1], uint8_t y_zero_point[restrict 1]) {
     node0_dynamicquantizelinear(x, y, y_scale, y_zero_point);
 }

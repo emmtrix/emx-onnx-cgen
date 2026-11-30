@@ -248,6 +248,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float boxes[restrict 1][1][4], const float scores[restrict 1][1][1], const int64_t max_output_boxes_per_class[restrict 1], const float iou_threshold[restrict 1], const float score_threshold[restrict 1], int64_t selected_indices[restrict 1][3]) {
     node0_nonmaxsuppression(boxes, scores, max_output_boxes_per_class, iou_threshold, score_threshold, selected_indices);
 }

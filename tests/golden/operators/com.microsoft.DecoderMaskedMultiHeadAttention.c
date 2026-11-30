@@ -117,6 +117,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float query[restrict 8][1][384], const float key[restrict 8][12][16][32], const float value[restrict 8][12][16][32], const int32_t mask_index[restrict 8][16], float output[restrict 8][1][384], float qk[restrict 8][12][1][16]) {
     node0_node1(query, key, value, mask_index, output, qk);
 }

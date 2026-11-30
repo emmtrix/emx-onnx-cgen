@@ -79,6 +79,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float x[restrict 2][3], float out[restrict 2][3]) {
     node0_tanh(x, out);
 }

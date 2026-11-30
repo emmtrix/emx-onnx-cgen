@@ -119,6 +119,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float X[restrict 1][1][2], const float W[restrict 1][3][2], const float R[restrict 1][3][3], float Y[restrict 1][1][1][3], float Y_h[restrict 1][1][3]) {
     node0_rnn(X, W, R, Y, Y_h);
 }

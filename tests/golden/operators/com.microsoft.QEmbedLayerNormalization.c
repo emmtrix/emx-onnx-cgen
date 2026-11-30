@@ -280,6 +280,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const int32_t input_ids[restrict 3][2], const int32_t mask[restrict 3][2], float output[restrict 3][2][4], int32_t mask_index[restrict 3]) {
     node0_node1(input_ids, weight1_word_embedding_data, weight2_position_embedding_data, weight3_gamma, weight4_beta, mask, output, mask_index);
 }

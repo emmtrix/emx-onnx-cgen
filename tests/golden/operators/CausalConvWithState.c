@@ -94,6 +94,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const _Float16 input[restrict 2][4][8], const _Float16 weight[restrict 4][1][4], _Float16 output[restrict 2][4][8], _Float16 present_state[restrict 2][4][3]) {
     node0_causalconvwithstate(input, weight, output, present_state);
 }

@@ -159,6 +159,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float in0[restrict 1][1][2][2], float out[restrict 1][1][4][4]) {
     node0_resize(in0, weight1_sizes, out);
 }

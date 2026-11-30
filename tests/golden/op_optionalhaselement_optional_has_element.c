@@ -71,6 +71,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float optional_input[restrict 4], _Bool optional_input_present, bool output[restrict 1]) {
     node0_optionalhaselement(optional_input, optional_input_present, output);
 }

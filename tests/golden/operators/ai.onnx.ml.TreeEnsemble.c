@@ -187,6 +187,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const double X[restrict 3][2], double Y[restrict 3][2]) {
     node0_treeensemble(X, Y);
 }

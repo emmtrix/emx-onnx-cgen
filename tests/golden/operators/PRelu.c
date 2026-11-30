@@ -75,6 +75,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float x[restrict 3][4][5], const float slope[restrict 5], float y[restrict 3][4][5]) {
     node0_prelu(x, slope, y);
 }

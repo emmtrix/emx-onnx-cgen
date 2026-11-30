@@ -78,6 +78,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const int32_t x[restrict 3][4], int32_t bitwise_not[restrict 3][4]) {
     node0_bitwisenot(x, bitwise_not);
 }

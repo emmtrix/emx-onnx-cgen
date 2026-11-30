@@ -78,6 +78,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float x[restrict 3][4][5], const int64_t axes[restrict 1], float y[restrict 1][3][4][5]) {
     node0_unsqueeze(x, y);
 }

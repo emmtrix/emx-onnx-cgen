@@ -107,6 +107,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const uint8_t data[restrict 2][3][4], const float scales[restrict 2][3][1], float output[restrict 1][3][16]) {
     node0_node1(data, weight1_indices, scales, output);
 }

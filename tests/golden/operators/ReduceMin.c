@@ -102,6 +102,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float data[restrict 3][2][2], float reduced[restrict 1][1][1]) {
     node0_reducemin(data, reduced);
 }

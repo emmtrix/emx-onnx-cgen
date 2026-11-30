@@ -167,6 +167,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float x[restrict 2][3], float y[restrict 2][3]) {
     float tmp0_scaled0[2][3];
     float tmp1_act0[2][3];

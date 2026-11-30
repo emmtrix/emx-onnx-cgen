@@ -95,6 +95,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const int64_t sequence[EMX_SEQUENCE_MAX_LEN][4], idx_t sequence__count, const idx_t sequence__dim_0[EMX_SEQUENCE_MAX_LEN], const int64_t tensor[restrict 3], int64_t output_sequence[EMX_SEQUENCE_MAX_LEN][4], idx_t *output_sequence__count, idx_t output_sequence__dim_0[EMX_SEQUENCE_MAX_LEN]) {
     node0_sequenceinsert(sequence, sequence__count, sequence__dim_0, tensor, output_sequence, output_sequence__count, output_sequence__dim_0);
 }
