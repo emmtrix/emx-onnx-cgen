@@ -47,7 +47,13 @@
 #endif
 #endif
 #ifndef EMX_NODE_FN
-#define EMX_NODE_FN static inline
+#if defined(__GNUC__) || defined(__clang__)
+#define EMX_NODE_FN static __attribute__((noinline))
+#elif defined(_MSC_VER)
+#define EMX_NODE_FN static __declspec(noinline)
+#else
+#define EMX_NODE_FN static
+#endif
 #endif
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
@@ -144,6 +150,7 @@ static inline float ref_scalar_f32_exp(float a) {
  * Inputs: K, _flexattn_0_Axis2
  * Outputs: _flexattn_0_KUnsqueezed
  * Attrs: n/a
+ * Shared by node 3
  */
 EMX_NODE_FN void node0_unsqueeze(const float input0[2][4][6][16], float output[2][4][1][6][16]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
@@ -166,6 +173,7 @@ EMX_NODE_FN void node0_unsqueeze(const float input0[2][4][6][16], float output[2
  * Inputs: _flexattn_0_KUnsqueezed, _flexattn_0_KExpanded_folded_input_1
  * Outputs: _flexattn_0_KExpanded
  * Attrs: n/a
+ * Shared by node 4
  */
 EMX_NODE_FN void node1_expand(const float input0[2][4][1][6][16], float output[2][4][1][6][16]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
@@ -188,72 +196,9 @@ EMX_NODE_FN void node1_expand(const float input0[2][4][1][6][16], float output[2
  * Inputs: _flexattn_0_KExpanded, _flexattn_0_KAlignedShape
  * Outputs: _flexattn_0_KAligned
  * Attrs: n/a
+ * Shared by node 5
  */
 EMX_NODE_FN void node2_reshape(const float input0[2][4][1][6][16], float output[2][4][6][16]) {
-    for (idx_t i0 = 0; i0 < 2; ++i0) {
-        for (idx_t i1 = 0; i1 < 4; ++i1) {
-            for (idx_t i2 = 0; i2 < 6; ++i2) {
-                for (idx_t i3 = 0; i3 < 16; ++i3) {
-                    output[i0][i1][i2][i3] = input0[i0][i1][0][i2][i3];
-                }
-            }
-        }
-    }
-}
-
-/*
- * Node 3:
- * OpType: Unsqueeze
- * Name: n/a
- * Inputs: V, _flexattn_0_Axis2
- * Outputs: _flexattn_0_VUnsqueezed
- * Attrs: n/a
- */
-EMX_NODE_FN void node3_unsqueeze(const float input0[2][4][6][16], float output[2][4][1][6][16]) {
-    for (idx_t i0 = 0; i0 < 2; ++i0) {
-        for (idx_t i1 = 0; i1 < 4; ++i1) {
-            for (idx_t i2 = 0; i2 < 1; ++i2) {
-                for (idx_t i3 = 0; i3 < 6; ++i3) {
-                    for (idx_t i4 = 0; i4 < 16; ++i4) {
-                        output[i0][i1][i2][i3][i4] = input0[i0][i1][i3][i4];
-                    }
-                }
-            }
-        }
-    }
-}
-
-/*
- * Node 4:
- * OpType: Expand
- * Name: n/a
- * Inputs: _flexattn_0_VUnsqueezed, _flexattn_0_VExpanded_folded_input_1
- * Outputs: _flexattn_0_VExpanded
- * Attrs: n/a
- */
-EMX_NODE_FN void node4_expand(const float input0[2][4][1][6][16], float output[2][4][1][6][16]) {
-    for (idx_t i0 = 0; i0 < 2; ++i0) {
-        for (idx_t i1 = 0; i1 < 4; ++i1) {
-            for (idx_t i2 = 0; i2 < 1; ++i2) {
-                for (idx_t i3 = 0; i3 < 6; ++i3) {
-                    for (idx_t i4 = 0; i4 < 16; ++i4) {
-                        output[i0][i1][i2][i3][i4] = input0[i0][i1][0][i3][i4];
-                    }
-                }
-            }
-        }
-    }
-}
-
-/*
- * Node 5:
- * OpType: Reshape
- * Name: n/a
- * Inputs: _flexattn_0_VExpanded, _flexattn_0_VAlignedShape
- * Outputs: _flexattn_0_VAligned
- * Attrs: n/a
- */
-EMX_NODE_FN void node5_reshape(const float input0[2][4][1][6][16], float output[2][4][6][16]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             for (idx_t i2 = 0; i2 < 6; ++i2) {
@@ -322,6 +267,7 @@ EMX_NODE_FN void node8_cast(const int64_t input0[1], float output[1]) {
  * Inputs: _flexattn_0_QKHeadSizeF
  * Outputs: _flexattn_0_SqrtHeadSize
  * Attrs: n/a
+ * Shared by node 12
  */
 EMX_NODE_FN void node9_sqrt(const float input0[1], float output[1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
@@ -354,20 +300,6 @@ EMX_NODE_FN void node10_div(const float input0[1], const float input1[1], float 
 EMX_NODE_FN void node11_identity(const float input0[1], float output[1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         output[i0] = input0[i0];
-    }
-}
-
-/*
- * Node 12:
- * OpType: Sqrt
- * Name: n/a
- * Inputs: _flexattn_0_ScaleFactorF32
- * Outputs: _flexattn_0_ScaleFactorSqrtF32
- * Attrs: n/a
- */
-EMX_NODE_FN void node12_sqrt(const float input0[1], float output[1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = ref_scalar_f32_sqrt(input0[i0]);
     }
 }
 
@@ -499,6 +431,7 @@ EMX_NODE_FN void node18_cast(const float input0[2][4][8][6], float output[2][4][
  * Inputs: _flexattn_0_SoftmaxCast
  * Outputs: _flexattn_0_ScoreAfterScoreMod
  * Attrs: n/a
+ * Shared by node 21
  */
 EMX_NODE_FN void node19_identity(const float input0[2][4][8][6], float output[2][4][8][6]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
@@ -537,26 +470,6 @@ EMX_NODE_FN void node20_softmax(const float input0[2][4][8][6], float output[2][
                 }
                 for (idx_t i3 = 0; i3 < 6; ++i3) {
                     output[i0][i1][i2][i3] /= sum;
-                }
-            }
-        }
-    }
-}
-
-/*
- * Node 21:
- * OpType: Identity
- * Name: n/a
- * Inputs: _flexattn_0_Prob
- * Outputs: _flexattn_0_ProbAfterProbMod
- * Attrs: n/a
- */
-EMX_NODE_FN void node21_identity(const float input0[2][4][8][6], float output[2][4][8][6]) {
-    for (idx_t i0 = 0; i0 < 2; ++i0) {
-        for (idx_t i1 = 0; i1 < 4; ++i1) {
-            for (idx_t i2 = 0; i2 < 8; ++i2) {
-                for (idx_t i3 = 0; i3 < 6; ++i3) {
-                    output[i0][i1][i2][i3] = input0[i0][i1][i2][i3];
                 }
             }
         }
@@ -645,7 +558,7 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
         return;
     }
 #endif
-    node3_unsqueeze(V, tmp3__flexattn_0_VUnsqueezed);
+    node0_unsqueeze(V, tmp3__flexattn_0_VUnsqueezed);
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp4__flexattn_0_VExpanded[2][4][1][6][16];
 #else
@@ -656,7 +569,7 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
         return;
     }
 #endif
-    node4_expand(tmp3__flexattn_0_VUnsqueezed, tmp4__flexattn_0_VExpanded);
+    node1_expand(tmp3__flexattn_0_VUnsqueezed, tmp4__flexattn_0_VExpanded);
 #ifndef EMX_LARGE_TEMPS_ON_STACK
     free(tmp3__flexattn_0_VUnsqueezed);
 #endif
@@ -670,7 +583,7 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
         return;
     }
 #endif
-    node5_reshape(tmp4__flexattn_0_VExpanded, tmp5__flexattn_0_VAligned);
+    node2_reshape(tmp4__flexattn_0_VExpanded, tmp5__flexattn_0_VAligned);
 #ifndef EMX_LARGE_TEMPS_ON_STACK
     free(tmp4__flexattn_0_VExpanded);
 #endif
@@ -680,7 +593,7 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
     node9_sqrt(tmp8__flexattn_0_QKHeadSizeF, tmp9__flexattn_0_SqrtHeadSize);
     node10_div(weight5__flexattn_0_onef, tmp9__flexattn_0_SqrtHeadSize, tmp10__flexattn_0_CalculatedScale);
     node11_identity(tmp10__flexattn_0_CalculatedScale, tmp11__flexattn_0_ScaleFactorF32);
-    node12_sqrt(tmp11__flexattn_0_ScaleFactorF32, tmp12__flexattn_0_ScaleFactorSqrtF32);
+    node9_sqrt(tmp11__flexattn_0_ScaleFactorF32, tmp12__flexattn_0_ScaleFactorSqrtF32);
     node13_cast(tmp12__flexattn_0_ScaleFactorSqrtF32, tmp13__flexattn_0_ScaleFactorSqrt);
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp14__flexattn_0_QScaled[2][4][8][16];
@@ -791,7 +704,7 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
         return;
     }
 #endif
-    node21_identity(tmp20__flexattn_0_Prob, tmp21__flexattn_0_ProbAfterProbMod);
+    node19_identity(tmp20__flexattn_0_Prob, tmp21__flexattn_0_ProbAfterProbMod);
 #ifndef EMX_LARGE_TEMPS_ON_STACK
     free(tmp20__flexattn_0_Prob);
 #endif

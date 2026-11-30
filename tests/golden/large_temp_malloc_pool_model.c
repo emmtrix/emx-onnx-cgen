@@ -47,7 +47,13 @@
 #endif
 #endif
 #ifndef EMX_NODE_FN
-#define EMX_NODE_FN static inline
+#if defined(__GNUC__) || defined(__clang__)
+#define EMX_NODE_FN static __attribute__((noinline))
+#elif defined(_MSC_VER)
+#define EMX_NODE_FN static __declspec(noinline)
+#else
+#define EMX_NODE_FN static
+#endif
 #endif
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
@@ -75,6 +81,7 @@ static inline float ref_scalar_f32_add(float a, float b) {
  * Inputs: a
  * Outputs: t1
  * Attrs: n/a
+ * Shared by node 3
  */
 EMX_NODE_FN void node0_relu(const float input0[1][257], float output[1][257]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
@@ -112,22 +119,6 @@ EMX_NODE_FN void node2_add(const float input0[1][257], const float input1[1][257
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         for (idx_t i1 = 0; i1 < 257; ++i1) {
             output[i0][i1] = ref_scalar_f32_add(input0[0][i1], input1[0][i1]);
-        }
-    }
-}
-
-/*
- * Node 3:
- * OpType: Relu
- * Name: n/a
- * Inputs: t3
- * Outputs: out
- * Attrs: n/a
- */
-EMX_NODE_FN void node3_relu(const float input0[1][257], float output[1][257]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        for (idx_t i1 = 0; i1 < 257; ++i1) {
-            output[i0][i1] = ref_scalar_f32_relu(input0[i0][i1]);
         }
     }
 }
@@ -181,5 +172,5 @@ void large_temp_malloc_pool_model(const float a[restrict 1][257], float out[rest
     float (*tmp2_t3)[257] = (void *)(large_temp_malloc_pool_model_tmp_pool + 0);
 #endif
     node2_add(tmp1_t2, a, tmp2_t3);
-    node3_relu(tmp2_t3, out);
+    node0_relu(tmp2_t3, out);
 }

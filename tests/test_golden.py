@@ -809,7 +809,9 @@ def test_large_temp_storage_malloc_scoped_frees_after_last_use(
     )
     assert line_of("    node1_neg(") < line_of("    free(tmp0_t1);")
     assert line_of("    free(tmp0_t1);") < line_of("    float (*tmp2_t3)[257]")
-    assert line_of("    node3_relu(") < line_of("    free(tmp2_t3);")
+    # The last Relu calls the function of the first (same code).
+    dim_arg = "N, " if first_dim == "N" else ""
+    assert line_of(f"    node0_relu({dim_arg}tmp2_t3") < line_of("    free(tmp2_t3);")
     # A failed allocation releases only the buffers that are still live.
     t3_failure = lines[line_of("    if (tmp2_t3 == NULL") :][:3]
     assert t3_failure[1:] == [

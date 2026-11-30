@@ -8,5 +8,5 @@
   "operators": [
     "com.microsoft.DynamicQuantizeMatMul"
   ],
-  "generated_checksum": "003ea5735f3df573a5463cf490de0d1efe8015b662608a5a2dd9cb7212d3783e"
+  "generated_checksum": "ca1b922e89ab5eae0898ed35b6ad839294d011c0755102249e196b7ef56f2619"
 }
