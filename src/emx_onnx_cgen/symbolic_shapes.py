@@ -956,9 +956,7 @@ def infer_dim_param_shapes(
         if inferred is None or len(inferred) != len(dims):
             continue
         for index in unknown:
-            expression = sympy.expand(
-                _decide_min_max(inferred[index], bounds, lows)
-            )
+            expression = sympy.expand(_decide_min_max(inferred[index], bounds, lows))
             if expression.is_Integer:
                 # A dimension can become concrete once the shape values that
                 # sized it were folded to constants after an earlier inference.
