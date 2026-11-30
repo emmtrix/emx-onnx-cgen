@@ -2683,14 +2683,11 @@ class CEmitter:
         else:
             noinline = ()
             specifier = "static inline" if inlining == "always" else "static"
-        return "\n".join(
-            (
-                *noinline,
-                "#ifndef EMX_NODE_FN",
-                f"#define EMX_NODE_FN {specifier}",
-                "#endif",
-            )
+        node_fn = "\n".join(
+            ("#ifndef EMX_NODE_FN", f"#define EMX_NODE_FN {specifier}", "#endif")
         )
+        # A blank line between the two #ifndef blocks, as between the others.
+        return "\n\n".join(("\n".join(noinline), node_fn)) if noinline else node_fn
 
     @staticmethod
     def _emit_string_max_len_define() -> str:
