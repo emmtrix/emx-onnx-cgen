@@ -311,9 +311,11 @@ AUTO_POOL_HEAP_BYTES = 1024**3
 # Storage of the state arrays (--state-pair): "static" globals, or "malloc":
 # global pointers that <model>_load() points at zeroed heap buffers and
 # <model>_unload() frees, e.g. for a KV cache above the 2 GB of static data a
-# Windows executable can hold.
-STATE_STORAGE_CHOICES = ("static", "malloc")
-DEFAULT_STATE_STORAGE = "static"
+# Windows executable can hold. "auto" is static, or malloc once the static data
+# (weights, static temporaries and state) reaches AUTO_STATE_HEAP_BYTES.
+STATE_STORAGE_CHOICES = ("auto", "static", "malloc")
+DEFAULT_STATE_STORAGE = "auto"
+AUTO_STATE_HEAP_BYTES = 1024**3
 _FIRST_EXTENT_RE = re.compile(r"^\[([^\[\]]*)\](.*)$")
 
 _C_IDENTIFIER_RE = re.compile(r"[^a-zA-Z0-9_]")
@@ -587,7 +589,11 @@ class CEmitter:
                 "state_storage must be one of "
                 f"{', '.join(STATE_STORAGE_CHOICES)}, got {state_storage!r}"
             )
-        self._state_storage = state_storage
+        self._configured_state_storage = state_storage
+        # The storage the code is emitted for: auto emits as static, or as
+        # malloc when the static data is too large (_resolve_auto_state).
+        self._state_storage = "static" if state_storage == "auto" else state_storage
+        self._last_memory: MemoryReport | None = None
         if large_weight_threshold < 0:
             raise CodegenError("large_weight_threshold must be >= 0")
         self._large_weight_threshold = large_weight_threshold
@@ -1602,6 +1608,35 @@ class CEmitter:
             raise CodegenError("Failed to load C template") from exc
         return templates
 
+    def _resolve_auto_storage(self, emit: Callable[[], _T]) -> _T:
+        """Run ``emit`` with the storages auto-pool and auto state stand for."""
+        return self._resolve_auto_state(lambda: self._resolve_auto_pool(emit))
+
+    def _resolve_auto_state(self, emit: Callable[[], _T]) -> _T:
+        """Run ``emit`` for the state storage ``auto`` stands for.
+
+        auto emits the state arrays as static; if the static data (weights,
+        static temporaries and state) is then at least
+        ``AUTO_STATE_HEAP_BYTES``, it emits again with the state on the heap.
+        """
+        if self._configured_state_storage != "auto":
+            return emit()
+        self._state_storage = "static"
+        self._last_memory = None
+        try:
+            result = emit()
+            memory = self._last_memory
+            if (
+                memory is not None
+                and memory.state_arrays
+                and memory.static_data >= AUTO_STATE_HEAP_BYTES
+            ):
+                self._state_storage = "malloc"
+                result = emit()
+            return result
+        finally:
+            self._state_storage = "static"
+
     def _resolve_auto_pool(self, emit: Callable[[], _T]) -> _T:
         """Run ``emit`` for the storage auto-pool stands for.
 
@@ -1635,7 +1670,7 @@ class CEmitter:
         variable_dim_outputs: Mapping[int, Mapping[int, str]] | None = None,
         state_testbench: StateTestbenchData | None = None,
     ) -> str:
-        return self._resolve_auto_pool(
+        return self._resolve_auto_storage(
             lambda: self._emit_model(
                 model,
                 emit_testbench=emit_testbench,
@@ -1923,7 +1958,7 @@ class CEmitter:
         variable_dim_outputs: Mapping[int, Mapping[int, str]] | None = None,
         state_testbench: StateTestbenchData | None = None,
     ) -> tuple[str, str]:
-        return self._resolve_auto_pool(
+        return self._resolve_auto_storage(
             lambda: self._emit_model_with_data_file(
                 model,
                 emit_testbench=emit_testbench,
@@ -3184,7 +3219,7 @@ class CEmitter:
         large_constants: Sequence[ConstTensor],
         temporaries: TemporaryMemory,
     ) -> MemoryReport:
-        return MemoryReport(
+        report = MemoryReport(
             weights_file=sum(
                 self._report_bytes(const.shape, const.dtype)
                 for const in large_constants
@@ -3202,6 +3237,8 @@ class CEmitter:
             temporaries=temporaries,
             weight_file_name=self._weight_data_filename(model),
         )
+        self._last_memory = report
+        return report
 
     def _entrypoint_signature(
         self,
@@ -3369,9 +3406,16 @@ class CEmitter:
         them.
         """
         names = {f"{model_name}_load", self._unload_name_for(model_name)}
-        if self._large_temp_storage == "malloc-pool" or self._state_on_heap():
+        # By the configured storage, not the resolved one: the names stay the
+        # same in every variant auto may emit, also in a testbench emitted on
+        # its own.
+        heap_state = self._configured_state_storage in ("auto", "malloc")
+        if (
+            self._configured_large_temp_storage in ("malloc-pool", "auto-pool")
+            or heap_state
+        ):
             names.add(self._temp_pool_name_for(model_name))
-        if self._state_on_heap():
+        if heap_state:
             names.add(self._state_free_name_for(model_name))
         return names
 

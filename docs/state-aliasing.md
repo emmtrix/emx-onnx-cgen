@@ -115,8 +115,10 @@ that cannot select single variables in the linker has to place the whole
 object file of the model. The arrays require static state shapes, which a
 fixed-size cache has anyway.
 
-With `--state-storage malloc` each array is a global pointer to a zeroed
-heap allocation instead, declared with the rows of the first axis:
+With `--state-storage malloc`, and with the default `auto` once the static
+data (weights, static temporaries and state) reaches 1 GiB, each array is a
+global pointer to a zeroed heap allocation instead, declared with the rows of
+the first axis:
 `float (*model_state_past_k_0)[128][24];` is indexed and passed to the kernels
 like `float model_state_past_k_0[4][128][24]`. `<model>_load()` allocates all
 of them or none (`calloc`, freed again by `<model>_state_free()` on a
