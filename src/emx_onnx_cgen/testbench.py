@@ -4,7 +4,54 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+import hashlib
+
 import numpy as np
+
+# Larger tensor inputs are read from the testbench input file: as C literals,
+# the 5.5M floats of an LLM's SSM state made gcc the slowest step of verify.
+FILE_INPUT_MIN_ELEMENTS = 4096
+_FILE_INPUT_DTYPES = frozenset(
+    np.dtype(name)
+    for name in (
+        "bool",
+        "int8",
+        "int16",
+        "int32",
+        "int64",
+        "uint8",
+        "uint16",
+        "uint32",
+        "uint64",
+        "float32",
+        "float64",
+    )
+)
+
+
+@dataclass(frozen=True, eq=False)
+class FileTestbenchInput:
+    """A testbench input the binary reads from its input file, not a literal.
+
+    The file holds the values in C order with the dtype's native layout; the
+    generated code names their SHA-256 so that its checksum still covers them.
+    """
+
+    values: np.ndarray
+
+    @staticmethod
+    def suits(values: object) -> bool:
+        return (
+            isinstance(values, np.ndarray)
+            and values.dtype in _FILE_INPUT_DTYPES
+            and values.size >= FILE_INPUT_MIN_ELEMENTS
+        )
+
+    def payload(self) -> bytes:
+        return np.ascontiguousarray(self.values).tobytes(order="C")
+
+    def digest(self) -> str:
+        return hashlib.sha256(self.payload()).hexdigest()
 
 
 @dataclass(frozen=True)

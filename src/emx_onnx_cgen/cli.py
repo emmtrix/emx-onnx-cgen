@@ -66,7 +66,11 @@ from .sequence_shape_hints import (
     validate_runtime_shape,
 )
 from .testbench_output_format import parse_testbench_output_format
-from .testbench import StateTestbenchData, decode_testbench_array
+from .testbench import (
+    FileTestbenchInput,
+    StateTestbenchData,
+    decode_testbench_array,
+)
 from .ir.state import StatePair, index_input_bounds
 from .state_aliasing import (
     STATE_PAIRS_METADATA_KEY,
@@ -2418,7 +2422,9 @@ def _verify_model(
             large_temp_storage=args.large_temp_storage,
             state_storage=args.state_storage,
             large_weight_threshold=args.large_weight_threshold,
-            testbench_inputs=None if state_pairs else testbench_inputs,
+            testbench_inputs=(
+                None if state_pairs else _with_file_inputs(testbench_inputs, graph)
+            ),
             testbench_outputs=testbench_outputs,
             testbench_optional_inputs=testbench_optional_inputs,
             state_pairs=state_pairs,
@@ -2563,10 +2569,14 @@ def _verify_model(
                             generated_checksum,
                         )
                     if isinstance(value.type, TensorType):
-                        # The generated testbench inlines tensor fixture inputs as
-                        # static data and only reads non-constant sequence inputs
-                        # from testbench_inputs.bin. Keep the file layout aligned
-                        # with testbench_read_input_file().
+                        # The generated testbench inlines small tensor fixture
+                        # inputs as static data and reads large ones and
+                        # non-constant sequence inputs from testbench_inputs.bin.
+                        # Keep the file layout aligned with
+                        # testbench_read_input_file().
+                        file_input = _file_input(input_data, value.type)
+                        if file_input is not None:
+                            handle.write(file_input.payload())
                         continue
                     seq_type = value.type
                     seq_dtype = seq_type.elem.dtype.np_dtype
@@ -3626,6 +3636,30 @@ def _sequence_element_shape_map(
     args: argparse.Namespace,
 ) -> dict[str, SequenceElementShapeHint]:
     return parse_sequence_element_shape_hints(args.sequence_element_shape)
+
+
+def _file_input(values: object, value_type: object) -> FileTestbenchInput | None:
+    """A large tensor input, in the model's dtype, for the testbench input file."""
+
+    if not isinstance(value_type, TensorType) or not isinstance(values, np.ndarray):
+        return None
+    if value_type.is_optional:
+        return None  # the file would need its presence flag first
+    values = values.astype(value_type.dtype.np_dtype, copy=False)
+    return FileTestbenchInput(values) if FileTestbenchInput.suits(values) else None
+
+
+def _with_file_inputs(testbench_inputs: dict[str, Any] | None, graph: Any):
+    """Testbench values for codegen; large tensors are marked to be read from file."""
+
+    if testbench_inputs is None:
+        return None
+    types = {value.name: value.type for value in graph.inputs}
+    marked: dict[str, Any] = {}
+    for name, values in testbench_inputs.items():
+        file_input = _file_input(values, types.get(name))
+        marked[name] = values if file_input is None else file_input
+    return marked
 
 
 def _import_with_bounds(model: onnx.ModelProto, args: argparse.Namespace):
