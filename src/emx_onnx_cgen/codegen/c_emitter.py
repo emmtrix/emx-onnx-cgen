@@ -8,7 +8,7 @@ from pathlib import Path
 import functools
 import re
 import struct
-from typing import Any, Callable, Iterable, Mapping, Sequence, TypeVar
+from typing import Callable, Iterable, Mapping, Sequence, TypeVar
 
 from jinja2 import (
     Environment,
@@ -1570,6 +1570,7 @@ class CEmitter:
         if self._configured_large_temp_storage != "auto-pool":
             return emit()
         self._large_temp_storage = "static-pool"
+        self._last_pool_size = 0
         try:
             result = emit()
             if self._last_pool_size >= AUTO_POOL_HEAP_BYTES:
@@ -1579,8 +1580,32 @@ class CEmitter:
         finally:
             self._large_temp_storage = "static-pool"
 
-    def emit_model(self, model: LoweredModel, **options: Any) -> str:
-        return self._resolve_auto_pool(lambda: self._emit_model(model, **options))
+    def emit_model(
+        self,
+        model: LoweredModel,
+        *,
+        emit_testbench: bool = False,
+        testbench_output_format: str = "json",
+        testbench_inputs: Mapping[str, tuple[float | int | bool, ...]] | None = None,
+        testbench_outputs: Mapping[str, np.ndarray | list[np.ndarray]] | None = None,
+        testbench_optional_inputs: Mapping[str, bool] | None = None,
+        variable_dim_inputs: Mapping[int, Mapping[int, str]] | None = None,
+        variable_dim_outputs: Mapping[int, Mapping[int, str]] | None = None,
+        state_testbench: StateTestbenchData | None = None,
+    ) -> str:
+        return self._resolve_auto_pool(
+            lambda: self._emit_model(
+                model,
+                emit_testbench=emit_testbench,
+                testbench_output_format=testbench_output_format,
+                testbench_inputs=testbench_inputs,
+                testbench_outputs=testbench_outputs,
+                testbench_optional_inputs=testbench_optional_inputs,
+                variable_dim_inputs=variable_dim_inputs,
+                variable_dim_outputs=variable_dim_outputs,
+                state_testbench=state_testbench,
+            )
+        )
 
     def _emit_model(
         self,
@@ -1835,10 +1860,30 @@ class CEmitter:
         return rendered
 
     def emit_model_with_data_file(
-        self, model: LoweredModel, **options: Any
+        self,
+        model: LoweredModel,
+        *,
+        emit_testbench: bool = False,
+        testbench_output_format: str = "json",
+        testbench_inputs: Mapping[str, tuple[float | int | bool, ...]] | None = None,
+        testbench_outputs: Mapping[str, np.ndarray | list[np.ndarray]] | None = None,
+        testbench_optional_inputs: Mapping[str, bool] | None = None,
+        variable_dim_inputs: Mapping[int, Mapping[int, str]] | None = None,
+        variable_dim_outputs: Mapping[int, Mapping[int, str]] | None = None,
+        state_testbench: StateTestbenchData | None = None,
     ) -> tuple[str, str]:
         return self._resolve_auto_pool(
-            lambda: self._emit_model_with_data_file(model, **options)
+            lambda: self._emit_model_with_data_file(
+                model,
+                emit_testbench=emit_testbench,
+                testbench_output_format=testbench_output_format,
+                testbench_inputs=testbench_inputs,
+                testbench_outputs=testbench_outputs,
+                testbench_optional_inputs=testbench_optional_inputs,
+                variable_dim_inputs=variable_dim_inputs,
+                variable_dim_outputs=variable_dim_outputs,
+                state_testbench=state_testbench,
+            )
         )
 
     def _emit_model_with_data_file(
