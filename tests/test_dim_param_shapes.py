@@ -339,3 +339,55 @@ def test_upper_bound_is_checked_at_runtime() -> None:
 def test_linear_range_of_a_constant() -> None:
     # Min/Max arguments that differ by a constant must not crash sympy.Poly.
     assert _linear_range(sympy.Integer(2), {}) == (2.0, 2.0)
+
+
+def _make_chunk_padding_model() -> onnx.ModelProto:
+    """Tile, then pad the length to a multiple of 4: Granite's chunked SSM scan.
+
+    ONNX loses ``n`` in the Tile and cannot size the Pad; within ``1<=n<=4``
+    the padded length ``n + Mod(4 - Mod(n, 4), 4)`` is always 4.
+    """
+
+    x = helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, "n", 3])
+    y = helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 1, 4, 6])
+    nodes = [
+        helper.make_node("Tile", ["x", "repeats"], ["tiled"]),
+        helper.make_node("Shape", ["x"], ["shape"]),
+        helper.make_node("Gather", ["shape", "one"], ["length"]),
+        helper.make_node("Mod", ["length", "four"], ["rest"]),
+        helper.make_node("Sub", ["four", "rest"], ["missing"]),
+        helper.make_node("Mod", ["missing", "four"], ["pad"]),
+        helper.make_node("Unsqueeze", ["pad", "axes"], ["pad_vec"]),
+        helper.make_node("Concat", ["zeros4", "pad_vec", "zero1"], ["pads"], axis=0),
+        helper.make_node("Pad", ["tiled", "pads"], ["padded"]),
+        helper.make_node("Reshape", ["padded", "chunked_shape"], ["y"]),
+    ]
+    initializers = [
+        numpy_helper.from_array(np.array([1, 1, 2], dtype=np.int64), "repeats"),
+        numpy_helper.from_array(np.array(1, dtype=np.int64), "one"),
+        numpy_helper.from_array(np.array(4, dtype=np.int64), "four"),
+        numpy_helper.from_array(np.array([0], dtype=np.int64), "axes"),
+        numpy_helper.from_array(np.zeros(4, dtype=np.int64), "zeros4"),
+        numpy_helper.from_array(np.zeros(1, dtype=np.int64), "zero1"),
+        numpy_helper.from_array(
+            np.array([0, -1, 4, 6], dtype=np.int64), "chunked_shape"
+        ),
+    ]
+    return _make_model(nodes, [x], [y], initializers)
+
+
+def test_padded_chunk_length_is_constant_within_the_bounds(tmp_path: Path) -> None:
+    model = _make_chunk_padding_model()
+    inferred = shape_inference.infer_shapes(model, data_prop=True)
+    assert _is_unknown(_dims(_value_info(inferred, "tiled"))[1], {"n"})
+
+    options = CompilerOptions(
+        dim_param_lower_bounds={"n": 1}, dim_param_upper_bounds={"n": 4}
+    )
+    generated = Compiler(options).compile(model)
+    assert "unk__" not in generated
+    assert "y[restrict 1][1][4][6]" in generated
+    verify_for_dims(model, tmp_path, [{"n": 2}, {"n": 4}], ["--input-dim=1<=n<=4"])
+    # Without the upper bound the padded length is no constant.
+    with pytest.raises(Exception, match="static shapes"):
+        Compiler(CompilerOptions(dim_param_lower_bounds={"n": 1})).compile(model)

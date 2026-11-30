@@ -3,7 +3,7 @@ from __future__ import annotations
 import onnx
 from onnx import TensorProto, helper, shape_inference
 
-from emx_onnx_cgen.symbolic_shapes import infer_symbolic_shapes
+from emx_onnx_cgen.symbolic_shapes import _SymbolicEvaluator, infer_symbolic_shapes
 
 
 def _dims(value_info: onnx.ValueInfoProto) -> list[object]:
@@ -77,3 +77,26 @@ def test_existing_static_dim_is_never_overwritten() -> None:
 
     model, _ = infer_symbolic_shapes(model)
     assert _dims(model.graph.output[0]) == [3, 4]
+
+
+def test_reshape_zero_copies_the_input_dim_or_stays_unknown() -> None:
+    # A 0 in the target copies the input dim (allowzero=0); when the input
+    # shape is unknown (here: a Split output) the dim is unknown, not 0.
+    x = helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 6])
+    target = helper.make_tensor("target", TensorProto.INT64, [3], [0, 3, 1])
+    nodes = [
+        helper.make_node("Split", ["x"], ["a", "b"], axis=1, num_outputs=2),
+        helper.make_node("Reshape", ["a", "target"], ["from_split"]),
+        helper.make_node("Reshape", ["x", "target"], ["from_input"]),
+    ]
+    graph = helper.make_graph(nodes, "reshape_zero", [x], [], initializer=[target])
+    evaluator = _SymbolicEvaluator(graph)
+
+    assert evaluator.eval_shape("from_split") is None
+    # allowzero=1: the 0 is a size of 0, the input shape is not needed.
+    graph.node.append(
+        helper.make_node("Reshape", ["a", "target"], ["zero_sized"], allowzero=1)
+    )
+    evaluator = _SymbolicEvaluator(graph)
+    assert tuple(int(dim) for dim in evaluator.eval_shape("zero_sized")) == (0, 3, 1)
+    assert tuple(int(dim) for dim in evaluator.eval_shape("from_input")) == (2, 3, 1)

@@ -278,7 +278,7 @@ These options are accepted by both `compile` and `verify`:
 - `--sequence-element-shape`: Declare rank and per-axis maxima for sequence inputs with variable element shapes.
 - `--image-decoder-libs`: Comma-separated priority list of decoding libraries backing the `ImageDecoder` operator (default: `stb`). The generated C code detects the image format at runtime via magic bytes and dispatches to the decoder assigned to that format; the first listed library that supports a format wins. Known libraries: `stb` (bundled `stb_image.h`, emitted next to the generated C file; supports `bmp`, `jpeg`, `png`, `pnm`), `libjpeg-turbo` (`jpeg`, bit-exact with the ONNX reference outputs — stb's JPEG decoder is not), `libwebp` (`webp`), `libtiff` (`tiff`), and `openjpeg` (`jpeg2000`). Non-stb libraries require their system development packages and add linker flags to the build (for example `-ljpeg`); `verify` applies them automatically, `compile` reports them. Inputs in a format without a configured decoder produce a zero-filled output tensor at runtime.
 - `--input-value NAME=VALUE`: Pin a graph input to a constant (a number, or `[v0,v1,...]` for a static shape), e.g. `--input-value num_logits_to_keep=1` for LFM2, whose logits are sliced by that value. The input gets the value as its ONNX default, so the model function no longer takes it and shapes that depend on it become static; dims named after a pinned integer scalar take its value. `verify` checks that the test data holds the same value. Repeatable.
-- `--input-dim`: Pin a dynamic input dimension to a fixed value so the generated code uses a static array extent instead of a runtime parameter. Repeatable. Use a dim-parameter name (`--input-dim batch=1`) to fix every axis carrying that name across the graph, or an input position (`--input-dim images:0=1`) to fix a single axis. `--input-dim NAME<=N` keeps a dimension dynamic but declares an upper bound (see [Dynamic shapes](#dynamic-shapes-and-shape-inference-failures)). `--input-dim NAME>=N` or `--input-dim N<=NAME<=M` adds a lower bound (e.g. `1<=sequence_length<=64`, so that `hidden[:, -1:]` of a prefill has length 1); the model function returns early below it. `--input-dim NAME=EXPRESSION` states that a dimension is an expression of other dynamic input dimensions, e.g. `--input-dim total_sequence_length=past_sequence_length+1` for an ORT GenAI decode step; every axis with that name gets the expression. The CLI prints the model's dynamic input dimensions as part of the model report; a fixed dimension is shown inline as `in0[0]=batch -> 4`.
+- `--input-dim`: Pin a dynamic input dimension to a fixed value so the generated code uses a static array extent instead of a runtime parameter. Repeatable. Use a dim-parameter name (`--input-dim batch=1`) to fix every axis carrying that name across the graph, or an input position (`--input-dim images:0=1`) to fix a single axis. `--input-dim NAME<=N` keeps a dimension dynamic but declares an upper bound (see [Dynamic shapes](#dynamic-shapes-and-shape-inference-failures)). `--input-dim NAME>=N` or `--input-dim N<=NAME<=M` adds a lower bound (e.g. `1<=sequence_length<=64`, so that `hidden[:, -1:]` of a prefill has length 1); the model function returns early below it. `--input-dim NAME=EXPRESSION` states that a dimension is an expression of other dynamic input dimensions, e.g. `--input-dim total_sequence_length=past_sequence_length+1` for an ORT GenAI decode step, or just another dim name (`total_sequence_length=sequence_length` for a prompt without past); every axis with that name gets the expression. The CLI prints the model's dynamic input dimensions as part of the model report; a fixed dimension is shown inline as `in0[0]=batch -> 4`.
 
   Pinning happens immediately after the model is loaded and **before shape inference**, so the fixed value propagates through the rest of the graph. This has three consequences worth knowing:
 
@@ -341,6 +341,15 @@ runtime dimension with a bound; the capacity is then the sum of both bounds
 ```bash
 emx-onnx-cgen compile model.onnx --input-dim batch_size=1 --input-dim "sequence_length<=64"   --input-dim "past_sequence_length<=255"   --input-dim "total_sequence_length=past_sequence_length+sequence_length"   --state-pair past_key_values.0.key=present.0.key ...
 ```
+
+Some exports branch between a decode step and a prompt with an
+`If(sequence_length == 1)` (the Mamba layers of Granite 4.0 H). The import keeps
+only the branch that the dims decide: `sequence_length=1` picks decode, a lower
+bound of 2 or more picks the prompt branch. Granite's prompt branch starts from
+an empty state and pads the prompt to chunks of 256, so it is compiled on its own
+with `--input-dim "4<=sequence_length<=256" --input-dim
+total_sequence_length=sequence_length` (within these bounds every padded length
+is 256; from 4 tokens on, the conv state needs no padding).
 
 ```c
 model_state_reset();                    /* start of a sequence */

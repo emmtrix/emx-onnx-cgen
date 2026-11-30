@@ -231,8 +231,7 @@ def _parse_alias(spec: str, key: str, raw_value: str) -> str | None:
     if _VALUE_RE.match(raw_value) or not _PARAM_KEY_RE.match(key):
         return None
     expression = parse_dim_param(raw_value)
-    # A bare name (``batch=x``) is more likely a typo than an alias.
-    if expression is None or expression.is_Integer or expression.is_Symbol:
+    if expression is None or expression.is_Integer:
         return None
     if not expression.free_symbols:
         return None

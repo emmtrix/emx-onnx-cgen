@@ -48,7 +48,7 @@ from .codegen.image_decoder_libs import (
 )
 from .errors import CodegenError, ShapeInferenceError, UnsupportedOpError
 from .ir.model import SequenceType, TensorType
-from .onnx_import import import_onnx
+from .onnx_import import import_onnx, prepare_onnx_model
 from .determinism import deterministic_reference_runtime
 from .input_dim_overrides import (
     AppliedInputDim,
@@ -359,6 +359,34 @@ def _parse_input_value_arg(value: str) -> str:
     except ValueError as exc:
         raise argparse.ArgumentTypeError(str(exc)) from exc
     return value
+
+
+def _copy_for_reference(
+    model: onnx.ModelProto, args: argparse.Namespace
+) -> onnx.ModelProto:
+    """The model the reference runtime runs, taken before the input overrides.
+
+    Pinned dims would make the runtime type-check the branch of an If that the
+    overrides rule out (a decode-only ``then`` branch fails for a prompt);
+    :func:`_pin_reference_values` adds the ``--input-value`` constants.
+    """
+
+    if not getattr(args, "input_dim", None):
+        return model
+    reference = onnx.ModelProto()
+    reference.CopyFrom(model)
+    return reference
+
+
+def _pin_reference_values(
+    reference: onnx.ModelProto, model: onnx.ModelProto, args: argparse.Namespace
+) -> None:
+    if reference is model:
+        return
+    pinned = set(parse_input_values(getattr(args, "input_value", [])))
+    reference.graph.initializer.extend(
+        init for init in model.graph.initializer if init.name in pinned
+    )
 
 
 def _apply_input_overrides(model: onnx.ModelProto, args: argparse.Namespace):
@@ -2229,10 +2257,12 @@ def _verify_model(
     operators = _collect_model_operators(model)
     opset_version = _model_opset_version(model)
     dynamic_input_dims = collect_dynamic_input_dims(model)
+    reference_model = _copy_for_reference(model, args)
     try:
         fixed_input_dims = _apply_input_overrides(model, args)
     except ValueError as exc:
         return None, str(exc), operators, opset_version, None
+    _pin_reference_values(reference_model, model, args)
     _report_model_details(
         active_reporter,
         model_path=model_path,
@@ -2248,7 +2278,7 @@ def _verify_model(
     )
 
     try:
-        graph = import_onnx(model)
+        graph = _import_with_bounds(model, args)
     except (KeyError, UnsupportedOpError, ShapeInferenceError) as exc:
         return (
             None,
@@ -2261,13 +2291,16 @@ def _verify_model(
     if args.per_node_accuracy:
         original_output_count = len(model.graph.output)
         model = _augment_model_with_tensor_node_outputs(model, graph)
+        reference_model = _augment_model_with_tensor_node_outputs(
+            reference_model, graph
+        )
         added_outputs = len(model.graph.output) - original_output_count
         if added_outputs > 0:
             active_reporter.note(
                 f"Per-node accuracy enabled: added {added_outputs} tensor node outputs."
             )
         try:
-            graph = import_onnx(model)
+            graph = _import_with_bounds(model, args)
         except (KeyError, UnsupportedOpError, ShapeInferenceError) as exc:
             return (
                 None,
@@ -2810,7 +2843,7 @@ def _verify_model(
 
                     sess_options = make_deterministic_session_options(ort)
                     sess = ort.InferenceSession(
-                        model.SerializeToString(),
+                        reference_model.SerializeToString(),
                         sess_options=sess_options,
                         providers=["CPUExecutionProvider"],
                     )
@@ -2825,7 +2858,7 @@ def _verify_model(
                     from onnx.reference import ReferenceEvaluator
 
                     with deterministic_reference_runtime():
-                        evaluator = ReferenceEvaluator(model)
+                        evaluator = ReferenceEvaluator(reference_model)
                         runtime_outputs_list = _run_reference_model(
                             evaluator.run,
                             inputs,
@@ -3591,6 +3624,18 @@ def _sequence_element_shape_map(
     args: argparse.Namespace,
 ) -> dict[str, SequenceElementShapeHint]:
     return parse_sequence_element_shape_hints(args.sequence_element_shape)
+
+
+def _import_with_bounds(model: onnx.ModelProto, args: argparse.Namespace):
+    """Import as the compiler does: the --input-dim bounds decide If branches."""
+
+    overrides = _input_dim_overrides(args)
+    prepared = prepare_onnx_model(
+        model,
+        dim_param_upper_bounds=overrides.upper_bounds,
+        dim_param_lower_bounds=overrides.lower_bounds,
+    )
+    return import_onnx(prepared, _prepared=True)
 
 
 def _input_dim_overrides(args: argparse.Namespace) -> InputDimOverrides:
