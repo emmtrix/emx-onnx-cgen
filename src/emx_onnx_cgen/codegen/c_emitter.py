@@ -2650,19 +2650,31 @@ class CEmitter:
     def _emit_node_function_define(self, model: LoweredModel) -> str:
         inlining = self._node_function_inlining(model)
         if inlining == "noinline":
-            lines: tuple[str, ...] = (
+            # noinline is no standard C: EMX_NOINLINE holds the compiler's
+            # spelling; define it before the file for other compilers.
+            noinline: tuple[str, ...] = (
+                "#ifndef EMX_NOINLINE",
                 "#if defined(__GNUC__) || defined(__clang__)",
-                "#define EMX_NODE_FN static __attribute__((noinline))",
+                "#define EMX_NOINLINE __attribute__((noinline))",
                 "#elif defined(_MSC_VER)",
-                "#define EMX_NODE_FN static __declspec(noinline)",
+                "#define EMX_NOINLINE __declspec(noinline)",
                 "#else",
-                "#define EMX_NODE_FN static",
+                "#define EMX_NOINLINE",
+                "#endif",
                 "#endif",
             )
+            specifier = "static EMX_NOINLINE"
         else:
+            noinline = ()
             specifier = "static inline" if inlining == "always" else "static"
-            lines = (f"#define EMX_NODE_FN {specifier}",)
-        return "\n".join(("#ifndef EMX_NODE_FN", *lines, "#endif"))
+        return "\n".join(
+            (
+                *noinline,
+                "#ifndef EMX_NODE_FN",
+                f"#define EMX_NODE_FN {specifier}",
+                "#endif",
+            )
+        )
 
     @staticmethod
     def _emit_string_max_len_define() -> str:

@@ -72,8 +72,10 @@ grows back.
 
 `--inline-node-functions` therefore has four levels: `always`
 (`static inline`), `none` (plain `static`, the compiler decides), `noinline`
-(`static` with `__attribute__((noinline))` for gcc/clang and
-`__declspec(noinline)` for MSVC, plain `static` for other compilers) and
+(`static EMX_NOINLINE`; noinline is no standard C, so the macro holds the
+compiler's spelling: `__attribute__((noinline))` for gcc/clang,
+`__declspec(noinline)` for MSVC, empty otherwise, and can be defined before
+the file for other compilers) and
 `auto` (default): `always` below `AUTO_INLINE_MAX_NODES` (1000) nodes, counted
 as the ops of the lowered model (after constant folding and inlined
 subgraphs, before node functions are shared), and `noinline` from there on.

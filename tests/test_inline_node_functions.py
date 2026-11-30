@@ -17,7 +17,7 @@ from golden_utils import assert_golden
 _GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
 _INLINE = "#define EMX_NODE_FN static inline"
 _STATIC = "#define EMX_NODE_FN static\n"
-_NOINLINE = "#define EMX_NODE_FN static __attribute__((noinline))"
+_NOINLINE = "#define EMX_NODE_FN static EMX_NOINLINE"
 
 
 def _chain_model(nodes: int) -> onnx.ModelProto:
@@ -97,3 +97,14 @@ def test_mode_compiles_and_matches_onnxruntime(mode: str, tmp_path: Path) -> Non
     verify_for_dims(
         _chain_model(6), tmp_path, [{}], [f"--inline-node-functions={mode}"]
     )
+
+
+def test_noinline_spelling_comes_from_emx_noinline() -> None:
+    generated = Compiler(CompilerOptions(inline_node_functions="noinline")).compile(
+        _chain_model(4)
+    )
+    assert "#ifndef EMX_NOINLINE" in generated
+    assert "#define EMX_NOINLINE __attribute__((noinline))" in generated
+    assert "#define EMX_NOINLINE __declspec(noinline)" in generated
+    # The other levels need no EMX_NOINLINE.
+    assert "EMX_NOINLINE" not in Compiler().compile(_chain_model(4))
