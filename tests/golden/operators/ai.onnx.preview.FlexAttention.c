@@ -11,8 +11,8 @@
  * Memory:
  *   weights: 100 bytes
  *   state: none
- *   temporaries: heap peak 13.0 KiB, static 0 bytes, stack 64 bytes
- *   total: 13.2 KiB
+ *   temporaries: heap peak 0 bytes, static 15.0 KiB, stack 64 bytes
+ *   total: 15.2 KiB
  * Model checksum (sha256): 1511557c3a7d8a06b1df8b23920f9cb2ce6dc181790bcfcd0eb32af50f05da4d
  * Model name: model
  * Graph name: test_flexattention
@@ -31,7 +31,6 @@
  */
 
 #include <stdint.h>
-#include <stdlib.h>
 #include <math.h>
 #include <float.h>
 #include <string.h>
@@ -54,6 +53,19 @@
 #endif
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
+#endif
+#ifndef EMX_LARGE_TEMPS_ON_STACK
+#ifndef EMX_POOL_ALIGN
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+#define EMX_POOL_ALIGN _Alignas(64)
+#elif defined(__GNUC__) || defined(__clang__)
+#define EMX_POOL_ALIGN __attribute__((aligned(64)))
+#elif defined(_MSC_VER)
+#define EMX_POOL_ALIGN __declspec(align(64))
+#else
+#error "define EMX_POOL_ALIGN to align a static array to 64 bytes"
+#endif
+#endif
 #endif
 
 extern const int64_t weight1__flexattn_0_kexpanded_folded_input_1[5];
@@ -493,85 +505,52 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
     float tmp11__flexattn_0_ScaleFactorF32[1];
     float tmp12__flexattn_0_ScaleFactorSqrtF32[1];
     float tmp13__flexattn_0_ScaleFactorSqrt[1];
+#ifndef EMX_LARGE_TEMPS_ON_STACK
+    /* pool: 15360 bytes for 14 temporaries, 36352 without sharing */
+    static EMX_POOL_ALIGN unsigned char tmp_pool[15360];
+#endif
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp0__flexattn_0_KUnsqueezed[2][4][1][6][16];
 #else
-    float (*tmp0__flexattn_0_KUnsqueezed)[4][1][6][16] = malloc(sizeof(*tmp0__flexattn_0_KUnsqueezed) * 2);
-    if (tmp0__flexattn_0_KUnsqueezed == NULL) {
-        return;
-    }
+    float (*tmp0__flexattn_0_KUnsqueezed)[4][1][6][16] = (void *)(tmp_pool + 0);
 #endif
     /* Node 0: Unsqueeze (K, _flexattn_0_Axis2 -> _flexattn_0_KUnsqueezed) */
     node0_unsqueeze(K, tmp0__flexattn_0_KUnsqueezed);
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp1__flexattn_0_KExpanded[2][4][1][6][16];
 #else
-    float (*tmp1__flexattn_0_KExpanded)[4][1][6][16] = malloc(sizeof(*tmp1__flexattn_0_KExpanded) * 2);
-    if (tmp1__flexattn_0_KExpanded == NULL) {
-        free(tmp0__flexattn_0_KUnsqueezed);
-        return;
-    }
+    float (*tmp1__flexattn_0_KExpanded)[4][1][6][16] = (void *)(tmp_pool + 3072);
 #endif
     /* Node 1: Expand (_flexattn_0_KUnsqueezed, _flexattn_0_KExpanded_folded_input_1 -> _flexattn_0_KExpanded) */
     node1_expand(tmp0__flexattn_0_KUnsqueezed, tmp1__flexattn_0_KExpanded);
-#ifndef EMX_LARGE_TEMPS_ON_STACK
-    free(tmp0__flexattn_0_KUnsqueezed);
-#endif
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp2__flexattn_0_KAligned[2][4][6][16];
 #else
-    float (*tmp2__flexattn_0_KAligned)[4][6][16] = malloc(sizeof(*tmp2__flexattn_0_KAligned) * 2);
-    if (tmp2__flexattn_0_KAligned == NULL) {
-        free(tmp1__flexattn_0_KExpanded);
-        return;
-    }
+    float (*tmp2__flexattn_0_KAligned)[4][6][16] = (void *)(tmp_pool + 6144);
 #endif
     /* Node 2: Reshape (_flexattn_0_KExpanded, _flexattn_0_KAlignedShape -> _flexattn_0_KAligned) */
     node2_reshape(tmp1__flexattn_0_KExpanded, tmp2__flexattn_0_KAligned);
-#ifndef EMX_LARGE_TEMPS_ON_STACK
-    free(tmp1__flexattn_0_KExpanded);
-#endif
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp3__flexattn_0_VUnsqueezed[2][4][1][6][16];
 #else
-    float (*tmp3__flexattn_0_VUnsqueezed)[4][1][6][16] = malloc(sizeof(*tmp3__flexattn_0_VUnsqueezed) * 2);
-    if (tmp3__flexattn_0_VUnsqueezed == NULL) {
-        free(tmp2__flexattn_0_KAligned);
-        return;
-    }
+    float (*tmp3__flexattn_0_VUnsqueezed)[4][1][6][16] = (void *)(tmp_pool + 0);
 #endif
     /* Node 3: Unsqueeze (V, _flexattn_0_Axis2 -> _flexattn_0_VUnsqueezed) */
     node0_unsqueeze(V, tmp3__flexattn_0_VUnsqueezed);
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp4__flexattn_0_VExpanded[2][4][1][6][16];
 #else
-    float (*tmp4__flexattn_0_VExpanded)[4][1][6][16] = malloc(sizeof(*tmp4__flexattn_0_VExpanded) * 2);
-    if (tmp4__flexattn_0_VExpanded == NULL) {
-        free(tmp3__flexattn_0_VUnsqueezed);
-        free(tmp2__flexattn_0_KAligned);
-        return;
-    }
+    float (*tmp4__flexattn_0_VExpanded)[4][1][6][16] = (void *)(tmp_pool + 3072);
 #endif
     /* Node 4: Expand (_flexattn_0_VUnsqueezed, _flexattn_0_VExpanded_folded_input_1 -> _flexattn_0_VExpanded) */
     node1_expand(tmp3__flexattn_0_VUnsqueezed, tmp4__flexattn_0_VExpanded);
-#ifndef EMX_LARGE_TEMPS_ON_STACK
-    free(tmp3__flexattn_0_VUnsqueezed);
-#endif
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp5__flexattn_0_VAligned[2][4][6][16];
 #else
-    float (*tmp5__flexattn_0_VAligned)[4][6][16] = malloc(sizeof(*tmp5__flexattn_0_VAligned) * 2);
-    if (tmp5__flexattn_0_VAligned == NULL) {
-        free(tmp4__flexattn_0_VExpanded);
-        free(tmp2__flexattn_0_KAligned);
-        return;
-    }
+    float (*tmp5__flexattn_0_VAligned)[4][6][16] = (void *)(tmp_pool + 9216);
 #endif
     /* Node 5: Reshape (_flexattn_0_VExpanded, _flexattn_0_VAlignedShape -> _flexattn_0_VAligned) */
     node2_reshape(tmp4__flexattn_0_VExpanded, tmp5__flexattn_0_VAligned);
-#ifndef EMX_LARGE_TEMPS_ON_STACK
-    free(tmp4__flexattn_0_VExpanded);
-#endif
     node6_shape(Q, tmp6__flexattn_0_QShapeAll);
     node7_gather(tmp6__flexattn_0_QShapeAll, weight4__flexattn_0_idx3head, tmp7__flexattn_0_QKHeadSize);
     node8_cast(tmp7__flexattn_0_QKHeadSize, tmp8__flexattn_0_QKHeadSizeF);
@@ -585,121 +564,52 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp14__flexattn_0_QScaled[2][4][8][16];
 #else
-    float (*tmp14__flexattn_0_QScaled)[4][8][16] = malloc(sizeof(*tmp14__flexattn_0_QScaled) * 2);
-    if (tmp14__flexattn_0_QScaled == NULL) {
-        free(tmp5__flexattn_0_VAligned);
-        free(tmp2__flexattn_0_KAligned);
-        return;
-    }
+    float (*tmp14__flexattn_0_QScaled)[4][8][16] = (void *)(tmp_pool + 0);
 #endif
     node14_mul(Q, tmp13__flexattn_0_ScaleFactorSqrt, tmp14__flexattn_0_QScaled);
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp15__flexattn_0_KScaled[2][4][6][16];
 #else
-    float (*tmp15__flexattn_0_KScaled)[4][6][16] = malloc(sizeof(*tmp15__flexattn_0_KScaled) * 2);
-    if (tmp15__flexattn_0_KScaled == NULL) {
-        free(tmp14__flexattn_0_QScaled);
-        free(tmp5__flexattn_0_VAligned);
-        free(tmp2__flexattn_0_KAligned);
-        return;
-    }
+    float (*tmp15__flexattn_0_KScaled)[4][6][16] = (void *)(tmp_pool + 12288);
 #endif
     node15_mul(tmp2__flexattn_0_KAligned, tmp13__flexattn_0_ScaleFactorSqrt, tmp15__flexattn_0_KScaled);
-#ifndef EMX_LARGE_TEMPS_ON_STACK
-    free(tmp2__flexattn_0_KAligned);
-#endif
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp16__flexattn_0_KTranspose[2][4][16][6];
 #else
-    float (*tmp16__flexattn_0_KTranspose)[4][16][6] = malloc(sizeof(*tmp16__flexattn_0_KTranspose) * 2);
-    if (tmp16__flexattn_0_KTranspose == NULL) {
-        free(tmp15__flexattn_0_KScaled);
-        free(tmp14__flexattn_0_QScaled);
-        free(tmp5__flexattn_0_VAligned);
-        return;
-    }
+    float (*tmp16__flexattn_0_KTranspose)[4][16][6] = (void *)(tmp_pool + 4096);
 #endif
     node16_transpose(tmp15__flexattn_0_KScaled, tmp16__flexattn_0_KTranspose);
-#ifndef EMX_LARGE_TEMPS_ON_STACK
-    free(tmp15__flexattn_0_KScaled);
-#endif
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp17__flexattn_0_Score[2][4][8][6];
 #else
-    float (*tmp17__flexattn_0_Score)[4][8][6] = malloc(sizeof(*tmp17__flexattn_0_Score) * 2);
-    if (tmp17__flexattn_0_Score == NULL) {
-        free(tmp16__flexattn_0_KTranspose);
-        free(tmp14__flexattn_0_QScaled);
-        free(tmp5__flexattn_0_VAligned);
-        return;
-    }
+    float (*tmp17__flexattn_0_Score)[4][8][6] = (void *)(tmp_pool + 7168);
 #endif
     node17_matmul(tmp14__flexattn_0_QScaled, tmp16__flexattn_0_KTranspose, tmp17__flexattn_0_Score);
-#ifndef EMX_LARGE_TEMPS_ON_STACK
-    free(tmp16__flexattn_0_KTranspose);
-    free(tmp14__flexattn_0_QScaled);
-#endif
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp18__flexattn_0_SoftmaxCast[2][4][8][6];
 #else
-    float (*tmp18__flexattn_0_SoftmaxCast)[4][8][6] = malloc(sizeof(*tmp18__flexattn_0_SoftmaxCast) * 2);
-    if (tmp18__flexattn_0_SoftmaxCast == NULL) {
-        free(tmp17__flexattn_0_Score);
-        free(tmp5__flexattn_0_VAligned);
-        return;
-    }
+    float (*tmp18__flexattn_0_SoftmaxCast)[4][8][6] = (void *)(tmp_pool + 0);
 #endif
     node18_cast(tmp17__flexattn_0_Score, tmp18__flexattn_0_SoftmaxCast);
-#ifndef EMX_LARGE_TEMPS_ON_STACK
-    free(tmp17__flexattn_0_Score);
-#endif
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp19__flexattn_0_ScoreAfterScoreMod[2][4][8][6];
 #else
-    float (*tmp19__flexattn_0_ScoreAfterScoreMod)[4][8][6] = malloc(sizeof(*tmp19__flexattn_0_ScoreAfterScoreMod) * 2);
-    if (tmp19__flexattn_0_ScoreAfterScoreMod == NULL) {
-        free(tmp18__flexattn_0_SoftmaxCast);
-        free(tmp5__flexattn_0_VAligned);
-        return;
-    }
+    float (*tmp19__flexattn_0_ScoreAfterScoreMod)[4][8][6] = (void *)(tmp_pool + 1536);
 #endif
     /* Node 19: Identity (_flexattn_0_SoftmaxCast -> _flexattn_0_ScoreAfterScoreMod) */
     node19_identity(tmp18__flexattn_0_SoftmaxCast, tmp19__flexattn_0_ScoreAfterScoreMod);
-#ifndef EMX_LARGE_TEMPS_ON_STACK
-    free(tmp18__flexattn_0_SoftmaxCast);
-#endif
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp20__flexattn_0_Prob[2][4][8][6];
 #else
-    float (*tmp20__flexattn_0_Prob)[4][8][6] = malloc(sizeof(*tmp20__flexattn_0_Prob) * 2);
-    if (tmp20__flexattn_0_Prob == NULL) {
-        free(tmp19__flexattn_0_ScoreAfterScoreMod);
-        free(tmp5__flexattn_0_VAligned);
-        return;
-    }
+    float (*tmp20__flexattn_0_Prob)[4][8][6] = (void *)(tmp_pool + 0);
 #endif
     node20_softmax(tmp19__flexattn_0_ScoreAfterScoreMod, tmp20__flexattn_0_Prob);
-#ifndef EMX_LARGE_TEMPS_ON_STACK
-    free(tmp19__flexattn_0_ScoreAfterScoreMod);
-#endif
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp21__flexattn_0_ProbAfterProbMod[2][4][8][6];
 #else
-    float (*tmp21__flexattn_0_ProbAfterProbMod)[4][8][6] = malloc(sizeof(*tmp21__flexattn_0_ProbAfterProbMod) * 2);
-    if (tmp21__flexattn_0_ProbAfterProbMod == NULL) {
-        free(tmp20__flexattn_0_Prob);
-        free(tmp5__flexattn_0_VAligned);
-        return;
-    }
+    float (*tmp21__flexattn_0_ProbAfterProbMod)[4][8][6] = (void *)(tmp_pool + 1536);
 #endif
     /* Node 21: Identity (_flexattn_0_Prob -> _flexattn_0_ProbAfterProbMod) */
     node19_identity(tmp20__flexattn_0_Prob, tmp21__flexattn_0_ProbAfterProbMod);
-#ifndef EMX_LARGE_TEMPS_ON_STACK
-    free(tmp20__flexattn_0_Prob);
-#endif
     node22_matmul(tmp21__flexattn_0_ProbAfterProbMod, tmp5__flexattn_0_VAligned, Y);
-#ifndef EMX_LARGE_TEMPS_ON_STACK
-    free(tmp21__flexattn_0_ProbAfterProbMod);
-    free(tmp5__flexattn_0_VAligned);
-#endif
 }
