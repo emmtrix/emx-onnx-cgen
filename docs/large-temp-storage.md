@@ -47,8 +47,8 @@ branch and documented the heap behavior.
   Without a pool (`_load` never called or its allocation failed, or after
   `_unload`) the model function returns without doing anything; a failed
   weight read keeps the pool.
-- `static-pool` (default): the same layout in one `static` `unsigned char`
-  array inside the model function. Fixed-size strings stay out of the pool, as with
+- `static-pool`: the same layout in one `static` `unsigned char` array
+  inside the model function. Fixed-size strings stay out of the pool, as with
   `malloc-pool`, and are `static` arrays. C99 has no alignment specifier, so
   the array is aligned to 64 bytes with `EMX_POOL_ALIGN`: `_Alignas` for C11,
   the gcc/clang or MSVC extension otherwise, unless the user defines it. An
@@ -67,7 +67,7 @@ lifetime, and the sum of them is far above the peak: for Qwen2.5-0.5B (int8)
 that is 656 MiB of `.bss` on top of the heap. Targets without an allocator
 select `static` or `static-pool`, or define `EMX_LARGE_TEMPS_ON_STACK`.
 
-The default is `static-pool` now. It needs no allocator, shares memory like
+The default was `static-pool` next: it needs no allocator, shares memory like
 `malloc-scoped` (649.2 MiB of `.bss` for Qwen2.5-0.5B instead of 649 MiB of
 heap) and is the fastest storage (Qwen2.5-0.5B: 375 to 394 ms per step
 against 566 to 588 ms with `malloc-scoped`, see below). With runtime-sized
@@ -75,6 +75,15 @@ temporaries at their bounds in the pool, a prefill with a runtime length
 needs no allocator either. Programs that run several models in one process
 and want the memory back between them, or whose bounds would make the
 static pool too large, select `malloc-pool` or `malloc-scoped`.
+
+The default is `auto-pool` now: `static-pool` while its pool is below
+`AUTO_POOL_HEAP_BYTES` (1 GiB), `malloc-pool` from there on. A large model
+with long bounds would otherwise need gigabytes of static data (a Windows
+executable holds 2 GB). The emitter emits as `static-pool` and, when the pool
+reaches the limit, once more as `malloc-pool`; both have the same layout.
+`<model>_unload()` exists with `auto-pool` even when it has nothing to free,
+so that the API, which `emit_testbench_declarations` writes without planning
+the pool, does not depend on the pool size.
 
 ## Consequences
 

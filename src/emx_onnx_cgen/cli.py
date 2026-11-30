@@ -1355,8 +1355,8 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="large_temp_threshold_bytes",
         help=(
             "Move temporary buffers larger than this byte threshold off the "
-            "stack into the storage of --large-temp-storage (default: a "
-            "static pool); smaller buffers stay on "
+            "stack into the storage of --large-temp-storage (default: one "
+            "pool, static below 1 GiB); smaller buffers stay on "
             "the stack (default: 1024; "
             "set to 0 to keep all temporaries on the stack)"
         ),
@@ -1367,6 +1367,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_LARGE_TEMP_STORAGE,
         help=(
             "Storage of temporaries above --large-temp-threshold: "
+            "auto-pool (static-pool, or malloc-pool from a pool of 1 GiB on), "
             "static-pool (one static array for the program's lifetime, no "
             "allocator; temporaries get planned offsets in it and share "
             "memory when their uses do not overlap, runtime-sized ones get "
@@ -1455,8 +1456,8 @@ def _build_parser() -> argparse.ArgumentParser:
         dest="large_temp_threshold_bytes",
         help=(
             "Move temporary buffers larger than this byte threshold off the "
-            "stack into the storage of --large-temp-storage (default: a "
-            "static pool); smaller buffers stay on "
+            "stack into the storage of --large-temp-storage (default: one "
+            "pool, static below 1 GiB); smaller buffers stay on "
             "the stack (default: 1024; "
             "set to 0 to keep all temporaries on the stack)"
         ),
@@ -1467,6 +1468,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_LARGE_TEMP_STORAGE,
         help=(
             "Storage of temporaries above --large-temp-threshold: "
+            "auto-pool (static-pool, or malloc-pool from a pool of 1 GiB on), "
             "static-pool (one static array for the program's lifetime, no "
             "allocator; temporaries get planned offsets in it and share "
             "memory when their uses do not overlap, runtime-sized ones get "

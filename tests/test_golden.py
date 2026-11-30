@@ -669,7 +669,8 @@ def test_codegen_golden_mul_add_relu() -> None:
 
 
 @pytest.mark.parametrize(
-    "storage", ["static", "static-pool", "malloc", "malloc-scoped", "malloc-pool"]
+    "storage",
+    ["auto-pool", "static", "static-pool", "malloc", "malloc-scoped", "malloc-pool"],
 )
 def test_codegen_golden_large_temp_storage(storage: str) -> None:
     # One model for every storage, so the goldens can be compared side by side.
@@ -731,13 +732,44 @@ def test_large_temp_storage_malloc_heap_allocates_fixed_size_temps() -> None:
     assert "large_temp_storage" not in Compiler().compile(_make_large_temp_model())
 
 
-def test_large_temp_storage_defaults_to_static_pool() -> None:
+def test_large_temp_storage_defaults_to_auto_pool() -> None:
     model = _make_large_temp_chain_model(1)
     default = Compiler(CompilerOptions()).compile(model)
-    pool = Compiler(CompilerOptions(large_temp_storage="static-pool")).compile(model)
-    assert default == pool
+    auto = Compiler(CompilerOptions(large_temp_storage="auto-pool")).compile(model)
+    assert default == auto
+    # A small pool is static; _unload() exists with auto-pool anyway.
     assert "static EMX_POOL_ALIGN unsigned char tmp_pool[" in default
     assert "#include <stdlib.h>" not in default
+    assert "void model_unload(void)" in default
+
+
+def _make_runtime_rows_model() -> onnx.ModelProto:
+    """``y = -relu(x)``: one temporary of n rows of 1024 floats (4 KiB each)."""
+    graph = helper.make_graph(
+        [helper.make_node("Relu", ["x"], ["t"]), helper.make_node("Neg", ["t"], ["y"])],
+        "runtime_rows_graph",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, ["n", 1024])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, ["n", 1024])],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 13)])
+    model.ir_version = 7
+    return model
+
+
+@pytest.mark.parametrize(
+    ("rows", "on_heap"), [(256 * 1024 - 1, False), (256 * 1024, True)]
+)
+def test_auto_pool_moves_a_pool_of_one_gib_to_the_heap(
+    rows: int, on_heap: bool
+) -> None:
+    # 256 Ki rows of 4 KiB are exactly 1 GiB.
+    generated = Compiler(CompilerOptions(dim_param_upper_bounds={"n": rows})).compile(
+        _make_runtime_rows_model()
+    )
+    static_pool = "static EMX_POOL_ALIGN unsigned char tmp_pool[" in generated
+    heap_pool = "model_tmp_pool = malloc(" in generated
+    assert (static_pool, heap_pool) == (not on_heap, on_heap)
+    assert "void model_unload(void)" in generated
 
 
 def test_large_temp_storage_rejects_unknown_value() -> None:
@@ -1476,7 +1508,11 @@ def test_large_temps_on_stack_macro_matches_threshold_zero(
         )
     ).compile(model)
     unbounded = Compiler(
-        CompilerOptions(emit_testbench=True, large_temp_threshold_bytes=0)
+        CompilerOptions(
+            emit_testbench=True,
+            large_temp_threshold_bytes=0,
+            large_temp_storage=storage,
+        )
     ).compile(model)
 
     assert "EMX_LARGE_TEMPS_ON_STACK" in thresholded
@@ -1504,7 +1540,9 @@ def test_large_temps_on_stack_macro_with_scoped_declarations(
     # the top, so it has the lines of --large-temp-threshold 0 in another order.
     model = _make_large_temp_chain_model(first_dim)
     scoped = Compiler(CompilerOptions(large_temp_storage=storage)).compile(model)
-    unbounded = Compiler(CompilerOptions(large_temp_threshold_bytes=0)).compile(model)
+    unbounded = Compiler(
+        CompilerOptions(large_temp_threshold_bytes=0, large_temp_storage=storage)
+    ).compile(model)
     on_stack = _without_threshold_traces(
         _select_large_temp_variant(scoped, on_stack=True)
     )
