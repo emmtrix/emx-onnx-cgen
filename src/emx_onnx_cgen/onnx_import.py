@@ -1005,15 +1005,13 @@ def _constant_scalar_value(
     graph: onnx.GraphProto,
     output_name: str,
     *,
-    seen: set[str] | None = None,
+    seen: frozenset[str] = frozenset(),
 ) -> int | float | bool | None:
-    if not output_name:
+    # ``seen`` holds the names on the path to this value (a cycle guard), not
+    # all visited ones: both operands of an Equal may read the same constant.
+    if not output_name or output_name in seen:
         return None
-    if seen is None:
-        seen = set()
-    if output_name in seen:
-        return None
-    seen.add(output_name)
+    seen = seen | {output_name}
 
     for initializer in graph.initializer:
         if initializer.name != output_name:
@@ -1040,21 +1038,14 @@ def _constant_scalar_value(
     if producer.op_type in {"Identity", "Cast", "CastLike"} and producer.input:
         return _constant_scalar_value(graph, producer.input[0], seen=seen)
     if producer.op_type == "Size" and len(producer.input) == 1:
-        source_name = producer.input[0]
-        value_info = _find_value_info(graph, source_name)
-        if value_info is None:
-            return None
-        source_kind = value_info.type.WhichOneof("value")
-        if source_kind != "tensor_type":
-            return None
-        shape = []
-        for dim in value_info.type.tensor_type.shape.dim:
-            if not dim.HasField("dim_value"):
-                return None
-            shape.append(int(dim.dim_value))
-        if any(dim < 0 for dim in shape):
+        shape = _static_dims(graph, producer.input[0])
+        if shape is None:
             return None
         return int(np.prod(shape, dtype=np.int64))
+    if producer.op_type == "Gather" and len(producer.input) == 2:
+        # One dim of a static shape: the sequence length a decode/prefill If
+        # branches on (Granite's Mamba layers).
+        return _static_shape_element(graph, producer, seen=seen)
     if producer.op_type == "Equal" and len(producer.input) == 2:
         lhs = _constant_scalar_value(graph, producer.input[0], seen=seen)
         rhs = _constant_scalar_value(graph, producer.input[1], seen=seen)
@@ -1062,6 +1053,46 @@ def _constant_scalar_value(
             return None
         return bool(lhs == rhs)
     return None
+
+
+def _static_dims(graph: onnx.GraphProto, name: str) -> list[int] | None:
+    value_info = _find_value_info(graph, name)
+    if value_info is None or value_info.type.WhichOneof("value") != "tensor_type":
+        return None
+    tensor_type = value_info.type.tensor_type
+    if not tensor_type.HasField("shape"):
+        return None
+    dims = []
+    for dim in tensor_type.shape.dim:
+        if not dim.HasField("dim_value") or dim.dim_value < 0:
+            return None
+        dims.append(int(dim.dim_value))
+    return dims
+
+
+def _static_shape_element(
+    graph: onnx.GraphProto, gather: onnx.NodeProto, *, seen: frozenset[str]
+) -> int | None:
+    """``Gather(Shape(x), i)`` with a static dim ``i`` of ``x``."""
+
+    if any(attr.name == "axis" and attr.i != 0 for attr in gather.attribute):
+        return None
+    shape_node = _find_producer(graph, gather.input[0])
+    if shape_node is None or shape_node.op_type != "Shape" or not shape_node.input:
+        return None
+    dims = _static_dims(graph, shape_node.input[0])
+    index = _constant_scalar_value(graph, gather.input[1], seen=seen)
+    if dims is None or not isinstance(index, int) or isinstance(index, bool):
+        return None
+    attrs = {attr.name: attr.i for attr in shape_node.attribute}
+    rank = len(dims)
+    start, end = attrs.get("start", 0), attrs.get("end", rank)
+    start = min(max(start + rank if start < 0 else start, 0), rank)
+    end = min(max(end + rank if end < 0 else end, 0), rank)
+    selected = dims[start:end]
+    if not -len(selected) <= index < len(selected):
+        return None
+    return selected[index]
 
 
 def _constant_bool_value(graph: onnx.GraphProto, output_name: str) -> bool | None:

@@ -149,6 +149,45 @@ def test_import_if_with_tensor_branches_expands_to_where() -> None:
     assert len(imported.initializers) == 2
 
 
+def test_import_if_on_a_static_dim_keeps_only_the_chosen_branch() -> None:
+    # Granite's Mamba layers: If(Shape(x)[1] == 1) picks the decode branch.
+    # Gather and Equal read the same constant, which the cycle guard allows.
+    def branch(op_type: str) -> onnx.GraphProto:
+        return helper.make_graph(
+            [helper.make_node(op_type, ["x"], [f"{op_type}_out"])],
+            op_type,
+            [],
+            [helper.make_tensor_value_info(f"{op_type}_out", TensorProto.FLOAT, None)],
+        )
+
+    nodes = [
+        helper.make_node("Shape", ["x"], ["shape"]),
+        helper.make_node("Gather", ["shape", "one"], ["length"]),
+        helper.make_node("Equal", ["length", "one"], ["cond"]),
+        helper.make_node(
+            "If",
+            ["cond"],
+            ["out"],
+            then_branch=branch("Relu"),
+            else_branch=branch("Neg"),
+        ),
+    ]
+    graph = helper.make_graph(
+        nodes,
+        "if_on_dim",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 1])],
+        [helper.make_tensor_value_info("out", TensorProto.FLOAT, [2, 1])],
+        [helper.make_tensor("one", TensorProto.INT64, [], [1])],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 13)])
+
+    imported = import_onnx(model)
+
+    op_types = [node.op_type for node in imported.nodes]
+    assert "Relu" in op_types
+    assert "Neg" not in op_types and "Where" not in op_types
+
+
 def test_import_if_with_sequence_construct_branches_keeps_if_node() -> None:
     cond = helper.make_tensor_value_info("cond", TensorProto.BOOL, [])
     output = helper.make_tensor_sequence_value_info("out", TensorProto.FLOAT, [2])
