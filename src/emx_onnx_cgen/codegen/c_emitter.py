@@ -594,6 +594,7 @@ class CEmitter:
         # malloc when the static data is too large (_resolve_auto_state).
         self._state_storage = "static" if state_storage == "auto" else state_storage
         self._last_memory: MemoryReport | None = None
+        self._resolved_pool_storage: str | None = None
         if large_weight_threshold < 0:
             raise CodegenError("large_weight_threshold must be >= 0")
         self._large_weight_threshold = large_weight_threshold
@@ -1609,22 +1610,20 @@ class CEmitter:
         return templates
 
     def _resolve_auto_storage(self, emit: Callable[[], _T]) -> _T:
-        """Run ``emit`` with the storages auto-pool and auto state stand for."""
-        return self._resolve_auto_state(lambda: self._resolve_auto_pool(emit))
+        """Run ``emit`` for the storages auto-pool and auto state stand for.
 
-    def _resolve_auto_state(self, emit: Callable[[], _T]) -> _T:
-        """Run ``emit`` for the state storage ``auto`` stands for.
-
-        auto emits the state arrays as static; if the static data (weights,
-        static temporaries and state) is then at least
+        auto state emits the state arrays as static; if the static data
+        (weights, static temporaries and state) is then at least
         ``AUTO_STATE_HEAP_BYTES``, it emits again with the state on the heap.
+        That pass keeps the pool storage auto-pool chose, since the pool does
+        not depend on the state storage: at most three emits.
         """
         if self._configured_state_storage != "auto":
-            return emit()
+            return self._resolve_auto_pool(emit)
         self._state_storage = "static"
         self._last_memory = None
         try:
-            result = emit()
+            result = self._resolve_auto_pool(emit)
             memory = self._last_memory
             if (
                 memory is not None
@@ -1632,27 +1631,36 @@ class CEmitter:
                 and memory.static_data >= AUTO_STATE_HEAP_BYTES
             ):
                 self._state_storage = "malloc"
-                result = emit()
+                result = self._resolve_auto_pool(
+                    emit, storage=self._resolved_pool_storage
+                )
             return result
         finally:
             self._state_storage = "static"
 
-    def _resolve_auto_pool(self, emit: Callable[[], _T]) -> _T:
+    def _resolve_auto_pool(
+        self, emit: Callable[[], _T], *, storage: str | None = None
+    ) -> _T:
         """Run ``emit`` for the storage auto-pool stands for.
 
         auto-pool emits as static-pool; if that pool is at least
         ``AUTO_POOL_HEAP_BYTES``, it emits again as malloc-pool (same layout,
-        the pool on the heap from ``<model>_load()``).
+        the pool on the heap from ``<model>_load()``). A given `storage`
+        (an earlier decision) is used without deciding again.
         """
         if self._configured_large_temp_storage != "auto-pool":
             return emit()
-        self._large_temp_storage = "static-pool"
-        self._last_pool_size = 0
         try:
+            if storage is not None:
+                self._large_temp_storage = storage
+                return emit()
+            self._large_temp_storage = "static-pool"
+            self._last_pool_size = 0
             result = emit()
             if self._last_pool_size >= AUTO_POOL_HEAP_BYTES:
                 self._large_temp_storage = "malloc-pool"
                 result = emit()
+            self._resolved_pool_storage = self._large_temp_storage
             return result
         finally:
             self._large_temp_storage = "static-pool"

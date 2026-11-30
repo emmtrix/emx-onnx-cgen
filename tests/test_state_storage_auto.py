@@ -32,16 +32,16 @@ def _state_model(width: int) -> onnx.ModelProto:
     return helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)])
 
 
+# State and temporary of 640 MiB each: 1.25 GiB of static data together,
+# although the state alone stays below 1 GiB.
+_WIDTH = 160 * 1024**2  # floats
+
+
 def _state_line(**options: object) -> str:
     generated = Compiler(CompilerOptions(state_pairs=_PAIR, **options)).compile(
         _state_model(_WIDTH)
     )
     return memory_section_lines(generated)[1]
-
-
-# State and temporary of 640 MiB each: 1.25 GiB of static data together,
-# although the state alone stays below 1 GiB.
-_WIDTH = 160 * 1024**2 // 4 * 4
 
 
 def test_threshold_is_one_gib() -> None:
@@ -70,3 +70,23 @@ def test_heap_state_from_auto_matches_explicit_malloc() -> None:
     ).compile(model)
     # The header comment lists non-default settings; auto is the default.
     assert auto == malloc.replace(" *   state_storage: malloc\n", "")
+
+
+def test_heap_pool_and_heap_state_take_three_emits(monkeypatch) -> None:
+    # Temporary and state of 1 GiB each: auto-pool moves the pool to the heap
+    # (two emits), auto state then emits once more with the pool it chose.
+    from emx_onnx_cgen.codegen.c_emitter import CEmitter
+
+    calls: list[str] = []
+    original = CEmitter._emit_model
+
+    def counting(self, *args, **kwargs):
+        calls.append(f"{self._large_temp_storage}/{self._state_storage}")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(CEmitter, "_emit_model", counting)
+    generated = Compiler(CompilerOptions(state_pairs=_PAIR)).compile(
+        _state_model(256 * 1024**2)
+    )
+    assert calls == ["static-pool/static", "malloc-pool/static", "malloc-pool/malloc"]
+    assert memory_section_lines(generated)[1] == "state: 1.00 GiB in 1 array (heap)"

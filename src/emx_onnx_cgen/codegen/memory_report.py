@@ -139,7 +139,8 @@ class MemoryReport:
             lines.append(
                 f"note: {format_bytes(static_data)} of static data is more than "
                 "a Windows executable can hold (2 GiB); --large-temp-storage "
-                "malloc-scoped and --state-storage malloc move it to the heap"
+                "malloc-scoped and --state-storage malloc move temporaries and "
+                "state to the heap, the weights stay static"
             )
         return lines
 
