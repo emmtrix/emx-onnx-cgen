@@ -1702,6 +1702,7 @@ def _compile_model(
         separate_testbench = bool(args.testbench_file)
         options = CompilerOptions(
             dim_param_upper_bounds=_input_dim_overrides(args).upper_bounds,
+            dim_param_lower_bounds=_input_dim_overrides(args).lower_bounds,
             model_name=model_name,
             emit_testbench=args.emit_testbench and not separate_testbench,
             testbench_output_format=args.testbench_output_format,
@@ -1825,6 +1826,7 @@ def _compile_testbench_declarations(
         raise
     options = CompilerOptions(
         dim_param_upper_bounds=_input_dim_overrides(args).upper_bounds,
+        dim_param_lower_bounds=_input_dim_overrides(args).lower_bounds,
         model_name=model_name,
         emit_testbench=False,
         command_line=args.command_line,
@@ -2362,6 +2364,7 @@ def _verify_model(
             )
         options = CompilerOptions(
             dim_param_upper_bounds=_input_dim_overrides(args).upper_bounds,
+            dim_param_lower_bounds=_input_dim_overrides(args).lower_bounds,
             model_name=model_name,
             emit_testbench=True,
             command_line=None,
