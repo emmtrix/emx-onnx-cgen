@@ -1,5 +1,5 @@
 {
-  "error": "OK (max ULP 6)",
+  "error": "OK (max ULP 4)",
   "command_line": "verify --model-base-dir onnx-backend-test-data/node/test_attention_4d_with_past_and_present_qk_matmul_bias_3d_mask_causal_expanded model.onnx --test-data-dir test_data_set_0",
   "verification_mode": "Data/Data",
   "operators": [
@@ -31,5 +31,5 @@
     "ReduceMax"
   ],
   "opset_version": 23,
-  "generated_checksum": "174f80ab3a3b14faff5425b4cba067c97fcad92c461de35c20a1ec9ebfa5378e"
+  "generated_checksum": "7463932020020fa62af2c16623d3e530e5f4077736c83f09a1119fb6f3655982"
 }

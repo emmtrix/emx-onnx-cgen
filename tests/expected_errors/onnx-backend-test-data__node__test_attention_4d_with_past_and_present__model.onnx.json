@@ -1,10 +1,10 @@
 {
-  "error": "OK (max ULP 0)",
+  "error": "OK (max ULP 3)",
   "command_line": "verify --model-base-dir onnx-backend-test-data/node/test_attention_4d_with_past_and_present model.onnx --test-data-dir test_data_set_0",
   "verification_mode": "Data/Data",
   "operators": [
     "Attention"
   ],
   "opset_version": 23,
-  "generated_checksum": "dcf8a923dee88500ac26a1b08ca179e2bce2679eb2017c958ced5ce0ba335fdb"
+  "generated_checksum": "46b0c0203814caae0232b41751ea4928b400647a99894e35aca75e8f0695a799"
 }

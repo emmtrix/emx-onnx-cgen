@@ -46,7 +46,13 @@
 #endif
 #endif
 #ifndef EMX_NODE_FN
-#define EMX_NODE_FN static inline
+#if defined(__GNUC__) || defined(__clang__)
+#define EMX_NODE_FN static __attribute__((noinline))
+#elif defined(_MSC_VER)
+#define EMX_NODE_FN static __declspec(noinline)
+#else
+#define EMX_NODE_FN static
+#endif
 #endif
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
@@ -93,23 +99,9 @@ EMX_NODE_FN void node0_sub(const float input0[1], const float input1[1], float o
  * Outputs: Range_test_range_float_type_positive_delta_expanded_function_sub_result_casted
  * Attrs:
  *   to: 1
+ * Shared by nodes: 2
  */
 EMX_NODE_FN void node1_cast(const float input0[1], float output[1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = (float)input0[i0];
-    }
-}
-
-/*
- * Node 2:
- * OpType: Cast
- * Name: n/a
- * Inputs: delta
- * Outputs: Range_test_range_float_type_positive_delta_expanded_function_delta_casted
- * Attrs:
- *   to: 1
- */
-EMX_NODE_FN void node2_cast(const float input0[1], float output[1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         output[i0] = (float)input0[i0];
     }
@@ -229,7 +221,7 @@ void loop_range_float_model(const float start[restrict 1], const float limit[res
     float tmp8_Range_test_range_float_type_positive_delta_expanded_function_variadic_output[1];
     node0_sub(limit, start, tmp0_Range_test_range_float_type_positive_delta_expanded_function_sub_result);
     node1_cast(tmp0_Range_test_range_float_type_positive_delta_expanded_function_sub_result, tmp1_Range_test_range_float_type_positive_delta_expanded_function_sub_result_casted);
-    node2_cast(delta, tmp2_Range_test_range_float_type_positive_delta_expanded_function_delta_casted);
+    node1_cast(delta, tmp2_Range_test_range_float_type_positive_delta_expanded_function_delta_casted);
     node3_div(tmp1_Range_test_range_float_type_positive_delta_expanded_function_sub_result_casted, tmp2_Range_test_range_float_type_positive_delta_expanded_function_delta_casted, tmp3_Range_test_range_float_type_positive_delta_expanded_function_div_result);
     node4_ceil(tmp3_Range_test_range_float_type_positive_delta_expanded_function_div_result, tmp4_Range_test_range_float_type_positive_delta_expanded_function_ceil_result);
     node5_relu(tmp4_Range_test_range_float_type_positive_delta_expanded_function_ceil_result, tmp5_Range_test_range_float_type_positive_delta_expanded_function_ceil_result_relu);

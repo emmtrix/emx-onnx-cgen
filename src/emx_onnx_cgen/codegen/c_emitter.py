@@ -439,6 +439,47 @@ def kernel_local_names() -> frozenset[str]:
     return frozenset(names)
 
 
+_LEADING_COMMENT = re.compile(r"\A/\*.*?\*/\n", re.DOTALL)
+
+
+def _share_node_functions(
+    rendered: Sequence[str], names: Sequence[str]
+) -> tuple[list[str], tuple[str, ...]]:
+    """Emit each distinct node function once; nodes with the same code share it.
+
+    Two functions are the same when their code is, apart from the node comment
+    and their own name (also the prefix of their helpers and tables): the 28
+    Mamba layers of Granite 4.0 H need 338 functions instead of 4398. The kept
+    function is the first one; its comment names the nodes that share it.
+    """
+
+    kept: dict[str, int] = {}
+    functions: list[str] = []
+    kept_names: list[str] = []
+    sharers: list[list[int]] = []
+    call_names: list[str] = []
+    for index, (text, name) in enumerate(zip(rendered, names)):
+        body = _LEADING_COMMENT.sub("", text, count=1)
+        canonical = re.sub(rf"\b{re.escape(name)}", "\0", body)
+        position = kept.get(canonical)
+        if position is None:
+            kept[canonical] = len(functions)
+            functions.append(text)
+            kept_names.append(name)
+            sharers.append([])
+            call_names.append(name)
+            continue
+        sharers[position].append(index)
+        call_names.append(kept_names[position])
+    for position, nodes in enumerate(sharers):
+        text = functions[position]
+        if nodes and _LEADING_COMMENT.match(text):
+            shared = " * Shared by nodes: " + ", ".join(map(str, nodes)) + "\n"
+            end = text.index(" */\n")
+            functions[position] = text[:end] + shared + text[end:]
+    return functions, tuple(call_names)
+
+
 class CEmitter:
     def __init__(
         self,
@@ -1612,11 +1653,12 @@ class CEmitter:
         pool_align_define = self._pool_align_defines(
             temp_buffers.values(), tensor_dim_names
         )
-        operator_fns = self._emit_operator_functions(model, resolved_ops)
+        operator_fns, call_names = self._emit_operator_functions(model, resolved_ops)
         wrapper_fn, pool_plan, temp_memory = self._emit_model_wrapper(
             model,
             resolved_ops,
             tuple(temp_buffers.values()),
+            call_names=call_names,
             dim_order=dim_order,
             input_dim_names=input_dim_names,
             output_dim_names=output_dim_names,
@@ -1859,11 +1901,12 @@ class CEmitter:
         pool_align_define = self._pool_align_defines(
             temp_buffers.values(), tensor_dim_names
         )
-        operator_fns = self._emit_operator_functions(model, resolved_ops)
+        operator_fns, call_names = self._emit_operator_functions(model, resolved_ops)
         wrapper_fn, pool_plan, temp_memory = self._emit_model_wrapper(
             model,
             resolved_ops,
             tuple(temp_buffers.values()),
+            call_names=call_names,
             dim_order=dim_order,
             input_dim_names=input_dim_names,
             output_dim_names=output_dim_names,
@@ -2494,7 +2537,17 @@ class CEmitter:
         return "\n".join(
             (
                 "#ifndef EMX_NODE_FN",
-                "#define EMX_NODE_FN static inline",
+                # Inlined into the model function, every kernel made it one
+                # huge function: gcc -O1 took 940 s instead of 200 s for
+                # Granite 4.0 H. Static functions called once are inlined even
+                # at -O1, so the attribute is needed.
+                "#if defined(__GNUC__) || defined(__clang__)",
+                "#define EMX_NODE_FN static __attribute__((noinline))",
+                "#elif defined(_MSC_VER)",
+                "#define EMX_NODE_FN static __declspec(noinline)",
+                "#else",
+                "#define EMX_NODE_FN static",
+                "#endif",
                 "#endif",
             )
         )
@@ -2699,6 +2752,7 @@ class CEmitter:
         ],
         temp_buffers: tuple[TempBuffer, ...],
         *,
+        call_names: Sequence[str],
         dim_order: Sequence[str],
         input_dim_names: Mapping[int, Mapping[int, CodegenDim]],
         output_dim_names: Mapping[int, Mapping[int, CodegenDim]],
@@ -2823,7 +2877,7 @@ class CEmitter:
             f"    idx_t {dim_name} = 0;" for dim_name in sorted(temp_runtime_dim_names)
         )
         for index, op in enumerate(resolved_ops):
-            op_name = self._op_function_name(model, index)
+            op_name = call_names[index]
             op_args = list(op.call_args())
             if isinstance(op, SequenceIdentityOp):
                 op_args = [
@@ -3736,7 +3790,9 @@ class CEmitter:
         self,
         model: LoweredModel,
         resolved_ops: Sequence[OpBase],
-    ) -> str:
+    ) -> tuple[str, tuple[str, ...]]:
+        """The node functions and, per op, the name of the function it calls."""
+
         rendered_ops: list[str] = []
         for index, op in enumerate(resolved_ops):
             try:
@@ -3748,7 +3804,14 @@ class CEmitter:
                     op_index=index,
                 )
                 raise type(exc)(f"{exc} ({summary})") from exc
-        return "\n\n".join(rendered_ops)
+        functions, call_names = _share_node_functions(
+            rendered_ops,
+            [
+                self._op_function_name(model, index)
+                for index in range(len(rendered_ops))
+            ],
+        )
+        return "\n\n".join(functions), call_names
 
     def require_emit_state(self) -> _EmitState:
         if self._emit_state is None:

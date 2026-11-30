@@ -1,5 +1,5 @@
 {
-  "error": "OK (max ULP 5)",
+  "error": "OK (max ULP 6)",
   "command_line": "verify --model-base-dir onnx-backend-test-data/node/test_attention_4d_diff_heads_with_past_and_present_expanded model.onnx --test-data-dir test_data_set_0",
   "verification_mode": "Data/Data",
   "operators": [
@@ -27,5 +27,5 @@
     "CastLike"
   ],
   "opset_version": 23,
-  "generated_checksum": "86f0c74824610c655e8a86aa4b3b5e72bf9974686cf9a437ed3652b90b73377b"
+  "generated_checksum": "abe5b846e0ea07c227954a6900373f3ff722a42759e899e9bd9ad7e3c26f2eee"
 }

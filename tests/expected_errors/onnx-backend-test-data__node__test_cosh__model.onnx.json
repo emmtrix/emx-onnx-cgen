@@ -1,10 +1,10 @@
 {
-  "error": "OK (max ULP 2)",
+  "error": "OK (max ULP 1)",
   "command_line": "verify --model-base-dir onnx-backend-test-data/node/test_cosh model.onnx --test-data-dir test_data_set_0",
   "verification_mode": "Data/Data",
   "operators": [
     "Cosh"
   ],
   "opset_version": 22,
-  "generated_checksum": "5d3b3f36695ac40a34d2f074880fe480c494c1e9d8dd47498924e16f6e9e53b5"
+  "generated_checksum": "704b2e09d277fd1dcf6c0e91e5f3e8f10c44d877f130d3b9362e4ad7cadbb926"
 }
