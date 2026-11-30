@@ -36,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -43,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -83,7 +87,7 @@ EMX_NODE_FN void node0_node1(const float x[1][1][3][3], const float rois[3][4], 
                     (float)ox * (x2 - x1) * (float)(3 - 1) /
                     (float)(2 - 1);
                     if (in_y < (float)0.0 || in_y > (float)(3 - 1) ||
-                    in_x < (float)0.0 || in_x > (float)(3 - 1)) {
+                        in_x < (float)0.0 || in_x > (float)(3 - 1)) {
                         output[roi_idx][c][oy][ox] = (float)(0.0);
                     } else {
                         idx_t ny = (idx_t)(in_y + (float)0.5);

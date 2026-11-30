@@ -35,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -42,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -93,7 +97,7 @@ EMX_NODE_FN void node0_node1(const int32_t input0[1], int32_t output[1]) {
     int32_t *output_flat = (int32_t *)output;
     for (idx_t i = 0; i < 1; ++i) {
         uint32_t h = node0_node1_hash(
-        (const uint8_t *)&input_flat[i], (uint32_t)sizeof(int32_t), 0u);
+            (const uint8_t *)&input_flat[i], (uint32_t)sizeof(int32_t), 0u);
         output_flat[i] = (int32_t)h;
     }
 }

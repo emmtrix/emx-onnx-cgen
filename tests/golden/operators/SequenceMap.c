@@ -36,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -43,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -117,6 +121,7 @@ void model_unload(void) {
 
 void model(const float x[EMX_SEQUENCE_MAX_LEN][10], idx_t x__count, float y[EMX_SEQUENCE_MAX_LEN][10], idx_t *y__count) {
     int64_t tmp0_SequenceMap_0_trip_count[1];
+
     node0_sequencemap_0_length(x, x__count, tmp0_SequenceMap_0_trip_count);
     node1_sequencemap_0_loop(tmp0_SequenceMap_0_trip_count, weight1_sequencemap_0_cond, x, x__count, y, y__count);
 }

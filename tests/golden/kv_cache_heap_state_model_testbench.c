@@ -39,6 +39,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -46,12 +47,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -170,12 +174,11 @@ void kv_cache_heap_state_model(const float k_row[restrict 2][1][3], const int64_
         return;
     }
     float tmp0_new_k_t[2][3][8];
+
     node0_write_cache(k_row, pos, kv_cache_heap_state_model_state_past_k);
     node1_transpose(kv_cache_heap_state_model_state_past_k, tmp0_new_k_t);
     node2_attend(q, tmp0_new_k_t, scores);
 }
-
-
 
 
 
@@ -202,7 +205,6 @@ static const float kv_cache_heap_state_model_state_past_k_testbench_initial_stat
 __attribute__((weak, noinline)) void timer_start(void) {}
 __attribute__((weak, noinline)) void timer_stop(void) {}
 
-
 static void testbench_init_constant_input(idx_t step, float k_row[2][1][3], int64_t pos[2], float q[2][1][3]) {
     (void)step;
     for (idx_t i0 = 0; i0 < 2; ++i0) {
@@ -224,15 +226,13 @@ static void testbench_init_constant_input(idx_t step, float k_row[2][1][3], int6
     }
 }
 
-
 static void testbench_fill_random_input(void) {
     (void)0;
 }
 
-
 static void testbench_print_json(
-float new_k_steps[2][2][8][3],
-float scores_steps[2][2][1][8]) {
+    float new_k_steps[2][2][8][3],
+    float scores_steps[2][2][1][8]) {
     printf("{\n  \"outputs\": {\n");
     printf("    \"new_k\": {\"shape\": [2,2,8,3], \"data\":\n      ");
     printf("[");

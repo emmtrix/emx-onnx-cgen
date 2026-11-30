@@ -37,6 +37,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -44,15 +45,19 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
+
 #ifndef EMX_LARGE_TEMPS_ON_STACK
 #ifndef EMX_POOL_ALIGN
 #if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
@@ -138,6 +143,7 @@ void large_temp_auto_pool_model(const float a[restrict 1][257], float out[restri
     /* pool: 2068 bytes for 3 temporaries, 3084 without sharing */
     static EMX_POOL_ALIGN unsigned char tmp_pool[2068];
 #endif
+
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp0_t1[1][257];
 #else
@@ -145,12 +151,14 @@ void large_temp_auto_pool_model(const float a[restrict 1][257], float out[restri
 #endif
     /* Node 0: Relu (a -> t1) */
     node0_relu(a, tmp0_t1);
+
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp1_t2[1][257];
 #else
     float (*tmp1_t2)[257] = (void *)(tmp_pool + 1040);
 #endif
     node1_neg(tmp0_t1, tmp1_t2);
+
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp2_t3[1][257];
 #else

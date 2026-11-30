@@ -209,6 +209,7 @@ def _format_c_indentation(source: str, *, indent: str = "    ") -> str:
 
     formatted_lines: list[str] = []
     indent_level = 0
+    paren_depth = 0
     for line in source.splitlines():
         stripped = line.lstrip()
         if not stripped:
@@ -219,8 +220,13 @@ def _format_c_indentation(source: str, *, indent: str = "    ") -> str:
             continue
         if stripped.startswith("}"):
             indent_level = max(indent_level - 1, 0)
-        formatted_lines.append(f"{indent * indent_level}{stripped}")
+        # A line inside an open parenthesis continues the previous one (a
+        # parameter list over several lines): one level deeper.
+        continuation = paren_depth > 0 and not stripped.startswith(")")
+        level = indent_level + (1 if continuation else 0)
+        formatted_lines.append(f"{indent * level}{stripped}")
         sanitized = strip_string_literals(stripped)
+        paren_depth = max(paren_depth + sanitized.count("(") - sanitized.count(")"), 0)
         open_count = sanitized.count("{")
         close_count = sanitized.count("}")
         if stripped.startswith("}"):
@@ -1805,12 +1811,17 @@ class CEmitter:
             "",
             *includes,
             "",
-            self._emit_index_type_define(),
-            self._emit_unused_define(),
-            self._emit_node_function_define(model),
-            self._emit_string_max_len_define(),
-            self._emit_sequence_max_len_define(),
-            *pool_align_define,
+            # One blank line between the #ifndef blocks of the macros.
+            "\n\n".join(
+                (
+                    self._emit_index_type_define(),
+                    self._emit_unused_define(),
+                    self._emit_node_function_define(model),
+                    self._emit_string_max_len_define(),
+                    self._emit_sequence_max_len_define(),
+                    *pool_align_define,
+                )
+            ),
         ]
         float8_typedefs = CEmitter._emit_float8_typedefs(
             {
@@ -1820,7 +1831,7 @@ class CEmitter:
             }
         )
         if float8_typedefs:
-            sections.append(float8_typedefs)
+            sections.extend(("", float8_typedefs))
         if scalar_preamble:
             sections.extend(("", *scalar_preamble))
         if fft_kernel_preamble:
@@ -2084,12 +2095,17 @@ class CEmitter:
             "",
             *includes,
             "",
-            self._emit_index_type_define(),
-            self._emit_unused_define(),
-            self._emit_node_function_define(model),
-            self._emit_string_max_len_define(),
-            self._emit_sequence_max_len_define(),
-            *pool_align_define,
+            # One blank line between the #ifndef blocks of the macros.
+            "\n\n".join(
+                (
+                    self._emit_index_type_define(),
+                    self._emit_unused_define(),
+                    self._emit_node_function_define(model),
+                    self._emit_string_max_len_define(),
+                    self._emit_sequence_max_len_define(),
+                    *pool_align_define,
+                )
+            ),
         ]
         float8_typedefs = CEmitter._emit_float8_typedefs(
             {
@@ -2099,7 +2115,7 @@ class CEmitter:
             }
         )
         if float8_typedefs:
-            sections.append(float8_typedefs)
+            sections.extend(("", float8_typedefs))
         if scalar_preamble:
             sections.extend(("", *scalar_preamble))
         if fft_kernel_preamble:
@@ -2667,14 +2683,11 @@ class CEmitter:
         else:
             noinline = ()
             specifier = "static inline" if inlining == "always" else "static"
-        return "\n".join(
-            (
-                *noinline,
-                "#ifndef EMX_NODE_FN",
-                f"#define EMX_NODE_FN {specifier}",
-                "#endif",
-            )
+        node_fn = "\n".join(
+            ("#ifndef EMX_NODE_FN", f"#define EMX_NODE_FN {specifier}", "#endif")
         )
+        # A blank line between the two #ifndef blocks, as between the others.
+        return "\n\n".join(("\n".join(noinline), node_fn)) if noinline else node_fn
 
     @staticmethod
     def _emit_string_max_len_define() -> str:
@@ -3130,6 +3143,9 @@ class CEmitter:
         call_lines, pool_plan = self._scoped_heap_call_lines(
             calls, deferred_heap_temps, pool_name
         )
+        if len(lines) > 1:
+            # A blank line between the declarations (and checks) and the calls.
+            lines.append("")
         lines.extend(call_lines)
         if heap_temp_names:
             lines.append(f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}")
@@ -3752,6 +3768,9 @@ class CEmitter:
                 ]
             )
         for index, (call, _) in enumerate(calls):
+            if allocate_at.get(index) and lines and lines[-1] != "":
+                # Each group of allocations and the call that needs them.
+                lines.append("")
             for name in allocate_at.get(index, ()):
                 temp, declaration = heap_temps[name]
                 if name in plan.offsets:
@@ -5591,6 +5610,8 @@ class CEmitter:
             outputs=outputs,
             weight_data_filename=weight_data_filename,
         ).rstrip()
+        # Optional template blocks leave runs of blank lines behind.
+        rendered = re.sub(r"\n{3,}", "\n\n", rendered)
         return _format_c_indentation(rendered)
 
     def _check_state_testbench_model(

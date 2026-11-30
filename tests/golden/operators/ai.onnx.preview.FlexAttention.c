@@ -38,6 +38,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -45,15 +46,19 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
+
 #ifndef EMX_LARGE_TEMPS_ON_STACK
 #ifndef EMX_POOL_ALIGN
 #if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
@@ -508,10 +513,12 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
     float tmp11__flexattn_0_ScaleFactorF32[1];
     float tmp12__flexattn_0_ScaleFactorSqrtF32[1];
     float tmp13__flexattn_0_ScaleFactorSqrt[1];
+
 #ifndef EMX_LARGE_TEMPS_ON_STACK
     /* pool: 15360 bytes for 14 temporaries, 36352 without sharing */
     static EMX_POOL_ALIGN unsigned char tmp_pool[15360];
 #endif
+
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp0__flexattn_0_KUnsqueezed[2][4][1][6][16];
 #else
@@ -519,6 +526,7 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
 #endif
     /* Node 0: Unsqueeze (K, _flexattn_0_Axis2 -> _flexattn_0_KUnsqueezed) */
     node0_unsqueeze(K, tmp0__flexattn_0_KUnsqueezed);
+
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp1__flexattn_0_KExpanded[2][4][1][6][16];
 #else
@@ -526,6 +534,7 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
 #endif
     /* Node 1: Expand (_flexattn_0_KUnsqueezed, _flexattn_0_KExpanded_folded_input_1 -> _flexattn_0_KExpanded) */
     node1_expand(tmp0__flexattn_0_KUnsqueezed, tmp1__flexattn_0_KExpanded);
+
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp2__flexattn_0_KAligned[2][4][6][16];
 #else
@@ -533,6 +542,7 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
 #endif
     /* Node 2: Reshape (_flexattn_0_KExpanded, _flexattn_0_KAlignedShape -> _flexattn_0_KAligned) */
     node2_reshape(tmp1__flexattn_0_KExpanded, tmp2__flexattn_0_KAligned);
+
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp3__flexattn_0_VUnsqueezed[2][4][1][6][16];
 #else
@@ -540,6 +550,7 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
 #endif
     /* Node 3: Unsqueeze (V, _flexattn_0_Axis2 -> _flexattn_0_VUnsqueezed) */
     node0_unsqueeze(V, tmp3__flexattn_0_VUnsqueezed);
+
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp4__flexattn_0_VExpanded[2][4][1][6][16];
 #else
@@ -547,6 +558,7 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
 #endif
     /* Node 4: Expand (_flexattn_0_VUnsqueezed, _flexattn_0_VExpanded_folded_input_1 -> _flexattn_0_VExpanded) */
     node1_expand(tmp3__flexattn_0_VUnsqueezed, tmp4__flexattn_0_VExpanded);
+
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp5__flexattn_0_VAligned[2][4][6][16];
 #else
@@ -564,36 +576,42 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
     /* Node 12: Sqrt (_flexattn_0_ScaleFactorF32 -> _flexattn_0_ScaleFactorSqrtF32) */
     node9_sqrt(tmp11__flexattn_0_ScaleFactorF32, tmp12__flexattn_0_ScaleFactorSqrtF32);
     node13_cast(tmp12__flexattn_0_ScaleFactorSqrtF32, tmp13__flexattn_0_ScaleFactorSqrt);
+
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp14__flexattn_0_QScaled[2][4][8][16];
 #else
     float (*tmp14__flexattn_0_QScaled)[4][8][16] = (void *)(tmp_pool + 0);
 #endif
     node14_mul(Q, tmp13__flexattn_0_ScaleFactorSqrt, tmp14__flexattn_0_QScaled);
+
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp15__flexattn_0_KScaled[2][4][6][16];
 #else
     float (*tmp15__flexattn_0_KScaled)[4][6][16] = (void *)(tmp_pool + 12288);
 #endif
     node15_mul(tmp2__flexattn_0_KAligned, tmp13__flexattn_0_ScaleFactorSqrt, tmp15__flexattn_0_KScaled);
+
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp16__flexattn_0_KTranspose[2][4][16][6];
 #else
     float (*tmp16__flexattn_0_KTranspose)[4][16][6] = (void *)(tmp_pool + 4096);
 #endif
     node16_transpose(tmp15__flexattn_0_KScaled, tmp16__flexattn_0_KTranspose);
+
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp17__flexattn_0_Score[2][4][8][6];
 #else
     float (*tmp17__flexattn_0_Score)[4][8][6] = (void *)(tmp_pool + 7168);
 #endif
     node17_matmul(tmp14__flexattn_0_QScaled, tmp16__flexattn_0_KTranspose, tmp17__flexattn_0_Score);
+
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp18__flexattn_0_SoftmaxCast[2][4][8][6];
 #else
     float (*tmp18__flexattn_0_SoftmaxCast)[4][8][6] = (void *)(tmp_pool + 0);
 #endif
     node18_cast(tmp17__flexattn_0_Score, tmp18__flexattn_0_SoftmaxCast);
+
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp19__flexattn_0_ScoreAfterScoreMod[2][4][8][6];
 #else
@@ -601,12 +619,14 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
 #endif
     /* Node 19: Identity (_flexattn_0_SoftmaxCast -> _flexattn_0_ScoreAfterScoreMod) */
     node19_identity(tmp18__flexattn_0_SoftmaxCast, tmp19__flexattn_0_ScoreAfterScoreMod);
+
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp20__flexattn_0_Prob[2][4][8][6];
 #else
     float (*tmp20__flexattn_0_Prob)[4][8][6] = (void *)(tmp_pool + 0);
 #endif
     node20_softmax(tmp19__flexattn_0_ScoreAfterScoreMod, tmp20__flexattn_0_Prob);
+
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp21__flexattn_0_ProbAfterProbMod[2][4][8][6];
 #else

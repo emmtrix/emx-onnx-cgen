@@ -449,7 +449,9 @@ static int testbench_run(const char *input_path) {
 {% for dim in dim_args %}
     int {{ dim.name }} = {{ dim.value }};
 {% endfor %}
+{% if dim_args %}
 
+{% endif %}
 {% for input in inputs %}
 {% if input.optional_flag_name %}
     _Bool {{ input.optional_flag_name }} = {{ "1" if input.optional_present else "0" }};
