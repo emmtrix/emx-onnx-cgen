@@ -8,7 +8,7 @@ from pathlib import Path
 import functools
 import re
 import struct
-from typing import Iterable, Mapping, Sequence
+from typing import Callable, Iterable, Mapping, Sequence, TypeVar
 
 from jinja2 import (
     Environment,
@@ -275,7 +275,10 @@ POOL_ALIGNMENT_BYTES = 64
 # per call (see temp_pool.py); runtime-sized ones are scoped as above.
 # "static-pool" uses the same layout in a static array inside the model
 # function, so fixed-size temporaries need no allocator.
+_T = TypeVar("_T")
+
 LARGE_TEMP_STORAGE_CHOICES = (
+    "auto-pool",
     "static",
     "static-pool",
     "malloc",
@@ -286,7 +289,10 @@ LARGE_TEMP_STORAGE_CHOICES = (
 # same, apart from the node comment and the name, call one function).
 SHARE_NODE_FUNCTIONS_CHOICES = ("off", "identical")
 DEFAULT_SHARE_NODE_FUNCTIONS = "identical"
-DEFAULT_LARGE_TEMP_STORAGE = "static-pool"
+DEFAULT_LARGE_TEMP_STORAGE = "auto-pool"
+# auto-pool: the static-pool pool, moved to the heap (malloc-pool) from this
+# size on, so that large models do not need gigabytes of static data.
+AUTO_POOL_HEAP_BYTES = 1024**3
 # Storage of the state arrays (--state-pair): "static" globals, or "malloc":
 # global pointers that <model>_load() points at zeroed heap buffers and
 # <model>_unload() frees, e.g. for a KV cache above the 2 GB of static data a
@@ -527,7 +533,13 @@ class CEmitter:
                 "large_temp_storage must be one of "
                 f"{', '.join(LARGE_TEMP_STORAGE_CHOICES)}, got {large_temp_storage!r}"
             )
-        self._large_temp_storage = large_temp_storage
+        self._configured_large_temp_storage = large_temp_storage
+        # The storage the code is emitted for: auto-pool emits as static-pool,
+        # or as malloc-pool when its pool is too large (_resolve_auto_pool).
+        self._large_temp_storage = (
+            "static-pool" if large_temp_storage == "auto-pool" else large_temp_storage
+        )
+        self._last_pool_size = 0
         if state_storage not in STATE_STORAGE_CHOICES:
             raise CodegenError(
                 "state_storage must be one of "
@@ -1548,7 +1560,54 @@ class CEmitter:
             raise CodegenError("Failed to load C template") from exc
         return templates
 
+    def _resolve_auto_pool(self, emit: Callable[[], _T]) -> _T:
+        """Run ``emit`` for the storage auto-pool stands for.
+
+        auto-pool emits as static-pool; if that pool is at least
+        ``AUTO_POOL_HEAP_BYTES``, it emits again as malloc-pool (same layout,
+        the pool on the heap from ``<model>_load()``).
+        """
+        if self._configured_large_temp_storage != "auto-pool":
+            return emit()
+        self._large_temp_storage = "static-pool"
+        self._last_pool_size = 0
+        try:
+            result = emit()
+            if self._last_pool_size >= AUTO_POOL_HEAP_BYTES:
+                self._large_temp_storage = "malloc-pool"
+                result = emit()
+            return result
+        finally:
+            self._large_temp_storage = "static-pool"
+
     def emit_model(
+        self,
+        model: LoweredModel,
+        *,
+        emit_testbench: bool = False,
+        testbench_output_format: str = "json",
+        testbench_inputs: Mapping[str, tuple[float | int | bool, ...]] | None = None,
+        testbench_outputs: Mapping[str, np.ndarray | list[np.ndarray]] | None = None,
+        testbench_optional_inputs: Mapping[str, bool] | None = None,
+        variable_dim_inputs: Mapping[int, Mapping[int, str]] | None = None,
+        variable_dim_outputs: Mapping[int, Mapping[int, str]] | None = None,
+        state_testbench: StateTestbenchData | None = None,
+    ) -> str:
+        return self._resolve_auto_pool(
+            lambda: self._emit_model(
+                model,
+                emit_testbench=emit_testbench,
+                testbench_output_format=testbench_output_format,
+                testbench_inputs=testbench_inputs,
+                testbench_outputs=testbench_outputs,
+                testbench_optional_inputs=testbench_optional_inputs,
+                variable_dim_inputs=variable_dim_inputs,
+                variable_dim_outputs=variable_dim_outputs,
+                state_testbench=state_testbench,
+            )
+        )
+
+    def _emit_model(
         self,
         model: LoweredModel,
         *,
@@ -1665,6 +1724,7 @@ class CEmitter:
             input_dim_names=input_dim_names,
             output_dim_names=output_dim_names,
         )
+        self._last_pool_size = pool_plan.size if pool_plan.offsets else 0
         emitted_testbench = None
         if emit_testbench and testbench_template is not None:
             emitted_testbench = self._emit_testbench(
@@ -1812,6 +1872,33 @@ class CEmitter:
         variable_dim_outputs: Mapping[int, Mapping[int, str]] | None = None,
         state_testbench: StateTestbenchData | None = None,
     ) -> tuple[str, str]:
+        return self._resolve_auto_pool(
+            lambda: self._emit_model_with_data_file(
+                model,
+                emit_testbench=emit_testbench,
+                testbench_output_format=testbench_output_format,
+                testbench_inputs=testbench_inputs,
+                testbench_outputs=testbench_outputs,
+                testbench_optional_inputs=testbench_optional_inputs,
+                variable_dim_inputs=variable_dim_inputs,
+                variable_dim_outputs=variable_dim_outputs,
+                state_testbench=state_testbench,
+            )
+        )
+
+    def _emit_model_with_data_file(
+        self,
+        model: LoweredModel,
+        *,
+        emit_testbench: bool = False,
+        testbench_output_format: str = "json",
+        testbench_inputs: Mapping[str, tuple[float | int | bool, ...]] | None = None,
+        testbench_outputs: Mapping[str, np.ndarray | list[np.ndarray]] | None = None,
+        testbench_optional_inputs: Mapping[str, bool] | None = None,
+        variable_dim_inputs: Mapping[int, Mapping[int, str]] | None = None,
+        variable_dim_outputs: Mapping[int, Mapping[int, str]] | None = None,
+        state_testbench: StateTestbenchData | None = None,
+    ) -> tuple[str, str]:
         original_model = model
         model, name_map = self._sanitize_model_names_with_map(model)
         self._copy_derived(model.op_context, original_model.ops, model.ops)
@@ -1916,6 +2003,7 @@ class CEmitter:
             input_dim_names=input_dim_names,
             output_dim_names=output_dim_names,
         )
+        self._last_pool_size = pool_plan.size if pool_plan.offsets else 0
         emitted_testbench = None
         if emit_testbench and testbench_template is not None:
             emitted_testbench = self._emit_testbench(

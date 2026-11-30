@@ -538,8 +538,11 @@ model entrypoint by default.
 
 Large temporaries:
 
-- By default (`--large-temp-storage static-pool`) the temporaries above
-  `--large-temp-threshold` share one `static` pool, see below.
+- By default (`--large-temp-storage auto-pool`) the temporaries above
+  `--large-temp-threshold` share one pool: the `static` array of `static-pool`
+  while it is below 1 GiB, the heap pool of `malloc-pool` from 1 GiB on (see
+  below). `<model>_unload()` exists in both cases, so the API does not depend
+  on the pool size.
 - `--large-temp-storage malloc-scoped` heap-allocates each of them right
   before the first op call that uses it and frees it right after the last
   one, so only the temporaries alive at the same time occupy memory.
@@ -563,7 +566,7 @@ Large temporaries:
   entrypoint, which needs no allocator. Such buffers stay reserved for the
   whole program run, one set per model. A temporary whose size depends on a
   runtime dimension cannot be `static`; it is heap-allocated as with `malloc`.
-- `--large-temp-storage static-pool` (default) lays out the fixed-size ones as
+- `--large-temp-storage static-pool` lays out the fixed-size ones as
   `malloc-pool` does, but the pool is a `static` array inside the entrypoint,
   so they need no allocator and the pool stays reserved for the whole program
   run. Large fixed-size string temporaries stay out of the pool and are
