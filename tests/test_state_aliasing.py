@@ -804,3 +804,72 @@ def test_state_input_named_like_the_model_is_rejected() -> None:
     )
     with pytest.raises(CodegenError, match="--model-name"):
         _compile(model, "acc=acc_next", model_name="acc")
+
+
+def _make_layered_state_model() -> onnx.ModelProto:
+    """Two layers with a key and a value state each: ``present = past + x``."""
+
+    names = [f"{layer}.{kind}" for layer in (0, 1) for kind in ("key", "value")]
+    return _make_model(
+        [
+            helper.make_node("Add", [f"past.{name}", "x"], [f"present.{name}"])
+            for name in names
+        ],
+        [*(_cache_info(f"past.{name}") for name in names), _cache_info("x")],
+        [_cache_info(f"present.{name}") for name in names],
+    )
+
+
+def test_state_pair_patterns_expand_per_matching_input() -> None:
+    model = _make_layered_state_model()
+    keys = resolve_state_pairs(parse_state_pairs(["past.*.key=present.*.key"]), model)
+    assert keys == (
+        StatePair("past.0.key", "present.0.key"),
+        StatePair("past.1.key", "present.1.key"),
+    )
+    # One * may span dots: past.*=present.* covers keys and values.
+    everything = resolve_state_pairs(parse_state_pairs(["past.*=present.*"]), model)
+    assert [pair.input_name for pair in everything] == [
+        "past.0.key",
+        "past.0.value",
+        "past.1.key",
+        "past.1.value",
+    ]
+    # Sorted by graph input, however the patterns are written.
+    split = resolve_state_pairs(
+        parse_state_pairs(["past.*.value=present.*.value,past.*.key=present.*.key"]),
+        model,
+    )
+    assert split == everything
+    generated = _compile(model, "past.*=present.*")
+    for name in ("past_0_key", "past_0_value", "past_1_key", "past_1_value"):
+        assert f"model_state_{name}[" in generated
+
+
+def test_state_pair_patterns_from_metadata() -> None:
+    model = _make_layered_state_model()
+    onnx.helper.set_model_props(
+        model, {STATE_PAIRS_METADATA_KEY: "past.*.value=present.*.value"}
+    )
+    assert resolve_state_pairs(None, model) == (
+        StatePair("past.0.value", "present.0.value"),
+        StatePair("past.1.value", "present.1.value"),
+    )
+
+
+@pytest.mark.parametrize(
+    ("pairs", "match"),
+    [
+        (["cache.*=present.*"], "matches no graph input"),
+        (["past.*=next.*"], "has no graph output 'next.0.key'"),
+        (["past.0.key=present.0.key", "past.*.key=present.*.key"], "more than one"),
+    ],
+)
+def test_state_pair_pattern_errors(pairs: list[str], match: str) -> None:
+    with pytest.raises(StateAliasingError, match=match):
+        resolve_state_pairs(parse_state_pairs(pairs), _make_layered_state_model())
+
+
+def test_state_pair_pattern_needs_a_star_on_both_sides() -> None:
+    with pytest.raises(ValueError, match="same number of"):
+        parse_state_pairs(["past.*=present.0"])

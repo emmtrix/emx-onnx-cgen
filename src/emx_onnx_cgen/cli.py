@@ -1189,8 +1189,10 @@ def _build_parser() -> argparse.ArgumentParser:
                 "shape and dtype (e.g. a KV cache: --state-pair past_k_0=new_k_0). "
                 "Both share one global buffer <model>_state_<INPUT> that persists "
                 "across calls; <model>_state_reset() clears it. "
-                "Repeatable, or comma-separated. Overrides the model metadata "
-                f"key {STATE_PAIRS_METADATA_KEY!r}."
+                "Repeatable, or comma-separated. A pair with * is a pattern "
+                "(past_key_values.*=present.*): one pair per matching graph "
+                "input, with the output that gets the same * parts. Overrides "
+                f"the model metadata key {STATE_PAIRS_METADATA_KEY!r}."
             ),
         )
         subparser.add_argument(

@@ -37,6 +37,14 @@ is `None` by default), so every entry point yields the same ABI for a model;
 runs single calls with explicit inputs and outputs. The compiler never infers
 pairs from name patterns: a wrong guess would silently change the ABI.
 
+A pair may be a pattern the user writes, `past_conv.*=present_conv.*`: it
+expands to one pair per graph input that matches (each `*` matches one or
+more characters), with the output that gets the same `*` parts. A pattern that
+matches no input, or an input without that output, is an error. The expanded
+pairs are sorted by graph input, so the ABI does not depend on how the
+patterns are written (three patterns `past_conv.*`, `past_ssm.*`,
+`past_key_values.*` and the 64 single pairs of Granite 4.0 H give the same code).
+
 ### Pass: `apply_state_aliasing` (`src/emx_onnx_cgen/state_aliasing.py`)
 
 The pass runs on the lowered model (after dead-op pruning, so it sees the final
