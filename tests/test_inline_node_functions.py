@@ -1,4 +1,4 @@
-"""--inline-node-functions: static inline, or plain static for large models."""
+"""--inline-node-functions: static inline, static, or static noinline."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from golden_utils import assert_golden
 _GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
 _INLINE = "#define EMX_NODE_FN static inline"
 _STATIC = "#define EMX_NODE_FN static\n"
+_NOINLINE = "#define EMX_NODE_FN static __attribute__((noinline))"
 
 
 def _chain_model(nodes: int) -> onnx.ModelProto:
@@ -41,7 +42,13 @@ def _chain_model(nodes: int) -> onnx.ModelProto:
 
 
 @pytest.mark.parametrize(
-    ("mode", "expected"), [("auto", _INLINE), ("always", _INLINE), ("none", _STATIC)]
+    ("mode", "expected"),
+    [
+        ("auto", _INLINE),
+        ("always", _INLINE),
+        ("none", _STATIC),
+        ("noinline", _NOINLINE),
+    ],
 )
 def test_small_model_define(mode: str, expected: str) -> None:
     generated = Compiler(CompilerOptions(inline_node_functions=mode)).compile(
@@ -56,8 +63,8 @@ def test_auto_stops_inlining_from_the_node_limit(
     monkeypatch.setattr(c_emitter, "AUTO_INLINE_MAX_NODES", 4)
     below = Compiler().compile(_chain_model(3))
     at_limit = Compiler().compile(_chain_model(4))
-    assert _INLINE in below and _STATIC not in below
-    assert _STATIC in at_limit and _INLINE not in at_limit
+    assert _INLINE in below and _NOINLINE not in below
+    assert _NOINLINE in at_limit and _INLINE not in at_limit
 
 
 def test_cli_lists_a_non_default_setting(tmp_path: Path) -> None:
@@ -85,5 +92,8 @@ def test_inline_none_golden() -> None:
     assert_golden(generated, _GOLDEN_DIR / "inline_none_model.c")
 
 
-def test_none_compiles_and_matches_onnxruntime(tmp_path: Path) -> None:
-    verify_for_dims(_chain_model(6), tmp_path, [{}], ["--inline-node-functions=none"])
+@pytest.mark.parametrize("mode", ["none", "noinline"])
+def test_mode_compiles_and_matches_onnxruntime(mode: str, tmp_path: Path) -> None:
+    verify_for_dims(
+        _chain_model(6), tmp_path, [{}], [f"--inline-node-functions={mode}"]
+    )

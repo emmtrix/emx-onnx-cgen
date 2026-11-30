@@ -53,31 +53,28 @@ so the model function still reads as the graph.
 `EMX_NODE_FN` was always `static inline`, so gcc copied every kernel into the
 model function. For a large model that is one huge function, and passes such
 as gcc's dominator optimization grow faster than linearly with it. Granite
-4.0 H prefill (4398 nodes, functions shared, gcc 14.4 `-O1`, machine under
-load):
+4.0 H prefill (4398 nodes, functions shared; first row before the static pool
+of #839, the others on main with it):
 
-| `EMX_NODE_FN` | gcc -O1 |
-|---|---|
-| `static inline` | 640 s |
-| `static __attribute__((noinline))` | 190 s |
-| `static` | 184 s |
+| `EMX_NODE_FN` | gcc -O1 | gcc -O2 |
+|---|---|---|
+| `static inline` | 640 s | |
+| `static` | 18.5 s | 255 s |
+| `static __attribute__((noinline))` | 10.9 s | 18.5 s |
 
-Plain `static` is as fast as forbidding inlining: with shared functions, the
-kernels called many times are no longer inlined, and gcc decides for the
-rest. (A compiler may still inline static functions called once, at `-O1`
-with `-finline-functions-called-once`; a model without repeated layers is not
-measured.)
+Plain `static` lets the compiler decide. At `-O1` that is nearly as fast as
+forbidding inlining, but at `-O2` gcc inlines most kernels again
+(`-finline-functions`, `-finline-small-functions`) and the model function
+grows back.
 
-`--inline-node-functions` therefore chooses: `always` (`static inline`),
-`none` (plain `static`, the compiler decides) or `auto` (default): `always` below `AUTO_INLINE_MAX_NODES` (1000)
-nodes, counted as the ops of the lowered model (after constant folding and
-inlined subgraphs, before node functions are shared), and `none` from there on. Small
-models keep the code they had; for Granite 4.0 H decode the runtime did not
-change without inlining (219 ms per token at `-O2`, same tokens), because its
-kernels are large loops. Models with many tiny ops below the limit keep
+`--inline-node-functions` therefore has four levels: `always`
+(`static inline`), `none` (plain `static`, the compiler decides), `noinline`
+(`static` with `__attribute__((noinline))` for gcc/clang and
+`__declspec(noinline)` for MSVC, plain `static` for other compilers) and
+`auto` (default): `always` below `AUTO_INLINE_MAX_NODES` (1000) nodes, counted
+as the ops of the lowered model (after constant folding and inlined
+subgraphs, before node functions are shared), and `noinline` from there on.
+Small models keep the code they had; for Granite 4.0 H decode the runtime did
+not change without inlining (219 ms per token at `-O2`, same tokens), because
+its kernels are large loops. Models with many tiny ops below the limit keep
 inlining, where the call overhead would show.
-
-If a compiler still inlines too much with plain `static` (e.g. a large model
-without repeated layers), a further level can forbid inlining with the
-compilers' `noinline` attributes.
-

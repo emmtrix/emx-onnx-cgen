@@ -290,11 +290,12 @@ LARGE_TEMP_STORAGE_CHOICES = (
 SHARE_NODE_FUNCTIONS_CHOICES = ("off", "identical")
 DEFAULT_SHARE_NODE_FUNCTIONS = "identical"
 # --inline-node-functions: always (static inline), none (static, the
-# compiler decides), or auto: always below AUTO_INLINE_MAX_NODES nodes, none
-# from there on. Inlined into the model function, the kernels of a large
-# model make one huge function that gcc optimizes for minutes (Granite 4.0 H,
-# 4398 nodes: gcc -O1 640 s with static inline, 184 s with static).
-INLINE_NODE_FUNCTIONS_CHOICES = ("auto", "always", "none")
+# compiler decides), noinline (static, inlining forbidden), or auto: always
+# below AUTO_INLINE_MAX_NODES nodes, noinline from there on. Inlined into the
+# model function, the kernels of a large model make one huge function that gcc
+# optimizes for minutes; with plain static gcc -O2 still inlines most of them
+# (Granite 4.0 H prefill, 4398 nodes: gcc -O2 255 s static, 18.5 s noinline).
+INLINE_NODE_FUNCTIONS_CHOICES = ("auto", "always", "none", "noinline")
 DEFAULT_INLINE_NODE_FUNCTIONS = "auto"
 AUTO_INLINE_MAX_NODES = 1000
 DEFAULT_LARGE_TEMP_STORAGE = "auto-pool"
@@ -2640,17 +2641,28 @@ class CEmitter:
             )
         )
 
-    def _inlines_node_functions(self, model: LoweredModel) -> bool:
-        """Whether ``EMX_NODE_FN`` is ``static inline`` for this model."""
-        if self._inline_node_functions == "auto":
-            return len(model.ops) < AUTO_INLINE_MAX_NODES
-        return self._inline_node_functions == "always"
+    def _node_function_inlining(self, model: LoweredModel) -> str:
+        """always, none or noinline: what auto stands for with this model."""
+        if self._inline_node_functions != "auto":
+            return self._inline_node_functions
+        return "always" if len(model.ops) < AUTO_INLINE_MAX_NODES else "noinline"
 
     def _emit_node_function_define(self, model: LoweredModel) -> str:
-        specifier = "static inline" if self._inlines_node_functions(model) else "static"
-        return "\n".join(
-            ("#ifndef EMX_NODE_FN", f"#define EMX_NODE_FN {specifier}", "#endif")
-        )
+        inlining = self._node_function_inlining(model)
+        if inlining == "noinline":
+            lines: tuple[str, ...] = (
+                "#if defined(__GNUC__) || defined(__clang__)",
+                "#define EMX_NODE_FN static __attribute__((noinline))",
+                "#elif defined(_MSC_VER)",
+                "#define EMX_NODE_FN static __declspec(noinline)",
+                "#else",
+                "#define EMX_NODE_FN static",
+                "#endif",
+            )
+        else:
+            specifier = "static inline" if inlining == "always" else "static"
+            lines = (f"#define EMX_NODE_FN {specifier}",)
+        return "\n".join(("#ifndef EMX_NODE_FN", *lines, "#endif"))
 
     @staticmethod
     def _emit_string_max_len_define() -> str:
