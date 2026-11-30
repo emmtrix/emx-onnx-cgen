@@ -579,7 +579,10 @@ Large temporaries:
   [`static-pool`](../tests/golden/large_temp_static_pool_model.c),
   [`malloc`](../tests/golden/large_temp_malloc_model.c),
   [`malloc-scoped`](../tests/golden/large_temp_malloc_scoped_model.c),
-  [`malloc-pool`](../tests/golden/large_temp_malloc_pool_model.c)
+  [`malloc-pool`](../tests/golden/large_temp_malloc_pool_model.c);
+  with a runtime-sized temporary bounded by `--input-dim N<=4`:
+  [`static-pool`](../tests/golden/large_temp_static_pool_bounded_model.c),
+  [`malloc-pool`](../tests/golden/large_temp_malloc_pool_bounded_model.c)
   (design note: [`large-temp-storage.md`](large-temp-storage.md)).
 - If an allocation fails, the entrypoint frees the temporaries it already
   holds and returns early; the outputs are then incomplete. A NULL from
