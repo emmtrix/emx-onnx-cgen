@@ -41,13 +41,15 @@ branch and documented the heap behavior.
 - `malloc`: every large temporary on the heap for the whole call.
 - `malloc-pool`: fixed-size large temporaries at fixed offsets in one global
   heap pool (`temp_pool.plan_temp_pool`) that `<model>_load()` allocates and
-  `<model>_unload()` frees, runtime-sized ones as in `malloc-scoped`. Without
+  `<model>_unload()` frees. A runtime-sized one whose dims all have an
+  `--input-dim` bound gets the room of its largest size (the model entry
+  rejects larger dims); without a bound it is handled as in `malloc-scoped`.
+  Without
   a pool (`_load` never called or its allocation failed, or after `_unload`)
   the model function returns without doing anything; a failed weight read
   keeps the pool.
-- `static-pool`: fixed-size large temporaries at fixed offsets in one `static`
-  `unsigned char` array inside the model function, runtime-sized ones as in
-  `malloc-scoped`. Fixed-size strings stay out of the pool, as with
+- `static-pool`: the same layout in one `static` `unsigned char` array inside
+  the model function. Fixed-size strings stay out of the pool, as with
   `malloc-pool`, and are `static` arrays. C99 has no alignment specifier, so
   the array is aligned to 64 bytes with `EMX_POOL_ALIGN`: `_Alignas` for C11,
   the gcc/clang or MSVC extension otherwise, unless the user defines it. An
@@ -67,6 +69,13 @@ that is 656 MiB of `.bss` on top of the heap. Targets without an allocator
 select `static` or `static-pool`, or define `EMX_LARGE_TEMPS_ON_STACK`.
 
 ## Consequences
+
+- Runtime-sized temporaries with bounds share the pools too (first only
+  fixed-size ones did). Granite 4.0 H's prefill (`4<=sequence_length<=256`)
+  with `static-pool` went from 1639 `malloc`/`free` pairs to none: 3405
+  temporaries in a 53.6 MiB pool (8.3 GB without sharing), the same total
+  memory as before. The pairs also made gcc slow: `-Wfree-nonheap-object`,
+  on by default, inspects every `free()`.
 
 - By default every model with large temporaries needs `malloc`/`free` and
   includes `<stdlib.h>`; a failed allocation returns early with incomplete

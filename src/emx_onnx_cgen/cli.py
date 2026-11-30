@@ -1375,10 +1375,10 @@ def _build_parser() -> argparse.ArgumentParser:
             "which lowers the peak) or malloc-pool (one pool, allocated by "
             "<model>_load() and freed by <model>_unload(); fixed-size "
             "temporaries get planned offsets in it and share memory when "
-            "their uses do not overlap, runtime-sized ones are handled as in "
-            "malloc-scoped) or static-pool (like malloc-pool, but the pool is "
-            "a static array, so fixed-size temporaries need no allocator). "
-            "Runtime-sized temporaries always use "
+            "their uses do not overlap, runtime-sized ones get the room of "
+            "their --input-dim bounds) or static-pool (like malloc-pool, but "
+            "the pool is a static array, so they need no allocator). "
+            "Runtime-sized temporaries without a bound always use "
             "malloc (default: %(default)s)"
         ),
     )
@@ -1478,10 +1478,10 @@ def _build_parser() -> argparse.ArgumentParser:
             "which lowers the peak) or malloc-pool (one pool, allocated by "
             "<model>_load() and freed by <model>_unload(); fixed-size "
             "temporaries get planned offsets in it and share memory when "
-            "their uses do not overlap, runtime-sized ones are handled as in "
-            "malloc-scoped) or static-pool (like malloc-pool, but the pool is "
-            "a static array, so fixed-size temporaries need no allocator). "
-            "Runtime-sized temporaries always use "
+            "their uses do not overlap, runtime-sized ones get the room of "
+            "their --input-dim bounds) or static-pool (like malloc-pool, but "
+            "the pool is a static array, so they need no allocator). "
+            "Runtime-sized temporaries without a bound always use "
             "malloc (default: %(default)s)"
         ),
     )

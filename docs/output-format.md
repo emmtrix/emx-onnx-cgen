@@ -553,7 +553,10 @@ Large temporaries:
   Without a pool (`_load` never called or its allocation failed, or after
   `_unload`) the entrypoint returns without doing anything. A `_load` that
   fails reading the weights keeps the pool, so the entrypoint still runs, as
-  without `malloc-pool`. Runtime-sized temporaries are allocated as with
+  without `malloc-pool`. A runtime-sized temporary whose dims all have an
+  `--input-dim NAME<=N` bound gets the room of its largest size in the pool
+  and is a pointer to rows of its runtime shape (the entrypoint rejects dims
+  above the bounds); without a bound it is allocated as with
   `malloc-scoped`.
 - `--large-temp-storage static` declares fixed-size ones `static` inside the
   entrypoint, which needs no allocator. Such buffers stay reserved for the
@@ -563,8 +566,8 @@ Large temporaries:
   `malloc-pool` does, but the pool is a `static` array inside the entrypoint,
   so they need no allocator and the pool stays reserved for the whole program
   run. Large fixed-size string temporaries stay out of the pool and are
-  `static` arrays; runtime-sized temporaries are allocated as with
-  `malloc-scoped`. The pool is an `unsigned char` array aligned to 64 bytes
+  `static` arrays; runtime-sized temporaries are placed as with
+  `malloc-pool`. The pool is an `unsigned char` array aligned to 64 bytes
   with `EMX_POOL_ALIGN`. The generated code defines it, unless it is already
   defined, as `_Alignas(64)` for C11, `__attribute__((aligned(64)))` for
   gcc and clang, or `__declspec(align(64))` for MSVC, and stops with
