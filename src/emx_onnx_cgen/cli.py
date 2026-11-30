@@ -37,6 +37,7 @@ from .codegen.c_emitter import (
     SHARE_NODE_FUNCTIONS_CHOICES,
     STATE_STORAGE_CHOICES,
 )
+from .explicit_padding import DEFAULT_EXPLICIT_PADDING, EXPLICIT_PADDING_MODES
 from .input_values import apply_input_values, parse_input_values
 from .codegen.memory_report import (
     MEMORY_TITLE,
@@ -1142,12 +1143,14 @@ def _build_parser() -> argparse.ArgumentParser:
     def add_explicit_padding_flag(subparser: argparse.ArgumentParser) -> None:
         subparser.add_argument(
             "--explicit-padding",
-            action="store_true",
-            default=False,
+            choices=EXPLICIT_PADDING_MODES,
+            default=DEFAULT_EXPLICIT_PADDING,
             help=(
                 "Move the padding of Conv operators into Pad operators, so that their "
                 "kernels need no bounds checks (faster, one more tensor per padded "
-                "operator; default: disabled)"
+                "operator). all: every padded Conv; internal: "
+                "not for Conv nodes that read a graph input, whose padded copy is an "
+                "extra buffer; off: keep the padding (default: off)"
             ),
         )
 

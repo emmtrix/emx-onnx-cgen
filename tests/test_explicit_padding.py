@@ -10,6 +10,7 @@ import pytest
 from onnx import TensorProto, helper, numpy_helper
 
 from emx_onnx_cgen import cli
+from emx_onnx_cgen.compiler import Compiler, CompilerOptions
 from emx_onnx_cgen.explicit_padding import make_padding_explicit
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -231,7 +232,7 @@ def test_official_node_tests_verify_with_explicit_padding(name: str) -> None:
             "model.onnx",
             "--test-data-dir",
             "test_data_set_0",
-            "--explicit-padding",
+            "--explicit-padding=all",
         ]
     )
     assert result.exit_code == 0, result.result
@@ -305,7 +306,7 @@ def _verify_c(model: onnx.ModelProto, tmp_path: Path) -> None:
     model_path = tmp_path / "model.onnx"
     onnx.save(model, model_path)
     result = cli.run_cli_command(
-        ["emx-onnx-cgen", "verify", str(model_path), "--explicit-padding"]
+        ["emx-onnx-cgen", "verify", str(model_path), "--explicit-padding=all"]
     )
     assert result.exit_code == 0, result.result
     assert (result.result or "").startswith("OK"), result.result
@@ -433,3 +434,96 @@ def test_c_conv1d_same_upper_end_padding(tmp_path: Path) -> None:
     )
     assert make_padding_explicit(model)[1] == 1
     _verify_c(model, tmp_path)
+
+
+def _two_conv_model() -> onnx.ModelProto:
+    """Conv on the graph input, Relu, Conv on the internal tensor."""
+    nodes = [
+        helper.make_node(
+            "Conv", ["x", "w0"], ["c0"], name="conv0", kernel_shape=[3, 3], pads=[1] * 4
+        ),
+        helper.make_node("Relu", ["c0"], ["r0"], name="relu0"),
+        helper.make_node(
+            "Conv", ["r0", "w1"], ["y"], name="conv1", kernel_shape=[3, 3], pads=[1] * 4
+        ),
+    ]
+    graph = helper.make_graph(
+        nodes,
+        "explicit_padding",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 2, 6, 5])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 3, 6, 5])],
+        initializer=[_conv_weights_named("w0", 4, 2), _conv_weights_named("w1", 3, 4)],
+    )
+    opsets = [helper.make_opsetid("", 19)]
+    model = helper.make_model(
+        graph, opset_imports=opsets, ir_version=helper.find_min_ir_version_for(opsets)
+    )
+    return onnx.shape_inference.infer_shapes(model)
+
+
+def _conv_weights_named(
+    name: str, out_channels: int, in_channels: int
+) -> onnx.TensorProto:
+    rng = np.random.default_rng(len(name) + out_channels)
+    weights = rng.standard_normal((out_channels, in_channels, 3, 3)).astype(np.float32)
+    return numpy_helper.from_array(weights, name)
+
+
+def _padded_convs(model: onnx.ModelProto) -> list[str]:
+    return [
+        node.name
+        for node in model.graph.node
+        if node.op_type == "Conv" and node.input[0].endswith("_padded")
+    ]
+
+
+def test_internal_mode_keeps_padding_of_graph_inputs() -> None:
+    model = _two_conv_model()
+    internal, count = make_padding_explicit(model, internal_only=True)
+    assert count == 1
+    assert _padded_convs(internal) == ["conv1"]
+    assert _padded_convs(make_padding_explicit(model)[0]) == ["conv0", "conv1"]
+
+
+@pytest.mark.parametrize("mode", ["internal", "all", "off"])
+def test_c_explicit_padding_modes(mode: str, tmp_path: Path) -> None:
+    model_path = tmp_path / "model.onnx"
+    onnx.save(_two_conv_model(), model_path)
+    result = cli.run_cli_command(
+        ["emx-onnx-cgen", "verify", str(model_path), f"--explicit-padding={mode}"]
+    )
+    assert result.exit_code == 0, result.result
+    assert (result.result or "").startswith("OK"), result.result
+    generated = Compiler(CompilerOptions(explicit_padding=mode)).compile(
+        _two_conv_model()
+    )
+    pads = {"off": 0, "internal": 1, "all": 2}[mode]
+    calls = [
+        line
+        for line in generated.splitlines()
+        if line.startswith("    node") and "_explicit_pad(" in line
+    ]
+    assert len(calls) == pads
+
+
+def test_boolean_option_still_works() -> None:
+    generated = Compiler(CompilerOptions(explicit_padding=True)).compile(
+        _two_conv_model()
+    )
+    assert "_conv0_explicit_pad(" in generated
+
+
+def test_flag_takes_a_mode() -> None:
+    parser = cli._build_parser()
+    args = parser.parse_args(
+        ["compile", "--explicit-padding", "internal", "m.onnx", "out.c"]
+    )
+    assert args.explicit_padding == "internal"
+    assert parser.parse_args(["compile", "m.onnx", "out.c"]).explicit_padding == "off"
+    with pytest.raises(SystemExit):
+        parser.parse_args(["compile", "m.onnx", "out.c", "--explicit-padding"])
+
+
+def test_unknown_mode_is_rejected() -> None:
+    with pytest.raises(ValueError, match="explicit padding mode"):
+        Compiler(CompilerOptions(explicit_padding="some")).compile(_two_conv_model())

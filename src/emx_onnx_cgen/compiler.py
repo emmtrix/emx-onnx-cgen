@@ -54,7 +54,11 @@ from .lowering import load_lowering_registry
 from .lowering.common import ensure_supported_dtype, shape_product
 from .dim_params import parse_dim_param
 from .lowering.registry import get_lowering_registry, lowering_key
-from .explicit_padding import make_padding_explicit
+from .explicit_padding import (
+    DEFAULT_EXPLICIT_PADDING,
+    EXPLICIT_PADDING_MODES,
+    make_padding_explicit,
+)
 from .onnx_import import import_onnx, prepare_onnx_model
 from .sequence_shape_hints import (
     SequenceElementShapeHint,
@@ -160,8 +164,9 @@ class CompilerOptions:
     # inference may rely on them, the model function rejects smaller values.
     dim_param_lower_bounds: Mapping[str, int] | None = None
     image_decoder_libs: tuple[str, ...] = DEFAULT_IMAGE_DECODER_LIBS
-    # Move the padding of Conv nodes into Pad nodes (see explicit_padding)
-    explicit_padding: bool = False
+    # Move the padding of Conv nodes into Pad nodes (see explicit_padding):
+    # off, internal (not for graph inputs) or all
+    explicit_padding: str = DEFAULT_EXPLICIT_PADDING
     # Graph input/output pairs that share one persistent state buffer.
     # ``None`` takes them from the model metadata key
     # ``emx_onnx_cgen.state_pairs``; ``()`` disables state aliasing.
@@ -253,10 +258,21 @@ class Compiler:
                 dim_param_lower_bounds=self._options.dim_param_lower_bounds,
             ),
         )
-        if self._options.explicit_padding:
+        explicit_padding = self._options.explicit_padding
+        if isinstance(explicit_padding, bool):
+            # The option was a flag before it got the internal mode.
+            explicit_padding = "all" if explicit_padding else "off"
+        if explicit_padding not in EXPLICIT_PADDING_MODES:
+            raise ValueError(
+                f"Unknown explicit padding mode {explicit_padding!r}; expected one of "
+                f"{', '.join(EXPLICIT_PADDING_MODES)}"
+            )
+        if explicit_padding != "off":
             prepared_model = self._time_step(
                 "make_padding_explicit",
-                lambda: make_padding_explicit(prepared_model)[0],
+                lambda: make_padding_explicit(
+                    prepared_model, internal_only=explicit_padding == "internal"
+                )[0],
             )
         graph = self._time_step(
             "import_onnx",
