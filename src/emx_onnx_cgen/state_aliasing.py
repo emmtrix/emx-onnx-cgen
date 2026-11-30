@@ -6,7 +6,9 @@ generated code then keeps both in ONE global buffer instead of copying the
 cache in and out on every call.
 
 The pairs are always explicit (``--state-pair`` or the model metadata key
-:data:`STATE_PAIRS_METADATA_KEY`); they are never inferred from names.
+:data:`STATE_PAIRS_METADATA_KEY`); they are never inferred from names. A pair
+may be a pattern (``past_conv.*=present_conv.*``): it stands for every graph
+input that matches it, paired with the output that gets the same ``*`` parts.
 
 Sharing the buffer is only legal when no op reads the old value after the new
 value has been written. :func:`apply_state_aliasing` checks that on the
@@ -17,6 +19,7 @@ See ``docs/state-aliasing.md``.
 from __future__ import annotations
 
 import dataclasses
+import re
 from collections.abc import Iterable, Mapping, Sequence
 
 import onnx
@@ -32,6 +35,7 @@ from .ir.ops import ExpandOp, MatMulOp, ReshapeOp, ShapeOp, TransposeOp
 from .ir.state import StateBinding, StatePair
 
 STATE_PAIRS_METADATA_KEY = "emx_onnx_cgen.state_pairs"
+_WILDCARD = "*"
 
 
 class StateAliasingError(CodegenError):
@@ -54,6 +58,11 @@ def parse_state_pairs(values: Sequence[str]) -> tuple[StatePair, ...]:
                     f"Invalid state pair {entry!r}; expected INPUT=OUTPUT "
                     "(e.g. past_k_0=new_k_0)"
                 )
+            if input_name.count(_WILDCARD) != output_name.count(_WILDCARD):
+                raise ValueError(
+                    f"Invalid state pair {entry!r}; INPUT and OUTPUT need the same "
+                    f"number of {_WILDCARD!r} (e.g. past_conv.*=present_conv.*)"
+                )
             pairs.append(StatePair(input_name, output_name))
     _check_unique(pairs)
     return tuple(pairs)
@@ -74,10 +83,72 @@ def state_pairs_from_metadata(model: onnx.ModelProto) -> tuple[StatePair, ...]:
 def resolve_state_pairs(
     requested: Sequence[StatePair] | None, model: onnx.ModelProto
 ) -> tuple[StatePair, ...]:
-    """Return ``requested`` if given (``()`` disables state), else the metadata pairs."""
-    if requested is not None:
-        return tuple(requested)
-    return state_pairs_from_metadata(model)
+    """Return ``requested`` if given (``()`` disables state), else the metadata pairs.
+
+    Patterns are expanded against the model's graph inputs.
+    """
+    pairs = (
+        tuple(requested) if requested is not None else state_pairs_from_metadata(model)
+    )
+    if not any(_is_pattern(pair) for pair in pairs):
+        return pairs
+    return _expand_patterns(pairs, model)
+
+
+def _is_pattern(pair: StatePair) -> bool:
+    return _WILDCARD in pair.input_name
+
+
+def _expand_patterns(
+    pairs: Sequence[StatePair], model: onnx.ModelProto
+) -> tuple[StatePair, ...]:
+    """Each pattern becomes one pair per matching graph input.
+
+    The pairs are sorted by graph input, so the code does not depend on how the
+    patterns are written.
+    """
+
+    initializers = {init.name for init in model.graph.initializer}
+    inputs = [
+        value.name for value in model.graph.input if value.name not in initializers
+    ]
+    outputs = {value.name for value in model.graph.output}
+    expanded: list[StatePair] = []
+    for pair in pairs:
+        if not _is_pattern(pair):
+            expanded.append(pair)
+            continue
+        # Each * matches one or more characters (a layer index, ``10.key``).
+        matcher = re.compile(
+            "(.+?)".join(re.escape(part) for part in pair.input_name.split(_WILDCARD))
+        )
+        matches = []
+        for name in inputs:
+            match = matcher.fullmatch(name)
+            if match is None:
+                continue
+            pieces = pair.output_name.split(_WILDCARD)
+            output_name = pieces[0] + "".join(
+                part + piece for part, piece in zip(match.groups(), pieces[1:])
+            )
+            if output_name not in outputs:
+                raise StateAliasingError(
+                    f"State pair {pair.format()!r}: input {name!r} has no graph "
+                    f"output {output_name!r}"
+                )
+            matches.append(StatePair(name, output_name))
+        if not matches:
+            raise StateAliasingError(
+                f"State pair {pair.format()!r} matches no graph input"
+            )
+        expanded.extend(matches)
+    position = {name: index for index, name in enumerate(inputs)}
+    expanded.sort(key=lambda pair: position.get(pair.input_name, len(position)))
+    try:
+        _check_unique(expanded)
+    except ValueError as exc:
+        raise StateAliasingError(str(exc)) from exc
+    return tuple(expanded)
 
 
 def parse_state_pair_args(
