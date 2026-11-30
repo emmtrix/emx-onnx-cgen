@@ -84,9 +84,9 @@ reaches the limit, once more as `malloc-pool`; both have the same layout.
 A pool of 1 GiB or more therefore costs a second code generation pass for
 exactly the largest models (Granite 4.0 H: about 25 s per pass); planning the
 pool before emitting would avoid it, but needs the same temporary analysis.
-`<model>_unload()` exists with `auto-pool` even when it has nothing to free,
-so that the API, which `emit_testbench_declarations` writes without planning
-the pool, does not depend on the pool size.
+The API does not depend on the pool size: `<model>_unload()` always exists,
+also when it has nothing to free, so `emit_testbench_declarations` can write it
+without planning the pool.
 
 ## Consequences
 
