@@ -3275,14 +3275,9 @@ class CEmitter:
                 )
             )
         lines.append(f"_Bool {model.name}_load(const char *path);")
-        if self._has_unload():
-            lines.append(f"void {self._unload_name(model)}(void);")
+        lines.append(f"void {self._unload_name(model)}(void);")
         lines.append(f"void {model.name}({signature});")
         return "\n".join(lines)
-
-    def _has_unload(self) -> bool:
-        """``<model>_unload()`` frees the ``malloc-pool`` pool and heap state."""
-        return self._large_temp_storage == "malloc-pool" or self._state_on_heap()
 
     def _state_on_heap(self, model: LoweredModel | None = None) -> bool:
         """State arrays are heap buffers (``--state-storage malloc``).
@@ -3322,12 +3317,9 @@ class CEmitter:
         unload functions; a parameter or local of the same name would shadow
         them.
         """
-        names = {f"{model_name}_load"}
-        if self._has_unload():
-            names |= {
-                self._temp_pool_name_for(model_name),
-                self._unload_name_for(model_name),
-            }
+        names = {f"{model_name}_load", self._unload_name_for(model_name)}
+        if self._large_temp_storage == "malloc-pool" or self._state_on_heap():
+            names.add(self._temp_pool_name_for(model_name))
         if self._state_on_heap():
             names.add(self._state_free_name_for(model_name))
         return names
@@ -5448,7 +5440,7 @@ class CEmitter:
             state_steps=state_testbench.steps if model.state_bindings else 0,
             step_var=step_var,
             state_reset=self._state_reset_name(model),
-            unload_name=self._unload_name(model) if self._has_unload() else None,
+            unload_name=self._unload_name(model),
             state_inputs=state_testbench_inputs,
             step_outputs=step_outputs,
             model_name=model.name,
@@ -5802,8 +5794,12 @@ class CEmitter:
         ]
 
     def _unload_lines(self, model: LoweredModel, pool_plan: PoolPlan) -> list[str]:
-        if not self._has_unload():
-            return []
+        """``<model>_unload()``, the counterpart of ``_load()``.
+
+        It always exists, so that the API does not depend on the storage
+        options: it frees the ``malloc-pool`` pool and the heap state, and is
+        empty without them.
+        """
         lines = ["", f"void {self._unload_name(model)}(void) {{"]
         if self._large_temp_storage == "malloc-pool" and pool_plan.offsets:
             pool = self._temp_pool_name(model)

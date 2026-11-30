@@ -153,8 +153,7 @@ int main(int argc, char **argv) {
 When `--testbench-file <path>` is set, the testbench is emitted into a separate
 translation unit instead of being appended to `<out>.c`. The separate file does
 not include `<out>.c`; it contains forward declarations for `<model_name>()`,
-`<model_name>_load()` and, with `malloc-pool` or `--state-storage malloc`,
-`<model_name>_unload()` and
+`<model_name>_load()` and `<model_name>_unload()` and
 can be compiled and linked together with the main output C file.
 
 ## Public C API
@@ -162,8 +161,7 @@ can be compiled and linked together with the main output C file.
 The public interface is intentionally small:
 
 - `_Bool <model_name>_load(const char *path);`
-- `void <model_name>_unload(void);` (only with `--large-temp-storage malloc-pool`
-  or `--state-storage malloc`)
+- `void <model_name>_unload(void);`
 - `void <model_name>(...inputs..., ...outputs...);`
 
 ### Example: Typical Call-Site
@@ -217,9 +215,11 @@ Design intent:
 
 ### `<model_name>_unload`
 
-Emitted with `--large-temp-storage malloc-pool` or `--state-storage malloc`
-only. It frees the pool and the heap state that `<model_name>_load()`
-allocated, also after a `_load` that failed reading the weights. Calling it
+Always emitted, as the counterpart of `<model_name>_load()`, so that the API
+does not depend on the storage options. It frees the pool of
+`--large-temp-storage malloc-pool` and the heap state of
+`--state-storage malloc` that `<model_name>_load()` allocated, also after a
+`_load` that failed reading the weights; without them it is empty. Calling it
 again, or without a pool or state, does nothing. The entrypoint must not run
 while it is called. Without heap state, the entrypoint and
 `<model_name>_state_reset()` return without doing anything.
