@@ -3015,13 +3015,18 @@ class CEmitter:
             runtime_sized=runtime_sized,
         )
 
-    def _worst_case_bytes(self, temp: TempBuffer) -> int | None:
+    def _worst_case_bytes(
+        self,
+        temp: TempBuffer,
+        dim_names: Mapping[int, CodegenDim] | None = None,
+    ) -> int | None:
         """Size of a temporary with its runtime dims at their upper bounds.
 
         ``None`` if a runtime dim has no bound (``--input-dim NAME<=N``).
         """
 
-        dim_names = self.dim_names_for(temp.name)
+        if dim_names is None:
+            dim_names = self.dim_names_for(temp.name)
         bounds = self._dim_upper_bounds_by_c_name
         count = 1
         for index, dim in enumerate(temp.shape):
@@ -3413,15 +3418,24 @@ class CEmitter:
     ) -> bool:
         """Large tensor temporaries allocated with ``malloc`` on every call.
 
-        Runtime-sized ones always are; fixed-size ones only with
-        ``--large-temp-storage malloc[-scoped]``, otherwise they get static storage
-        (:meth:`_temp_buffer_is_static`, :meth:`_temp_buffer_in_static_pool`)
-        and need no allocator.
+        Runtime-sized ones above the threshold always are; fixed-size ones
+        only with ``--large-temp-storage malloc[-scoped]``, otherwise they get
+        static storage (:meth:`_temp_buffer_is_static`,
+        :meth:`_temp_buffer_in_static_pool`) and need no allocator. A
+        runtime-sized one is measured at its ``--input-dim`` bounds, so a
+        prefill buffer that is small for one token but large for the longest
+        chunk leaves the stack; without a bound its size is unknown and it
+        goes to the heap (unless the threshold is 0: all on the stack).
         """
         if temp.is_sequence:
             return False
         if not dim_names and self._large_temp_storage in ("static", "static-pool"):
             return False
+        if dim_names:
+            worst = self._worst_case_bytes(temp, dim_names)
+            if worst is None:
+                return self._large_temp_threshold_bytes != 0
+            return self._exceeds_temp_threshold(worst)
         return self._exceeds_temp_threshold(
             self._buffer_size_bytes(
                 temp.shape,

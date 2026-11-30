@@ -205,6 +205,43 @@ def test_strings_are_counted_with_their_c_length() -> None:
     )
 
 
+def _runtime_rows_model(width: int) -> onnx.ModelProto:
+    nodes = [
+        helper.make_node("Relu", ["x"], ["a"]),
+        helper.make_node("Neg", ["a"], ["y"]),
+    ]
+    graph = helper.make_graph(
+        nodes,
+        "rows",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, ["n", width])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, ["n", width])],
+    )
+    return helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)])
+
+
+def test_runtime_temporaries_are_placed_by_their_bound() -> None:
+    # float[n][16] is 640 bytes for the placeholder n of 10 but 4 KiB at the
+    # bound 64: the bound decides, so it leaves the stack.
+    model = _runtime_rows_model(16)
+    bounded = Compiler(CompilerOptions(dim_param_upper_bounds={"n": 64})).compile(model)
+    assert memory_section_lines(bounded)[2] == (
+        "temporaries: heap peak 4.0 KiB, static 0 bytes, stack 0 bytes"
+    )
+    small = Compiler(CompilerOptions(dim_param_upper_bounds={"n": 4})).compile(model)
+    assert memory_section_lines(small)[2] == (
+        "temporaries: heap peak 0 bytes, static 0 bytes, stack 256 bytes"
+    )
+    # Without a bound the size is unknown: heap, unless the threshold is 0.
+    unbounded = Compiler(CompilerOptions()).compile(model)
+    assert memory_section_lines(unbounded)[2].startswith(
+        "temporaries: heap peak unbounded"
+    )
+    on_stack = Compiler(CompilerOptions(large_temp_threshold_bytes=0)).compile(model)
+    assert memory_section_lines(on_stack)[2] == (
+        "temporaries: heap peak 0 bytes, static 0 bytes, stack unbounded"
+    )
+
+
 def test_checksum_leaves_out_the_memory_section() -> None:
     generated = Compiler(CompilerOptions()).compile(_chain_model())
     assert memory_section_lines(generated)
