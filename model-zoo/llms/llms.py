@@ -13,8 +13,8 @@
 already in the download directory (pinned revision; downloads are checked
 against size and SHA-256, present files against their size, or also their
 SHA-256 with ``--verify``) and compiles them with emx-onnx-cgen. Arguments
-after ``--`` go to ``emx-onnx-cgen compile``. ``markdown`` regenerates ``README.md`` from
-``models.json``.
+after ``--`` go to ``emx-onnx-cgen compile``. ``markdown`` regenerates
+``README.md`` from ``models.json``.
 """
 
 from __future__ import annotations
@@ -38,9 +38,11 @@ README_PATH = HERE / "README.md"
 DEFAULT_DOWNLOAD_DIR = HERE / "downloads"
 DEFAULT_OUT_DIR = HERE / "out"
 DEFAULT_CONTEXT = 2048
-# A KV cache above this size goes to the heap (--state-storage malloc): static
-# data above 2 GB does not link on Windows, and the weights are static too.
-HEAP_STATE_THRESHOLD = 1 << 30
+# Static data above 2 GB does not link on Windows. The weights are static
+# arrays, so when weights and KV cache together exceed this budget, the KV
+# cache goes to the heap (--state-storage malloc); the rest leaves room for
+# the static temporary pool.
+STATIC_DATA_BUDGET = 3 << 29
 HF_URL = "https://huggingface.co/{repo}/resolve/{revision}/{path}"
 _CHUNK = 1 << 20
 
@@ -116,11 +118,16 @@ class LlmModel:
         """The KV cache for `context` tokens (fixed-size states not counted)."""
         return self.kv_cache_bytes_per_token * context
 
+    def kv_cache_on_heap(self, context: int) -> bool:
+        """Whether weights (about their download size) and KV cache together
+        exceed the static data budget."""
+        return self.download_size + self.kv_cache_bytes(context) > STATIC_DATA_BUDGET
+
     def compile_arguments(self, context: int | str) -> list[str]:
         context = self.resolve_context(context)
         past_max = self.past_bound(context)
         args = [arg.format(past_max=past_max) for arg in self.compile_args]
-        if self.kv_cache_bytes(context) > HEAP_STATE_THRESHOLD:
+        if self.kv_cache_on_heap(context):
             args += ["--state-storage", "malloc"]
         return args
 
@@ -223,9 +230,9 @@ def compile_command(
     extra_args: Sequence[str] = (),
 ) -> list[str]:
     args = model.compile_arguments(context)
-    if "--state-storage" in extra_args:
-        index = args.index("--state-storage") if "--state-storage" in args else None
-        if index is not None:
+    if any(arg.split("=", 1)[0] == "--state-storage" for arg in extra_args):
+        if "--state-storage" in args:
+            index = args.index("--state-storage")
             del args[index : index + 2]
     return [
         sys.executable,
@@ -302,10 +309,11 @@ def render_markdown(models: Sequence[LlmModel]) -> str:
         "",
         "`--context` sets the number of tokens the KV cache holds: a number up",
         "to the model's context, or `max` for the model's context (default",
-        f"{DEFAULT_CONTEXT}). A KV cache above {HEAP_STATE_THRESHOLD >> 30} GiB "
-        "is allocated on the heap",
-        "(`--state-storage malloc`, added by `run`), because static data above",
-        "2 GB does not link on Windows; `-- --state-storage static` overrides it.",
+        f"{DEFAULT_CONTEXT}). Static data above 2 GB does not link on Windows,",
+        "and the weights are static arrays: when weights and KV cache together",
+        f"exceed {STATIC_DATA_BUDGET / 2**30:.1f} GiB, `run` puts the KV cache on "
+        "the heap",
+        "(`--state-storage malloc`); `-- --state-storage static` overrides it.",
         "",
         "## Models",
         "",

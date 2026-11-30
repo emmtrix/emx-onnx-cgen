@@ -31,9 +31,10 @@ against their SHA-256.
 
 `--context` sets the number of tokens the KV cache holds: a number up
 to the model's context, or `max` for the model's context (default
-2048). A KV cache above 1 GiB is allocated on the heap
-(`--state-storage malloc`, added by `run`), because static data above
-2 GB does not link on Windows; `-- --state-storage static` overrides it.
+2048). Static data above 2 GB does not link on Windows,
+and the weights are static arrays: when weights and KV cache together
+exceed 1.5 GiB, `run` puts the KV cache on the heap
+(`--state-storage malloc`); `-- --state-storage static` overrides it.
 
 ## Models
 

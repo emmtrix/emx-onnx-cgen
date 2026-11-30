@@ -77,16 +77,27 @@ def test_large_kv_cache_goes_to_the_heap() -> None:
     assert args[-2:] == ["--state-storage", "malloc"]
 
 
-def test_explicit_state_storage_wins(tmp_path: Path) -> None:
+def test_static_weights_count_toward_the_heap_decision() -> None:
+    # 1 GiB of KV cache alone would fit, but not with 1.15 GiB of static weights
+    model = _model("llama-3.2-1b")
+    assert model.kv_cache_bytes(16384) == 2**30
+    args = model.compile_arguments(16384)
+    assert args[-2:] == ["--state-storage", "malloc"]
+
+
+@pytest.mark.parametrize(
+    "override", [["--state-storage", "static"], ["--state-storage=static"]]
+)
+def test_explicit_state_storage_wins(tmp_path: Path, override: list[str]) -> None:
     command = llms.compile_command(
         _model("qwen3-0.6b"),
         tmp_path / "model.onnx",
         tmp_path / "out",
         "max",
-        ["--state-storage", "static"],
+        override,
     )
-    assert command.count("--state-storage") == 1
-    assert command[-2:] == ["--state-storage", "static"]
+    assert "malloc" not in command
+    assert command[-len(override) :] == override
 
 
 def test_kv_cache_size_matches_the_layer_shapes() -> None:
