@@ -681,6 +681,21 @@ def test_codegen_golden_large_temp_storage(storage: str) -> None:
     assert_golden(generated, Path(__file__).parent / "golden" / f"{model_name}.c")
 
 
+@pytest.mark.parametrize("storage", ["static-pool", "malloc-pool"])
+def test_codegen_golden_bounded_runtime_temps_in_pool(storage: str) -> None:
+    # A fixed-size temporary and one of N rows with N<=4 share the pool.
+    model_name = f"large_temp_{storage.replace('-', '_')}_bounded_model"
+    compiler = Compiler(
+        CompilerOptions(
+            model_name=model_name,
+            large_temp_storage=storage,
+            dim_param_upper_bounds={"N": 4},
+        )
+    )
+    generated = compiler.compile(_make_mixed_size_large_temp_model())
+    assert_golden(generated, Path(__file__).parent / "golden" / f"{model_name}.c")
+
+
 def test_large_temp_threshold_zero_disables_static_storage() -> None:
     model = _make_large_temp_model()
 
