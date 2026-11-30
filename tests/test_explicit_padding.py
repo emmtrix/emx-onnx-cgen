@@ -232,7 +232,7 @@ def test_official_node_tests_verify_with_explicit_padding(name: str) -> None:
             "model.onnx",
             "--test-data-dir",
             "test_data_set_0",
-            "--explicit-padding",
+            "--explicit-padding=all",
         ]
     )
     assert result.exit_code == 0, result.result
@@ -306,7 +306,7 @@ def _verify_c(model: onnx.ModelProto, tmp_path: Path) -> None:
     model_path = tmp_path / "model.onnx"
     onnx.save(model, model_path)
     result = cli.run_cli_command(
-        ["emx-onnx-cgen", "verify", str(model_path), "--explicit-padding"]
+        ["emx-onnx-cgen", "verify", str(model_path), "--explicit-padding=all"]
     )
     assert result.exit_code == 0, result.result
     assert (result.result or "").startswith("OK"), result.result
@@ -513,12 +513,15 @@ def test_boolean_option_still_works() -> None:
     assert "_conv0_explicit_pad(" in generated
 
 
-def test_bare_flag_means_all() -> None:
+def test_flag_takes_a_mode() -> None:
     parser = cli._build_parser()
-    args = parser.parse_args(["compile", "m.onnx", "out.c", "--explicit-padding"])
-    assert args.explicit_padding == "all"
-    args = parser.parse_args(["compile", "m.onnx", "out.c"])
-    assert args.explicit_padding == "off"
+    args = parser.parse_args(
+        ["compile", "--explicit-padding", "internal", "m.onnx", "out.c"]
+    )
+    assert args.explicit_padding == "internal"
+    assert parser.parse_args(["compile", "m.onnx", "out.c"]).explicit_padding == "off"
+    with pytest.raises(SystemExit):
+        parser.parse_args(["compile", "m.onnx", "out.c", "--explicit-padding"])
 
 
 def test_unknown_mode_is_rejected() -> None:

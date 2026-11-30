@@ -1143,14 +1143,12 @@ def _build_parser() -> argparse.ArgumentParser:
     def add_explicit_padding_flag(subparser: argparse.ArgumentParser) -> None:
         subparser.add_argument(
             "--explicit-padding",
-            nargs="?",
-            const="all",
             choices=EXPLICIT_PADDING_MODES,
             default=DEFAULT_EXPLICIT_PADDING,
             help=(
                 "Move the padding of Conv operators into Pad operators, so that their "
                 "kernels need no bounds checks (faster, one more tensor per padded "
-                "operator). all: every padded Conv (also the bare flag); internal: "
+                "operator). all: every padded Conv; internal: "
                 "not for Conv nodes that read a graph input, whose padded copy is an "
                 "extra buffer; off: keep the padding (default: off)"
             ),

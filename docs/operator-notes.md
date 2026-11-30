@@ -28,11 +28,12 @@ inline for each output element. Grouped convolution divides the output channels
 by the group count. The kernel checks whether a tap falls into the padding only
 for spatial dimensions where an input index can leave the input (begin padding,
 an index past the end due to end padding, or a dynamic dimension).
-With `--explicit-padding`, the padding of Conv, FusedConv, ConvInteger and
+With `--explicit-padding all`, the padding of Conv, FusedConv, ConvInteger and
 QLinearConv moves into a `Pad` node in front of them (pad value 0, or the input
 zero point for the quantized variants), so that their kernel has no bounds check
-at all. `--explicit-padding=internal` leaves Conv nodes on graph inputs as
-they are, whose padded copy would be an extra buffer. Pooling keeps its padding: its pad value depends on the operator,
+at all. `--explicit-padding internal` leaves Conv nodes on graph inputs as
+they are, whose padded copy would be an extra buffer. Pooling keeps its
+padding: its pad value depends on the operator,
 `ceil_mode` drops windows that start in the end padding, and its windows are
 small. A constant `Pad` with static, non-negative pads fills the output and
 copies the input into it with plain loop nests.
