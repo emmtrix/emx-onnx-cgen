@@ -7534,8 +7534,8 @@ def test_compile_micro_kws_dynamic_intermediates_use_symbolic_batch() -> None:
     assert (
         "node24_micro_kws_average_pooling2d_avgpool("
         "int unk__68, int unk__69, "
-        "const float input0[unk__68][12][24][20], "
-        "float output[unk__68][12][12][10])"
+        "const float input0[restrict unk__68][12][24][20], "
+        "float output[restrict unk__68][12][12][10])"
     ) in generated
 
 
