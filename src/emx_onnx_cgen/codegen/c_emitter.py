@@ -3539,14 +3539,28 @@ class CEmitter:
     def _temp_buffer_in_pool(self, temp: TempBuffer) -> bool:
         """Temporaries placed in the ``malloc-pool`` or ``static-pool`` pool.
 
-        Only fixed-size ones: their offsets are planned at generation time.
-        Strings are left out because their element size is a C macro.
+        Fixed-size ones, and runtime-sized ones whose dims all have an
+        ``--input-dim`` bound: they get the room of their largest size, so the
+        offsets are planned at generation time. Strings are left out because
+        their element size is a C macro.
         """
+        if self._large_temp_storage not in ("malloc-pool", "static-pool"):
+            return False
+        if temp.dtype == ScalarType.STRING:
+            return False
         return (
-            self._large_temp_storage in ("malloc-pool", "static-pool")
-            and not self.dim_names_for(temp.name)
-            and temp.dtype != ScalarType.STRING
+            not self.dim_names_for(temp.name)
+            or self._worst_case_bytes(temp) is not None
         )
+
+    def _pool_bytes(self, temp: TempBuffer) -> int:
+        """Room of a pool temporary: its size, at the bounds if runtime-sized."""
+        if not self.dim_names_for(temp.name):
+            return self._buffer_size_bytes(temp.shape, temp.dtype)
+        worst = self._worst_case_bytes(temp)
+        if worst is None:
+            raise CodegenError(f"Pool temporary {temp.name} has an unbounded size")
+        return worst
 
     @staticmethod
     def _unique_local_name(base: str, taken: set[str]) -> str:
@@ -3576,7 +3590,7 @@ class CEmitter:
         """
         ranges = live_ranges((args for _, args in calls), heap_temps)
         pool_sizes = {
-            name: self._buffer_size_bytes(temp.shape, temp.dtype)
+            name: self._pool_bytes(temp)
             for name, (temp, _) in heap_temps.items()
             if name in ranges and self._temp_buffer_in_pool(temp)
         }
@@ -3645,7 +3659,9 @@ class CEmitter:
     def _pool_temp_buffer_lines(
         self, temp: TempBuffer, pool_name: str, offset: int
     ) -> list[str]:
-        decl, _ = self._heap_pointer_parts(temp, {})
+        # A runtime-sized one is a pointer to rows of its runtime shape; its
+        # room holds the rows at the bounds, which the model entry checks.
+        decl, _ = self._heap_pointer_parts(temp, self.dim_names_for(temp.name) or {})
         # Through void *: the offsets are aligned for every element type, and
         # a direct cast from unsigned char * trips -Wcast-align=strict.
         return [f"{decl} = (void *)({pool_name} + {offset});"]

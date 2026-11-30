@@ -21,6 +21,7 @@ from emx_onnx_cgen.errors import CodegenError
 from emx_onnx_cgen.codegen.memory_report import without_memory_section
 from emx_onnx_cgen.compiler import CompilerOptions
 from emx_onnx_cgen.sequence_shape_hints import parse_sequence_element_shape_hints
+from dynamic_dim_verify import verify_for_dims
 from golden_utils import assert_golden
 
 
@@ -680,6 +681,21 @@ def test_codegen_golden_large_temp_storage(storage: str) -> None:
     assert_golden(generated, Path(__file__).parent / "golden" / f"{model_name}.c")
 
 
+@pytest.mark.parametrize("storage", ["static-pool", "malloc-pool"])
+def test_codegen_golden_bounded_runtime_temps_in_pool(storage: str) -> None:
+    # A fixed-size temporary and one of N rows with N<=4 share the pool.
+    model_name = f"large_temp_{storage.replace('-', '_')}_bounded_model"
+    compiler = Compiler(
+        CompilerOptions(
+            model_name=model_name,
+            large_temp_storage=storage,
+            dim_param_upper_bounds={"N": 4},
+        )
+    )
+    generated = compiler.compile(_make_mixed_size_large_temp_model())
+    assert_golden(generated, Path(__file__).parent / "golden" / f"{model_name}.c")
+
+
 def test_large_temp_threshold_zero_disables_static_storage() -> None:
     model = _make_large_temp_model()
 
@@ -1108,6 +1124,72 @@ def test_static_pool_runtime_sized_temp_is_scoped_heap() -> None:
     # The static pool is never freed.
     assert lines[start + 1] == "        return;"
     assert [line for line in lines if "free(" in line] == ["    free(tmp1_runtime);"]
+
+
+@pytest.mark.parametrize(
+    ("storage", "pool"),
+    [("static-pool", "tmp_pool"), ("malloc-pool", "model_tmp_pool")],
+)
+def test_pool_places_bounded_runtime_sized_temps(storage: str, pool: str) -> None:
+    # With N<=4 the runtime-sized temporary gets the room of 4 rows in the pool
+    # (larger ones are placed first).
+    generated = Compiler(
+        CompilerOptions(large_temp_storage=storage, dim_param_upper_bounds={"N": 4})
+    ).compile(_make_mixed_size_large_temp_model())
+    lines = _model_function_lines(generated)
+    assert f"    float (*tmp1_runtime)[257] = (void *)({pool} + 0);" in lines
+    assert f"    float (*tmp0_fixed)[257] = (void *)({pool} + 4112);" in lines
+    assert not [line for line in lines if "malloc(" in line or "free(" in line]
+
+
+def _make_derived_and_unbounded_temp_model() -> onnx.ModelProto:
+    """A temporary of ``N + 1`` rows (bounded through N) and one of ``M`` rows."""
+    graph = helper.make_graph(
+        [
+            helper.make_node("Concat", ["a", "row"], ["cat"], axis=0),
+            helper.make_node("Relu", ["cat"], ["out1"]),
+            helper.make_node("Relu", ["c"], ["t2"]),
+            helper.make_node("Neg", ["t2"], ["out2"]),
+        ],
+        "derived_and_unbounded_temp_graph",
+        [
+            helper.make_tensor_value_info("a", TensorProto.FLOAT, ["N", 257]),
+            helper.make_tensor_value_info("row", TensorProto.FLOAT, [1, 257]),
+            helper.make_tensor_value_info("c", TensorProto.FLOAT, ["M", 257]),
+        ],
+        [
+            helper.make_tensor_value_info("out1", TensorProto.FLOAT, ["N + 1", 257]),
+            helper.make_tensor_value_info("out2", TensorProto.FLOAT, ["M", 257]),
+        ],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 13)])
+    model.ir_version = 7
+    return model
+
+
+def test_static_pool_derived_dim_is_pooled_unbounded_stays_on_heap() -> None:
+    lines = _model_function_lines(
+        Compiler(
+            CompilerOptions(
+                large_temp_storage="static-pool", dim_param_upper_bounds={"N": 4}
+            )
+        ).compile(_make_derived_and_unbounded_temp_model())
+    )
+    # N + 1 <= 5 rows of 257 floats; M has no bound.
+    assert "    static EMX_POOL_ALIGN unsigned char tmp_pool[5140];" in lines
+    assert "    float (*tmp0_cat)[257] = (void *)(tmp_pool + 0);" in lines
+    assert "    float (*tmp1_t2)[257] = malloc(sizeof(*tmp1_t2) * M);" in lines
+
+
+def test_static_pool_bounded_runtime_sized_temps_match_onnxruntime(
+    tmp_path: Path,
+) -> None:
+    verify_for_dims(
+        _make_mixed_size_large_temp_model(),
+        tmp_path,
+        [{"N": 1}, {"N": 4}],
+        ["--input-dim=N<=4", "--large-temp-storage=static-pool"],
+    )
 
 
 def test_static_pool_mixed_sizes_match_onnxruntime(tmp_path: Path) -> None:
