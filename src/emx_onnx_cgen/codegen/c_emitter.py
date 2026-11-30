@@ -493,6 +493,26 @@ def _share_node_functions(
     return groups, tuple(call_names)
 
 
+def _split_c_params(params: str) -> list[str]:
+    """Split a C parameter list at its top-level commas."""
+    parts: list[str] = []
+    depth = 0
+    current: list[str] = []
+    for char in params:
+        if char in "([":
+            depth += 1
+        elif char in ")]":
+            depth -= 1
+        if char == "," and depth == 0:
+            parts.append("".join(current).strip())
+            current = []
+            continue
+        current.append(char)
+    if current:
+        parts.append("".join(current).strip())
+    return parts
+
+
 class CEmitter:
     def __init__(
         self,
@@ -1733,13 +1753,17 @@ class CEmitter:
         pool_align_define = self._pool_align_defines(
             temp_buffers.values(), tensor_dim_names
         )
+        call_args = self._call_arg_lists(
+            model, resolved_ops, tuple(temp_buffers.values()), dim_order
+        )
         operator_fns, call_names, call_comments = self._emit_operator_functions(
-            model, resolved_ops
+            model, resolved_ops, call_args
         )
         wrapper_fn, pool_plan, temp_memory = self._emit_model_wrapper(
             model,
             resolved_ops,
             tuple(temp_buffers.values()),
+            call_args=call_args,
             call_names=call_names,
             call_comments=call_comments,
             dim_order=dim_order,
@@ -2017,13 +2041,17 @@ class CEmitter:
         pool_align_define = self._pool_align_defines(
             temp_buffers.values(), tensor_dim_names
         )
+        call_args = self._call_arg_lists(
+            model, resolved_ops, tuple(temp_buffers.values()), dim_order
+        )
         operator_fns, call_names, call_comments = self._emit_operator_functions(
-            model, resolved_ops
+            model, resolved_ops, call_args
         )
         wrapper_fn, pool_plan, temp_memory = self._emit_model_wrapper(
             model,
             resolved_ops,
             tuple(temp_buffers.values()),
+            call_args=call_args,
             call_names=call_names,
             call_comments=call_comments,
             dim_order=dim_order,
@@ -2889,6 +2917,7 @@ class CEmitter:
         ],
         temp_buffers: tuple[TempBuffer, ...],
         *,
+        call_args: Sequence[Sequence[str]],
         call_names: Sequence[str],
         call_comments: Mapping[int, str],
         dim_order: Sequence[str],
@@ -2922,12 +2951,6 @@ class CEmitter:
             # Without a successful <model>_load() there is no state.
             first = model.state_bindings[0].input_name
             lines.extend([f"    if ({first} == NULL) {{", "        return;", "    }"])
-        # A growing state's output is the same buffer (more valid rows).
-        growing_state_args = {
-            binding.output_name: binding.input_name
-            for binding in model.state_bindings
-            if binding.is_growing
-        }
         heap_temp_names: list[str] = []
         scoped_heap = self._large_temp_storage in (
             "malloc-scoped",
@@ -3002,130 +3025,13 @@ class CEmitter:
                     lines.append(f"    {declaration}")
                     # A VLA if runtime-sized (no heap below the threshold).
                     stack_sizes.append(self._worst_case_bytes(temp))
-        sequence_temp_count_names = {
-            f"{temp.name}__count" for temp in temp_buffers if temp.is_sequence
-        }
-        temp_runtime_dim_names = {
-            runtime_dim_name(name, axis)
-            for name, axes in self._runtime_output_dims(resolved_ops).items()
-            if name not in model.output_names
-            for axis in axes
-        }
         lines.extend(
-            f"    idx_t {dim_name} = 0;" for dim_name in sorted(temp_runtime_dim_names)
+            f"    idx_t {dim_name} = 0;"
+            for dim_name in sorted(self._temp_runtime_dim_names(model, resolved_ops))
         )
-        for index, op in enumerate(resolved_ops):
-            op_name = call_names[index]
-            op_args = list(op.call_args())
-            if isinstance(op, SequenceIdentityOp):
-                op_args = [
-                    op.input_sequence,
-                    f"{op.input_sequence}__count",
-                    op.output_sequence,
-                    f"{op.output_sequence}__count",
-                    *self._sequence_dim_arg_names(op.input_sequence),
-                    *self._sequence_dim_arg_names(op.output_sequence),
-                    *(
-                        [op.input_present, op.output_present]
-                        if op.input_present is not None
-                        and op.output_present is not None
-                        else []
-                    ),
-                ]
-            elif isinstance(op, SequenceInsertOp):
-                op_args = [
-                    op.input_sequence,
-                    f"{op.input_sequence}__count",
-                    *self._sequence_dim_arg_names(op.input_sequence),
-                    op.tensor,
-                    *([op.position] if op.position is not None else []),
-                    op.output_sequence,
-                    f"{op.output_sequence}__count",
-                    *self._sequence_dim_arg_names(op.output_sequence),
-                ]
-            elif isinstance(op, SequenceEraseOp):
-                op_args = [
-                    op.input_sequence,
-                    f"{op.input_sequence}__count",
-                    *self._sequence_dim_arg_names(op.input_sequence),
-                    *([op.position] if op.position is not None else []),
-                    op.output_sequence,
-                    f"{op.output_sequence}__count",
-                    *self._sequence_dim_arg_names(op.output_sequence),
-                ]
-            elif isinstance(op, LoopSequenceMapOp):
-                op_args = [op.trip_count, op.cond]
-                for name in op.input_sequences:
-                    op_args.extend(
-                        [name, f"{name}__count", *self._sequence_dim_arg_names(name)]
-                    )
-                for name in op.input_tensors:
-                    op_args.append(name)
-                for name in op.output_sequences:
-                    op_args.extend(
-                        [
-                            name,
-                            f"{name}__count",
-                            *self._sequence_dim_arg_names(name),
-                        ]
-                    )
-            elif isinstance(op, SplitToSequenceOp):
-                op_args = [op.input0]
-                if op.split is not None:
-                    op_args.append(op.split)
-                op_args.extend(
-                    [
-                        op.output_sequence,
-                        f"{op.output_sequence}__count",
-                        *self._sequence_dim_arg_names(op.output_sequence),
-                    ]
-                )
-            elif isinstance(op, LoopSequenceInsertOp):
-                op_args = [
-                    op.trip_count,
-                    op.cond,
-                    op.input_sequence,
-                    f"{op.input_sequence}__count",
-                ]
-                if op.input_sequence_present is not None:
-                    op_args.append(op.input_sequence_present)
-                op_args.extend(
-                    [
-                        op.output_sequence,
-                        f"{op.output_sequence}__count",
-                        *self._sequence_dim_arg_names(op.output_sequence),
-                    ]
-                )
-            output_count_names: set[str] = set()
-            if isinstance(op, SequenceIdentityOp):
-                output_count_names.add(f"{op.output_sequence}__count")
-            elif isinstance(op, LoopSequenceMapOp):
-                output_count_names.update(
-                    f"{name}__count" for name in op.output_sequences
-                )
-            elif isinstance(
-                op,
-                (
-                    SequenceConstructOp,
-                    SequenceEmptyOp,
-                    SequenceEraseOp,
-                    SequenceInsertOp,
-                    IfOptionalSequenceConstOp,
-                    SplitToSequenceOp,
-                    LoopSequenceInsertOp,
-                ),
-            ):
-                output_count_names.add(f"{op.output_sequence}__count")
-            if output_count_names:
-                for arg_index, arg in enumerate(op_args):
-                    if arg in output_count_names and arg in sequence_temp_count_names:
-                        op_args[arg_index] = f"&{arg}"
-            op_args = [
-                f"&{arg}" if arg in temp_runtime_dim_names else arg for arg in op_args
-            ]
-            op_args = [growing_state_args.get(arg, arg) for arg in op_args]
-            args = [*dim_order, *op_args]
-            call = f"    {op_name}({', '.join(args)});"
+        for index, args in enumerate(call_args):
+            op_args = list(args[len(dim_order) :])
+            call = f"    {call_names[index]}({', '.join(args)});"
             if index in call_comments:
                 call = f"    {call_comments[index]}\n{call}"
             calls.append((call, op_args))
@@ -3941,10 +3847,222 @@ class CEmitter:
             f"inputs={list(node_info.inputs)}, outputs={list(node_info.outputs)}"
         )
 
+    def _op_call_args(
+        self,
+        op: OpBase,
+        *,
+        sequence_temp_count_names: set[str],
+        temp_runtime_dim_names: set[str],
+        growing_state_args: Mapping[str, str],
+    ) -> list[str]:
+        """The arguments of an op's call after the dims, as the wrapper passes them."""
+        op_args = list(op.call_args())
+        if isinstance(op, SequenceIdentityOp):
+            op_args = [
+                op.input_sequence,
+                f"{op.input_sequence}__count",
+                op.output_sequence,
+                f"{op.output_sequence}__count",
+                *self._sequence_dim_arg_names(op.input_sequence),
+                *self._sequence_dim_arg_names(op.output_sequence),
+                *(
+                    [op.input_present, op.output_present]
+                    if op.input_present is not None and op.output_present is not None
+                    else []
+                ),
+            ]
+        elif isinstance(op, SequenceInsertOp):
+            op_args = [
+                op.input_sequence,
+                f"{op.input_sequence}__count",
+                *self._sequence_dim_arg_names(op.input_sequence),
+                op.tensor,
+                *([op.position] if op.position is not None else []),
+                op.output_sequence,
+                f"{op.output_sequence}__count",
+                *self._sequence_dim_arg_names(op.output_sequence),
+            ]
+        elif isinstance(op, SequenceEraseOp):
+            op_args = [
+                op.input_sequence,
+                f"{op.input_sequence}__count",
+                *self._sequence_dim_arg_names(op.input_sequence),
+                *([op.position] if op.position is not None else []),
+                op.output_sequence,
+                f"{op.output_sequence}__count",
+                *self._sequence_dim_arg_names(op.output_sequence),
+            ]
+        elif isinstance(op, LoopSequenceMapOp):
+            op_args = [op.trip_count, op.cond]
+            for name in op.input_sequences:
+                op_args.extend(
+                    [name, f"{name}__count", *self._sequence_dim_arg_names(name)]
+                )
+            for name in op.input_tensors:
+                op_args.append(name)
+            for name in op.output_sequences:
+                op_args.extend(
+                    [
+                        name,
+                        f"{name}__count",
+                        *self._sequence_dim_arg_names(name),
+                    ]
+                )
+        elif isinstance(op, SplitToSequenceOp):
+            op_args = [op.input0]
+            if op.split is not None:
+                op_args.append(op.split)
+            op_args.extend(
+                [
+                    op.output_sequence,
+                    f"{op.output_sequence}__count",
+                    *self._sequence_dim_arg_names(op.output_sequence),
+                ]
+            )
+        elif isinstance(op, LoopSequenceInsertOp):
+            op_args = [
+                op.trip_count,
+                op.cond,
+                op.input_sequence,
+                f"{op.input_sequence}__count",
+            ]
+            if op.input_sequence_present is not None:
+                op_args.append(op.input_sequence_present)
+            op_args.extend(
+                [
+                    op.output_sequence,
+                    f"{op.output_sequence}__count",
+                    *self._sequence_dim_arg_names(op.output_sequence),
+                ]
+            )
+        output_count_names: set[str] = set()
+        if isinstance(op, SequenceIdentityOp):
+            output_count_names.add(f"{op.output_sequence}__count")
+        elif isinstance(op, LoopSequenceMapOp):
+            output_count_names.update(f"{name}__count" for name in op.output_sequences)
+        elif isinstance(
+            op,
+            (
+                SequenceConstructOp,
+                SequenceEmptyOp,
+                SequenceEraseOp,
+                SequenceInsertOp,
+                IfOptionalSequenceConstOp,
+                SplitToSequenceOp,
+                LoopSequenceInsertOp,
+            ),
+        ):
+            output_count_names.add(f"{op.output_sequence}__count")
+        if output_count_names:
+            for arg_index, arg in enumerate(op_args):
+                if arg in output_count_names and arg in sequence_temp_count_names:
+                    op_args[arg_index] = f"&{arg}"
+        op_args = [
+            f"&{arg}" if arg in temp_runtime_dim_names else arg for arg in op_args
+        ]
+        op_args = [growing_state_args.get(arg, arg) for arg in op_args]
+        return op_args
+
+    def _temp_runtime_dim_names(
+        self, model: LoweredModel, resolved_ops: Sequence[OpBase]
+    ) -> set[str]:
+        """Runtime dims of temporaries, locals of the model function."""
+        return {
+            runtime_dim_name(name, axis)
+            for name, axes in self._runtime_output_dims(resolved_ops).items()
+            if name not in model.output_names
+            for axis in axes
+        }
+
+    def _call_arg_lists(
+        self,
+        model: LoweredModel,
+        resolved_ops: Sequence[OpBase],
+        temp_buffers: Sequence[TempBuffer],
+        dim_order: Sequence[str],
+    ) -> list[list[str]]:
+        """Per op, all arguments of its call (dims first), before emitting."""
+        # A growing state's output is the same buffer (more valid rows).
+        growing_state_args = {
+            binding.output_name: binding.input_name
+            for binding in model.state_bindings
+            if binding.is_growing
+        }
+        sequence_temp_count_names = {
+            f"{temp.name}__count" for temp in temp_buffers if temp.is_sequence
+        }
+        temp_runtime_dim_names = self._temp_runtime_dim_names(model, resolved_ops)
+        return [
+            [
+                *dim_order,
+                *self._op_call_args(
+                    op,
+                    sequence_temp_count_names=sequence_temp_count_names,
+                    temp_runtime_dim_names=temp_runtime_dim_names,
+                    growing_state_args=growing_state_args,
+                ),
+            ]
+            for op in resolved_ops
+        ]
+
+    def _with_restrict_params(self, text: str, name: str, args: Sequence[str]) -> str:
+        """``restrict`` on the array parameters of node function ``name``.
+
+        Only for parameters whose buffer this call passes no second time (C
+        would allow it for parameters that are only read, but gcc -Wrestrict
+        warns). Such parameters keep their plain declaration, so
+        two nodes with the same kernel but different aliasing get different
+        functions (variants) when node functions are shared.
+        """
+        if not self._restrict_arrays:
+            return text
+        match = re.search(
+            rf"^(?P<head>[^\n]*\bvoid {re.escape(name)}\()(?P<params>[^\n]*)\) \{{$",
+            text,
+            re.MULTILINE,
+        )
+        if match is None:
+            return text
+        params = _split_c_params(match["params"])
+        if len(params) != len(args):
+            return text
+        # Array parameters only; restrict may not go into a pointer to array.
+        arrays = [
+            index
+            for index, param in enumerate(params)
+            if "[" in param and "(*" not in param
+        ]
+        if any(not re.fullmatch(r"[A-Za-z_]\w*", args[index]) for index in arrays):
+            # An argument that is no plain buffer name may overlap another one.
+            return text
+        # An array parameter whose buffer the call passes to another parameter
+        # (array or pointer) keeps its plain declaration, also when both are
+        # only read: C allows that, but gcc -Wrestrict warns.
+        aliased = {
+            index
+            for index in arrays
+            for other in range(len(args))
+            if other != index and args[other] == args[index]
+        }
+        declared = [
+            (
+                param.replace("[", "[restrict ", 1)
+                if index in arrays and index not in aliased and "[restrict" not in param
+                else param
+            )
+            for index, param in enumerate(params)
+        ]
+        return (
+            text[: match.start("params")]
+            + ", ".join(declared)
+            + text[match.end("params") :]
+        )
+
     def _emit_operator_functions(
         self,
         model: LoweredModel,
         resolved_ops: Sequence[OpBase],
+        call_args: Sequence[Sequence[str]],
     ) -> tuple[str, tuple[str, ...], dict[int, str]]:
         """The node functions and, per op, the function it calls.
 
@@ -3965,6 +4083,11 @@ class CEmitter:
                 raise type(exc)(f"{exc} ({summary})") from exc
         indices = range(len(rendered_ops))
         names = tuple(self._op_function_name(model, index) for index in indices)
+        # Before sharing: nodes with other aliasing get other (variant) code.
+        rendered_ops = [
+            self._with_restrict_params(text, names[index], call_args[index])
+            for index, text in enumerate(rendered_ops)
+        ]
         if self._share_node_functions == "off":
             return "\n\n".join(rendered_ops), names, {}
         groups, call_names = _share_node_functions(rendered_ops, names)

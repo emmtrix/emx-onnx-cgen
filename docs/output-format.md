@@ -415,6 +415,8 @@ Design rules:
   overlapping storage for two different `restrict` parameters (undefined
   behavior); disable via `--no-restrict-arrays` if needed. Reference:
   https://en.cppreference.com/w/c/language/restrict
+  Node functions get `restrict` per call, only on array parameters whose
+  buffer that call passes once (see `docs/node-functions.md`).
 
 Example:
 
