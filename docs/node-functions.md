@@ -53,14 +53,17 @@ so the model function still reads as the graph.
 `EMX_NODE_FN` was always `static inline`, so gcc copied every kernel into the
 model function. For a large model that is one huge function, and passes such
 as gcc's dominator optimization grow faster than linearly with it. Granite
-4.0 H prefill (4398 nodes, functions shared; first row before the static pool
-of #839, the others on main with it):
+4.0 H prefill (4398 nodes, functions shared, static pool of #839, gcc 14.4;
+single runs on a shared machine, so a few seconds of noise):
 
 | `EMX_NODE_FN` | gcc -O1 | gcc -O2 |
 |---|---|---|
-| `static inline` | 640 s | |
-| `static` | 18.5 s | 255 s |
+| `static inline` | 42.3 s | |
+| `static` | 16.1 to 18.5 s | 255 s |
 | `static __attribute__((noinline))` | 10.9 s | 18.5 s |
+
+(Before the static pool, with 3405 heap temporaries, `static inline` took
+640 s at `-O1`.)
 
 Plain `static` lets the compiler decide. At `-O1` that is nearly as fast as
 forbidding inlining, but at `-O2` gcc inlines most kernels again
