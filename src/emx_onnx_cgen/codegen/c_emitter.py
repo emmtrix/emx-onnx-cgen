@@ -1805,12 +1805,17 @@ class CEmitter:
             "",
             *includes,
             "",
-            self._emit_index_type_define(),
-            self._emit_unused_define(),
-            self._emit_node_function_define(model),
-            self._emit_string_max_len_define(),
-            self._emit_sequence_max_len_define(),
-            *pool_align_define,
+            # One blank line between the #ifndef blocks of the macros.
+            "\n\n".join(
+                (
+                    self._emit_index_type_define(),
+                    self._emit_unused_define(),
+                    self._emit_node_function_define(model),
+                    self._emit_string_max_len_define(),
+                    self._emit_sequence_max_len_define(),
+                    *pool_align_define,
+                )
+            ),
         ]
         float8_typedefs = CEmitter._emit_float8_typedefs(
             {
@@ -1820,7 +1825,7 @@ class CEmitter:
             }
         )
         if float8_typedefs:
-            sections.append(float8_typedefs)
+            sections.extend(("", float8_typedefs))
         if scalar_preamble:
             sections.extend(("", *scalar_preamble))
         if fft_kernel_preamble:
@@ -2084,12 +2089,17 @@ class CEmitter:
             "",
             *includes,
             "",
-            self._emit_index_type_define(),
-            self._emit_unused_define(),
-            self._emit_node_function_define(model),
-            self._emit_string_max_len_define(),
-            self._emit_sequence_max_len_define(),
-            *pool_align_define,
+            # One blank line between the #ifndef blocks of the macros.
+            "\n\n".join(
+                (
+                    self._emit_index_type_define(),
+                    self._emit_unused_define(),
+                    self._emit_node_function_define(model),
+                    self._emit_string_max_len_define(),
+                    self._emit_sequence_max_len_define(),
+                    *pool_align_define,
+                )
+            ),
         ]
         float8_typedefs = CEmitter._emit_float8_typedefs(
             {
@@ -2099,7 +2109,7 @@ class CEmitter:
             }
         )
         if float8_typedefs:
-            sections.append(float8_typedefs)
+            sections.extend(("", float8_typedefs))
         if scalar_preamble:
             sections.extend(("", *scalar_preamble))
         if fft_kernel_preamble:
@@ -3130,6 +3140,9 @@ class CEmitter:
         call_lines, pool_plan = self._scoped_heap_call_lines(
             calls, deferred_heap_temps, pool_name
         )
+        if len(lines) > 1:
+            # A blank line between the declarations (and checks) and the calls.
+            lines.append("")
         lines.extend(call_lines)
         if heap_temp_names:
             lines.append(f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}")
