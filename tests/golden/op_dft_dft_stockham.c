@@ -91,7 +91,7 @@ const EMX_UNUSED int64_t weight2_axis[1] = {
  *   inverse: 0
  *   onesided: 0
  */
-EMX_NODE_FN void node0_dft(const float input0[1][8][2], float output[1][8][2]) {
+EMX_NODE_FN void node0_dft(const float input0[restrict 1][8][2], float output[restrict 1][8][2]) {
     {
         const idx_t input_axis_dim = 8;
         const idx_t output_axis_dim = 8;

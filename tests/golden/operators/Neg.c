@@ -70,7 +70,7 @@ static inline float ref_scalar_f32_neg(float a) {
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_neg(const float input0[2], float output[2]) {
+EMX_NODE_FN void node0_neg(const float input0[restrict 2], float output[restrict 2]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         output[i0] = ref_scalar_f32_neg(input0[i0]);
     }

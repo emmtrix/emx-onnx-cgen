@@ -95,7 +95,7 @@ const EMX_UNUSED float weight2_absmax[1] = {
  *   training_mode: 0
  *   transB: 1
  */
-EMX_NODE_FN void node0_node1(const float input0[1][16], const uint8_t input1[8], const float absmax[1], float output[1][1]) {
+EMX_NODE_FN void node0_node1(const float input0[restrict 1][16], const uint8_t input1[restrict 8], const float absmax[restrict 1], float output[restrict 1][1]) {
     static const float dequant_table[16] = {
         0.00000000000000000e+00f,
         5.20833333299999986e-03f,

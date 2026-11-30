@@ -120,7 +120,7 @@ static inline float ref_scalar_f32_sqrt(float a) {
  * Attrs:
  *   epsilon: 9.999999747378752e-06
  */
-EMX_NODE_FN void node0_batchnormalization(const float input0[2][3][2][2], const float scale[3], const float bias[3], const float mean[3], const float variance[3], float output[2][3][2][2]) {
+EMX_NODE_FN void node0_batchnormalization(const float input0[restrict 2][3][2][2], const float scale[restrict 3], const float bias[restrict 3], const float mean[restrict 3], const float variance[restrict 3], float output[restrict 2][3][2][2]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             for (idx_t i2 = 0; i2 < 2; ++i2) {

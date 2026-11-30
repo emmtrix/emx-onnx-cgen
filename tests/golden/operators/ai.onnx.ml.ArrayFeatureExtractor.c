@@ -64,7 +64,7 @@
  * Outputs: z
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_arrayfeatureextractor(const float data[3][4], const int64_t indices[2], float output[3][2]) {
+EMX_NODE_FN void node0_arrayfeatureextractor(const float data[restrict 3][4], const int64_t indices[restrict 2], float output[restrict 3][2]) {
     for (idx_t i0 = 0; i0 < 3; ++i0) {
         for (idx_t j0 = 0; j0 < 2; ++j0) {
             idx_t feature_index = indices[j0];

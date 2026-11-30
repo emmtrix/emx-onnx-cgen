@@ -71,7 +71,7 @@
  *   is_case_sensitive: 1
  *   stopwords: [monday]
  */
-EMX_NODE_FN void node0_stringnormalizer(const char input0[4][EMX_STRING_MAX_LEN], char output[3][EMX_STRING_MAX_LEN]) {
+EMX_NODE_FN void node0_stringnormalizer(const char input0[restrict 4][EMX_STRING_MAX_LEN], char output[restrict 3][EMX_STRING_MAX_LEN]) {
     const char (*input0_flat)[EMX_STRING_MAX_LEN] =
     (const char (*)[EMX_STRING_MAX_LEN])input0;
     char (*output_flat)[EMX_STRING_MAX_LEN] =

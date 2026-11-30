@@ -64,7 +64,7 @@
  * Outputs: output_sequence
  * Attrs: n/a
  */
-void node0_sequenceinsert(const int64_t input_sequence[EMX_SEQUENCE_MAX_LEN][4], const idx_t input_sequence__count, const idx_t sequence__dim_0[EMX_SEQUENCE_MAX_LEN], const int64_t tensor[3], int64_t output_sequence[EMX_SEQUENCE_MAX_LEN][4], idx_t * output_sequence__count, idx_t output_sequence__dim_0[EMX_SEQUENCE_MAX_LEN]) {
+void node0_sequenceinsert(const int64_t input_sequence[restrict EMX_SEQUENCE_MAX_LEN][4], const idx_t input_sequence__count, const idx_t sequence__dim_0[restrict EMX_SEQUENCE_MAX_LEN], const int64_t tensor[restrict 3], int64_t output_sequence[restrict EMX_SEQUENCE_MAX_LEN][4], idx_t * output_sequence__count, idx_t output_sequence__dim_0[restrict EMX_SEQUENCE_MAX_LEN]) {
     idx_t input_count = input_sequence__count;
     if (input_count >= EMX_SEQUENCE_MAX_LEN) {
         input_count = EMX_SEQUENCE_MAX_LEN - 1;

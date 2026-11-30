@@ -64,7 +64,7 @@
  * Outputs: result
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_mean(const float input0[3], float output[3]) {
+EMX_NODE_FN void node0_mean(const float input0[restrict 3], float output[restrict 3]) {
     for (idx_t i0 = 0; i0 < 3; ++i0) {
         output[i0] = input0[i0];
         output[i0] = output[i0] / 1;

@@ -64,7 +64,7 @@
  * Outputs: output
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_col2im(const float input0[1][5][5], float output[1][1][5][5]) {
+EMX_NODE_FN void node0_col2im(const float input0[restrict 1][5][5], float output[restrict 1][1][5][5]) {
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t c = 0; c < 1; ++c) {
             for (idx_t od0 = 0; od0 < 5; ++od0) {

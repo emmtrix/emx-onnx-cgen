@@ -70,7 +70,7 @@
  *   storage_order: 0
  *   strides: [1, 1]
  */
-EMX_NODE_FN void node0_node1(const float input0[1][3][8][8], const int32_t mask[1][3][8][8], float output[1][3][1][1]) {
+EMX_NODE_FN void node0_node1(const float input0[restrict 1][3][8][8], const int32_t mask[restrict 1][3][8][8], float output[restrict 1][3][1][1]) {
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t c = 0; c < 3; ++c) {
             for (idx_t oh = 0; oh < 1; ++oh) {

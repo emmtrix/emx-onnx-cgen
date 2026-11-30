@@ -65,7 +65,7 @@
  * Outputs: output
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_optionalhaselement(bool output[1]) {
+EMX_NODE_FN void node0_optionalhaselement(bool output[restrict 1]) {
     output[0] = 0;
 }
 

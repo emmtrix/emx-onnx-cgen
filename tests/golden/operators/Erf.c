@@ -70,7 +70,7 @@ static inline float ref_scalar_f32_erf(float a) {
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_erf(const float input0[1][3][32][32], float output[1][3][32][32]) {
+EMX_NODE_FN void node0_erf(const float input0[restrict 1][3][32][32], float output[restrict 1][3][32][32]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             for (idx_t i2 = 0; i2 < 32; ++i2) {

@@ -66,7 +66,7 @@
  * Attrs:
  *   align_corners: 0
  */
-EMX_NODE_FN void node0_affinegrid(const float theta[2][2][3], const int64_t size[4], float grid[2][5][6][2]) {
+EMX_NODE_FN void node0_affinegrid(const float theta[restrict 2][2][3], const int64_t size[restrict 4], float grid[restrict 2][5][6][2]) {
     for (idx_t n = 0; n < 2; ++n) {
         for (idx_t h = 0; h < 5; ++h) {
             for (idx_t w = 0; w < 6; ++w) {

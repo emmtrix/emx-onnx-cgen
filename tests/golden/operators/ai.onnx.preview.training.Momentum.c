@@ -69,7 +69,7 @@
  *   mode: standard
  *   norm_coefficient: 0.0010000000474974513
  */
-EMX_NODE_FN void node0_momentum(const float rate[1], const int64_t timestep[1], const float input0[2], const float grad0[2], const float vel0[2], float output0[2], float vel_output0[2]) {
+EMX_NODE_FN void node0_momentum(const float rate[restrict 1], const int64_t timestep[restrict 1], const float input0[restrict 2], const float grad0[restrict 2], const float vel0[restrict 2], float output0[restrict 2], float vel_output0[restrict 2]) {
     const float r = rate[0];
     const int64_t t = timestep[0];
     const float beta_adjusted = (t > 0) ? 0.100000001f : 1.0f;

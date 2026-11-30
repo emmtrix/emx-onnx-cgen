@@ -76,7 +76,7 @@ static inline float ref_scalar_f32_abs(float a) {
  *   kernel_shape: [2, 2]
  *   p: 4
  */
-EMX_NODE_FN void node0_lppool(const float input0[1][3][32][32], float output[1][3][31][31]) {
+EMX_NODE_FN void node0_lppool(const float input0[restrict 1][3][32][32], float output[restrict 1][3][31][31]) {
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t c = 0; c < 3; ++c) {
             for (idx_t oh = 0; oh < 31; ++oh) {

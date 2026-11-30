@@ -97,7 +97,7 @@ static inline double node0_dropout_rng_next_double(uint32_t state[624], uint32_t
     return ((double)a * 67108864.0 + (double)b) * (1.0 / 9007199254740992.0);
 }
 
-EMX_NODE_FN void node0_dropout(const float input0[3], float output[3]) {
+EMX_NODE_FN void node0_dropout(const float input0[restrict 3], float output[restrict 3]) {
     float ratio_value = 0.5f;
     if (ratio_value < 0.0f) {
         ratio_value = 0.0f;

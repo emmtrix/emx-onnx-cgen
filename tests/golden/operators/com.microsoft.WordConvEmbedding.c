@@ -65,7 +65,7 @@
  * Outputs: Y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_node1(const int32_t sequence[2][5], const float weights[2][1][2][3], const float bias[2], const float char_embedding[5][3], float output[2][2]) {
+EMX_NODE_FN void node0_node1(const int32_t sequence[restrict 2][5], const float weights[restrict 2][1][2][3], const float bias[restrict 2], const float char_embedding[restrict 5][3], float output[restrict 2][2]) {
     for (idx_t w = 0; w < 2; ++w) {
         for (idx_t f = 0; f < 2; ++f) {
             float max_val = -INFINITY;

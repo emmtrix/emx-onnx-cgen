@@ -65,7 +65,7 @@
  * Attrs:
  *   axis: -1
  */
-void node0_splittosequence(const float input0[2][3][4], float output_sequence[EMX_SEQUENCE_MAX_LEN][2][3][1], idx_t * output_sequence__count) {
+void node0_splittosequence(const float input0[restrict 2][3][4], float output_sequence[restrict EMX_SEQUENCE_MAX_LEN][2][3][1], idx_t * output_sequence__count) {
     idx_t produced = 0;
 
     const idx_t axis_sizes[] = { 1, 1, 1, 1 };
@@ -101,7 +101,7 @@ void node0_splittosequence(const float input0[2][3][4], float output_sequence[EM
  * Outputs: len
  * Attrs: n/a
  */
-void node1_sequencelength(const float input_sequence[EMX_SEQUENCE_MAX_LEN][2][3][1], const idx_t input_sequence__count, int64_t output[1]) {
+void node1_sequencelength(const float input_sequence[restrict EMX_SEQUENCE_MAX_LEN][2][3][1], const idx_t input_sequence__count, int64_t output[restrict 1]) {
     (void)input_sequence;
     idx_t input_count = input_sequence__count;
     if (input_count < 0) {

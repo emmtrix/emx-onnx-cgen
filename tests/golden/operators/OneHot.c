@@ -64,7 +64,7 @@
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_onehot(const int64_t indices[3], const float depth[1], const int32_t values[2], int32_t output[3][12]) {
+EMX_NODE_FN void node0_onehot(const int64_t indices[restrict 3], const float depth[restrict 1], const int32_t values[restrict 2], int32_t output[restrict 3][12]) {
     (void)depth;
     const int32_t off_value = values[0];
     const int32_t on_value = values[1];

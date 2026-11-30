@@ -67,7 +67,7 @@
  *   keys_strings: [a, b, c]
  *   values_int64s: [0, 1, 2]
  */
-EMX_NODE_FN void node0_labelencoder(const char input0[5][EMX_STRING_MAX_LEN], int64_t output[5]) {
+EMX_NODE_FN void node0_labelencoder(const char input0[restrict 5][EMX_STRING_MAX_LEN], int64_t output[restrict 5]) {
     for (idx_t i0 = 0; i0 < 5; ++i0) {
         const char *key = input0[i0];
         int64_t value = -1;

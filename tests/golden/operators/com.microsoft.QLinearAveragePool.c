@@ -121,7 +121,7 @@ const EMX_UNUSED int8_t weight4_y_zero_point[1] = {
  *   pads: [1, 2]
  *   strides: [1]
  */
-EMX_NODE_FN void node0_node1(const int8_t input0[1][1][5], const float input_scale[1], const int8_t input_zero_point[1], const float output_scale[1], const int8_t output_zero_point[1], int8_t output[1][1][6]) {
+EMX_NODE_FN void node0_node1(const int8_t input0[restrict 1][1][5], const float input_scale[restrict 1], const int8_t input_zero_point[restrict 1], const float output_scale[restrict 1], const int8_t output_zero_point[restrict 1], int8_t output[restrict 1][1][6]) {
     const float scale = ((float)input_scale[0]) / ((float)output_scale[0]);
     const int32_t input_zero = (int32_t)input_zero_point[0];
     const int32_t output_zero = (int32_t)output_zero_point[0];

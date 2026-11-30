@@ -66,7 +66,7 @@
  * Attrs:
  *   mode: nearest
  */
-EMX_NODE_FN void node0_upsample(const float input0[1][1][2][2], const float scales_input[4], float output[1][1][4][6]) {
+EMX_NODE_FN void node0_upsample(const float input0[restrict 1][1][2][2], const float scales_input[restrict 4], float output[restrict 1][1][4][6]) {
     const int64_t input_shape[4] = { 1, 1, 2, 2 };
     const int64_t output_shape[4] EMX_UNUSED = { 1, 1, 4, 6 };
     double scales[4] EMX_UNUSED;

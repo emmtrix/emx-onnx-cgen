@@ -89,7 +89,7 @@ const EMX_UNUSED int64_t weight2_pos_at[1] = {
  * Outputs: seq_1
  * Attrs: n/a
  */
-void node0_sequenceconstruct(const float input_0[2][3][4], const float input_1[2][3][4], const float input_2[2][3][4], float output_sequence[EMX_SEQUENCE_MAX_LEN][2][3][4], idx_t * output_sequence__count) {
+void node0_sequenceconstruct(const float input_0[restrict 2][3][4], const float input_1[restrict 2][3][4], const float input_2[restrict 2][3][4], float output_sequence[restrict EMX_SEQUENCE_MAX_LEN][2][3][4], idx_t * output_sequence__count) {
     idx_t count = (idx_t)3;
     if (count > EMX_SEQUENCE_MAX_LEN) {
         count = EMX_SEQUENCE_MAX_LEN;
@@ -122,7 +122,7 @@ void node0_sequenceconstruct(const float input_0[2][3][4], const float input_1[2
  * Outputs: seq_2
  * Attrs: n/a
  */
-void node1_sequenceerase(const float input_sequence[EMX_SEQUENCE_MAX_LEN][2][3][4], const idx_t input_sequence__count, const int64_t position[1], float output_sequence[EMX_SEQUENCE_MAX_LEN][2][3][4], idx_t * output_sequence__count) {
+void node1_sequenceerase(const float input_sequence[restrict EMX_SEQUENCE_MAX_LEN][2][3][4], const idx_t input_sequence__count, const int64_t position[restrict 1], float output_sequence[restrict EMX_SEQUENCE_MAX_LEN][2][3][4], idx_t * output_sequence__count) {
     idx_t input_count = input_sequence__count;
     if (input_count > EMX_SEQUENCE_MAX_LEN) {
         input_count = EMX_SEQUENCE_MAX_LEN;
@@ -167,7 +167,7 @@ void node1_sequenceerase(const float input_sequence[EMX_SEQUENCE_MAX_LEN][2][3][
  * Outputs: out
  * Attrs: n/a
  */
-void node2_sequenceat(const float input_sequence[EMX_SEQUENCE_MAX_LEN][2][3][4], const idx_t input_sequence__count, const int64_t position[1], float output[2][3][4]) {
+void node2_sequenceat(const float input_sequence[restrict EMX_SEQUENCE_MAX_LEN][2][3][4], const idx_t input_sequence__count, const int64_t position[restrict 1], float output[restrict 2][3][4]) {
     idx_t input_count = input_sequence__count;
     if (input_count > EMX_SEQUENCE_MAX_LEN) {
         input_count = EMX_SEQUENCE_MAX_LEN;

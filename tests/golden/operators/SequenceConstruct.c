@@ -65,7 +65,7 @@
  * Attrs:
  *   axis: 1
  */
-EMX_NODE_FN void node0_concatfromsequence(int unk__0, const float input_0[2][3][4], const float input_1[2][3][4], const float input_2[2][3][4], float output[2][unk__0][4]) {
+EMX_NODE_FN void node0_concatfromsequence(int unk__0, const float input_0[restrict 2][3][4], const float input_1[restrict 2][3][4], const float input_2[restrict 2][3][4], float output[restrict 2][unk__0][4]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             for (idx_t i2 = 0; i2 < 4; ++i2) {

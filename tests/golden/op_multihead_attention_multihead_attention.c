@@ -75,7 +75,7 @@ static inline float ref_scalar_f32_exp(float a) {
  * Attrs:
  *   num_heads: 2
  */
-EMX_NODE_FN void node0_multiheadattention(const float query[1][2][8], const float key[1][3][8], const float value[1][3][8], const float bias[24], float output[1][2][8]) {
+EMX_NODE_FN void node0_multiheadattention(const float query[restrict 1][2][8], const float key[restrict 1][3][8], const float value[restrict 1][3][8], const float bias[restrict 24], float output[restrict 1][2][8]) {
     const float scale = 0.5f;
     for (int b = 0; b < 1; ++b) {
         for (int h = 0; h < 2; ++h) {

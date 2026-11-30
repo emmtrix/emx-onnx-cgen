@@ -64,7 +64,7 @@
  * Outputs: out
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_size(const float input0[2][3][4], int64_t output[1]) {
+EMX_NODE_FN void node0_size(const float input0[restrict 2][3][4], int64_t output[restrict 1]) {
     (void)input0;
     output[0] = 24LL;
 }

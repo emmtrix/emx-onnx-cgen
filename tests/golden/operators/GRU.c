@@ -75,7 +75,7 @@ static inline float ref_scalar_f32_tanh(float a) {
  * Attrs:
  *   hidden_size: 5
  */
-EMX_NODE_FN void node0_gru(const float input_x[1][3][2], const float input_w[1][15][2], const float input_r[1][15][5], float output_y_h[1][3][5]) {
+EMX_NODE_FN void node0_gru(const float input_x[restrict 1][3][2], const float input_w[restrict 1][15][2], const float input_r[restrict 1][15][5], float output_y_h[restrict 1][3][5]) {
     {
         const int dir = 0;
         const int reverse = 0;

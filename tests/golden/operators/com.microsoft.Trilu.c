@@ -65,7 +65,7 @@
  * Attrs:
  *   upper: 0
  */
-EMX_NODE_FN void node0_node1(const float input0[2][2], float output[2][2]) {
+EMX_NODE_FN void node0_node1(const float input0[restrict 2][2], float output[restrict 2][2]) {
     const idx_t k = 0;
     for (idx_t row = 0; row < 2; ++row) {
         for (idx_t col = 0; col < 2; ++col) {

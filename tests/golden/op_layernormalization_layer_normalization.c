@@ -72,7 +72,7 @@ static inline float ref_scalar_f32_sqrt(float a) {
  *   axis: 1
  *   epsilon: 9.999999747378752e-06
  */
-EMX_NODE_FN void node0_layernormalization(const float input0[2][3][4], const float scale[3][4], const float bias[3][4], float output[2][3][4]) {
+EMX_NODE_FN void node0_layernormalization(const float input0[restrict 2][3][4], const float scale[restrict 3][4], const float bias[restrict 3][4], float output[restrict 2][3][4]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         float sum = 0.0f;
         for (idx_t i1 = 0; i1 < 3; ++i1) {

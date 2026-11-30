@@ -64,7 +64,7 @@
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_convinteger(const uint8_t input0[1][1][3][3], const uint8_t weights[1][1][2][2], const uint8_t x_zero_point[1], int32_t output[1][1][2][2]) {
+EMX_NODE_FN void node0_convinteger(const uint8_t input0[restrict 1][1][3][3], const uint8_t weights[restrict 1][1][2][2], const uint8_t x_zero_point[restrict 1], int32_t output[restrict 1][1][2][2]) {
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t g = 0; g < 1; ++g) {
             for (idx_t oc = 0; oc < 1; ++oc) {

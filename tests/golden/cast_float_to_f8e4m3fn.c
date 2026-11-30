@@ -89,7 +89,7 @@ static inline emx_float8e4m3fn_t ref_scalar_f8e4m3fn_from_f32(float v) {
  * Attrs:
  *   to: 17
  */
-EMX_NODE_FN void node0_cast(const float input0[2][3], emx_float8e4m3fn_t output[2][3]) {
+EMX_NODE_FN void node0_cast(const float input0[restrict 2][3], emx_float8e4m3fn_t output[restrict 2][3]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             output[i0][i1] = ref_scalar_f8e4m3fn_from_f32((float)input0[i0][i1]);

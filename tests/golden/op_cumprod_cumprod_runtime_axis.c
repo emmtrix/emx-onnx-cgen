@@ -66,7 +66,7 @@
  *   exclusive: 1
  *   reverse: 1
  */
-EMX_NODE_FN void node0_cumprod(const float input0[2][3][4], const int64_t axis_input[1], float output[2][3][4]) {
+EMX_NODE_FN void node0_cumprod(const float input0[restrict 2][3][4], const int64_t axis_input[restrict 1], float output[restrict 2][3][4]) {
     int axis = (int)axis_input[0];
     if (axis < 0) {
         axis += 3;

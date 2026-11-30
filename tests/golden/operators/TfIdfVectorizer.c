@@ -71,7 +71,7 @@
  *   ngram_indexes: [0, 1, 2]
  *   pool_int64s: [5, 6, 7, 8, 6, 7]
  */
-EMX_NODE_FN void node0_tfidfvectorizer(const int32_t input0[12], float output[3]) {
+EMX_NODE_FN void node0_tfidfvectorizer(const int32_t input0[restrict 12], float output[restrict 3]) {
     const int64_t pool[6] = { 5LL, 6LL, 7LL, 8LL, 6LL, 7LL };
     const int64_t ngram_counts[2] = { 0LL, 0LL };
     const int64_t ngram_indexes[3] = { 0LL, 1LL, 2LL };

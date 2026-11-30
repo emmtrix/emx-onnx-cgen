@@ -65,7 +65,7 @@
  * Attrs:
  *   blocksize: 2
  */
-EMX_NODE_FN void node0_spacetodepth(const float input0[1][1][4][4], float output[1][4][2][2]) {
+EMX_NODE_FN void node0_spacetodepth(const float input0[restrict 1][1][4][4], float output[restrict 1][4][2][2]) {
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t c_in = 0; c_in < 1; ++c_in) {
             for (idx_t offset_h = 0; offset_h < 2; ++offset_h) {

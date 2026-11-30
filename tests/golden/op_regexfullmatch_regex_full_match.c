@@ -90,7 +90,7 @@ static inline bool node0_regexfullmatch_regex_match(const char *input, size_t le
     return state >= 3;
 }
 
-EMX_NODE_FN void node0_regexfullmatch(const char input0[2][EMX_STRING_MAX_LEN], bool output[2]) {
+EMX_NODE_FN void node0_regexfullmatch(const char input0[restrict 2][EMX_STRING_MAX_LEN], bool output[restrict 2]) {
     const char (*input_flat)[EMX_STRING_MAX_LEN] = (const char (*)[EMX_STRING_MAX_LEN])input0;
     bool *output_flat = (bool *)output;
     for (idx_t i = 0; i < 2; ++i) {

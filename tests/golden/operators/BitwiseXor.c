@@ -69,7 +69,7 @@ static inline int32_t ref_scalar_i32_bitwise_xor(int32_t a, int32_t b) {
  * Outputs: bitwisexor
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_bitwisexor(const int32_t input0[3][4], const int32_t input1[3][4], int32_t output[3][4]) {
+EMX_NODE_FN void node0_bitwisexor(const int32_t input0[restrict 3][4], const int32_t input1[restrict 3][4], int32_t output[restrict 3][4]) {
     for (idx_t i0 = 0; i0 < 3; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             output[i0][i1] = input0[i0][i1];

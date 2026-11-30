@@ -68,7 +68,7 @@
  *   q_num_heads: 4
  *   update_rule: linear
  */
-EMX_NODE_FN void node0_linearattention(const float query[2][4][32], const float key[2][4][32], const float value[2][4][32], float output[2][4][32], float present_state[2][4][8][8]) {
+EMX_NODE_FN void node0_linearattention(const float query[restrict 2][4][32], const float key[restrict 2][4][32], const float value[restrict 2][4][32], float output[restrict 2][4][32], float present_state[restrict 2][4][8][8]) {
     const float scale = 0.353553391f;
     for (int b = 0; b < 2; ++b) {
         for (int h = 0; h < 4; ++h) {

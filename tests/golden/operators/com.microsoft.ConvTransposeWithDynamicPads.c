@@ -70,7 +70,7 @@
  *   output_padding: [1, 1]
  *   strides: [2, 2]
  */
-EMX_NODE_FN void node0_node1(const float input0[1][1][3][3], const float weights[1][1][3][3], const int64_t pads_tensor[4], float output[1][1][6][6]) {
+EMX_NODE_FN void node0_node1(const float input0[restrict 1][1][3][3], const float weights[restrict 1][1][3][3], const int64_t pads_tensor[restrict 4], float output[restrict 1][1][6][6]) {
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t oc = 0; oc < 1; ++oc) {
             for (idx_t od0 = 0; od0 < 6; ++od0) {

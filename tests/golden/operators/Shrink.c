@@ -79,7 +79,7 @@ static inline float ref_scalar_f32_shrink__0_1p5(float a) {
  * Attrs:
  *   lambd: 1.5
  */
-EMX_NODE_FN void node0_shrink(const float input0[5], float output[5]) {
+EMX_NODE_FN void node0_shrink(const float input0[restrict 5], float output[restrict 5]) {
     for (idx_t i0 = 0; i0 < 5; ++i0) {
         output[i0] = ref_scalar_f32_shrink__0_1p5(input0[i0]);
     }

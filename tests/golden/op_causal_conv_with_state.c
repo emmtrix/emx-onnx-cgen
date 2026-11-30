@@ -107,7 +107,7 @@ static inline float ref_scalar_f32_swish(float a) {
  *   activation: silu
  *   ndim: 1
  */
-EMX_NODE_FN void node0_causalconvwithstate(const float input0[1][2][4], const float weights[2][1][3], const float bias[2], const float past_state[1][2][2], float output[1][2][4], float present_state[1][2][2]) {
+EMX_NODE_FN void node0_causalconvwithstate(const float input0[restrict 1][2][4], const float weights[restrict 2][1][3], const float bias[restrict 2], const float past_state[restrict 1][2][2], float output[restrict 1][2][4], float present_state[restrict 1][2][2]) {
     for (idx_t b = 0; b < 1; ++b) {
         for (idx_t c = 0; c < 2; ++c) {
             for (idx_t out_idx = 0; out_idx < 4; ++out_idx) {

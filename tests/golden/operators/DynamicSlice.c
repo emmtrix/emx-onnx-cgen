@@ -73,7 +73,7 @@ static inline int64_t ref_scalar_i64_maximum(int64_t a, int64_t b) {
  * Outputs: output
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_node1(const int32_t input0[3][3], const int32_t starts_input[2], const int32_t ends_input[2], int32_t output[2][2]) {
+EMX_NODE_FN void node0_node1(const int32_t input0[restrict 3][3], const int32_t starts_input[restrict 2], const int32_t ends_input[restrict 2], int32_t output[restrict 2][2]) {
     const idx_t input_rank = 2;
     const idx_t input_dims[] = { 3, 3 };
     const idx_t output_dims[] = { 2, 2 };

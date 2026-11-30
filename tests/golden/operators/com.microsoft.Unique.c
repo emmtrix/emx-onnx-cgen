@@ -64,7 +64,7 @@
  * Outputs: uniques, idx, counts
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_node1(const float input0[2], float y[2], int64_t inverse_indices[2], int64_t counts[2]) {
+EMX_NODE_FN void node0_node1(const float input0[restrict 2], float y[restrict 2], int64_t inverse_indices[restrict 2], int64_t counts[restrict 2]) {
     idx_t unique_count = 0;
     /* Without an axis ONNX defines Unique on the flattened input. */
     const float *input_flat = (const float *)input0;

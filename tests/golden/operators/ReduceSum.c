@@ -84,7 +84,7 @@ static inline float ref_scalar_f32_sqrt(float a) {
  *   axes: [2]
  *   keepdims: 0
  */
-EMX_NODE_FN void node0_reducesum(const float input0[1][2][3][4], float output[1][2][4]) {
+EMX_NODE_FN void node0_reducesum(const float input0[restrict 1][2][3][4], float output[restrict 1][2][4]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         for (idx_t i1 = 0; i1 < 2; ++i1) {
             for (idx_t i2 = 0; i2 < 4; ++i2) {

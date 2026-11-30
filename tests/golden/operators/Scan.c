@@ -74,7 +74,7 @@ static inline float ref_scalar_f32_add(float a, float b) {
  *   ends: [1]
  *   starts: [0]
  */
-EMX_NODE_FN void node0_scan_1_iter0_scan0_slice_node(const float input0[5], float output[1]) {
+EMX_NODE_FN void node0_scan_1_iter0_scan0_slice_node(const float input0[restrict 5], float output[restrict 1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         output[i0] = input0[i0];
     }
@@ -87,7 +87,7 @@ EMX_NODE_FN void node0_scan_1_iter0_scan0_slice_node(const float input0[5], floa
  * Attrs:
  *   axes: [0]
  */
-EMX_NODE_FN void node1_scan_1_iter0_scan0_value_node(const float input0[1], float output[1]) {
+EMX_NODE_FN void node1_scan_1_iter0_scan0_value_node(const float input0[restrict 1], float output[restrict 1]) {
     const float *input0_data = (const float *)input0;
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         output[i0] = input0_data[i0];
@@ -100,7 +100,7 @@ EMX_NODE_FN void node1_scan_1_iter0_scan0_value_node(const float input0[1], floa
  * OpType: Add
  * Attrs: n/a
  */
-EMX_NODE_FN void node2_add(const float input0[1], const float input1[1], float output[1]) {
+EMX_NODE_FN void node2_add(const float input0[restrict 1], const float input1[restrict 1], float output[restrict 1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         output[i0] = ref_scalar_f32_add(input0[0], input1[0]);
     }
@@ -112,7 +112,7 @@ EMX_NODE_FN void node2_add(const float input0[1], const float input1[1], float o
  * OpType: Identity
  * Attrs: n/a
  */
-EMX_NODE_FN void node3_identity(const float input0[1], float output[1]) {
+EMX_NODE_FN void node3_identity(const float input0[restrict 1], float output[restrict 1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         output[i0] = input0[i0];
     }
@@ -129,7 +129,7 @@ EMX_NODE_FN void node3_identity(const float input0[1], float output[1]) {
  *   ends: [2]
  *   starts: [1]
  */
-EMX_NODE_FN void node5_scan_1_iter1_scan0_slice_node(const float input0[5], float output[1]) {
+EMX_NODE_FN void node5_scan_1_iter1_scan0_slice_node(const float input0[restrict 5], float output[restrict 1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         output[i0] = input0[1 + i0];
     }
@@ -146,7 +146,7 @@ EMX_NODE_FN void node5_scan_1_iter1_scan0_slice_node(const float input0[5], floa
  *   ends: [3]
  *   starts: [2]
  */
-EMX_NODE_FN void node10_scan_1_iter2_scan0_slice_node(const float input0[5], float output[1]) {
+EMX_NODE_FN void node10_scan_1_iter2_scan0_slice_node(const float input0[restrict 5], float output[restrict 1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         output[i0] = input0[2 + i0];
     }
@@ -163,7 +163,7 @@ EMX_NODE_FN void node10_scan_1_iter2_scan0_slice_node(const float input0[5], flo
  *   ends: [4]
  *   starts: [3]
  */
-EMX_NODE_FN void node15_scan_1_iter3_scan0_slice_node(const float input0[5], float output[1]) {
+EMX_NODE_FN void node15_scan_1_iter3_scan0_slice_node(const float input0[restrict 5], float output[restrict 1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         output[i0] = input0[3 + i0];
     }
@@ -180,7 +180,7 @@ EMX_NODE_FN void node15_scan_1_iter3_scan0_slice_node(const float input0[5], flo
  *   ends: [5]
  *   starts: [4]
  */
-EMX_NODE_FN void node20_scan_1_iter4_scan0_slice_node(const float input0[5], float output[1]) {
+EMX_NODE_FN void node20_scan_1_iter4_scan0_slice_node(const float input0[restrict 5], float output[restrict 1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         output[i0] = input0[4 + i0];
     }
@@ -195,7 +195,7 @@ EMX_NODE_FN void node20_scan_1_iter4_scan0_slice_node(const float input0[5], flo
  * Attrs:
  *   axis: 0
  */
-EMX_NODE_FN void node26_scan_1_scan_output_0(const float input_0[1], const float input_1[1], const float input_2[1], const float input_3[1], const float input_4[1], float output[5]) {
+EMX_NODE_FN void node26_scan_1_scan_output_0(const float input_0[restrict 1], const float input_1[restrict 1], const float input_2[restrict 1], const float input_3[restrict 1], const float input_4[restrict 1], float output[restrict 5]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         output[i0] = input_0[i0];
     }

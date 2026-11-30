@@ -65,7 +65,7 @@
  * Attrs:
  *   interleaved: 1
  */
-EMX_NODE_FN void node0_node1(const float input0[2][8][24], const float cos_cache[16][3], const float sin_cache[16][3], const int64_t position_ids[1], float output[2][8][24]) {
+EMX_NODE_FN void node0_node1(const float input0[restrict 2][8][24], const float cos_cache[restrict 16][3], const float sin_cache[restrict 16][3], const int64_t position_ids[restrict 1], float output[restrict 2][8][24]) {
     for (idx_t b = 0; b < 2; ++b) {
         for (idx_t s = 0; s < 8; ++s) {
             for (idx_t h = 0; h < 4; ++h) {

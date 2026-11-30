@@ -67,7 +67,7 @@
  *   extrapolation_value: 0.0
  *   mode: nearest
  */
-EMX_NODE_FN void node0_node1(const float x[1][1][3][3], const float rois[3][4], const int32_t box_ind[3], float output[3][1][2][2]) {
+EMX_NODE_FN void node0_node1(const float x[restrict 1][1][3][3], const float rois[restrict 3][4], const int32_t box_ind[restrict 3], float output[restrict 3][1][2][2]) {
     for (idx_t roi_idx = 0; roi_idx < 3; ++roi_idx) {
         const int32_t batch_index = box_ind[roi_idx];
         const float y1 = rois[roi_idx][0];

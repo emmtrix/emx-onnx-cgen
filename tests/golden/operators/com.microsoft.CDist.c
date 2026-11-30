@@ -66,7 +66,7 @@
  * Attrs:
  *   metric: euclidean
  */
-EMX_NODE_FN void node0_node1(const double input_a[2][3], const double input_b[3][3], double output[2][3]) {
+EMX_NODE_FN void node0_node1(const double input_a[restrict 2][3], const double input_b[restrict 3][3], double output[restrict 2][3]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t j0 = 0; j0 < 3; ++j0) {
             double acc = (double)0;

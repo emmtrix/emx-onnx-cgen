@@ -79,7 +79,7 @@ static inline float ref_scalar_f32_nearbyint(float a) {
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_quantizelinear(const float input0[6], const float scale[1], const uint8_t zero_point[1], uint8_t output[6]) {
+EMX_NODE_FN void node0_quantizelinear(const float input0[restrict 6], const float scale[restrict 1], const uint8_t zero_point[restrict 1], uint8_t output[restrict 6]) {
     for (idx_t i0 = 0; i0 < 6; ++i0) {
         float scaled = ((float)input0[i0] / (float)scale[0]);
         scaled = ref_scalar_f32_maximum(scaled, (float)(0 - (int32_t)zero_point[0]));

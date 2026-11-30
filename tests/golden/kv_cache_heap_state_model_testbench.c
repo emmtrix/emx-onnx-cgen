@@ -81,7 +81,7 @@ float (*kv_cache_heap_state_model_state_past_k)[8][3]; /* state: past_k -> new_k
  * Attrs:
  *   axis: 1
  */
-EMX_NODE_FN void node0_write_cache(const float update[2][1][3], const int64_t write_indices[2], float output[2][8][3]) {
+EMX_NODE_FN void node0_write_cache(const float update[restrict 2][1][3], const int64_t write_indices[restrict 2], float output[restrict 2][8][3]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         idx_t write_index = 0;
         write_index = (idx_t)write_indices[i0];
@@ -103,7 +103,7 @@ EMX_NODE_FN void node0_write_cache(const float update[2][1][3], const int64_t wr
  * Attrs:
  *   perm: [0, 2, 1]
  */
-EMX_NODE_FN void node1_transpose(const float input0[2][8][3], float output[2][3][8]) {
+EMX_NODE_FN void node1_transpose(const float input0[restrict 2][8][3], float output[restrict 2][3][8]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             for (idx_t i2 = 0; i2 < 8; ++i2) {
@@ -121,7 +121,7 @@ EMX_NODE_FN void node1_transpose(const float input0[2][8][3], float output[2][3]
  * Outputs: scores
  * Attrs: n/a
  */
-EMX_NODE_FN void node2_attend(const float input0[2][1][3], const float input1[2][3][8], float output[2][1][8]) {
+EMX_NODE_FN void node2_attend(const float input0[restrict 2][1][3], const float input1[restrict 2][3][8], float output[restrict 2][1][8]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 1; ++i1) {
             for (idx_t i2 = 0; i2 < 8; ++i2) {

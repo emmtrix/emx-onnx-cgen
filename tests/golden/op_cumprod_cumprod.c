@@ -79,7 +79,7 @@ const EMX_UNUSED int64_t weight1_axis[1] = {
  *   exclusive: 0
  *   reverse: 0
  */
-EMX_NODE_FN void node0_cumprod(const float input0[2][3], float output[2][3]) {
+EMX_NODE_FN void node0_cumprod(const float input0[restrict 2][3], float output[restrict 2][3]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         float acc = (float)1;
         for (idx_t i1 = 0; i1 < 3; ++i1) {

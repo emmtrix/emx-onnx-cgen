@@ -66,7 +66,7 @@
  *   kernel_shape: [2, 2]
  *   strides: [2, 2]
  */
-EMX_NODE_FN void node0_maxunpool(const float input0[1][1][2][2], const int64_t indices[1][1][2][2], float output[1][1][4][4]) {
+EMX_NODE_FN void node0_maxunpool(const float input0[restrict 1][1][2][2], const int64_t indices[restrict 1][1][2][2], float output[restrict 1][1][4][4]) {
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t c = 0; c < 1; ++c) {
             for (idx_t oh = 0; oh < 4; ++oh) {

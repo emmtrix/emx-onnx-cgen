@@ -155,7 +155,7 @@ static int emx_image_decode_rgb(const uint8_t *data, size_t len, uint8_t *out,
  * Attrs:
  *   pixel_format: RGB
  */
-EMX_NODE_FN void node0_imagedecoder(const uint8_t input0[3126], uint8_t output[32][32][3]) {
+EMX_NODE_FN void node0_imagedecoder(const uint8_t input0[restrict 3126], uint8_t output[restrict 32][32][3]) {
     uint8_t *decoded = (uint8_t *)malloc((size_t)32 * 32 * 3);
     int decode_ok = decoded != NULL &&
     emx_image_decode_rgb(&input0[0], (size_t)3126, decoded, 32, 32);

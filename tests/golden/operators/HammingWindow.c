@@ -70,7 +70,7 @@ static inline float ref_scalar_f32_cos(float a) {
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_hammingwindow(const int32_t size[1], float output[10]) {
+EMX_NODE_FN void node0_hammingwindow(const int32_t size[restrict 1], float output[restrict 10]) {
     const float size_value = (float)size[0];
     const float denom = 1 ? size_value : (size_value - 1.0f);
     const float alpha = 0.543478261f;

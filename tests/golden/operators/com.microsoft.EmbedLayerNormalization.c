@@ -146,7 +146,7 @@ static inline float ref_scalar_f32_sqrt(float a) {
  *   epsilon: 9.999999960041972e-13
  *   mask_index_type: 0
  */
-EMX_NODE_FN void node0_node1(const int32_t input_ids[1][2], const float word_embedding[6][4], const float position_embedding[3][4], const float gamma[4], const float beta[4], float output[1][2][4]) {
+EMX_NODE_FN void node0_node1(const int32_t input_ids[restrict 1][2], const float word_embedding[restrict 6][4], const float position_embedding[restrict 3][4], const float gamma[restrict 4], const float beta[restrict 4], float output[restrict 1][2][4]) {
     for (idx_t b = 0; b < 1; ++b) {
         for (idx_t s = 0; s < 2; ++s) {
             idx_t word_id = (idx_t)input_ids[b][s];

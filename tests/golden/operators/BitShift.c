@@ -73,7 +73,7 @@ static inline int8_t ref_scalar_i8_bitwise_left_shift(int8_t a, int8_t b) {
  * Attrs:
  *   direction: LEFT
  */
-EMX_NODE_FN void node0_bitshift(const int8_t input0[3], const int8_t input1[3], int8_t output[3]) {
+EMX_NODE_FN void node0_bitshift(const int8_t input0[restrict 3], const int8_t input1[restrict 3], int8_t output[restrict 3]) {
     for (idx_t i0 = 0; i0 < 3; ++i0) {
         output[i0] = ref_scalar_i8_bitwise_left_shift(input0[i0], input1[i0]);
     }

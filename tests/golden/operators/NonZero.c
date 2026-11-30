@@ -65,7 +65,7 @@
  * Outputs: result
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_nonzero(const bool input0[2][2], int64_t output[2][3]) {
+EMX_NODE_FN void node0_nonzero(const bool input0[restrict 2][2], int64_t output[restrict 2][3]) {
     idx_t out_index = 0;
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 2; ++i1) {

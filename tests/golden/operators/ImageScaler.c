@@ -67,7 +67,7 @@
  *   bias: [1.0, 2.0]
  *   scale: 2.0
  */
-EMX_NODE_FN void node0_node1(const float input0[1][2][2][2], float output[1][2][2][2]) {
+EMX_NODE_FN void node0_node1(const float input0[restrict 1][2][2][2], float output[restrict 1][2][2][2]) {
     static const float bias[2] = { 1.0f, 2.0f };
     const float scale_value = 2.0f;
     for (idx_t i0 = 0; i0 < 1; ++i0) {

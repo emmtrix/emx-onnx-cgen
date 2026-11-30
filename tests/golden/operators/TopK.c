@@ -69,7 +69,7 @@ static inline int node0_topk_better(float a, int64_t ai, float b, int64_t bi) {
     return (a > b) || ((a == b) && (ai < bi));
 }
 
-EMX_NODE_FN void node0_topk(const float input0[3][4], float output_values[3][3], int64_t output_indices[3][3]) {
+EMX_NODE_FN void node0_topk(const float input0[restrict 3][4], float output_values[restrict 3][3], int64_t output_indices[restrict 3][3]) {
     for (idx_t i0 = 0; i0 < 3; ++i0) {
         float best_values[3];
         int64_t best_indices[3];

@@ -64,7 +64,7 @@
  * Outputs: output
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_node1(const float input0[6][10], int32_t output[2][12]) {
+EMX_NODE_FN void node0_node1(const float input0[restrict 6][10], int32_t output[restrict 2][12]) {
     float dp[6][10];
     dp[0][0] = (float)input0[0][0];
     for (idx_t i0 = 1; i0 < 6; ++i0) {

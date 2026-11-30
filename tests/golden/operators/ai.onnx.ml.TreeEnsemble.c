@@ -96,7 +96,7 @@ double_data: 4.2
  *   post_transform: 0
  *   tree_roots: [0]
  */
-EMX_NODE_FN void node0_treeensemble(const double input0[3][2], double output[3][2]) {
+EMX_NODE_FN void node0_treeensemble(const double input0[restrict 3][2], double output[restrict 3][2]) {
     const int64_t tree_roots[1] = {
         0LL    };
     const int64_t node_feature_ids[3] = {

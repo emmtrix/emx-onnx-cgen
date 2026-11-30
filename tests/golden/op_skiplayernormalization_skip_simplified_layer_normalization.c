@@ -71,7 +71,7 @@ static inline float ref_scalar_f32_sqrt(float a) {
  * Attrs:
  *   epsilon: 9.999999960041972e-13
  */
-EMX_NODE_FN void node0_skipsimplifiedlayernormalization(const float input0[2][3][4], const float skip[2][3][4], const float gamma[4], const float bias[4], float output[2][3][4], float skip_input_bias_add_output[2][3][4]) {
+EMX_NODE_FN void node0_skipsimplifiedlayernormalization(const float input0[restrict 2][3][4], const float skip[restrict 2][3][4], const float gamma[restrict 4], const float bias[restrict 4], float output[restrict 2][3][4], float skip_input_bias_add_output[restrict 2][3][4]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             float var = 0.0f;

@@ -68,7 +68,7 @@
  *   transA: 0
  *   transB: 0
  */
-EMX_NODE_FN void node0_node1(const uint8_t input_a[2][40], const float a_scale[1], const uint8_t a_zero_point[1], const int8_t input_b[40][2], const float b_scale[1], const int8_t b_zero_point[1], float output[2][2]) {
+EMX_NODE_FN void node0_node1(const uint8_t input_a[restrict 2][40], const float a_scale[restrict 1], const uint8_t a_zero_point[restrict 1], const int8_t input_b[restrict 40][2], const float b_scale[restrict 1], const int8_t b_zero_point[restrict 1], float output[restrict 2][2]) {
     const float a_scale_val = (float)a_scale[0];
     const int32_t a_zero = (int32_t)a_zero_point[0];
     const float b_scale_val = (float)b_scale[0];

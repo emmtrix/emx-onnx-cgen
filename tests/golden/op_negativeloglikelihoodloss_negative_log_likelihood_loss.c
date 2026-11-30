@@ -65,7 +65,7 @@
  * Attrs:
  *   reduction: mean
  */
-EMX_NODE_FN void node0_negativeloglikelihoodloss(const float input0[2][3], const int64_t target[2], float output[1]) {
+EMX_NODE_FN void node0_negativeloglikelihoodloss(const float input0[restrict 2][3], const int64_t target[restrict 2], float output[restrict 1]) {
     float loss_sum = 0.0f;
     float weight_sum = 0.0f;
     for (idx_t i0 = 0; i0 < 2; ++i0) {

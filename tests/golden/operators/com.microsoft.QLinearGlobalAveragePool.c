@@ -71,7 +71,7 @@ static inline float ref_scalar_f32_nearbyint(float a) {
  * Attrs:
  *   channels_last: 0
  */
-EMX_NODE_FN void node0_node1(const int8_t input0[1][1][32][32], const float input_scale[1], const int8_t input_zero_point[1], const float output_scale[1], const int8_t output_zero_point[1], int8_t output[1][1][1][1]) {
+EMX_NODE_FN void node0_node1(const int8_t input0[restrict 1][1][32][32], const float input_scale[restrict 1], const int8_t input_zero_point[restrict 1], const float output_scale[restrict 1], const int8_t output_zero_point[restrict 1], int8_t output[restrict 1][1][1][1]) {
     const float scale = ((float)input_scale[0]) / (((float)output_scale[0]) * (float)(1024));
     const int32_t input_zero = (int32_t)input_zero_point[0];
     const int32_t output_zero = (int32_t)output_zero_point[0];

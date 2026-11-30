@@ -94,7 +94,7 @@ static inline float ref_scalar_f32_floor(float a) {
  *   kernel_shape: [2, 2]
  *   pads: [0, 0, 0, 0]
  */
-EMX_NODE_FN void node0_deformconv(const float input0[1][1][3][3], const float weights[1][1][2][2], const float offset[1][8][2][2], float output[1][1][2][2]) {
+EMX_NODE_FN void node0_deformconv(const float input0[restrict 1][1][3][3], const float weights[restrict 1][1][2][2], const float offset[restrict 1][8][2][2], float output[restrict 1][1][2][2]) {
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t g = 0; g < 1; ++g) {
             for (idx_t oc = 0; oc < 1; ++oc) {

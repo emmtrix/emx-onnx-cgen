@@ -71,7 +71,7 @@ static inline long long int ref_scalar_f64_llrint(double a) {
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_qlinearmatmul(const int8_t input0[2][4], const _Float16 input0_scale[1], const int8_t input0_zero_point[1], const int8_t input1[4][3], const _Float16 input1_scale[1], const int8_t input1_zero_point[1], const _Float16 output_scale[1], const int8_t output_zero_point[1], int8_t output[2][3]) {
+EMX_NODE_FN void node0_qlinearmatmul(const int8_t input0[restrict 2][4], const _Float16 input0_scale[restrict 1], const int8_t input0_zero_point[restrict 1], const int8_t input1[restrict 4][3], const _Float16 input1_scale[restrict 1], const int8_t input1_zero_point[restrict 1], const _Float16 output_scale[restrict 1], const int8_t output_zero_point[restrict 1], int8_t output[restrict 2][3]) {
     const _Float16 scale_product = (_Float16)((( _Float16)input0_scale[0]) * ((_Float16)input1_scale[0]));
     const _Float16 scale = (_Float16)(scale_product / (_Float16)output_scale[0]);
     const int32_t input0_zero = (int32_t)input0_zero_point[0];

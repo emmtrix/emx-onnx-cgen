@@ -64,7 +64,7 @@
  * Outputs: output
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_rotaryembedding(const float input0[2][4][3][8], const float cos_cache[2][3][4], const float sin_cache[2][3][4], float output[2][4][3][8]) {
+EMX_NODE_FN void node0_rotaryembedding(const float input0[restrict 2][4][3][8], const float cos_cache[restrict 2][3][4], const float sin_cache[restrict 2][3][4], float output[restrict 2][4][3][8]) {
     for (idx_t b = 0; b < 2; ++b) {
         for (idx_t h = 0; h < 4; ++h) {
             for (idx_t s = 0; s < 3; ++s) {

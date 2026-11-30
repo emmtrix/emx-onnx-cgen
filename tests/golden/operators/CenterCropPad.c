@@ -64,7 +64,7 @@
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_centercroppad(const float input0[10][7][3], const int64_t shape_input[3], float output[20][10][3]) {
+EMX_NODE_FN void node0_centercroppad(const float input0[restrict 10][7][3], const int64_t shape_input[restrict 3], float output[restrict 20][10][3]) {
     for (idx_t i0 = 0; i0 < 20; ++i0) {
         for (idx_t i1 = 0; i1 < 10; ++i1) {
             for (idx_t i2 = 0; i2 < 3; ++i2) {
