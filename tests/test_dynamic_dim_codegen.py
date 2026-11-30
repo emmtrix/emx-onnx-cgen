@@ -478,6 +478,44 @@ def _short_conv_with_state_model() -> onnx.ModelProto:
     )
 
 
+def _padded_dilated_conv_model() -> onnx.ModelProto:
+    """Conv over a runtime length with pads [1, 2] and dilation 2: s - 1."""
+
+    rng = np.random.default_rng(1)
+    weight = numpy_helper.from_array(
+        rng.standard_normal((2, 2, 3)).astype(np.float32), "weight"
+    )
+    return _make_model(
+        [
+            helper.make_node(
+                "Conv",
+                ["x", "weight"],
+                ["y"],
+                kernel_shape=[3],
+                pads=[1, 2],
+                dilations=[2],
+            )
+        ],
+        [_float("x", [1, 2, "s"])],
+        [_float("y", [1, 2, "s - 1"])],
+        [weight],
+    )
+
+
+def test_runtime_spatial_length_is_conv_only() -> None:
+    # The other conv kernels do not loop to dim names.
+    from emx_onnx_cgen.errors import UnsupportedOpError
+
+    model = _padded_dilated_conv_model()
+    node = model.graph.node[0]
+    node.op_type = "FusedConv"
+    node.domain = "com.microsoft"
+    node.attribute.append(helper.make_attribute("activation", "Relu"))
+    model.opset_import.append(helper.make_operatorsetid("com.microsoft", 1))
+    with pytest.raises(UnsupportedOpError, match="needs static spatial dims"):
+        Compiler(CompilerOptions()).compile(model)
+
+
 def _split_runtime_rows_model() -> onnx.ModelProto:
     """Split of a static axis with a runtime axis behind it (LFM2 in_proj)."""
 
@@ -534,6 +572,7 @@ _MODELS = {
     "rotary_runtime_tokens": (_rotary_runtime_tokens_model, [{"s": 1}, {"s": 4}]),
     "gather_last_token": (_gather_last_token_model, [{"s": 2}, {"s": 5}]),
     "split_runtime_rows": (_split_runtime_rows_model, [{"s": 1}, {"s": 5}]),
+    "padded_dilated_conv": (_padded_dilated_conv_model, [{"s": 3}, {"s": 7}]),
     "short_conv_with_state": (
         _short_conv_with_state_model,
         [{"s": 1}, {"s": 6}],
