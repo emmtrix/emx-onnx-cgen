@@ -3282,7 +3282,8 @@ def _load_test_data_inputs(
             ):
                 raise CodegenError(
                     f"Test data {path.name} gives {value_info.name}={given.tolist()}, "
-                    f"but the model pins it to {expected.tolist()} (--input-value)."
+                    f"but the model gives it the constant value {expected.tolist()} "
+                    "(an initializer, e.g. from --input-value)."
                 )
         input_files = kept_files
     if len(input_files) != len(model_inputs):

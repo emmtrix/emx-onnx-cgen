@@ -202,9 +202,7 @@ def _resolve_inputs(graph: Graph, node: Node) -> SliceInputs:
     )
 
 
-def _slices_runtime_axis(
-    input_shape: tuple[int, ...], inputs: SliceInputs, node: Node
-) -> bool:
+def _slices_runtime_axis(input_shape: tuple[int, ...], inputs: SliceInputs) -> bool:
     """Whether a constant slice touches an axis of runtime length."""
 
     axes = inputs.axes if inputs.axes is not None else range(len(inputs.starts or ()))
@@ -214,6 +212,29 @@ def _slices_runtime_axis(
         and input_shape[int(axis) + rank if int(axis) < 0 else int(axis)] < 0
         for axis in axes
     )
+
+
+def _check_constant_slice(
+    input_shape: tuple[int, ...], inputs: SliceInputs, node: Node
+) -> None:
+    """The checks of :func:`_normalize_slices` that need no static length."""
+
+    starts = inputs.starts or []
+    if len(starts) != len(inputs.ends or []):
+        raise ShapeInferenceError(
+            f"{node.op_type} starts and ends must have matching lengths"
+        )
+    axes = inputs.axes if inputs.axes is not None else list(range(len(starts)))
+    steps = inputs.steps if inputs.steps is not None else [1] * len(starts)
+    if len(axes) != len(starts) or len(steps) != len(starts):
+        raise ShapeInferenceError(
+            f"{node.op_type} axes and steps must match starts length"
+        )
+    normalized = [normalize_axis(int(axis), input_shape, node) for axis in axes]
+    if len(set(normalized)) != len(normalized):
+        raise ShapeInferenceError(f"{node.op_type} axes must be unique")
+    if any(int(step) == 0 for step in steps):
+        raise UnsupportedOpError(f"{node.op_type} steps must be non-zero")
 
 
 def _as_runtime_inputs(graph: Graph, node: Node) -> SliceInputs:
@@ -370,12 +391,14 @@ def lower_slice(graph: Graph, node: Node) -> SliceOp:
     if (
         inputs.starts is not None
         and inputs.ends is not None
-        and _slices_runtime_axis(input_shape, inputs, node)
+        and _slices_runtime_axis(input_shape, inputs)
         and len(node.inputs) >= 3
     ):
         # Constant starts/ends on a runtime-sized axis (attention_mask[:, -s:]
         # with a pinned s): the kernel that reads starts/ends at runtime
-        # clamps them against the runtime length.
+        # clamps them against the runtime length. A static output then
+        # assumes the runtime length covers it, as shape inference did.
+        _check_constant_slice(input_shape, inputs, node)
         inputs = _as_runtime_inputs(graph, node)
     if inputs.starts is not None and inputs.ends is not None:
         normalized_starts, normalized_steps, computed_output_shape = _normalize_slices(

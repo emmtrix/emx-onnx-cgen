@@ -586,6 +586,24 @@ def test_zero_size_dims_broadcast_like_other_sizes() -> None:
         BroadcastingOpBase.broadcast_shapes((2, 0), (3,))
 
 
+def test_constant_slice_of_a_runtime_axis_keeps_its_checks() -> None:
+    # The runtime kernel would divide by a zero step.
+    inits = [
+        numpy_helper.from_array(np.array([0], dtype=np.int64), "starts"),
+        numpy_helper.from_array(np.array([5], dtype=np.int64), "ends"),
+        numpy_helper.from_array(np.array([1], dtype=np.int64), "axes"),
+        numpy_helper.from_array(np.array([0], dtype=np.int64), "steps"),
+    ]
+    model = _make_model(
+        [helper.make_node("Slice", ["x", "starts", "ends", "axes", "steps"], ["y"])],
+        [_float("x", [2, "n"])],
+        [_float("y", [2, 5])],
+        inits,
+    )
+    with pytest.raises(Exception, match="steps must be non-zero"):
+        Compiler(CompilerOptions()).compile(model)
+
+
 def test_static_element_of_a_partly_dynamic_shape_resolves() -> None:
     # Shape(x)[1] of x[N, 6] is the constant 6 although axis 0 is dynamic.
     index = numpy_helper.from_array(np.array([1], dtype=np.int64), "index")

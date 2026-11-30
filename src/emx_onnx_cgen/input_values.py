@@ -95,6 +95,14 @@ def _pin_dims_named(model: onnx.ModelProto, name: str, value: int) -> None:
     """
 
     graph = model.graph
+    for value_info in graph.input:
+        if value_info.type.WhichOneof("value") != "tensor_type":
+            continue
+        if any(dim.dim_param == name for dim in value_info.type.tensor_type.shape.dim):
+            raise ValueError(
+                f"--input-value {name}: input {value_info.name!r} has a dim named "
+                f"{name!r}; pin it with --input-dim {name}={value} instead"
+            )
     for value_info in (*graph.output, *graph.value_info):
         if value_info.type.WhichOneof("value") != "tensor_type":
             continue

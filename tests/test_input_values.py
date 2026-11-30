@@ -71,6 +71,10 @@ def test_apply_pins_the_input_and_the_dims_named_after_it() -> None:
         apply_input_values(_keep_last_model(), {"keep": [1.5]})
     with pytest.raises(ValueError, match="1 values for shape"):
         apply_input_values(_keep_last_model(), {"x": [1.0]})
+    named = _keep_last_model()
+    named.graph.input[0].type.tensor_type.shape.dim[1].dim_param = "keep"
+    with pytest.raises(ValueError, match="has a dim named 'keep'"):
+        apply_input_values(named, {"keep": [2]})
 
 
 def _write_inputs(directory: Path, arrays: dict[str, np.ndarray]) -> None:
@@ -120,4 +124,4 @@ def test_verify_with_a_pinned_value_matches_onnxruntime(tmp_path: Path) -> None:
     # Test data for the pinned input must hold the same value.
     mismatch = _verify(tmp_path, "data", "--input-value", "keep=3")
     assert mismatch.exit_code != 0
-    assert "pins it to 3" in mismatch.result
+    assert "constant value 3" in mismatch.result
