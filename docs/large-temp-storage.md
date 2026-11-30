@@ -36,20 +36,19 @@ branch and documented the heap behavior.
 `--large-temp-storage` selects the storage (`CEmitter._temp_buffer_is_static`,
 `CEmitter._temp_buffer_uses_heap`, `CEmitter._scoped_heap_call_lines`):
 
-- `malloc-scoped` (default): every large temporary on the heap, live only
-  across its uses.
+- `malloc-scoped`: every large temporary on the heap, live only across its
+  uses.
 - `malloc`: every large temporary on the heap for the whole call.
 - `malloc-pool`: fixed-size large temporaries at fixed offsets in one global
   heap pool (`temp_pool.plan_temp_pool`) that `<model>_load()` allocates and
   `<model>_unload()` frees. A runtime-sized one whose dims all have an
   `--input-dim` bound gets the room of its largest size (the model entry
   rejects larger dims); without a bound it is handled as in `malloc-scoped`.
-  Without
-  a pool (`_load` never called or its allocation failed, or after `_unload`)
-  the model function returns without doing anything; a failed weight read
-  keeps the pool.
-- `static-pool`: the same layout in one `static` `unsigned char` array inside
-  the model function. Fixed-size strings stay out of the pool, as with
+  Without a pool (`_load` never called or its allocation failed, or after
+  `_unload`) the model function returns without doing anything; a failed
+  weight read keeps the pool.
+- `static-pool` (default): the same layout in one `static` `unsigned char`
+  array inside the model function. Fixed-size strings stay out of the pool, as with
   `malloc-pool`, and are `static` arrays. C99 has no alignment specifier, so
   the array is aligned to 64 bytes with `EMX_POOL_ALIGN`: `_Alignas` for C11,
   the gcc/clang or MSVC extension otherwise, unless the user defines it. An
@@ -67,6 +66,15 @@ one task need no allocator then. The default became `malloc-scoped` because
 lifetime, and the sum of them is far above the peak: for Qwen2.5-0.5B (int8)
 that is 656 MiB of `.bss` on top of the heap. Targets without an allocator
 select `static` or `static-pool`, or define `EMX_LARGE_TEMPS_ON_STACK`.
+
+The default is `static-pool` now. It needs no allocator, shares memory like
+`malloc-scoped` (649.2 MiB of `.bss` for Qwen2.5-0.5B instead of 649 MiB of
+heap) and is the fastest storage (Qwen2.5-0.5B: 375 to 394 ms per step
+against 566 to 588 ms with `malloc-scoped`, see below). With runtime-sized
+temporaries at their bounds in the pool, a prefill with a runtime length
+needs no allocator either. Programs that run several models in one process
+and want the memory back between them, or whose bounds would make the
+static pool too large, select `malloc-pool` or `malloc-scoped`.
 
 ## Consequences
 

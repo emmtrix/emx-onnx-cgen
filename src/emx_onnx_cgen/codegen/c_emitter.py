@@ -286,7 +286,7 @@ LARGE_TEMP_STORAGE_CHOICES = (
 # same, apart from the node comment and the name, call one function).
 SHARE_NODE_FUNCTIONS_CHOICES = ("off", "identical")
 DEFAULT_SHARE_NODE_FUNCTIONS = "identical"
-DEFAULT_LARGE_TEMP_STORAGE = "malloc-scoped"
+DEFAULT_LARGE_TEMP_STORAGE = "static-pool"
 # Storage of the state arrays (--state-pair): "static" globals, or "malloc":
 # global pointers that <model>_load() points at zeroed heap buffers and
 # <model>_unload() frees, e.g. for a KV cache above the 2 GB of static data a

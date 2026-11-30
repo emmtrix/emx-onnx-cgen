@@ -731,15 +731,13 @@ def test_large_temp_storage_malloc_heap_allocates_fixed_size_temps() -> None:
     assert "large_temp_storage" not in Compiler().compile(_make_large_temp_model())
 
 
-def test_large_temp_storage_defaults_to_malloc_scoped() -> None:
+def test_large_temp_storage_defaults_to_static_pool() -> None:
     model = _make_large_temp_chain_model(1)
     default = Compiler(CompilerOptions()).compile(model)
-    scoped = Compiler(CompilerOptions(large_temp_storage="malloc-scoped")).compile(
-        model
-    )
-    assert default == scoped
-    assert "static float tmp" not in default
-    assert "#include <stdlib.h>" in default
+    pool = Compiler(CompilerOptions(large_temp_storage="static-pool")).compile(model)
+    assert default == pool
+    assert "static EMX_POOL_ALIGN unsigned char tmp_pool[" in default
+    assert "#include <stdlib.h>" not in default
 
 
 def test_large_temp_storage_rejects_unknown_value() -> None:
