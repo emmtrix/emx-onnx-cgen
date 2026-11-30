@@ -28,7 +28,10 @@ from ._build_info import BUILD_DATE, GIT_VERSION
 from .compiler import Compiler, CompilerOptions
 from .codegen.c_emitter import (
     DEFAULT_LARGE_TEMP_STORAGE,
+    AUTO_INLINE_MAX_NODES,
+    DEFAULT_INLINE_NODE_FUNCTIONS,
     DEFAULT_SHARE_NODE_FUNCTIONS,
+    INLINE_NODE_FUNCTIONS_CHOICES,
     DEFAULT_STATE_STORAGE,
     LARGE_TEMP_STORAGE_CHOICES,
     SHARE_NODE_FUNCTIONS_CHOICES,
@@ -1084,6 +1087,20 @@ def _build_parser() -> argparse.ArgumentParser:
         )
         subparser.set_defaults(restrict_arrays=True)
 
+    def add_inline_node_functions_flag(subparser: argparse.ArgumentParser) -> None:
+        subparser.add_argument(
+            "--inline-node-functions",
+            choices=INLINE_NODE_FUNCTIONS_CHOICES,
+            default=DEFAULT_INLINE_NODE_FUNCTIONS,
+            help=(
+                "Whether node functions are inlined into the model function: "
+                "always (inline), none (no specifier, the compiler decides), "
+                "noinline (EMX_NOINLINE, inlining forbidden) or auto "
+                f"(always below {AUTO_INLINE_MAX_NODES} nodes of the lowered model, noinline from there "
+                "on, so that large models compile fast) (default: %(default)s)"
+            ),
+        )
+
     def add_share_node_functions_flag(subparser: argparse.ArgumentParser) -> None:
         subparser.add_argument(
             "--share-node-functions",
@@ -1391,6 +1408,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     add_restrict_flags(compile_parser)
     add_share_node_functions_flag(compile_parser)
+    add_inline_node_functions_flag(compile_parser)
     add_fp32_accumulation_strategy_flag(compile_parser)
     add_fp16_accumulation_strategy_flag(compile_parser)
     add_runtime_compat_flag(compile_parser)
@@ -1565,6 +1583,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     add_restrict_flags(verify_parser)
     add_share_node_functions_flag(verify_parser)
+    add_inline_node_functions_flag(verify_parser)
     add_fp32_accumulation_strategy_flag(verify_parser)
     add_fp16_accumulation_strategy_flag(verify_parser)
     add_runtime_compat_flag(verify_parser)
@@ -1758,6 +1777,7 @@ def _compile_model(
             model_checksum=model_checksum,
             restrict_arrays=args.restrict_arrays,
             share_node_functions=args.share_node_functions,
+            inline_node_functions=args.inline_node_functions,
             fp32_accumulation_strategy=args.fp32_accumulation_strategy,
             fp16_accumulation_strategy=args.fp16_accumulation_strategy,
             replicate_ort_bugs=args.replicate_ort_bugs,
@@ -1883,6 +1903,7 @@ def _compile_testbench_declarations(
         state_pairs=state_pairs,
         restrict_arrays=args.restrict_arrays,
         share_node_functions=args.share_node_functions,
+        inline_node_functions=args.inline_node_functions,
         fp32_accumulation_strategy=args.fp32_accumulation_strategy,
         fp16_accumulation_strategy=args.fp16_accumulation_strategy,
         replicate_ort_bugs=args.replicate_ort_bugs,
@@ -2426,6 +2447,7 @@ def _verify_model(
             model_checksum=model_checksum,
             restrict_arrays=args.restrict_arrays,
             share_node_functions=args.share_node_functions,
+            inline_node_functions=args.inline_node_functions,
             fp32_accumulation_strategy=args.fp32_accumulation_strategy,
             fp16_accumulation_strategy=args.fp16_accumulation_strategy,
             replicate_ort_bugs=args.replicate_ort_bugs,
