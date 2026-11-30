@@ -209,6 +209,7 @@ def _format_c_indentation(source: str, *, indent: str = "    ") -> str:
 
     formatted_lines: list[str] = []
     indent_level = 0
+    paren_depth = 0
     for line in source.splitlines():
         stripped = line.lstrip()
         if not stripped:
@@ -219,8 +220,13 @@ def _format_c_indentation(source: str, *, indent: str = "    ") -> str:
             continue
         if stripped.startswith("}"):
             indent_level = max(indent_level - 1, 0)
-        formatted_lines.append(f"{indent * indent_level}{stripped}")
+        # A line inside an open parenthesis continues the previous one (a
+        # parameter list over several lines): one level deeper.
+        continuation = paren_depth > 0 and not stripped.startswith(")")
+        level = indent_level + (1 if continuation else 0)
+        formatted_lines.append(f"{indent * level}{stripped}")
         sanitized = strip_string_literals(stripped)
+        paren_depth = max(paren_depth + sanitized.count("(") - sanitized.count(")"), 0)
         open_count = sanitized.count("{")
         close_count = sanitized.count("}")
         if stripped.startswith("}"):
@@ -3765,6 +3771,9 @@ class CEmitter:
                 ]
             )
         for index, (call, _) in enumerate(calls):
+            if allocate_at.get(index) and lines and lines[-1] != "":
+                # Each group of allocations and the call that needs them.
+                lines.append("")
             for name in allocate_at.get(index, ()):
                 temp, declaration = heap_temps[name]
                 if name in plan.offsets:
@@ -5604,6 +5613,8 @@ class CEmitter:
             outputs=outputs,
             weight_data_filename=weight_data_filename,
         ).rstrip()
+        # Optional template blocks leave runs of blank lines behind.
+        rendered = re.sub(r"\n{3,}", "\n\n", rendered)
         return _format_c_indentation(rendered)
 
     def _check_state_testbench_model(
