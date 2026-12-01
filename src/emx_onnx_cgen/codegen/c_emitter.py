@@ -6354,6 +6354,8 @@ class CEmitter:
         if not heap:
             return f"{const.dtype.c_type} {const.name}{suffix}"
         row_suffix = self._first_extent_parts(suffix)["row_suffix"]
+        if not row_suffix:
+            return f"{const.dtype.c_type} *{const.name}"
         return f"{const.dtype.c_type} (*{const.name}){row_suffix}"
 
     def _emit_constant_storage_definitions(

@@ -15,6 +15,9 @@ from emx_onnx_cgen import cli
 from emx_onnx_cgen.codegen.memory_report import memory_section_lines
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
 from emx_onnx_cgen.ir.state import StatePair
+from golden_utils import assert_golden
+
+GOLDEN_DIR = Path(__file__).parent / "golden"
 
 
 def _weight_model() -> onnx.ModelProto:
@@ -49,8 +52,9 @@ def _compile(model: onnx.ModelProto, **options: object) -> str:
 
 def test_malloc_declares_row_pointers_and_allocates_in_load() -> None:
     generated = _compile(_weight_model(), weight_storage="malloc")
-    declarations = re.findall(r"^float \(\*(\w+)\)(\S*);$", generated, re.M)
-    assert sorted(suffix for _, suffix in declarations) == ["", "", "[3]"]
+    # Rank 2 points to its rows, rank 1 and 0 are plain pointers.
+    assert re.findall(r"^float \(\*\w+\)(\[\d+\]);$", generated, re.M) == ["[3]"]
+    assert len(re.findall(r"^float \*\w+;$", generated, re.M)) == 2
     # Rows: 4 for w[4][3], 3 for b[3], 1 for the scalar s.
     allocations = re.findall(
         r"^        (\w+) = malloc\((\d+) \* sizeof\(\*\1\)\);$", generated, re.M
@@ -61,6 +65,18 @@ def test_malloc_declares_row_pointers_and_allocates_in_load() -> None:
     assert "    model_weights_free();\n}" in generated  # in _unload
     assert f"    if ({first} == NULL) {{\n        return;\n    }}" in generated
     assert "from model.bin, heap" in memory_section_lines(generated)[0]
+
+
+def test_codegen_golden_heap_weights_testbench() -> None:
+    # --weight-storage malloc: row pointers, allocated and read by _load,
+    # freed by _unload and on a failed load; the testbench loads and unloads.
+    generated = _compile(
+        _weight_model(),
+        weight_storage="malloc",
+        model_name="heap_weights_model",
+        emit_testbench=True,
+    )
+    assert_golden(generated, GOLDEN_DIR / "heap_weights_model_testbench.c")
 
 
 def test_heap_weights_keep_restrict() -> None:
