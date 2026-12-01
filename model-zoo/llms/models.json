@@ -30,7 +30,8 @@
         "past_key_values.*=present.*",
         "--large-weight-threshold",
         "1024"
-      ]
+      ],
+      "checked": "Greedy decode through the state pairs is bit-identical, step by step, to the build without state pairs."
     },
     {
       "name": "qwen3-0.6b",
@@ -64,7 +65,8 @@
         "past_key_values.*=present.*",
         "--large-weight-threshold",
         "1024"
-      ]
+      ],
+      "checked": "Decode step: logits within 3.5e-5. 24 greedy steps: 21/24 tokens equal; the others where ONNX Runtime's top two are 0.05 to 0.86 apart (int8 rounding ties)."
     },
     {
       "name": "smollm2-360m",
@@ -96,7 +98,8 @@
         "past_key_values.*=present.*",
         "--large-weight-threshold",
         "1024"
-      ]
+      ],
+      "checked": "24 greedy steps: 24/24 tokens equal."
     },
     {
       "name": "gemma3-270m",
@@ -135,7 +138,8 @@
         "past_key_values.*=present.*",
         "--large-weight-threshold",
         "1024"
-      ]
+      ],
+      "checked": "Prefill and decode, 1092 tokens (also past the window): 1092/1092 tokens equal, logits within 5.8e-4."
     },
     {
       "name": "ernie45-0.3b",
@@ -174,7 +178,8 @@
         "past_key_values.*=present.*",
         "--large-weight-threshold",
         "1024"
-      ]
+      ],
+      "checked": "Prefill chunk: logits within 1.9e-5. Very sensitive to int8 rounding ties in longer runs."
     },
     {
       "name": "lfm2-350m",
@@ -215,7 +220,8 @@
         "past_conv.*=present_conv.*,past_key_values.*=present.*",
         "--large-weight-threshold",
         "1024"
-      ]
+      ],
+      "checked": "Prefill and decode in chunks: 6/6 tokens equal, logits within 7.3e-5."
     },
     {
       "name": "granite4-h-350m",
@@ -256,7 +262,8 @@
         "past_conv.*=present_conv.*,past_ssm.*=present_ssm.*,past_key_values.*=present.*",
         "--large-weight-threshold",
         "1024"
-      ]
+      ],
+      "checked": "8 decode steps: 8/8 tokens equal, logits within 2.5e-4. Compiled for decode; the export's prefill branch only handles a first prompt."
     },
     {
       "name": "lfm2-700m",
@@ -297,7 +304,8 @@
         "past_conv.*=present_conv.*,past_key_values.*=present.*",
         "--large-weight-threshold",
         "1024"
-      ]
+      ],
+      "checked": "Prefill and decode in chunks: 6/6 tokens equal, logits within 1.2e-4."
     },
     {
       "name": "tinyllama-1.1b",
@@ -329,7 +337,8 @@
         "past_key_values.*=present.*",
         "--large-weight-threshold",
         "1024"
-      ]
+      ],
+      "checked": "24 greedy steps: 24/24 tokens equal."
     },
     {
       "name": "llama-3.2-1b",
@@ -361,7 +370,8 @@
         "past_key_values.*=present.*",
         "--large-weight-threshold",
         "1024"
-      ]
+      ],
+      "checked": "24 greedy steps: 23/24 tokens equal; the other is a near tie in ONNX Runtime (0.025 apart). Slow: the tied output layer dequantizes the whole embedding every step."
     }
   ]
 }

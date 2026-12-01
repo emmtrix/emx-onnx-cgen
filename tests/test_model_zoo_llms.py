@@ -54,6 +54,7 @@ def test_models_are_consistent() -> None:
         assert model.onnx_file in {file.path for file in model.files}
         assert all(len(file.sha256) == 64 for file in model.files)
         assert len(model.revision) == 40
+        assert model.checked
         args = model.compile_arguments(llms.DEFAULT_CONTEXT)
         assert not any("{" in arg for arg in args)
         assert "--state-pair" in args

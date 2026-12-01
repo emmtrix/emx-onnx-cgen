@@ -79,6 +79,8 @@ class LlmModel:
     max_tokens_per_call: int
     kv_cache_bytes_per_token: int
     compile_args: tuple[str, ...]
+    # How the model was checked against ONNX Runtime (not in the README)
+    checked: str
 
     @classmethod
     def from_json(cls, entry: dict) -> LlmModel:
@@ -96,6 +98,7 @@ class LlmModel:
             max_tokens_per_call=entry["max_tokens_per_call"],
             kv_cache_bytes_per_token=entry["kv_cache_bytes_per_token"],
             compile_args=tuple(entry["compile_args"]),
+            checked=entry["checked"],
         )
 
     @property
