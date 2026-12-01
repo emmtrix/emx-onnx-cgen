@@ -278,3 +278,26 @@ class _Recorder:
 
     def step_ok_detail(self, text: str) -> None:
         self.lines.append(text)
+
+
+def test_bfloat16_gets_the_float_tolerances() -> None:
+    import ml_dtypes
+
+    from emx_onnx_cgen.local_verification import (
+        _is_rounding_tie,
+        _within_accumulation_bound,
+    )
+
+    bf16 = ml_dtypes.bfloat16
+    matmul = helper.make_node("MatMul", ["a", "b"], ["c"])
+    a = np.array([[100.0, 1.0, -100.0, -1.0]], bf16)
+    b = np.ones((4, 1), bf16)
+    near = np.array([[0.25]], bf16)  # far inside 4 * 2^-7 * 202
+    exact = np.array([[0.0]], bf16)
+    assert _within_accumulation_bound(matmul, [a, b], near, exact)
+    assert not _within_accumulation_bound(
+        matmul, [a, b], np.array([[8.0]], bf16), exact
+    )
+    cast = helper.make_node("Cast", ["x"], ["y"], to=TensorProto.INT32)
+    x = np.array([0.5], bf16)
+    assert _is_rounding_tie(cast, [x], np.array([1], np.int32), "abs", 1)

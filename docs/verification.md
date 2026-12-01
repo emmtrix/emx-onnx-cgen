@@ -21,9 +21,11 @@ The same rules apply to model outputs, intermediate tensors and single nodes:
   from producing huge ULP numbers). A tensor fails if its largest ULP distance
   is above `--max-ulp` (default 100). The same limit is much looser for the
   narrow types: 100 ULP are about 10 % relative error in `float16` (11-bit
-  significand) and up to about 78 % in `bfloat16` (8 bits). The result
-  reports the actual maximum, so pass a smaller `--max-ulp` to check them
-  more tightly.
+  significand) and up to about 78 % in `bfloat16` (8 bits). The absolute
+  tolerance is coarse there too: with `--atol-eps 1`, values that differ by
+  less than about 0.001 (`float16`) or 0.0078 (`bfloat16`) count as equal. The
+  result reports the actual maximum; pass a smaller `--max-ulp` or
+  `--atol-eps` to check these types more tightly.
 - Integers, booleans and the float8/float4 types must match exactly; the
   largest absolute difference is reported.
 - Strings and other non-numeric values must match exactly.

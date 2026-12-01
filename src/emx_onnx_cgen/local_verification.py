@@ -24,6 +24,8 @@ import onnx
 from onnx import numpy_helper
 
 from .onnxruntime_utils import make_deterministic_session_options
+from shared.ulp import machine_eps, supports_ulp
+
 from .sensitive_ops import sensitivity
 
 # (actual, reference, output name) -> (metric kind "ulp"/"abs", max, failed)
@@ -282,7 +284,7 @@ def _is_rounding_tie(
     if metric_kind != "abs" or not np.issubdtype(generated.dtype, np.integer):
         return False
     if node.op_type == "Cast" and not (
-        inputs and inputs[0] is not None and np.issubdtype(inputs[0].dtype, np.floating)
+        inputs and inputs[0] is not None and _is_float(inputs[0].dtype)
     ):
         return False  # an integer-to-integer Cast does not round
     op = sensitivity(node.op_type, node.domain)
@@ -306,9 +308,14 @@ def _within_accumulation_bound(
     if len(inputs) != 2 or any(value is None for value in inputs):
         return False
     a, b = inputs
-    if not np.issubdtype(generated.dtype, np.floating) or a.ndim < 1:
+    if not supports_ulp(generated.dtype) or a.ndim < 1:
         return False
     magnitude = np.matmul(np.abs(a.astype(np.float64)), np.abs(b.astype(np.float64)))
-    bound = a.shape[-1] * np.finfo(generated.dtype).eps * magnitude
+    bound = a.shape[-1] * machine_eps(generated.dtype) * magnitude
     diff = np.abs(generated.astype(np.float64) - reference.astype(np.float64))
     return diff.shape == bound.shape and bool(np.all(diff <= bound))
+
+
+def _is_float(dtype: np.dtype) -> bool:
+    """numpy floats and bfloat16 (ml_dtypes, no np.floating)."""
+    return np.issubdtype(dtype, np.floating) or supports_ulp(dtype)
