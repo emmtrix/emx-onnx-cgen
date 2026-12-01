@@ -4,7 +4,7 @@ from typing import TypeAlias
 
 import numpy as np
 
-from shared.ulp import ulp_intdiff_float
+from shared.ulp import machine_eps, supports_ulp, ulp_intdiff_float
 
 WorstUlpDiff: TypeAlias = tuple[tuple[int, ...], float, float]
 
@@ -14,12 +14,12 @@ def _validate_ulp_inputs(actual: np.ndarray, expected: np.ndarray) -> np.dtype |
         raise ValueError(
             f"Shape mismatch for ULP calculation: {actual.shape} vs {expected.shape}"
         )
-    if not np.issubdtype(expected.dtype, np.floating):
-        return None
     dtype = expected.dtype
-    if dtype not in (np.float16, np.float32, np.float64):
+    if supports_ulp(dtype):
+        return dtype
+    if np.issubdtype(dtype, np.floating):
         raise ValueError(f"Unsupported floating dtype for ULP calculation: {dtype}")
-    return dtype
+    return None
 
 
 def worst_ulp_diff(
@@ -35,7 +35,7 @@ def worst_ulp_diff(
         return 0, None
     actual_cast = actual.astype(dtype, copy=False)
     expected_cast = expected.astype(dtype, copy=False)
-    abs_tol = np.finfo(dtype).eps * atol_eps
+    abs_tol = machine_eps(dtype) * atol_eps
     max_diff = 0
     worst: WorstUlpDiff | None = None
     iterator = np.nditer([actual_cast, expected_cast], flags=["refs_ok", "multi_index"])

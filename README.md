@@ -471,13 +471,14 @@ How verification works:
 3. **Run runtime backend**: the JSON inputs from the testbench are fed to the
    selected runtime (`onnxruntime` or `onnx-reference`) using the same model.
    The compiler no longer ships a Python runtime evaluator.
-4. **Compare outputs**: floating outputs are compared by maximum ULP distance.
+4. **Compare outputs**: `float16`, `bfloat16`, `float32` and `float64` outputs
+   are compared by maximum ULP distance in their own type.
    Floating-point verification first ignores very small differences up to
    **--atol-eps × [machine epsilon](https://en.wikipedia.org/wiki/Machine_epsilon) of
    the evaluated floating-point type**, treating such values as equal. For
    values with a larger absolute difference, the ULP distance is computed, and
-   the maximum ULP distance is reported; non-floating outputs must match
-   exactly.
+   the maximum ULP distance is reported; other outputs (including float8/float4)
+   must match exactly.
    Missing outputs or mismatches are treated as failures.
    The modes, `--per-node-accuracy` and the rounding-sensitive operators are
    described in [`docs/verification.md`](docs/verification.md).

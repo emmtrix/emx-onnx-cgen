@@ -930,7 +930,7 @@ def _first_exact_mismatch(
 
 
 def _supports_ulp_comparison(dtype: ScalarType) -> bool:
-    return dtype in {ScalarType.F16, ScalarType.F32, ScalarType.F64}
+    return dtype in {ScalarType.F16, ScalarType.BF16, ScalarType.F32, ScalarType.F64}
 
 
 def _supports_abs_diff_dtype(dtype: np.dtype) -> bool:
