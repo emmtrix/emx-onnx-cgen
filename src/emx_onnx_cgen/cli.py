@@ -1266,11 +1266,13 @@ def _build_parser() -> argparse.ArgumentParser:
             choices=STATE_STORAGE_CHOICES,
             default=DEFAULT_STATE_STORAGE,
             help=(
-                "Storage of the state arrays: static (global arrays) or malloc "
+                "Storage of the state arrays: static (global arrays), malloc "
                 "(global pointers to zeroed heap buffers that <model>_load() "
                 "allocates and <model>_unload() frees; for states too large "
                 "for static data, e.g. above the 2 GB a Windows executable "
-                "can hold) (default: %(default)s)"
+                "can hold) or auto (static, or malloc once weights, static "
+                "temporaries and state together reach 1 GiB) "
+                "(default: %(default)s)"
             ),
         )
         subparser.add_argument(

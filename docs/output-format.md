@@ -103,7 +103,8 @@ holds while it runs; `compile` and `verify` print the same lines:
 - `weights`: weights loaded from `<model_name>.bin` into global arrays, plus
   constants written into the C source.
 - `state`: the arrays of `--state-pair` (`static` globals, or heap buffers with
-  `--state-storage malloc`).
+  `--state-storage malloc`, and with the default `auto` once weights, static
+  temporaries and state together reach 1 GiB).
 - `temporaries`: the model function's temporaries by storage. `heap peak` is
   the most heap memory held at once during a call (with `malloc-scoped` the
   largest set of temporaries alive at the same time), `pool` the

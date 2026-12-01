@@ -68,6 +68,17 @@ class MemoryReport:
     weight_file_name: str
 
     @property
+    def static_data(self) -> int:
+        """Bytes of static data: the weights (also those loaded from the
+        weight file, into global arrays), static temporaries and static state."""
+        return (
+            self.weights_file
+            + self.weights_source
+            + self.temporaries.static
+            + (0 if self.state_on_heap else self.state)
+        )
+
+    @property
     def total(self) -> int | None:
         temps = self.temporaries
         if temps.heap_peak is None or temps.stack is None:
@@ -123,16 +134,13 @@ class MemoryReport:
             if temps.runtime_sized:
                 total_line += " (runtime dims at their upper bounds)"
         lines = [weight_line, state_line, temp_line, total_line]
-        static_data = (
-            self.weights_source
-            + temps.static
-            + (0 if self.state_on_heap else self.state)
-        )
+        static_data = self.static_data
         if static_data > STATIC_DATA_LIMIT:
             lines.append(
                 f"note: {format_bytes(static_data)} of static data is more than "
                 "a Windows executable can hold (2 GiB); --large-temp-storage "
-                "malloc-scoped and --state-storage malloc move it to the heap"
+                "malloc-scoped and --state-storage malloc move temporaries and "
+                "state to the heap, the weights stay static"
             )
         return lines
 
