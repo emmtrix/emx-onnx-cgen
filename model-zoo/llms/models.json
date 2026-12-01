@@ -27,9 +27,7 @@
         "--input-dim",
         "past_sequence_length<={past_max}",
         "--state-pair",
-        "past_key_values.*=present.*",
-        "--large-weight-threshold",
-        "1024"
+        "past_key_values.*=present.*"
       ],
       "checked": "Greedy decode through the state pairs is bit-identical, step by step, to the build without state pairs."
     },
@@ -62,9 +60,7 @@
         "--input-dim",
         "total_sequence_length=past_sequence_length+sequence_length",
         "--state-pair",
-        "past_key_values.*=present.*",
-        "--large-weight-threshold",
-        "1024"
+        "past_key_values.*=present.*"
       ],
       "checked": "Decode step: logits within 3.5e-5. 24 greedy steps: 21/24 tokens equal; the others where ONNX Runtime's top two are 0.05 to 0.86 apart (int8 rounding ties)."
     },
@@ -95,9 +91,7 @@
         "--input-dim",
         "past_sequence_length<={past_max}",
         "--state-pair",
-        "past_key_values.*=present.*",
-        "--large-weight-threshold",
-        "1024"
+        "past_key_values.*=present.*"
       ],
       "checked": "24 greedy steps: 24/24 tokens equal."
     },
@@ -135,9 +129,7 @@
         "--input-dim",
         "total_sequence_length=past_sequence_length+sequence_length",
         "--state-pair",
-        "past_key_values.*=present.*",
-        "--large-weight-threshold",
-        "1024"
+        "past_key_values.*=present.*"
       ],
       "checked": "Prefill and decode, 1092 tokens (also past the window): 1092/1092 tokens equal, logits within 5.8e-4."
     },
@@ -175,9 +167,7 @@
         "--input-dim",
         "total_sequence_length=past_sequence_length+sequence_length",
         "--state-pair",
-        "past_key_values.*=present.*",
-        "--large-weight-threshold",
-        "1024"
+        "past_key_values.*=present.*"
       ],
       "checked": "Prefill chunk: logits within 1.9e-5. Very sensitive to int8 rounding ties in longer runs."
     },
@@ -217,9 +207,7 @@
         "--input-value",
         "num_logits_to_keep=1",
         "--state-pair",
-        "past_conv.*=present_conv.*,past_key_values.*=present.*",
-        "--large-weight-threshold",
-        "1024"
+        "past_conv.*=present_conv.*,past_key_values.*=present.*"
       ],
       "checked": "Prefill and decode in chunks: 6/6 tokens equal, logits within 7.3e-5."
     },
@@ -259,9 +247,7 @@
         "--input-value",
         "num_logits_to_keep=1",
         "--state-pair",
-        "past_conv.*=present_conv.*,past_ssm.*=present_ssm.*,past_key_values.*=present.*",
-        "--large-weight-threshold",
-        "1024"
+        "past_conv.*=present_conv.*,past_ssm.*=present_ssm.*,past_key_values.*=present.*"
       ],
       "checked": "8 decode steps: 8/8 tokens equal, logits within 2.5e-4. Compiled for decode; the export's prefill branch only handles a first prompt."
     },
@@ -301,9 +287,7 @@
         "--input-value",
         "num_logits_to_keep=1",
         "--state-pair",
-        "past_conv.*=present_conv.*,past_key_values.*=present.*",
-        "--large-weight-threshold",
-        "1024"
+        "past_conv.*=present_conv.*,past_key_values.*=present.*"
       ],
       "checked": "Prefill and decode in chunks: 6/6 tokens equal, logits within 1.2e-4."
     },
@@ -334,9 +318,7 @@
         "--input-dim",
         "past_sequence_length<={past_max}",
         "--state-pair",
-        "past_key_values.*=present.*",
-        "--large-weight-threshold",
-        "1024"
+        "past_key_values.*=present.*"
       ],
       "checked": "24 greedy steps: 24/24 tokens equal."
     },
@@ -367,9 +349,7 @@
         "--input-dim",
         "past_sequence_length<={past_max}",
         "--state-pair",
-        "past_key_values.*=present.*",
-        "--large-weight-threshold",
-        "1024"
+        "past_key_values.*=present.*"
       ],
       "checked": "24 greedy steps: 23/24 tokens equal; the other is a near tie in ONNX Runtime (0.025 apart). Slow: the tied output layer dequantizes the whole embedding every step."
     }
