@@ -10,7 +10,7 @@
 
 </div>
 
-**emmtrix ONNX-to-C Code Generator (emx-onnx-cgen)** compiles ONNX models to portable, deterministic C code: from tiny networks for deeply embedded systems up to **small language models (SLMs) with a billion parameters**. The generated code runs without operating-system services or external runtimes and can be generated fully allocation-free (large models such as SLMs keep their buffers on the heap, allocated once at load time), making it suitable for safety-critical and resource-constrained targets. Language models keep their KV cache in persistent state buffers across calls, with a bounded context and a runtime sequence length for prefill and decode.
+**emmtrix ONNX-to-C Code Generator (emx-onnx-cgen)** compiles ONNX models to portable, deterministic C code: from tiny networks for deeply embedded systems up to **small language models (SLMs) in the billion-parameter range**. The generated code runs without operating-system services or external runtimes and can be generated fully allocation-free (large models such as SLMs keep their buffers on the heap, allocated once at load time), making it suitable for safety-critical and resource-constrained targets. Language models keep their KV cache in persistent state buffers across calls, with a bounded context and a runtime sequence length for prefill and decode.
 
 It now targets **full standard ONNX opset 26 support** based on **ONNX v1.21.0** and supports **nearly all microsoft ONNX operators** based on **ONNX Runtime 1.27.0**.
 
@@ -114,9 +114,13 @@ This scenario is enabled automatically once the cumulative weight size exceeds `
 
 ### 3. Small Language Models on Edge Devices
 
-Small language models (SLMs) up to about a billion parameters compile to the same kind of C
+Small language models (SLMs), with up to a few billion parameters, compile to the same kind of C
 code: a model function per step, the weights in a `.bin` file loaded by `<model>_load()`, and
 the KV cache in persistent state buffers that stay valid between calls.
+
+Tested are SLMs from 270M to 1.2B parameters (see the [model zoo](model-zoo/llms/README.md)).
+Larger models are likely to work as well but are untested; the weights are static arrays, so
+on Windows they must stay below the 2 GB of static data an executable can hold.
 
 Typical characteristics:
 
