@@ -18,6 +18,7 @@ from .codegen.c_emitter import (
     DEFAULT_INLINE_NODE_FUNCTIONS,
     DEFAULT_SHARE_NODE_FUNCTIONS,
     DEFAULT_STATE_STORAGE,
+    DEFAULT_WEIGHT_STORAGE,
     CEmitter,
     ConstTensor,
     LoweredModel,
@@ -154,6 +155,7 @@ class CompilerOptions:
     large_temp_threshold_bytes: int = 1024
     large_temp_storage: str = DEFAULT_LARGE_TEMP_STORAGE
     state_storage: str = DEFAULT_STATE_STORAGE
+    weight_storage: str = DEFAULT_WEIGHT_STORAGE
     large_weight_threshold: int = 100 * 1024
     replicate_ort_bugs: bool = False
     sequence_element_shapes: Mapping[str, SequenceElementShapeHint] | None = None
@@ -215,6 +217,7 @@ class Compiler:
             large_temp_threshold_bytes=options.large_temp_threshold_bytes,
             large_temp_storage=options.large_temp_storage,
             state_storage=options.state_storage,
+            weight_storage=options.weight_storage,
             large_weight_threshold=options.large_weight_threshold,
             replicate_ort_bugs=options.replicate_ort_bugs,
             sequence_element_shapes=options.sequence_element_shapes,
@@ -1258,6 +1261,8 @@ class Compiler:
             )
         if self._options.state_storage != DEFAULT_STATE_STORAGE:
             codegen_settings.append(("state_storage", self._options.state_storage))
+        if self._options.weight_storage != DEFAULT_WEIGHT_STORAGE:
+            codegen_settings.append(("weight_storage", self._options.weight_storage))
         if self._options.inline_node_functions != DEFAULT_INLINE_NODE_FUNCTIONS:
             codegen_settings.append(
                 ("inline_node_functions", self._options.inline_node_functions)

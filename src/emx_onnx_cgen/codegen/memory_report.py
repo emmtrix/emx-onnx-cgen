@@ -66,13 +66,15 @@ class MemoryReport:
     state_on_heap: bool
     temporaries: TemporaryMemory
     weight_file_name: str
+    weights_on_heap: bool = False
 
     @property
     def static_data(self) -> int:
         """Bytes of static data: the weights (also those loaded from the
-        weight file, into global arrays), static temporaries and static state."""
+        weight file into global arrays, unless they are on the heap), static
+        temporaries and static state."""
         return (
-            self.weights_file
+            (0 if self.weights_on_heap else self.weights_file)
             + self.weights_source
             + self.temporaries.static
             + (0 if self.state_on_heap else self.state)
@@ -99,8 +101,9 @@ class MemoryReport:
         weights = format_bytes(self.weights_file + self.weights_source)
         parts = []
         if self.weights_file:
+            heap = ", heap" if self.weights_on_heap else ""
             parts.append(
-                f"{format_bytes(self.weights_file)} from {self.weight_file_name}"
+                f"{format_bytes(self.weights_file)} from {self.weight_file_name}{heap}"
             )
         if self.weights_source:
             parts.append(f"{format_bytes(self.weights_source)} in the C source")
@@ -139,8 +142,8 @@ class MemoryReport:
             lines.append(
                 f"note: {format_bytes(static_data)} of static data is more than "
                 "a Windows executable can hold (2 GiB); --large-temp-storage "
-                "malloc-scoped and --state-storage malloc move temporaries and "
-                "state to the heap, the weights stay static"
+                "malloc-scoped, --state-storage malloc and --weight-storage malloc "
+                "move temporaries, state and weight-file weights to the heap"
             )
         return lines
 

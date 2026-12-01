@@ -6,7 +6,7 @@ import onnx
 import pytest
 from onnx import TensorProto, helper
 
-from emx_onnx_cgen.codegen.c_emitter import AUTO_STATE_HEAP_BYTES, CEmitter
+from emx_onnx_cgen.codegen.c_emitter import AUTO_HEAP_BYTES, CEmitter
 from emx_onnx_cgen.codegen.memory_report import memory_section_lines
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
 from emx_onnx_cgen.ir.state import StatePair
@@ -46,7 +46,7 @@ def _state_line(**options: object) -> str:
 
 
 def test_threshold_is_one_gib() -> None:
-    assert AUTO_STATE_HEAP_BYTES == 1024**3
+    assert AUTO_HEAP_BYTES == 1024**3
 
 
 def test_auto_is_the_default_and_keeps_small_state_static() -> None:
