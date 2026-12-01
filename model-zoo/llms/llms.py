@@ -79,7 +79,6 @@ class LlmModel:
     max_tokens_per_call: int
     kv_cache_bytes_per_token: int
     compile_args: tuple[str, ...]
-    checked: str
 
     @classmethod
     def from_json(cls, entry: dict) -> LlmModel:
@@ -97,7 +96,6 @@ class LlmModel:
             max_tokens_per_call=entry["max_tokens_per_call"],
             kv_cache_bytes_per_token=entry["kv_cache_bytes_per_token"],
             compile_args=tuple(entry["compile_args"]),
-            checked=entry["checked"],
         )
 
     @property
@@ -286,9 +284,8 @@ def render_markdown(
 def _model_table(models: Sequence[LlmModel]) -> list[str]:
     lines = [
         "| Model | Hugging Face | Params | Architecture | License | Context | "
-        "KV cache at full context | Tokens per call | Download | "
-        "Checked against ONNX Runtime |",
-        "|---|---|---|---|---|---:|---:|---|---:|---|",
+        "KV cache at full context | Tokens per call | Download |",
+        "|---|---|---|---|---|---:|---:|---|---:|",
     ]
     for model in models:
         url = f"https://huggingface.co/{model.repo}"
@@ -301,7 +298,7 @@ def _model_table(models: Sequence[LlmModel]) -> list[str]:
             f"| `{model.name}` | [{model.title}]({url}) | {model.params} | "
             f"{model.architecture} | {model.license} | {model.max_context} | "
             f"{_format_bytes(model.kv_cache_bytes(model.max_context))} | "
-            f"{per_call} | {model.download_size / 2**20:.0f} MiB | {model.checked} |"
+            f"{per_call} | {model.download_size / 2**20:.0f} MiB |"
         )
     return lines
 

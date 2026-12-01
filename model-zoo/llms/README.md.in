@@ -40,8 +40,12 @@ ${model_table}
 Licenses are those of the original models; read the model card before
 using a model.
 
-The comparisons ran the generated C code (gcc -O2) against ONNX Runtime
-on the same inputs, with KV caches of 256 to 2048 tokens.
+Every model was checked against ONNX Runtime: the generated C code
+(gcc -O2) and ONNX Runtime ran on the same inputs, with KV caches of 256
+to 2048 tokens, in decode and, where the export supports it, in prefill
+chunks. The logits agree within 6e-4 up to the first int8 rounding tie,
+and greedy decoding picks the same tokens apart from near ties.
+
 Exports with int8 activations (`DynamicQuantizeLinear`) round values
 that lie within float rounding of a quantization step boundary either
 way: a summation order that differs from ONNX Runtime's (and is not
