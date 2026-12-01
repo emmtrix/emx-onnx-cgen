@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -145,3 +146,87 @@ def test_auto_moves_weights_once_static_data_reaches_1_gib(
 def test_static_data_leaves_out_heap_weights() -> None:
     generated = _compile(_weight_model(), weight_storage="malloc")
     assert "note:" not in "\n".join(memory_section_lines(generated))
+
+
+_LOAD_HARNESS = r"""
+#include <stdio.h>
+static void run(const char *label) {
+    const float x[2][4] = {{1, 2, 3, 4}, {-1, 0.5f, 2, -3}};
+    float y[2][3] = {{42, 42, 42}, {42, 42, 42}};
+    model(x, y);
+    printf("%s", label);
+    for (int i = 0; i < 2; ++i)
+        for (int j = 0; j < 3; ++j)
+            printf(" %.6g", y[i][j]);
+    printf("\n");
+}
+int main(void) {
+    if (model_load("missing.bin")) return 1;
+    run("missing");
+    if (!model_load("model.bin")) return 2;
+    run("loaded");
+    if (!model_load("model.bin")) return 3;
+    run("reloaded");
+    model_unload();
+    run("unloaded");
+    return 0;
+}
+"""
+
+
+def test_failed_load_leaves_no_heap_weights(tmp_path: Path) -> None:
+    # A failed _load frees the weights: the model function does not run on
+    # unfilled buffers. Loading again reuses them, _unload frees them.
+    compiler_cmd = cli._resolve_compiler(None)
+    if compiler_cmd is None:
+        pytest.skip("No C compiler available")
+    model_path = tmp_path / "model.onnx"
+    onnx.save_model(_weight_model(), model_path)
+    out_path = tmp_path / "model.c"
+    exit_code = cli.main(
+        [
+            "compile",
+            str(model_path),
+            str(out_path),
+            "--large-weight-threshold",
+            "1",
+            "--weight-storage",
+            "malloc",
+        ]
+    )
+    assert exit_code == 0
+    source = tmp_path / "harness.c"
+    source.write_text(
+        out_path.read_text(encoding="utf-8") + _LOAD_HARNESS, encoding="utf-8"
+    )
+    exe_path = tmp_path / "harness"
+    subprocess.run(
+        [
+            *compiler_cmd,
+            "-std=c99",
+            "-Wall",
+            "-Werror",
+            str(source),
+            "-o",
+            str(exe_path),
+            "-lm",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    run = subprocess.run([str(exe_path)], capture_output=True, text=True, cwd=tmp_path)
+    assert run.returncode == 0, run
+    lines = {line.split()[0]: line.split()[1:] for line in run.stdout.splitlines()}
+    untouched = ["42"] * 6
+    assert lines["missing"] == untouched
+    assert lines["unloaded"] == untouched
+    assert lines["loaded"] == lines["reloaded"] != untouched
+    weights = {
+        t.name: numpy_helper.to_array(t) for t in _weight_model().graph.initializer
+    }
+    x = np.array([[1, 2, 3, 4], [-1, 0.5, 2, -3]], dtype=np.float32)
+    expected = (x @ weights["w"] + weights["b"]) * weights["s"]
+    np.testing.assert_allclose(
+        np.array(lines["loaded"], dtype=np.float32).reshape(2, 3), expected, rtol=1e-5
+    )

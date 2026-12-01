@@ -6105,6 +6105,11 @@ class CEmitter:
         lines.append("")
         lines.append(f"_Bool {model.name}_load(const char *path) {{")
         lines.extend(pool_lines)
+        # A failed load frees the heap weights, so that the model function,
+        # which checks the first one, does not run on unfilled buffers.
+        free_weights = (
+            [f"        {self._weights_free_name_for(model.name)}();"] if heap else []
+        )
         if heap:
             lines.extend(self._weight_allocation_lines(model, large_constants))
         lines.append('    FILE *file = fopen(path, "rb");')
@@ -6112,10 +6117,15 @@ class CEmitter:
         lines.append(
             '        fprintf(stderr, "Failed to open weight file: %s\\n", path);'
         )
+        lines.extend(free_weights)
         lines.append("        return 0;")
         lines.append("    }")
         lines.append(f"    _Bool ok = {model.name}_load_file(file);")
         lines.append("    fclose(file);")
+        if heap:
+            lines.append("    if (!ok) {")
+            lines.extend(free_weights)
+            lines.append("    }")
         lines.append("    return ok;")
         lines.append("}")
         lines.extend(self._unload_lines(model, pool_plan))
