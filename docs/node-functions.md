@@ -112,3 +112,9 @@ duplicates stay plain as well, because gcc's `-Wrestrict` warns about them.
 Nodes with the same kernel but different aliasing thus get different code and
 are shared as separate variants, e.g. the in-place layers of a state model
 and the layers that write a separate output.
+
+[The restrict Keyword](https://www.emmtrix.com/wiki/The_restrict_Keyword) (emmtrix Wiki) puts these
+measurements in context: why gcc needs the qualifier here (no run-time alias
+check for an outer loop, and type-based alias analysis is no help for int8
+kernels), which compilers act on it, and why a code generator can keep the
+promise that hand-written code has to check call by call.
