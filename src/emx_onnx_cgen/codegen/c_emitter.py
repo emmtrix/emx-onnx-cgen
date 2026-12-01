@@ -3519,6 +3519,7 @@ class CEmitter:
                 storage=storage,
                 members=members,
                 heap=self._state_on_heap(model),
+                restrict=self._restrict_arrays,
             )
             .rstrip()
         )
