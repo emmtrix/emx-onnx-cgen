@@ -33,9 +33,11 @@ from .codegen.c_emitter import (
     DEFAULT_SHARE_NODE_FUNCTIONS,
     INLINE_NODE_FUNCTIONS_CHOICES,
     DEFAULT_STATE_STORAGE,
+    DEFAULT_WEIGHT_STORAGE,
     LARGE_TEMP_STORAGE_CHOICES,
     SHARE_NODE_FUNCTIONS_CHOICES,
     STATE_STORAGE_CHOICES,
+    WEIGHT_STORAGE_CHOICES,
 )
 from .explicit_padding import DEFAULT_EXPLICIT_PADDING, EXPLICIT_PADDING_MODES
 from .input_values import apply_input_values, parse_input_values
@@ -1276,6 +1278,20 @@ def _build_parser() -> argparse.ArgumentParser:
             ),
         )
         subparser.add_argument(
+            "--weight-storage",
+            choices=WEIGHT_STORAGE_CHOICES,
+            default=DEFAULT_WEIGHT_STORAGE,
+            help=(
+                "Storage of the weights in the weight file "
+                "(--large-weight-threshold): static (global arrays), malloc "
+                "(global pointers to heap buffers that <model>_load() allocates "
+                "and fills and <model>_unload() frees; for weights above the "
+                "2 GB of static data a Windows executable can hold) or auto "
+                "(static, or malloc once weights, static temporaries and state "
+                "together reach 1 GiB) (default: %(default)s)"
+            ),
+        )
+        subparser.add_argument(
             "--state-steps",
             type=int,
             default=3,
@@ -1793,6 +1809,7 @@ def _compile_model(
             large_temp_threshold_bytes=args.large_temp_threshold_bytes,
             large_temp_storage=args.large_temp_storage,
             state_storage=args.state_storage,
+            weight_storage=args.weight_storage,
             large_weight_threshold=args.large_weight_threshold,
             state_pairs=_state_pairs(args, model),
             state_testbench=StateTestbenchData(steps=_state_steps(args)),
@@ -1919,6 +1936,7 @@ def _compile_testbench_declarations(
         large_temp_threshold_bytes=args.large_temp_threshold_bytes,
         large_temp_storage=args.large_temp_storage,
         state_storage=args.state_storage,
+        weight_storage=args.weight_storage,
         large_weight_threshold=args.large_weight_threshold,
         testbench_optional_inputs=None,
         timings=None,
@@ -2463,6 +2481,7 @@ def _verify_model(
             large_temp_threshold_bytes=args.large_temp_threshold_bytes,
             large_temp_storage=args.large_temp_storage,
             state_storage=args.state_storage,
+            weight_storage=args.weight_storage,
             large_weight_threshold=args.large_weight_threshold,
             testbench_inputs=(
                 None if state_pairs else _with_file_inputs(testbench_inputs, graph)

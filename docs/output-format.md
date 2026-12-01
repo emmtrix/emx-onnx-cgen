@@ -100,8 +100,10 @@ void <model_name>(const float x[restrict 1][16], float y[restrict 1][16]) {
 The `Memory` section of the header comment lists what the generated code
 holds while it runs; `compile` and `verify` print the same lines:
 
-- `weights`: weights loaded from `<model_name>.bin` into global arrays, plus
-  constants written into the C source.
+- `weights`: weights loaded from `<model_name>.bin` into global arrays (`heap`
+  with `--weight-storage malloc`, and with the default `auto` once weights,
+  static temporaries and state together reach 1 GiB), plus constants written
+  into the C source.
 - `state`: the arrays of `--state-pair` (`static` globals, or heap buffers with
   `--state-storage malloc`, and with the default `auto` once weights, static
   temporaries and state together reach 1 GiB).
@@ -208,6 +210,11 @@ The loader exists even if the model has no external weights.
 - With `--state-storage malloc`, the loader also allocates the state arrays
   (zeroed, all of them or none) and returns 0 if that fails. Loading again
   keeps the state.
+- With `--weight-storage malloc`, the weights of `<model_name>.bin` are
+  global pointers to their rows (`float (*w)[8]` instead of `float w[4][8]`,
+  indexed and passed to the kernels the same way). The loader allocates them
+  (all of them or none) before it reads the file and returns 0 if that fails.
+  Loading again reads the file into the same buffers.
 
 Design intent:
 
@@ -218,12 +225,13 @@ Design intent:
 
 Always emitted, as the counterpart of `<model_name>_load()`, so that the API
 does not depend on the storage options. It frees the pool of
-`--large-temp-storage malloc-pool` and the heap state of
-`--state-storage malloc` that `<model_name>_load()` allocated, also after a
-`_load` that failed reading the weights; without them it is empty. Calling it
-again, or without a pool or state, does nothing. The entrypoint must not run
-while it is called. Without heap state, the entrypoint and
-`<model_name>_state_reset()` return without doing anything.
+`--large-temp-storage malloc-pool`, the heap state of `--state-storage malloc`
+and the heap weights of `--weight-storage malloc` that `<model_name>_load()`
+allocated, also after a `_load` that failed reading the weights; without them
+it is empty. Calling it again, or without a pool, state or weights, does
+nothing. The entrypoint must not run while it is called. Without heap state,
+the entrypoint and `<model_name>_state_reset()` return without doing anything;
+without heap weights, the entrypoint does.
 
 ### `<model_name>` entrypoint
 
