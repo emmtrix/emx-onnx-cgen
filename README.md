@@ -27,7 +27,7 @@ Key characteristics:
 - **Generated C output format spec:** [`docs/output-format.md`](docs/output-format.md)
 - **Operator-specific implementation notes:** [`docs/operator-notes.md`](docs/operator-notes.md)
 - Designed for **bare-metal and RTOS-based systems**, up to **embedded Linux and edge devices running SLMs**
-- **Language models**: the KV cache (and recurrent state such as convolution or Mamba states) is one persistent buffer per input/output pair (`--state-pair`), sized for a bounded context and filled one call at a time; prefill and decode run on a runtime sequence length; the state goes to the heap by itself once the static data reaches 1 GiB (`--state-storage auto`). See [Persistent state (KV cache)](#persistent-state-kv-cache)
+- **Language models**: the KV cache (and recurrent state such as convolution or Mamba states) is one persistent buffer per input/output pair (`--state-pair`), sized for a bounded context and filled one call at a time; prefill and decode run on a runtime sequence length; weights and state go to the heap by themselves once the static data reaches 1 GiB (`--weight-storage auto`, `--state-storage auto`). See [Persistent state (KV cache)](#persistent-state-kv-cache)
 
 Current coverage highlights:
 
@@ -126,9 +126,9 @@ Typical characteristics:
 * One call per token (decode) or per chunk of tokens (prefill, `--input-dim "sequence_length<=64"`).
 * The context is a compile-time bound (`--input-dim "past_sequence_length<=N"`); all buffers
   are sized for it, so memory use is known before the first token.
-* Once weights, static temporaries and state reach 1 GiB, the state (KV cache and recurrent states) goes to the heap
-  (`--state-storage auto`, the default) and is allocated once by `<model>_load()`;
-  `<model>_state_reset()` starts a new conversation.
+* Once weights, static temporaries and state reach 1 GiB, the weights and the state (KV cache and recurrent
+  states) go to the heap (`--weight-storage auto` and `--state-storage auto`, the defaults) and are allocated
+  once by `<model>_load()`; `<model>_state_reset()` starts a new conversation.
 * 8-bit quantized exports (`MatMulInteger`, `MatMulNBits`, `GatherBlockQuantized`) and
   ONNX Runtime contrib attention (`GroupQueryAttention`, `RotaryEmbedding`) are supported.
 * Suitable for:
