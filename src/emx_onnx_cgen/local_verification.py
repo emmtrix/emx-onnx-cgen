@@ -259,7 +259,7 @@ def _tolerated(
     max_value: float,
 ) -> str:
     """Why a difference above the tolerance is no kernel error, or ""."""
-    if _is_rounding_tie(node, generated, metric_kind, max_value):
+    if _is_rounding_tie(node, inputs, generated, metric_kind, max_value):
         return "rounding tie"
     if _within_accumulation_bound(node, inputs, generated, reference):
         return "accumulation order"
@@ -267,7 +267,11 @@ def _tolerated(
 
 
 def _is_rounding_tie(
-    node: onnx.NodeProto, generated: np.ndarray, metric_kind: str, max_value: float
+    node: onnx.NodeProto,
+    inputs: list[np.ndarray | None],
+    generated: np.ndarray,
+    metric_kind: str,
+    max_value: float,
 ) -> bool:
     """An integer output of a rounding-sensitive op off by its tie tolerance.
 
@@ -277,6 +281,10 @@ def _is_rounding_tie(
     """
     if metric_kind != "abs" or not np.issubdtype(generated.dtype, np.integer):
         return False
+    if node.op_type == "Cast" and not (
+        inputs and inputs[0] is not None and np.issubdtype(inputs[0].dtype, np.floating)
+    ):
+        return False  # an integer-to-integer Cast does not round
     op = sensitivity(node.op_type, node.domain)
     return op is not None and max_value <= op.integer_tie_tolerance
 

@@ -10,6 +10,7 @@ from onnx import TensorProto, helper, numpy_helper
 
 from emx_onnx_cgen import cli
 from emx_onnx_cgen.local_verification import verify_locally
+from emx_onnx_cgen.sensitive_ops import sensitivity
 from emx_onnx_cgen.verification import worst_ulp_diff
 
 
@@ -155,3 +156,76 @@ def test_a_matmul_within_its_accumulation_bound_is_no_failure() -> None:
     wrong = {"c": np.array([[1.0]], np.float32)}
     result = verify_locally(_matmul_model(), inputs, wrong, _compare_ulp)
     assert [f.node_name for f in result.failures] == ["matmul"]
+
+
+def test_sensitivity_knows_the_default_domain_in_every_spelling() -> None:
+    # IR nodes keep the default domain as None.
+    for domain in ("", "ai.onnx", None):
+        assert sensitivity("DynamicQuantizeLinear", domain) is not None
+    assert sensitivity("QGemm", "com.microsoft") is not None
+    assert sensitivity("Add", None) is None
+
+
+def _cast_model(source: int) -> onnx.ModelProto:
+    graph = helper.make_graph(
+        [helper.make_node("Cast", ["x"], ["y"], name="cast", to=TensorProto.INT32)],
+        "cast",
+        [helper.make_tensor_value_info("x", source, [3])],
+        [helper.make_tensor_value_info("y", TensorProto.INT32, [3])],
+    )
+    return helper.make_model(
+        graph, opset_imports=[helper.make_opsetid("", 17)], ir_version=10
+    )
+
+
+def test_only_a_float_cast_can_have_a_rounding_tie() -> None:
+    off_by_one = {"y": np.array([1, 2, 3], np.int32)}  # 0.999999 truncates to 0
+    floats = {"x": np.array([0.999999, 2.0, 3.0], np.float32)}
+    result = verify_locally(
+        _cast_model(TensorProto.FLOAT), floats, off_by_one, _compare_exact
+    )
+    assert not result.failures
+    ints = {"x": np.array([0, 2, 3], np.int64)}
+    result = verify_locally(
+        _cast_model(TensorProto.INT64), ints, off_by_one, _compare_exact
+    )
+    assert [f.node_name for f in result.failures] == ["cast"]
+
+
+def test_per_node_accuracy_lists_failing_rounding_sensitive_nodes() -> None:
+    from emx_onnx_cgen.cli import _report_per_node_accuracy
+    from emx_onnx_cgen.onnx_import import import_onnx
+
+    graph = import_onnx(_quantize_model())
+    lines: list[str] = []
+
+    class Reporter:
+        def info(self, text: str) -> None:
+            lines.append(text)
+
+        def note(self, text: str) -> None:
+            lines.append(text)
+
+        def start_step(self, text: str) -> float:
+            lines.append(text)
+            return 0.0
+
+        def step_fail(self, text: str) -> None:
+            lines.append(text)
+
+        def step_ok_detail(self, text: str) -> None:
+            lines.append(text)
+
+    from shared.scalar_types import ScalarType
+
+    q = np.array([10, 12, 14, 8], np.uint8)
+    _report_per_node_accuracy(
+        Reporter(),
+        graph=graph,
+        decoded_outputs={"q": (q + np.uint8(1), q)},
+        output_dtypes={"q": ScalarType.U8},
+        atol_eps=1.0,
+        max_ulp_limit=100,
+    )
+    assert any(line.startswith("Rounding-sensitive failing nodes") for line in lines)
+    assert any("[QuantizeLinear] quantizes" in line for line in lines)

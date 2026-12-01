@@ -46,7 +46,8 @@ step (one token, so the softmax is exactly 1) matches to 6e-5.
 
 - exposes every intermediate tensor of the generated code (as
   `--per-node-accuracy` does) and runs the model once;
-- runs each top-level ONNX node in ONNX Runtime as a model of its own. Its
+- runs each top-level ONNX node in ONNX Runtime as a model of its own (also
+  with `--runtime onnx-reference`, which only selects the global reference). Its
   inputs are the generated code's values; inputs the generated code does not
   compute (folded constants such as a `Shape`) come from the local run of
   their producer, initializers stay initializers, and the free variables of
@@ -62,7 +63,8 @@ step (one token, so the softmax is exactly 1) matches to 6e-5.
     `K * eps * (|A| @ |B|)`, the error bound of summing `K` products in any
     order. Near zero such a difference is many ULP (SmolLM2's `lm_head`:
     94848 ULP) although both results are equally good;
-- lists nodes ONNX Runtime cannot run on their own as not checked.
+- lists nodes ONNX Runtime cannot run on their own as not checked and names
+  their number in the result; it fails if no node could be checked.
 
 The registry of rounding-sensitive ops is `src/emx_onnx_cgen/sensitive_ops.py`
 (quantizing, rounding, requantizing, selecting and comparing ops, each with a

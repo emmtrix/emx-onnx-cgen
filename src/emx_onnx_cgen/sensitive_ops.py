@@ -30,6 +30,7 @@ SENSITIVE_OPS: dict[tuple[str, str], Sensitivity] = {
     ("", "Round"): _ROUNDING,
     ("", "Floor"): _ROUNDING,
     ("", "Ceil"): _ROUNDING,
+    # Tolerated only for a float input (local_verification._is_rounding_tie)
     ("", "Cast"): Sensitivity(
         "float to integer conversion truncates", integer_tie_tolerance=1
     ),
@@ -56,6 +57,10 @@ SENSITIVE_OPS: dict[tuple[str, str], Sensitivity] = {
 }
 
 
-def sensitivity(op_type: str, domain: str = "") -> Sensitivity | None:
-    """The sensitivity of an operator, or None if small errors stay small."""
-    return SENSITIVE_OPS.get(("" if domain == "ai.onnx" else domain, op_type))
+def sensitivity(op_type: str, domain: str | None = "") -> Sensitivity | None:
+    """The sensitivity of an operator, or None if small errors stay small.
+
+    The default domain may come as "", "ai.onnx" or None (IR nodes).
+    """
+    key_domain = "" if domain in (None, "ai.onnx") else domain
+    return SENSITIVE_OPS.get((key_domain, op_type))

@@ -1479,7 +1479,8 @@ def _build_parser() -> argparse.ArgumentParser:
         default="global",
         help=(
             "global (default): compare the model outputs with the reference "
-            "runtime; local: run every node on its own in ONNX Runtime, fed "
+            "runtime; local: run every node on its own in ONNX Runtime (also "
+            "with --runtime onnx-reference), fed "
             "with the values the generated code computed for its inputs, and "
             "compare only its outputs, so that differences from earlier nodes "
             "(e.g. an int8 rounding that flips) do not count again "
@@ -2160,7 +2161,9 @@ def _verify_nodes_locally(
         f"{result.checked_nodes} nodes, max ULP {int(result.max_of('ulp'))}, "
         f"max abs diff {result.max_of('abs')}"
     )
-    if failures:
+    if result.skipped:
+        summary += f", {len(result.skipped)} not checked"
+    if failures or result.checked_nodes == 0:
         reporter.step_fail(f"{len(failures)} outputs out of tolerance")
     else:
         reporter.step_ok(started)
@@ -2189,6 +2192,12 @@ def _verify_nodes_locally(
         reporter.info(
             f"    {failure.node_name} [{failure.op_type}] {failure.output_name}: "
             f"max {metric} {failure.max_value}"
+        )
+    if result.checked_nodes == 0:
+        return None, (
+            "Local verification checked no node: ONNX Runtime ran none of "
+            "them on its own (see 'Not checked'). Hint: use --verification "
+            "global."
         )
     if failures:
         first = failures[0]
@@ -2500,7 +2509,8 @@ def _verify_model(
         added_outputs = len(model.graph.output) - original_output_count
         if added_outputs > 0:
             active_reporter.note(
-                f"Per-node accuracy enabled: added {added_outputs} tensor node outputs."
+                f"Intermediate outputs exposed: added {added_outputs} tensor "
+                "node outputs."
             )
         try:
             graph = _import_with_bounds(model, args)
@@ -2598,8 +2608,8 @@ def _verify_model(
             verification_mode.use_test_data_reference()
         if _exposes_node_outputs(args):
             active_reporter.note(
-                "Per-node accuracy: ignoring --test-data-dir reference outputs "
-                "and running runtime backend for all node outputs."
+                "Node outputs compared: ignoring --test-data-dir reference "
+                "outputs and running runtime backend for all node outputs."
             )
         options = CompilerOptions(
             dim_param_upper_bounds=_input_dim_overrides(args).upper_bounds,
