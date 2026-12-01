@@ -425,8 +425,10 @@ Design rules:
   express a no-aliasing intent for different tensor parameters. Do not pass
   overlapping storage for two different `restrict` parameters (undefined
   behavior); disable via `--no-restrict-arrays` if needed. Reference:
-  https://en.cppreference.com/w/c/language/restrict; background and
-  measurements: [The restrict Keyword](https://www.emmtrix.com/wiki/The_restrict_Keyword) (emmtrix Wiki).
+  [cppreference](https://en.cppreference.com/w/c/language/restrict);
+  background and measurements:
+  [The restrict Keyword](https://www.emmtrix.com/wiki/The_restrict_Keyword)
+  (emmtrix Wiki).
   Node functions get `restrict` per call, only on array parameters whose
   buffer that call passes once (see `docs/node-functions.md`).
 
