@@ -591,7 +591,7 @@ class CEmitter:
             )
         self._configured_state_storage = state_storage
         # The storage the code is emitted for: auto emits as static, or as
-        # malloc when the static data is too large (_resolve_auto_state).
+        # malloc when the static data is too large (_resolve_auto_storage).
         self._state_storage = "static" if state_storage == "auto" else state_storage
         self._last_memory: MemoryReport | None = None
         self._resolved_pool_storage: str | None = None

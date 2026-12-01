@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import onnx
+import pytest
 from onnx import TensorProto, helper
 
-from emx_onnx_cgen.codegen.c_emitter import AUTO_STATE_HEAP_BYTES
+from emx_onnx_cgen.codegen.c_emitter import AUTO_STATE_HEAP_BYTES, CEmitter
 from emx_onnx_cgen.codegen.memory_report import memory_section_lines
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
 from emx_onnx_cgen.ir.state import StatePair
@@ -72,11 +73,8 @@ def test_heap_state_from_auto_matches_explicit_malloc() -> None:
     assert auto == malloc.replace(" *   state_storage: malloc\n", "")
 
 
-def test_heap_pool_and_heap_state_take_three_emits(monkeypatch) -> None:
-    # Temporary and state of 1 GiB each: auto-pool moves the pool to the heap
-    # (two emits), auto state then emits once more with the pool it chose.
-    from emx_onnx_cgen.codegen.c_emitter import CEmitter
-
+def _emits(monkeypatch, width: int, **options: object) -> tuple[list[str], str]:
+    """The (temporary/state) storages of each emit, and the state line."""
     calls: list[str] = []
     original = CEmitter._emit_model
 
@@ -85,8 +83,47 @@ def test_heap_pool_and_heap_state_take_three_emits(monkeypatch) -> None:
         return original(self, *args, **kwargs)
 
     monkeypatch.setattr(CEmitter, "_emit_model", counting)
-    generated = Compiler(CompilerOptions(state_pairs=_PAIR)).compile(
-        _state_model(256 * 1024**2)
+    generated = Compiler(CompilerOptions(state_pairs=_PAIR, **options)).compile(
+        _state_model(width)
     )
+    return calls, memory_section_lines(generated)[1]
+
+
+def test_heap_pool_and_heap_state_take_three_emits(monkeypatch) -> None:
+    # Temporary and state of 1 GiB each: auto-pool moves the pool to the heap
+    # (two emits), auto state then emits once more with the pool it chose.
+    calls, state = _emits(monkeypatch, 256 * 1024**2)
     assert calls == ["static-pool/static", "malloc-pool/static", "malloc-pool/malloc"]
-    assert memory_section_lines(generated)[1] == "state: 1.00 GiB in 1 array (heap)"
+    assert state == "state: 1.00 GiB in 1 array (heap)"
+
+
+@pytest.mark.parametrize(
+    ("temp_storage", "calls", "state"),
+    [
+        # Static temporaries count: 640 MiB each reach 1 GiB together.
+        ("static", ["static/static", "static/malloc"], "heap"),
+        ("static-pool", ["static-pool/static", "static-pool/malloc"], "heap"),
+        # Heap temporaries do not: the state alone stays below 1 GiB.
+        ("malloc", ["malloc/static"], "static"),
+        ("malloc-scoped", ["malloc-scoped/static"], "static"),
+        ("malloc-pool", ["malloc-pool/static"], "static"),
+    ],
+)
+def test_auto_state_with_fixed_temporary_storage(
+    monkeypatch, temp_storage: str, calls: list[str], state: str
+) -> None:
+    emitted, line = _emits(monkeypatch, _WIDTH, large_temp_storage=temp_storage)
+    assert emitted == calls
+    assert line == f"state: 640.0 MiB in 1 array ({state})"
+
+
+@pytest.mark.parametrize(
+    ("state_storage", "state"), [("static", "static"), ("malloc", "heap")]
+)
+def test_auto_pool_with_fixed_state_storage(
+    monkeypatch, state_storage: str, state: str
+) -> None:
+    # A 1 GiB pool goes to the heap, the configured state storage stays.
+    emitted, line = _emits(monkeypatch, 256 * 1024**2, state_storage=state_storage)
+    assert emitted == [f"static-pool/{state_storage}", f"malloc-pool/{state_storage}"]
+    assert line == f"state: 1.00 GiB in 1 array ({state})"
