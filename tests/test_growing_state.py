@@ -612,7 +612,7 @@ def test_group_query_attention_prefill_grows_state_by_sequence_length(
     generated = Compiler(options).compile(model)
     # Capacity: the largest p plus the largest s.
     if state_storage == "malloc":
-        assert "float (*model_state_past_k)[2][11][8];" in generated
+        assert "float (*restrict model_state_past_k)[2][11][8];" in generated
         assert "model_state_past_k = calloc(1, sizeof(*model_state_past_k));" in (
             generated
         )

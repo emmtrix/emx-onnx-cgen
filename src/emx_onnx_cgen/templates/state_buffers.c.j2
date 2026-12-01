@@ -8,9 +8,12 @@
  * The arrays are heap buffers (--state-storage malloc): each global
  * points at {{ model_name }}_load()'s zeroed allocation of its rows,
  * indexed like the array; {{ model_name }}_unload() frees them.
+{% if restrict %}
+ * Only its pointer reaches each allocation, hence restrict.
+{% endif %}
  */
 {% for member in members %}
-{{ storage }}{{ member.c_type }} (*{{ member.name }}){{ member.row_suffix }}; /* state: {{ member.input_label }} -> {{ member.output_label }}, {{ member.c_type }}{{ member.suffix }} */
+{{ storage }}{{ member.c_type }} (*{% if restrict %}restrict {% endif %}{{ member.name }}){{ member.row_suffix }}; /* state: {{ member.input_label }} -> {{ member.output_label }}, {{ member.c_type }}{{ member.suffix }} */
 {% endfor %}
 {% else %}
  * The arrays are ordinary globals; place them with the linker

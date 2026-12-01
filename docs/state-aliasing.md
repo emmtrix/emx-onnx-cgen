@@ -117,9 +117,10 @@ fixed-size cache has anyway.
 
 With `--state-storage malloc`, and with the default `auto` once the static
 data (weights, static temporaries and state) reaches 1 GiB, each array is a
-global pointer to a zeroed heap allocation instead, declared with the rows of
+`restrict` global pointer to a zeroed heap allocation instead (the only way to
+it), declared with the rows of
 the first axis:
-`float (*model_state_past_k_0)[128][24];` is indexed and passed to the kernels
+`float (*restrict model_state_past_k_0)[128][24];` is indexed and passed to the kernels
 like `float model_state_past_k_0[4][128][24]`. `<model>_load()` allocates all
 of them or none (`calloc`, freed again by `<model>_state_free()` on a
 failure), `<model>_unload()` frees them, and the model function and

@@ -366,8 +366,8 @@ has 9.4 GB of KV cache, more than the 2 GB of static data a Windows executable
 can hold, even with `-mcmodel=large`) goes on the heap: by default
 (`--state-storage auto`) once weights, static temporaries and state together
 reach 1 GiB, or always with `--state-storage malloc`. Each
-state is then a global pointer, indexed like the array,
-`float (*model_state_past_key_values_0_key)[8][40960][128];`, that
+state is then a `restrict` global pointer, indexed like the array,
+`float (*restrict model_state_past_key_values_0_key)[8][40960][128];`, that
 `model_load()` points at a zeroed allocation and `model_unload()` frees.
 Call `model_load()` before `model_state_reset()` and the first call; without
 it the model function returns without doing anything. Indexing the state works

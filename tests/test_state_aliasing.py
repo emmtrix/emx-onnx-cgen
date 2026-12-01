@@ -276,8 +276,22 @@ def test_codegen_golden_heap_state_testbench() -> None:
             },
         ),
     )
-    assert "float (*kv_cache_heap_state_model_state_past_k)[8][3];" in generated
+    # Only its pointer reaches each heap state, hence restrict.
+    assert (
+        "float (*restrict kv_cache_heap_state_model_state_past_k)[8][3];" in generated
+    )
     assert_golden(generated, GOLDEN_DIR / "kv_cache_heap_state_model_testbench.c")
+
+
+def test_heap_state_pointer_without_restrict_arrays() -> None:
+    generated = _compile(
+        _make_kv_cache_model(),
+        "past_k=new_k",
+        state_storage="malloc",
+        restrict_arrays=False,
+    )
+    assert "float (*model_state_past_k)[8][3];" in generated
+    assert "restrict" not in generated.split("restrict_arrays")[-1]
 
 
 @pytest.mark.parametrize(
@@ -417,7 +431,7 @@ def test_heap_state_separate_testbench_builds_and_runs(tmp_path: Path) -> None:
     )
     assert exit_code == 0
     testbench = (tmp_path / "tb.c").read_text(encoding="utf-8")
-    assert "extern float (*model_state_past_k)[8][3];" in testbench
+    assert "extern float (*restrict model_state_past_k)[8][3];" in testbench
     assert "void model_unload(void);" in testbench
     exe_path = tmp_path / "tb"
     subprocess.run(
