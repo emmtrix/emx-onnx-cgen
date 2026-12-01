@@ -37,6 +37,16 @@ def test_readme_is_up_to_date() -> None:
     )
 
 
+def test_template_dollar_signs(tmp_path: Path) -> None:
+    template = tmp_path / "README.md.in"
+    template.write_text("cost $$5, context ${default_context}\n", encoding="utf-8")
+    text = llms.render_markdown(llms.load_models(), template)
+    assert text.endswith(f"cost $5, context {llms.DEFAULT_CONTEXT}\n")
+    template.write_text("export PATH=$HOME/bin\n", encoding="utf-8")
+    with pytest.raises(llms.ModelZooError, match=r"README.md.in: .*\$\$"):
+        llms.render_markdown(llms.load_models(), template)
+
+
 def test_models_are_consistent() -> None:
     models = llms.load_models()
     assert len({model.name for model in models}) == len(models)

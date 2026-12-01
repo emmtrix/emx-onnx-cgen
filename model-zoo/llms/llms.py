@@ -267,13 +267,19 @@ def render_markdown(
     models: Sequence[LlmModel], template_path: Path = README_TEMPLATE
 ) -> str:
     """``README.md``: the text of `template_path` with the model table and the
-    compile commands from `models` filled in."""
+    compile commands from `models` filled in. A literal ``$`` in the template
+    is written ``$$``."""
     template = string.Template(template_path.read_text(encoding="utf-8"))
-    body = template.substitute(
-        default_context=DEFAULT_CONTEXT,
-        model_table="\n".join(_model_table(models)),
-        compile_commands="\n".join(_compile_commands(models)),
-    )
+    try:
+        body = template.substitute(
+            default_context=DEFAULT_CONTEXT,
+            model_table="\n".join(_model_table(models)),
+            compile_commands="\n".join(_compile_commands(models)),
+        )
+    except (KeyError, ValueError) as error:
+        raise ModelZooError(
+            f"{template_path.name}: bad placeholder {error}; write a literal $ as $$"
+        ) from error
     return README_HEADER + body
 
 
