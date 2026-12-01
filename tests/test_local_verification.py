@@ -1,0 +1,157 @@
+"""--verification local: every node against ONNX Runtime on the generated inputs."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import onnx
+from onnx import TensorProto, helper, numpy_helper
+
+from emx_onnx_cgen import cli
+from emx_onnx_cgen.local_verification import verify_locally
+from emx_onnx_cgen.verification import worst_ulp_diff
+
+
+def _chain_model() -> onnx.ModelProto:
+    """y = (x + b) * 2, with a Shape -> Reshape the generated code folds."""
+
+    nodes = [
+        helper.make_node("Add", ["x", "b"], ["sum"], name="add"),
+        helper.make_node("Shape", ["sum"], ["shape"], name="shape"),
+        helper.make_node("Reshape", ["sum", "shape"], ["same"], name="reshape"),
+        helper.make_node("Mul", ["same", "two"], ["y"], name="mul"),
+    ]
+    graph = helper.make_graph(
+        nodes,
+        "chain",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 3])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [2, 3])],
+        initializer=[
+            numpy_helper.from_array(np.full((2, 3), 0.5, np.float32), "b"),
+            numpy_helper.from_array(np.array(2.0, np.float32), "two"),
+        ],
+    )
+    return helper.make_model(
+        graph, opset_imports=[helper.make_opsetid("", 17)], ir_version=10
+    )
+
+
+def _compare(actual: np.ndarray, reference: np.ndarray, name: str):
+    diff = float(np.max(np.abs(actual.astype(np.float64) - reference)))
+    return "abs", diff, diff > 1e-6
+
+
+def test_a_difference_counts_only_where_it_starts() -> None:
+    x = np.arange(6, dtype=np.float32).reshape(2, 3)
+    wrong_sum = x + 0.5 + 0.25  # the Add kernel is off by 0.25
+    actual = {"sum": wrong_sum, "same": wrong_sum, "y": wrong_sum * 2}
+    result = verify_locally(_chain_model(), {"x": x}, actual, _compare)
+    # Reshape and Mul compute the right thing from what they got.
+    assert [(r.node_name, r.failed) for r in result.outputs] == [
+        ("add", True),
+        ("reshape", False),
+        ("mul", False),
+    ]
+    # Shape is not computed by the generated code: it runs, nothing to compare.
+    assert not result.skipped
+
+
+def test_an_input_the_generated_code_does_not_compute_comes_from_its_producer() -> None:
+    x = np.ones((2, 3), np.float32)
+    # Only the model output is known; "same" comes from the local Reshape run.
+    result = verify_locally(_chain_model(), {"x": x}, {"y": (x + 0.5) * 2}, _compare)
+    assert [(r.node_name, r.failed) for r in result.outputs] == [("mul", False)]
+
+
+def test_verify_local_passes_on_a_correct_model(tmp_path: Path) -> None:
+    model_path = tmp_path / "model.onnx"
+    onnx.save_model(_chain_model(), model_path)
+    result = cli.run_cli_command(
+        [
+            "verify",
+            str(model_path),
+            "--temp-dir-root",
+            str(tmp_path),
+            "--verification",
+            "local",
+        ]
+    )
+    assert result.exit_code == 0, result.result
+    assert result.result.startswith("OK (local: "), result.result
+
+
+def _quantize_model() -> onnx.ModelProto:
+    graph = helper.make_graph(
+        [helper.make_node("QuantizeLinear", ["x", "scale", "zero"], ["q"], name="q")],
+        "quantize",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [4])],
+        [helper.make_tensor_value_info("q", TensorProto.UINT8, [4])],
+        initializer=[
+            numpy_helper.from_array(np.array(0.5, np.float32), "scale"),
+            numpy_helper.from_array(np.array(10, np.uint8), "zero"),
+        ],
+    )
+    return helper.make_model(
+        graph, opset_imports=[helper.make_opsetid("", 17)], ir_version=10
+    )
+
+
+def _compare_exact(actual: np.ndarray, reference: np.ndarray, name: str):
+    diff = int(np.max(np.abs(actual.astype(np.int64) - reference.astype(np.int64))))
+    return "abs", diff, diff > 0
+
+
+def test_a_rounding_tie_of_a_sensitive_op_is_no_failure() -> None:
+    x = np.array([0.25, 1.0, 2.0, -1.0], np.float32)  # 0.25 / 0.5 is a tie
+    expected = np.array([10, 12, 14, 8], np.uint8)
+    off_by_one = expected + np.array([1, 0, 0, 0], np.uint8)
+    result = verify_locally(
+        _quantize_model(), {"x": x}, {"q": off_by_one}, _compare_exact
+    )
+    assert not result.failures
+    assert [(t.node_name, t.max_value, t.tolerated) for t in result.tolerated] == [
+        ("q", 1, "rounding tie")
+    ]
+    off_by_two = expected + np.array([2, 0, 0, 0], np.uint8)
+    result = verify_locally(
+        _quantize_model(), {"x": x}, {"q": off_by_two}, _compare_exact
+    )
+    assert [f.node_name for f in result.failures] == ["q"]
+    assert not result.tolerated
+
+
+def _matmul_model() -> onnx.ModelProto:
+    graph = helper.make_graph(
+        [helper.make_node("MatMul", ["a", "b"], ["c"], name="matmul")],
+        "matmul",
+        [
+            helper.make_tensor_value_info("a", TensorProto.FLOAT, [1, 4]),
+            helper.make_tensor_value_info("b", TensorProto.FLOAT, [4, 1]),
+        ],
+        [helper.make_tensor_value_info("c", TensorProto.FLOAT, [1, 1])],
+    )
+    return helper.make_model(
+        graph, opset_imports=[helper.make_opsetid("", 17)], ir_version=10
+    )
+
+
+def _compare_ulp(actual: np.ndarray, reference: np.ndarray, name: str):
+    max_ulp, _ = worst_ulp_diff(actual, reference)
+    return "ulp", max_ulp, max_ulp > 100
+
+
+def test_a_matmul_within_its_accumulation_bound_is_no_failure() -> None:
+    # 1000 + 1 - 1000 - 1: the exact sum is 0, so a summation order that
+    # leaves 1e-6 is many ULP off, but far inside 4 * eps * 2002.
+    inputs = {
+        "a": np.array([[1000.0, 1.0, -1000.0, -1.0]], np.float32),
+        "b": np.ones((4, 1), np.float32),
+    }
+    near = {"c": np.array([[1e-6]], np.float32)}
+    result = verify_locally(_matmul_model(), inputs, near, _compare_ulp)
+    assert not result.failures
+    assert [t.tolerated for t in result.tolerated] == ["accumulation order"]
+    wrong = {"c": np.array([[1.0]], np.float32)}
+    result = verify_locally(_matmul_model(), inputs, wrong, _compare_ulp)
+    assert [f.node_name for f in result.failures] == ["matmul"]
