@@ -31,9 +31,10 @@ def test_readme_is_up_to_date() -> None:
     text = llms.render_markdown(llms.load_models())
     if os.getenv("UPDATE_REFS"):
         llms.README_PATH.write_text(text, encoding="utf-8")
-    assert (
-        llms.README_PATH.read_text(encoding="utf-8") == text
-    ), "Run `python model-zoo/llms/llms.py markdown` after changing models.json"
+    assert llms.README_PATH.read_text(encoding="utf-8") == text, (
+        "Run `python model-zoo/llms/llms.py markdown` after changing "
+        "models.json or README.md.in"
+    )
 
 
 def test_models_are_consistent() -> None:

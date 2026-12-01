@@ -1,5 +1,5 @@
 <!-- AUTO-GENERATED FILE. DO NOT EDIT. -->
-<!-- Generated from models.json by: python model-zoo/llms/llms.py markdown -->
+<!-- Generated from README.md.in and models.json by: python model-zoo/llms/llms.py markdown -->
 
 # Model zoo: LLMs
 

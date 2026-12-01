@@ -14,7 +14,7 @@ already in the download directory (pinned revision; downloads are checked
 against size and SHA-256, present files against their size, or also their
 SHA-256 with ``--verify``) and compiles them with emx-onnx-cgen. Arguments
 after ``--`` go to ``emx-onnx-cgen compile``. ``markdown`` regenerates
-``README.md`` from ``models.json``.
+``README.md`` from ``README.md.in`` and ``models.json``.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ import hashlib
 import http.client
 import json
 import os
+import string
 import subprocess
 import sys
 import urllib.request
@@ -35,6 +36,13 @@ HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[1]
 MODELS_JSON = HERE / "models.json"
 README_PATH = HERE / "README.md"
+# The text of README.md; render_markdown fills in the models.
+README_TEMPLATE = HERE / "README.md.in"
+README_HEADER = (
+    "<!-- AUTO-GENERATED FILE. DO NOT EDIT. -->\n"
+    "<!-- Generated from README.md.in and models.json by: "
+    "python model-zoo/llms/llms.py markdown -->\n\n"
+)
 DEFAULT_DOWNLOAD_DIR = HERE / "downloads"
 DEFAULT_OUT_DIR = HERE / "out"
 DEFAULT_CONTEXT = 2048
@@ -255,48 +263,22 @@ def _shell_quote(arg: str) -> str:
     return f'"{arg}"' if any(char in arg for char in "<>*") else arg
 
 
-def render_markdown(models: Sequence[LlmModel]) -> str:
+def render_markdown(
+    models: Sequence[LlmModel], template_path: Path = README_TEMPLATE
+) -> str:
+    """``README.md``: the text of `template_path` with the model table and the
+    compile commands from `models` filled in."""
+    template = string.Template(template_path.read_text(encoding="utf-8"))
+    body = template.substitute(
+        default_context=DEFAULT_CONTEXT,
+        model_table="\n".join(_model_table(models)),
+        compile_commands="\n".join(_compile_commands(models)),
+    )
+    return README_HEADER + body
+
+
+def _model_table(models: Sequence[LlmModel]) -> list[str]:
     lines = [
-        "<!-- AUTO-GENERATED FILE. DO NOT EDIT. -->",
-        "<!-- Generated from models.json by: python model-zoo/llms/llms.py markdown -->",
-        "",
-        "# Model zoo: LLMs",
-        "",
-        "Small ONNX language models from Hugging Face that emx-onnx-cgen compiles",
-        "to C, each with its KV cache (and other recurrent state) kept in",
-        "persistent state buffers (`--state-pair`). All are 8-bit quantized",
-        "exports from [`onnx-community`](https://huggingface.co/onnx-community).",
-        "",
-        "## Usage",
-        "",
-        "```bash",
-        "python model-zoo/llms/llms.py list",
-        "python model-zoo/llms/llms.py run smollm2-360m",
-        "python model-zoo/llms/llms.py run all",
-        "python model-zoo/llms/llms.py run qwen3-0.6b --context 8192",
-        "python model-zoo/llms/llms.py run all --context max",
-        "python model-zoo/llms/llms.py run tinyllama-1.1b -- --inline-node-functions always",
-        "```",
-        "",
-        "`run` downloads the ONNX files of a model into",
-        "`model-zoo/llms/downloads/<model>/` unless they are already there, then",
-        "runs `emx-onnx-cgen compile` with the arguments below and writes",
-        "`model-zoo/llms/out/<model>/model.c` and its weight file `model.bin`.",
-        "`--download-dir` and `--out-dir` choose other directories; arguments",
-        "after `--` are passed to `emx-onnx-cgen compile`. Downloads come from the",
-        "pinned revision and are checked against size and SHA-256; files that are",
-        "already there are checked against their size, with `--verify` also",
-        "against their SHA-256.",
-        "",
-        "`--context` sets the number of tokens the KV cache holds: a number up",
-        "to the model's context, or `max` for the model's context (default",
-        f"{DEFAULT_CONTEXT}). Once weights, static temporaries and state reach",
-        "1 GiB, emx-onnx-cgen puts the state (KV cache and recurrent states) on",
-        "the heap by itself (`--state-storage auto`, the default), allocated by",
-        "`<model>_load()`, since static data above 2 GB does not link on Windows.",
-        "",
-        "## Models",
-        "",
         "| Model | Hugging Face | Params | Architecture | License | Context | "
         "KV cache at full context | Tokens per call | Download | "
         "Checked against ONNX Runtime |",
@@ -315,24 +297,11 @@ def render_markdown(models: Sequence[LlmModel]) -> str:
             f"{_format_bytes(model.kv_cache_bytes(model.max_context))} | "
             f"{per_call} | {model.download_size / 2**20:.0f} MiB | {model.checked} |"
         )
-    lines += [
-        "",
-        "Licenses are those of the original models; read the model card before",
-        "using a model.",
-        "",
-        "The comparisons ran the generated C code (gcc -O2) against ONNX Runtime",
-        "on the same inputs, with KV caches of 256 to 2048 tokens.",
-        "Exports with int8 activations (`DynamicQuantizeLinear`) round values",
-        "that lie within float rounding of a quantization step boundary either",
-        "way: a summation order that differs from ONNX Runtime's (and is not",
-        "less exact) then changes single int8 values, and the logits differ",
-        "from that step on. Greedy decoding can therefore pick a different token",
-        "where ONNX Runtime's top two candidates are close.",
-        "",
-        f"## Compile commands (context {DEFAULT_CONTEXT})",
-        "",
-        "```bash",
-    ]
+    return lines
+
+
+def _compile_commands(models: Sequence[LlmModel]) -> list[str]:
+    lines = []
     for model in models:
         args = " ".join(
             _shell_quote(arg) for arg in model.compile_arguments(DEFAULT_CONTEXT)
@@ -341,8 +310,7 @@ def render_markdown(models: Sequence[LlmModel]) -> str:
         lines.append(
             f"emx-onnx-cgen compile {Path(model.onnx_file).name} model.c {args}"
         )
-    lines += ["```", ""]
-    return "\n".join(lines)
+    return lines
 
 
 def _split_extra_args(argv: Sequence[str]) -> tuple[list[str], list[str]]:
