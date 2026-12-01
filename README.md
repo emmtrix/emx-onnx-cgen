@@ -119,8 +119,7 @@ code: a model function per step, the weights in a `.bin` file loaded by `<model>
 the KV cache in persistent state buffers that stay valid between calls.
 
 Tested are SLMs from 270M to 1.2B parameters (see the [model zoo](model-zoo/llms/README.md)).
-Larger models are likely to work as well but are untested; the weights are static arrays, so
-on Windows they must stay below the 2 GB of static data an executable can hold.
+Larger models are likely to work as well but are untested.
 
 Typical characteristics:
 
