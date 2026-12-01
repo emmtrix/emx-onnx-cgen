@@ -117,13 +117,17 @@ fixed-size cache has anyway.
 
 With `--state-storage malloc`, and with the default `auto` once the static
 data (weights, static temporaries and state) reaches 1 GiB, each array is a
-`restrict` global pointer to a zeroed heap allocation instead (the only way to
-it), declared with the rows of
-the first axis:
-`float (*restrict model_state_past_k_0)[128][24];` is indexed and passed to the kernels
-like `float model_state_past_k_0[4][128][24]`. `<model>_load()` allocates all
-of them or none (`calloc`, freed again by `<model>_state_free()` on a
-failure), `<model>_unload()` frees them, and the model function and
+`restrict` global pointer to a zeroed heap allocation instead, declared with
+the rows of the first axis:
+`float (*restrict model_state_past_k_0)[128][24];` is indexed and passed to
+the kernels like `float model_state_past_k_0[4][128][24]`. `restrict` says
+that the allocation is reached only through its global, so application code
+reads and writes the state through the global, keeps no copy of the pointer
+across calls, and declares it `extern` with `restrict` too (as the testbench
+declarations do; without `restrict_arrays` neither carries it).
+`<model>_load()` allocates all of them or none (`calloc`, freed again by
+`<model>_state_free()` on a failure), `<model>_unload()` frees them, and the
+model function and
 `<model>_state_reset()` return early without them. This is for states larger
 than static data may be: a Windows (PE/COFF) executable holds at most 2 GB, so
 Qwen3-0.6B with the full 40960-token context (9.4 GB of KV cache) does not

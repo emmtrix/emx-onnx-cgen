@@ -9,7 +9,7 @@
  * points at {{ model_name }}_load()'s zeroed allocation of its rows,
  * indexed like the array; {{ model_name }}_unload() frees them.
 {% if restrict %}
- * Only its pointer reaches each allocation, hence restrict.
+ * Each allocation is reached only through its global, hence restrict.
 {% endif %}
  */
 {% for member in members %}

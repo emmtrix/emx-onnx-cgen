@@ -373,7 +373,9 @@ Call `model_load()` before `model_state_reset()` and the first call; without
 it the model function returns without doing anything. Indexing the state works
 as before, but `sizeof(model_state_x)` is now the size of a pointer; one state
 takes `rows * sizeof(*model_state_x)` bytes, the rows being the first extent of
-the array type that the comment of the declaration gives.
+the array type that the comment of the declaration gives. Because of
+`restrict`, access the state through the global and keep no copy of the
+pointer across calls.
 
 The state has static storage, so a model with state pairs is **not
 reentrant**: one program runs one sequence of it at a time, and calls must not

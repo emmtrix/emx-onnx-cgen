@@ -69,7 +69,7 @@
  * The arrays are heap buffers (--state-storage malloc): each global
  * points at kv_cache_heap_state_model_load()'s zeroed allocation of its rows,
  * indexed like the array; kv_cache_heap_state_model_unload() frees them.
- * Only its pointer reaches each allocation, hence restrict.
+ * Each allocation is reached only through its global, hence restrict.
  */
 float (*restrict kv_cache_heap_state_model_state_past_k)[8][3]; /* state: past_k -> new_k, float[2][8][3] */
 
