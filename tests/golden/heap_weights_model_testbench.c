@@ -61,9 +61,9 @@
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
 
-extern float (*weight1_w)[3];
-extern float *weight2_b;
-extern float *weight3_s;
+extern float (*restrict weight1_w)[3];
+extern float *restrict weight2_b;
+extern float *restrict weight3_s;
 
 /*
  * Weight 1:
@@ -72,7 +72,7 @@ extern float *weight3_s;
  * Elements: 12
  * Dtype: float
  */
-float (*weight1_w)[3];
+float (*restrict weight1_w)[3];
 
 /*
  * Weight 2:
@@ -81,7 +81,7 @@ float (*weight1_w)[3];
  * Elements: 3
  * Dtype: float
  */
-float *weight2_b;
+float *restrict weight2_b;
 
 /*
  * Weight 3:
@@ -90,7 +90,7 @@ float *weight2_b;
  * Elements: 1
  * Dtype: float
  */
-float *weight3_s;
+float *restrict weight3_s;
 
 static inline float ref_scalar_f32_add(float a, float b) {
     return a + b;

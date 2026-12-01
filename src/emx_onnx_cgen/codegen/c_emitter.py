@@ -6348,15 +6348,19 @@ class CEmitter:
 
     def _weight_storage_declarator(self, const: ConstTensor, heap: bool) -> str:
         """``float w[4][8]``, or with ``heap`` the pointer to its rows
-        ``float (*w)[8]``, indexed the same way and passed to the kernels like
-        the array."""
+        ``float (*restrict w)[8]``, indexed the same way and passed to the
+        kernels like the array. Each heap weight is a buffer of its own, only
+        reached through its pointer, hence ``restrict``."""
         suffix = self._array_suffix(const.shape, const.dtype)
         if not heap:
             return f"{const.dtype.c_type} {const.name}{suffix}"
+        pointer = (
+            f"*restrict {const.name}" if self._restrict_arrays else (f"*{const.name}")
+        )
         row_suffix = self._first_extent_parts(suffix)["row_suffix"]
         if not row_suffix:
-            return f"{const.dtype.c_type} *{const.name}"
-        return f"{const.dtype.c_type} (*{const.name}){row_suffix}"
+            return f"{const.dtype.c_type} {pointer}"
+        return f"{const.dtype.c_type} ({pointer}){row_suffix}"
 
     def _emit_constant_storage_definitions(
         self,

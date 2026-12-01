@@ -211,8 +211,9 @@ The loader exists even if the model has no external weights.
   (zeroed, all of them or none) and returns 0 if that fails. Loading again
   keeps the state.
 - With `--weight-storage malloc`, the weights of `<model_name>.bin` are
-  global pointers to their rows (`float (*w)[8]` instead of `float w[4][8]`,
-  indexed and passed to the kernels the same way). The loader allocates them
+  `restrict` global pointers to their rows (`float (*restrict w)[8]` instead
+  of `float w[4][8]`, indexed and passed to the kernels the same way). The
+  loader allocates them
   (all of them or none) before it reads the file and returns 0 if that fails.
   Loading again reads the file into the same buffers.
 

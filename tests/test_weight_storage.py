@@ -52,9 +52,12 @@ def _compile(model: onnx.ModelProto, **options: object) -> str:
 
 def test_malloc_declares_row_pointers_and_allocates_in_load() -> None:
     generated = _compile(_weight_model(), weight_storage="malloc")
-    # Rank 2 points to its rows, rank 1 and 0 are plain pointers.
-    assert re.findall(r"^float \(\*\w+\)(\[\d+\]);$", generated, re.M) == ["[3]"]
-    assert len(re.findall(r"^float \*\w+;$", generated, re.M)) == 2
+    # Rank 2 points to its rows, rank 1 and 0 are plain pointers; each is the
+    # only way to its buffer.
+    assert re.findall(r"^float \(\*restrict \w+\)(\[\d+\]);$", generated, re.M) == [
+        "[3]"
+    ]
+    assert len(re.findall(r"^float \*restrict \w+;$", generated, re.M)) == 2
     # Rows: 4 for w[4][3], 3 for b[3], 1 for the scalar s.
     allocations = re.findall(
         r"^        (\w+) = malloc\((\d+) \* sizeof\(\*\1\)\);$", generated, re.M
@@ -84,6 +87,14 @@ def test_heap_weights_keep_restrict() -> None:
     static = _compile(_weight_model(), weight_storage="static")
     heap = _compile(_weight_model(), weight_storage="malloc")
     assert heap.count("[restrict ") == static.count("[restrict ") > 0
+
+
+def test_heap_weight_pointers_without_restrict_arrays() -> None:
+    generated = _compile(
+        _weight_model(), weight_storage="malloc", restrict_arrays=False
+    )
+    assert "restrict" not in generated.split("restrict_arrays")[-1]
+    assert re.search(r"^float \(\*\w+\)\[3\];$", generated, re.M)
 
 
 def test_auto_keeps_small_weights_static() -> None:
