@@ -15,13 +15,19 @@ There are two verification modes:
 
 The same rules apply to model outputs, intermediate tensors and single nodes:
 
-- `float16`, `float32` and `float64` values are compared by their ULP
-  distance. Differences up to `--atol-eps` times the machine epsilon of the
-  type count as equal (this keeps values near zero from producing huge ULP
-  numbers). A tensor fails if its largest ULP distance is above `--max-ulp`
-  (default 100).
-- Integers, booleans and the other float types (e.g. `bfloat16`, `float8`)
-  must match exactly; the largest absolute difference is reported.
+- `float16`, `bfloat16`, `float32` and `float64` values are compared by
+  their ULP distance in their own type. Differences up to `--atol-eps` times
+  the machine epsilon of the type count as equal (this keeps values near zero
+  from producing huge ULP numbers). A tensor fails if its largest ULP distance
+  is above `--max-ulp` (default 100). The same limit is much looser for the
+  narrow types: 100 ULP are about 10 % relative error in `float16` (11-bit
+  significand) and up to about 78 % in `bfloat16` (8 bits). The absolute
+  tolerance is coarse there too: with `--atol-eps 1`, values that differ by
+  less than about 0.001 (`float16`) or 0.0078 (`bfloat16`) count as equal. The
+  result reports the actual maximum; pass a smaller `--max-ulp` or
+  `--atol-eps` to check these types more tightly.
+- Integers, booleans and the float8/float4 types must match exactly; the
+  largest absolute difference is reported.
 - Strings and other non-numeric values must match exactly.
 
 ## Global verification

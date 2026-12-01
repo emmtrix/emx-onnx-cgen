@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import ml_dtypes
 import numpy as np
 import pytest
 
+from emx_onnx_cgen.verification import worst_ulp_diff
 from shared.scalar_types import ScalarFunctionError
-from shared.ulp import ulp_intdiff_float
+from shared.ulp import machine_eps, supports_ulp, ulp_intdiff_float
 
 
 def _expected_same_sign_diff(f1: np.ndarray, f2: np.ndarray) -> int:
@@ -113,3 +115,41 @@ def test_ulp_intdiff_examples(dtype: np.dtype) -> None:
 
     for value1, value2, expected in cases:
         assert ulp_intdiff_float(value1, value2) == expected
+
+
+BFLOAT16 = np.dtype(ml_dtypes.bfloat16)
+
+
+@pytest.mark.parametrize(
+    ("value1", "value2", "expected"),
+    [
+        (1.0, 1.0, 0),
+        (1.0, 1.0078125, 1),  # 1 + 2^-7, the next bfloat16
+        (1.0, 0.99609375, 1),  # 1 - 2^-8, the previous bfloat16
+        (3.0, 3.5, 32),  # spacing 2^-6 in [2, 4)
+        (1.0, 2.0, 128),
+        (-0.0, 0.0, 1),
+        (1.0, -1.0, 2 * 0x3F80 + 1),
+        (np.nan, 1.0, 65535),
+        (np.nan, np.nan, 0),
+    ],
+)
+def test_ulp_intdiff_bfloat16(value1: float, value2: float, expected: int) -> None:
+    f1 = np.array(value1, dtype=BFLOAT16)
+    f2 = np.array(value2, dtype=BFLOAT16)
+    assert ulp_intdiff_float(f1, f2) == expected
+
+
+def test_bfloat16_is_ulp_comparable() -> None:
+    assert supports_ulp(BFLOAT16)
+    assert machine_eps(BFLOAT16) == 2.0**-7
+    assert not supports_ulp(np.dtype(ml_dtypes.float8_e4m3fn))
+
+
+def test_worst_ulp_diff_of_bfloat16_tensors() -> None:
+    actual = np.array([1.0, 2.0, 3.0], BFLOAT16)
+    expected = np.array([1.0, 2.015625, 3.5], BFLOAT16)
+    assert worst_ulp_diff(actual, expected) == (32, ((2,), 3.0, 3.5))
+    # Differences up to atol_eps * eps (2^-7) count as equal.
+    near_zero = np.array([0.001], BFLOAT16), np.array([0.0], BFLOAT16)
+    assert worst_ulp_diff(*near_zero) == (0, None)
