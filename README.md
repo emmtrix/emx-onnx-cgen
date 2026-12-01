@@ -290,7 +290,7 @@ These options are accepted by both `compile` and `verify`:
 
 - `--state-pair INPUT=OUTPUT`: Short-circuit a graph input with a graph output of the same shape and dtype, e.g. a KV cache (`--state-pair past_k_0=new_k_0`). A cache that grows by `Concat` or `com.microsoft.GroupQueryAttention` (`past[..., n, ...] -> present[..., n + 1, ...]`, or `n + s` for a prefill with `--input-dim s<=S`) is supported too when `n` has an upper bound (`--input-dim n<=N`); its buffer then has capacity `N + 1` (`N + S`). Repeatable or comma-separated. A pair with `*` is a pattern: `--state-pair "past_key_values.*=present.*"` pairs every graph input that matches with the output that gets the same `*` parts (each `*` matches one or more characters, also dots; `*` is reserved for patterns, a tensor name with a literal `*` cannot be paired), in graph input order. Replaces the pairs from the model metadata key `emx_onnx_cgen.state_pairs` (same syntax). See [Persistent state (KV cache)](#persistent-state-kv-cache).
 - `--no-state-pairs`: Ignore the state pairs declared in the model metadata and keep separate input/output buffers.
-- `--state-storage`: Storage of the state arrays: `static` (default; global arrays) or `malloc` (global pointers to zeroed heap buffers that `<model>_load()` allocates and `<model>_unload()` frees, for states too large for static data, e.g. a KV cache above the 2 GB a Windows executable can hold). See [Persistent state (KV cache)](#persistent-state-kv-cache).
+- `--state-storage`: Storage of the state arrays: `auto` (default), `static` (global arrays) or `malloc` (global pointers to zeroed heap buffers that `<model>_load()` allocates and `<model>_unload()` frees, for states too large for static data, e.g. a KV cache above the 2 GB a Windows executable can hold). `auto` is `static`, or `malloc` once the static data (weights, static temporaries and state) reaches 1 GiB. Heap state exists only after `<model>_load()`; without it the model function returns without computing, also for a model without a weight file. See [Persistent state (KV cache)](#persistent-state-kv-cache).
 - `--state-steps`: Number of consecutive model calls the testbench of a model with state pairs runs (default: `3`). Only affects the testbench.
 
 ### Persistent state (KV cache)
@@ -360,10 +360,12 @@ for (int64_t pos = 0; pos < n; ++pos) {
 }
 ```
 
-The state arrays are `static` globals by default. A state too large for
-static data (Qwen3-0.6B with its full 40960-token context has 9.4 GB of KV
-cache, more than the 2 GB of static data a Windows executable can hold, even
-with `-mcmodel=large`) goes on the heap with `--state-storage malloc`: each
+The state arrays are `static` globals unless the static data gets large. A
+state too large for static data (Qwen3-0.6B with its full 40960-token context
+has 9.4 GB of KV cache, more than the 2 GB of static data a Windows executable
+can hold, even with `-mcmodel=large`) goes on the heap: by default
+(`--state-storage auto`) once weights, static temporaries and state together
+reach 1 GiB, or always with `--state-storage malloc`. Each
 state is then a global pointer, indexed like the array,
 `float (*model_state_past_key_values_0_key)[8][40960][128];`, that
 `model_load()` points at a zeroed allocation and `model_unload()` frees.
