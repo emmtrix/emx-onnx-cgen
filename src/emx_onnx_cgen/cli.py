@@ -86,7 +86,7 @@ from .state_aliasing import (
     parse_state_pairs,
     resolve_state_pairs,
 )
-from .sensitive_ops import sensitivity
+from .sensitive_ops import Sensitivity, sensitivity
 from .verification import worst_ulp_diff
 
 LOGGER = logging.getLogger(__name__)
@@ -2343,13 +2343,7 @@ def _report_per_node_accuracy(
     amplifiers = [
         (node_index, op)
         for node_index in sorted(failing_nodes)
-        if (
-            op := sensitivity(
-                graph.nodes[node_index].op_type,
-                getattr(graph.nodes[node_index], "domain", ""),
-            )
-        )
-        is not None
+        if (op := _node_sensitivity(graph, graph.nodes[node_index])) is not None
     ]
     if amplifiers:
         reporter.info(
@@ -2364,6 +2358,72 @@ def _report_per_node_accuracy(
                 f"    {name} [{node.op_type}] {op.reason} "
                 f"(max_abs={node_max_abs.get(node_index, 0)})"
             )
+
+
+def _node_sensitivity(graph: Any, node: Any) -> Sensitivity | None:
+    """The rounding sensitivity of an IR node; a Cast only from a float."""
+    if node.op_type == "Cast" and node.inputs:
+        try:
+            source = graph.find_value(node.inputs[0]).type
+        except KeyError:
+            return None
+        if not (isinstance(source, TensorType) and source.dtype.is_float):
+            return None
+    return sensitivity(node.op_type, getattr(node, "domain", ""))
+
+
+def _sensitive_nodes_before(graph: Any, output_name: str) -> list[Any]:
+    """Rounding-sensitive nodes that `output_name` depends on, in graph order."""
+    producer = {
+        name: index
+        for index, node in enumerate(graph.nodes)
+        for name in node.outputs
+        if name
+    }
+    seen: set[int] = set()
+    stack = [producer[output_name]] if output_name in producer else []
+    while stack:
+        index = stack.pop()
+        if index in seen:
+            continue
+        seen.add(index)
+        stack.extend(
+            producer[name] for name in graph.nodes[index].inputs if name in producer
+        )
+    return [
+        graph.nodes[index]
+        for index in sorted(seen)
+        if _node_sensitivity(graph, graph.nodes[index]) is not None
+    ]
+
+
+def _report_sensitive_nodes_hint(
+    reporter: _VerifyReporter,
+    graph: Any,
+    output_name: str,
+    *,
+    with_state_pairs: bool = False,
+) -> None:
+    """Point at a possible rounding cascade behind a failing model output."""
+    nodes = _sensitive_nodes_before(graph, output_name)
+    if not nodes:
+        return
+    counts: dict[str, int] = {}
+    for node in nodes:
+        counts[node.op_type] = counts.get(node.op_type, 0) + 1
+    ops = ", ".join(f"{op} x{count}" for op, count in sorted(counts.items()))
+    subject = (
+        "1 rounding-sensitive node lies"
+        if len(nodes) == 1
+        else f"{len(nodes)} rounding-sensitive nodes lie"
+    )
+    check = "--verification local"
+    if with_state_pairs:
+        check += " (with --no-state-pairs)"
+    reporter.note(
+        f"{subject} before output {output_name} ({ops}). The difference may "
+        f"be a rounding cascade rather than a kernel error; check with {check}."
+    )
 
 
 def _verify_model(
@@ -3382,6 +3442,12 @@ def _verify_model(
                     f"ref={metrics.worst_abs_diff.reference} "
                     f"abs_diff={metrics.worst_abs_diff.abs_diff}"
                 )
+                _report_sensitive_nodes_hint(
+                    active_reporter,
+                    graph,
+                    metrics.worst_abs_diff.output_name,
+                    with_state_pairs=bool(state_pairs),
+                )
             if args.per_node_accuracy:
                 active_reporter.defer(
                     lambda: _report_per_node_accuracy(
@@ -3414,6 +3480,12 @@ def _verify_model(
                     f"got={metrics.worst_diff.got:.8g} "
                     f"ref={metrics.worst_diff.reference:.8g} "
                     f"ulp={metrics.worst_diff.ulp}"
+                )
+                _report_sensitive_nodes_hint(
+                    active_reporter,
+                    graph,
+                    metrics.worst_diff.output_name,
+                    with_state_pairs=bool(state_pairs),
                 )
             if args.per_node_accuracy:
                 active_reporter.defer(

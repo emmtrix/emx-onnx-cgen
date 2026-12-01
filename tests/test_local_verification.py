@@ -197,35 +197,84 @@ def test_per_node_accuracy_lists_failing_rounding_sensitive_nodes() -> None:
     from emx_onnx_cgen.onnx_import import import_onnx
 
     graph = import_onnx(_quantize_model())
-    lines: list[str] = []
-
-    class Reporter:
-        def info(self, text: str) -> None:
-            lines.append(text)
-
-        def note(self, text: str) -> None:
-            lines.append(text)
-
-        def start_step(self, text: str) -> float:
-            lines.append(text)
-            return 0.0
-
-        def step_fail(self, text: str) -> None:
-            lines.append(text)
-
-        def step_ok_detail(self, text: str) -> None:
-            lines.append(text)
+    reporter = _Recorder()
 
     from shared.scalar_types import ScalarType
 
     q = np.array([10, 12, 14, 8], np.uint8)
     _report_per_node_accuracy(
-        Reporter(),
+        reporter,
         graph=graph,
         decoded_outputs={"q": (q + np.uint8(1), q)},
         output_dtypes={"q": ScalarType.U8},
         atol_eps=1.0,
         max_ulp_limit=100,
     )
+    lines = reporter.lines
     assert any(line.startswith("Rounding-sensitive failing nodes") for line in lines)
     assert any("[QuantizeLinear] quantizes" in line for line in lines)
+
+
+def test_a_failing_global_output_names_the_sensitive_nodes_before_it() -> None:
+    from emx_onnx_cgen.cli import _report_sensitive_nodes_hint
+    from emx_onnx_cgen.onnx_import import import_onnx
+
+    # x -> QuantizeLinear -> Cast(uint8 -> int32) -> c: the integer Cast
+    # does not round, so only the QuantizeLinear counts. "f" is unrelated.
+    nodes = [
+        helper.make_node("QuantizeLinear", ["x", "scale", "zero"], ["q"], name="q"),
+        helper.make_node("Cast", ["q"], ["c"], name="int_cast", to=TensorProto.INT32),
+        helper.make_node("Cast", ["x"], ["f"], name="float_cast", to=TensorProto.INT32),
+    ]
+    graph = helper.make_graph(
+        nodes,
+        "hint",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [4])],
+        [
+            helper.make_tensor_value_info("c", TensorProto.INT32, [4]),
+            helper.make_tensor_value_info("f", TensorProto.INT32, [4]),
+        ],
+        initializer=[
+            numpy_helper.from_array(np.array(0.5, np.float32), "scale"),
+            numpy_helper.from_array(np.array(10, np.uint8), "zero"),
+        ],
+    )
+    ir = import_onnx(
+        helper.make_model(
+            graph, opset_imports=[helper.make_opsetid("", 17)], ir_version=10
+        )
+    )
+    reporter = _Recorder()
+    _report_sensitive_nodes_hint(reporter, ir, "c")
+    assert reporter.lines == [
+        "1 rounding-sensitive node lies before output c (QuantizeLinear x1). "
+        "The difference may be a rounding cascade rather than a kernel error; "
+        "check with --verification local."
+    ]
+    reporter = _Recorder()
+    _report_sensitive_nodes_hint(reporter, ir, "f", with_state_pairs=True)
+    assert reporter.lines[0].startswith(
+        "1 rounding-sensitive node lies before output f (Cast x1)"
+    )
+    assert reporter.lines[0].endswith("--verification local (with --no-state-pairs).")
+
+
+class _Recorder:
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+
+    def info(self, text: str) -> None:
+        self.lines.append(text)
+
+    def note(self, text: str) -> None:
+        self.lines.append(text)
+
+    def start_step(self, text: str) -> float:
+        self.lines.append(text)
+        return 0.0
+
+    def step_fail(self, text: str) -> None:
+        self.lines.append(text)
+
+    def step_ok_detail(self, text: str) -> None:
+        self.lines.append(text)

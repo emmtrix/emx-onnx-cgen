@@ -70,7 +70,9 @@ The registry of rounding-sensitive ops is `src/emx_onnx_cgen/sensitive_ops.py`
 (quantizing, rounding, requantizing, selecting and comparing ops, each with a
 reason and a tie tolerance). `--per-node-accuracy` uses it too: it lists the
 failing rounding-sensitive nodes, the places where a small difference became a
-large one.
+large one. When the global comparison fails, it names the rounding-sensitive
+nodes the worst output depends on and points to `--verification local`; the
+result stays a failure.
 
 ## Consequences
 
