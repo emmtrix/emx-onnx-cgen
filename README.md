@@ -27,7 +27,7 @@ Key characteristics:
 - **Generated C output format spec:** [`docs/output-format.md`](docs/output-format.md)
 - **Operator-specific implementation notes:** [`docs/operator-notes.md`](docs/operator-notes.md)
 - Designed for **bare-metal and RTOS-based systems**, up to **embedded Linux and edge devices running SLMs**
-- **Language models**: the KV cache (and recurrent state such as convolution or Mamba states) is one persistent buffer per input/output pair (`--state-pair`), sized for a bounded context and filled one call at a time; prefill and decode run on a runtime sequence length; caches above the static data limit go to the heap (`--state-storage malloc`). See [Persistent state (KV cache)](#persistent-state-kv-cache)
+- **Language models**: the KV cache (and recurrent state such as convolution or Mamba states) is one persistent buffer per input/output pair (`--state-pair`), sized for a bounded context and filled one call at a time; prefill and decode run on a runtime sequence length; large caches go to the heap by themselves (`--state-storage auto`). See [Persistent state (KV cache)](#persistent-state-kv-cache)
 
 Current coverage highlights:
 
@@ -123,8 +123,9 @@ Typical characteristics:
 * One call per token (decode) or per chunk of tokens (prefill, `--input-dim "sequence_length<=64"`).
 * The context is a compile-time bound (`--input-dim "past_sequence_length<=N"`); all buffers
   are sized for it, so memory use is known before the first token.
-* KV caches that do not fit into static data are allocated once by `<model>_load()`
-  (`--state-storage malloc`); `<model>_state_reset()` starts a new conversation.
+* Once weights, static temporaries and KV cache reach 1 GiB, the KV cache goes to the heap
+  (`--state-storage auto`, the default) and is allocated once by `<model>_load()`;
+  `<model>_state_reset()` starts a new conversation.
 * 8-bit quantized exports (`MatMulInteger`, `MatMulNBits`, `GatherBlockQuantized`) and
   ONNX Runtime contrib attention (`GroupQueryAttention`, `RotaryEmbedding`) are supported.
 * Suitable for:

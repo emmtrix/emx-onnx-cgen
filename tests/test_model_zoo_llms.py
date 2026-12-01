@@ -31,9 +31,9 @@ def test_readme_is_up_to_date() -> None:
     text = llms.render_markdown(llms.load_models())
     if os.getenv("UPDATE_REFS"):
         llms.README_PATH.write_text(text, encoding="utf-8")
-    assert llms.README_PATH.read_text(encoding="utf-8") == text, (
-        "Run `python model-zoo/llms/llms.py markdown` after changing models.json"
-    )
+    assert (
+        llms.README_PATH.read_text(encoding="utf-8") == text
+    ), "Run `python model-zoo/llms/llms.py markdown` after changing models.json"
 
 
 def test_models_are_consistent() -> None:
@@ -70,34 +70,11 @@ def test_max_context_is_the_model_context() -> None:
     assert "past_sequence_length<=8191" in args
 
 
-def test_large_kv_cache_goes_to_the_heap() -> None:
-    model = _model("qwen3-0.6b")
-    assert "--state-storage" not in model.compile_arguments(2048)
-    args = model.compile_arguments("max")
-    assert args[-2:] == ["--state-storage", "malloc"]
-
-
-def test_static_weights_count_toward_the_heap_decision() -> None:
-    # 1 GiB of KV cache alone would fit, but not with 1.15 GiB of static weights
-    model = _model("llama-3.2-1b")
-    assert model.kv_cache_bytes(16384) == 2**30
-    args = model.compile_arguments(16384)
-    assert args[-2:] == ["--state-storage", "malloc"]
-
-
-@pytest.mark.parametrize(
-    "override", [["--state-storage", "static"], ["--state-storage=static"]]
-)
-def test_explicit_state_storage_wins(tmp_path: Path, override: list[str]) -> None:
-    command = llms.compile_command(
-        _model("qwen3-0.6b"),
-        tmp_path / "model.onnx",
-        tmp_path / "out",
-        "max",
-        override,
-    )
-    assert "malloc" not in command
-    assert command[-len(override) :] == override
+def test_state_storage_is_left_to_the_compiler() -> None:
+    # --state-storage auto (the default) moves large KV caches to the heap
+    for model in llms.load_models():
+        args = model.compile_arguments("max")
+        assert not any(arg.startswith("--state-storage") for arg in args)
 
 
 def test_kv_cache_size_matches_the_layer_shapes() -> None:

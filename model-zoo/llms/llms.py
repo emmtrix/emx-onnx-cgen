@@ -38,11 +38,6 @@ README_PATH = HERE / "README.md"
 DEFAULT_DOWNLOAD_DIR = HERE / "downloads"
 DEFAULT_OUT_DIR = HERE / "out"
 DEFAULT_CONTEXT = 2048
-# Static data above 2 GB does not link on Windows. The weights are static
-# arrays, so when weights and KV cache together exceed this budget, the KV
-# cache goes to the heap (--state-storage malloc); the rest leaves room for
-# the static temporary pool.
-STATIC_DATA_BUDGET = 3 << 29
 HF_URL = "https://huggingface.co/{repo}/resolve/{revision}/{path}"
 _CHUNK = 1 << 20
 
@@ -118,18 +113,9 @@ class LlmModel:
         """The KV cache for `context` tokens (fixed-size states not counted)."""
         return self.kv_cache_bytes_per_token * context
 
-    def kv_cache_on_heap(self, context: int) -> bool:
-        """Whether weights (about their download size) and KV cache together
-        exceed the static data budget."""
-        return self.download_size + self.kv_cache_bytes(context) > STATIC_DATA_BUDGET
-
     def compile_arguments(self, context: int | str) -> list[str]:
-        context = self.resolve_context(context)
-        past_max = self.past_bound(context)
-        args = [arg.format(past_max=past_max) for arg in self.compile_args]
-        if self.kv_cache_on_heap(context):
-            args += ["--state-storage", "malloc"]
-        return args
+        past_max = self.past_bound(self.resolve_context(context))
+        return [arg.format(past_max=past_max) for arg in self.compile_args]
 
 
 def load_models(path: Path = MODELS_JSON) -> list[LlmModel]:
@@ -229,11 +215,6 @@ def compile_command(
     context: int | str,
     extra_args: Sequence[str] = (),
 ) -> list[str]:
-    args = model.compile_arguments(context)
-    if any(arg.split("=", 1)[0] == "--state-storage" for arg in extra_args):
-        if "--state-storage" in args:
-            index = args.index("--state-storage")
-            del args[index : index + 2]
     return [
         sys.executable,
         "-m",
@@ -241,7 +222,7 @@ def compile_command(
         "compile",
         str(onnx_path.resolve()),
         str(output_path(model, out_dir).resolve()),
-        *args,
+        *model.compile_arguments(context),
         *extra_args,
     ]
 
@@ -309,11 +290,10 @@ def render_markdown(models: Sequence[LlmModel]) -> str:
         "",
         "`--context` sets the number of tokens the KV cache holds: a number up",
         "to the model's context, or `max` for the model's context (default",
-        f"{DEFAULT_CONTEXT}). Static data above 2 GB does not link on Windows,",
-        "and the weights are static arrays: when weights and KV cache together",
-        f"exceed {STATIC_DATA_BUDGET / 2**30:.1f} GiB, `run` puts the KV cache on "
-        "the heap",
-        "(`--state-storage malloc`); `-- --state-storage static` overrides it.",
+        f"{DEFAULT_CONTEXT}). Once weights, static temporaries and KV cache",
+        "reach 1 GiB, emx-onnx-cgen puts the KV cache on the heap by itself",
+        "(`--state-storage auto`, the default), allocated by `<model>_load()`:",
+        "static data above 2 GB does not link on Windows.",
         "",
         "## Models",
         "",

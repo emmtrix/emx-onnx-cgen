@@ -31,10 +31,10 @@ against their SHA-256.
 
 `--context` sets the number of tokens the KV cache holds: a number up
 to the model's context, or `max` for the model's context (default
-2048). Static data above 2 GB does not link on Windows,
-and the weights are static arrays: when weights and KV cache together
-exceed 1.5 GiB, `run` puts the KV cache on the heap
-(`--state-storage malloc`); `-- --state-storage static` overrides it.
+2048). Once weights, static temporaries and KV cache
+reach 1 GiB, emx-onnx-cgen puts the KV cache on the heap by itself
+(`--state-storage auto`, the default), allocated by `<model>_load()`:
+static data above 2 GB does not link on Windows.
 
 ## Models
 
