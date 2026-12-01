@@ -10,7 +10,7 @@
 
 </div>
 
-**emmtrix ONNX-to-C Code Generator (emx-onnx-cgen)** compiles ONNX models to portable, deterministic C code: from tiny networks for deeply embedded systems up to **small language models (SLMs) with a billion parameters**. The generated code runs without operating-system services or external runtimes and can be generated fully allocation-free, making it suitable for safety-critical and resource-constrained targets. Language models keep their KV cache in persistent state buffers across calls, with a bounded context and a runtime sequence length for prefill and decode.
+**emmtrix ONNX-to-C Code Generator (emx-onnx-cgen)** compiles ONNX models to portable, deterministic C code: from tiny networks for deeply embedded systems up to **small language models (SLMs) with a billion parameters**. The generated code runs without operating-system services or external runtimes and can be generated fully allocation-free (large models such as SLMs keep their buffers on the heap, allocated once at load time), making it suitable for safety-critical and resource-constrained targets. Language models keep their KV cache in persistent state buffers across calls, with a bounded context and a runtime sequence length for prefill and decode.
 
 It now targets **full standard ONNX opset 26 support** based on **ONNX v1.21.0** and supports **nearly all microsoft ONNX operators** based on **ONNX Runtime 1.27.0**.
 
@@ -27,7 +27,7 @@ Key characteristics:
 - **Generated C output format spec:** [`docs/output-format.md`](docs/output-format.md)
 - **Operator-specific implementation notes:** [`docs/operator-notes.md`](docs/operator-notes.md)
 - Designed for **bare-metal and RTOS-based systems**, up to **embedded Linux and edge devices running SLMs**
-- **Language models**: the KV cache (and recurrent state such as convolution or Mamba states) is one persistent buffer per input/output pair (`--state-pair`), sized for a bounded context and filled one call at a time; prefill and decode run on a runtime sequence length; large caches go to the heap by themselves (`--state-storage auto`). See [Persistent state (KV cache)](#persistent-state-kv-cache)
+- **Language models**: the KV cache (and recurrent state such as convolution or Mamba states) is one persistent buffer per input/output pair (`--state-pair`), sized for a bounded context and filled one call at a time; prefill and decode run on a runtime sequence length; the state goes to the heap by itself once the static data reaches 1 GiB (`--state-storage auto`). See [Persistent state (KV cache)](#persistent-state-kv-cache)
 
 Current coverage highlights:
 
@@ -123,7 +123,7 @@ Typical characteristics:
 * One call per token (decode) or per chunk of tokens (prefill, `--input-dim "sequence_length<=64"`).
 * The context is a compile-time bound (`--input-dim "past_sequence_length<=N"`); all buffers
   are sized for it, so memory use is known before the first token.
-* Once weights, static temporaries and KV cache reach 1 GiB, the KV cache goes to the heap
+* Once weights, static temporaries and state reach 1 GiB, the state (KV cache and recurrent states) goes to the heap
   (`--state-storage auto`, the default) and is allocated once by `<model>_load()`;
   `<model>_state_reset()` starts a new conversation.
 * 8-bit quantized exports (`MatMulInteger`, `MatMulNBits`, `GatherBlockQuantized`) and
