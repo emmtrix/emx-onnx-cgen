@@ -55,6 +55,11 @@ When making architectural decisions, prefer clean and maintainable design even i
   Design notes, decisions, and architecture docs.
 - `examples/`  
   Example models and compilation pipelines.
+- `model-zoo/`  
+  Real models from public hubs with a pinned revision, file hashes and the
+  compile arguments that work for them (`model-zoo/llms/models.json`); a script
+  downloads and compiles them, and the README is generated from the JSON and
+  `README.md.in` (edit the text there, not in `README.md`).
 
 ## Key Invariants
 

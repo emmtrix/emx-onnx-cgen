@@ -10,7 +10,7 @@
 
 </div>
 
-**emmtrix ONNX-to-C Code Generator (emx-onnx-cgen)** compiles ONNX models to portable, deterministic C code for deeply embedded systems. The generated code runs without operating-system services or external runtimes and can be generated fully allocation-free, making it suitable for safety-critical and resource-constrained targets.
+**emmtrix ONNX-to-C Code Generator (emx-onnx-cgen)** compiles ONNX models to portable, deterministic C code: from tiny networks for deeply embedded systems up to **small language models (SLMs) in the billion-parameter range**. The generated code runs without operating-system services or external runtimes and can be generated fully allocation-free (large models such as SLMs keep their buffers on the heap, allocated once at load time), making it suitable for safety-critical and resource-constrained targets. Language models keep their KV cache in persistent state buffers across calls, with a bounded context and a runtime sequence length for prefill and decode.
 
 It now targets **full standard ONNX opset 26 support** based on **ONNX v1.21.0** and supports **nearly all microsoft ONNX operators** based on **ONNX Runtime 1.27.0**.
 
@@ -26,7 +26,8 @@ Key characteristics:
 - **Readable, auditable C code** suitable for certification and code reviews
 - **Generated C output format spec:** [`docs/output-format.md`](docs/output-format.md)
 - **Operator-specific implementation notes:** [`docs/operator-notes.md`](docs/operator-notes.md)
-- Designed for **bare-metal and RTOS-based systems**
+- Designed for **bare-metal and RTOS-based systems**, up to **embedded Linux and edge devices running SLMs**
+- **Language models**: the KV cache (and recurrent state such as convolution or Mamba states) is one persistent buffer per input/output pair (`--state-pair`), sized for a bounded context and filled one call at a time; prefill and decode run on a runtime sequence length; weights and state go to the heap by themselves once the static data reaches 1 GiB (`--weight-storage auto`, `--state-storage auto`). See [Persistent state (KV cache)](#persistent-state-kv-cache)
 
 Current coverage highlights:
 
@@ -35,6 +36,7 @@ Current coverage highlights:
 - **> 99%** official ONNX backend model coverage in [`ONNX_SUPPORT.md`](ONNX_SUPPORT.md)
 - **> 99%** ONNX Runtime-derived artifact coverage in [`ONNX_SUPPORT.md`](ONNX_SUPPORT.md)
 - Listed on the official [ONNX Backend Scoreboard](https://onnx.ai/backend-scoreboard/)
+- **Ten SLMs from 270M to 1.2B parameters** compile end to end and are checked against ONNX Runtime: Qwen2.5, Qwen3, SmolLM2, Gemma 3, ERNIE 4.5, LFM2, Granite 4.0 H, TinyLlama and Llama 3.2, as 8-bit quantized exports with attention, convolution and Mamba layers (see the [model zoo](model-zoo/llms/README.md))
 
 For PyTorch models, see the related project [`emx-pytorch-cgen`](https://github.com/emmtrix/emx-pytorch-cgen).
 
@@ -44,7 +46,8 @@ For PyTorch models, see the related project [`emx-pytorch-cgen`](https://github.
 - Deterministic and reproducible C code generation.
 - Clean, pass-based compiler architecture (import → normalize → optimize → lower → emit).
 - Minimal C runtime with explicit, predictable data movement.
-- Serve as the correctness-first ONNX front end for the [emmtrix Edge AI Compiler](https://www.emmtrix.com/tools/emmtrix-edge-ai-compiler), which takes this C code and optimizes it for a concrete target (see [Usage Scenario 3](#3-target-optimized-code-generation-with-the-emmtrix-edge-ai-compiler)).
+- Scale from microcontroller networks to small language models in the billion-parameter range with the same guarantees: explicit memory, deterministic code, ONNX Runtime parity.
+- Serve as the correctness-first ONNX front end for the [emmtrix Edge AI Compiler](https://www.emmtrix.com/tools/emmtrix-edge-ai-compiler), which takes this C code and optimizes it for a concrete target (see [Usage Scenario 4](#4-target-optimized-code-generation-with-the-emmtrix-edge-ai-compiler)).
 
 ## Non-goals
 
@@ -61,6 +64,7 @@ For PyTorch models, see the related project [`emx-pytorch-cgen`](https://github.
 - Full standard ONNX opset 26 support on top of ONNX v1.21.0.
 - Auto-generated operator and model coverage tracking (see [`SUPPORT_OPS.md`](SUPPORT_OPS.md), [`ONNX_SUPPORT.md`](ONNX_SUPPORT.md), and [`ONNX_ERRORS.md`](ONNX_ERRORS.md)).
 - Broad support for ONNX Runtime test artifacts beyond the core standard operator set.
+- Model zoo of ten SLMs from Hugging Face (Qwen, Llama, Gemma, Granite, LFM2, ...): [`model-zoo/llms/`](model-zoo/llms/README.md) downloads each at a pinned revision and compiles it with one command, up to its full context.
 - Supported data types:
   - `bfloat16`, `float16`, `float`, `double`
   - `float8e4m3fn`, `float8e4m3fnuz`, `float8e5m2`, `float8e5m2fnuz`, `float8e8m0` (stored as `uint8_t` with manual conversion to/from `float`)
@@ -108,9 +112,34 @@ Typical characteristics:
 
 This scenario is enabled automatically once the cumulative weight size exceeds `--large-weight-threshold` (default: 102400 bytes).
 
-### 3. Target-Optimized Code Generation with the emmtrix Edge AI Compiler
+### 3. Small Language Models on Edge Devices
 
-In both of the above scenarios, the generated C code can serve as **input to the
+Small language models (SLMs), with up to a few billion parameters, compile to the same kind of C
+code: a model function per step, the weights in a `.bin` file loaded by `<model>_load()`, and
+the KV cache in persistent state buffers that stay valid between calls.
+
+Tested are SLMs from 270M to 1.2B parameters (see the [model zoo](model-zoo/llms/README.md)).
+Larger models are likely to work as well but are untested.
+
+Typical characteristics:
+
+* One call per token (decode) or per chunk of tokens (prefill, `--input-dim "sequence_length<=64"`).
+* The context is a compile-time bound (`--input-dim "past_sequence_length<=N"`); all buffers
+  are sized for it, so memory use is known before the first token.
+* Once weights, static temporaries and state reach 1 GiB, the weights and the state (KV cache and recurrent
+  states) go to the heap (`--weight-storage auto` and `--state-storage auto`, the defaults) and are allocated
+  once by `<model>_load()`; `<model>_state_reset()` starts a new conversation.
+* 8-bit quantized exports (`MatMulInteger`, `MatMulNBits`, `GatherBlockQuantized`) and
+  ONNX Runtime contrib attention (`GroupQueryAttention`, `RotaryEmbedding`) are supported.
+* Suitable for:
+  * Embedded Linux and edge devices with on-device assistants or command interfaces
+  * Hosts that need a self-contained, auditable C implementation of a language model
+
+The [model zoo](model-zoo/llms/README.md) lists the tested models and their compile arguments.
+
+### 4. Target-Optimized Code Generation with the emmtrix Edge AI Compiler
+
+In all of the above scenarios, the generated C code can serve as **input to the
 [emmtrix Edge AI Compiler](https://www.emmtrix.com/tools/emmtrix-edge-ai-compiler)**, our
 source-to-source compiler that specializes portable C for a concrete embedded target while
 preserving functional correctness.
