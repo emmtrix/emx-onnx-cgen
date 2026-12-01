@@ -86,12 +86,14 @@ from .state_aliasing import (
     parse_state_pairs,
     resolve_state_pairs,
 )
+from .sensitive_ops import Sensitivity, sensitivity
 from .verification import worst_ulp_diff
 
 LOGGER = logging.getLogger(__name__)
 _NONDETERMINISTIC_OPERATORS = {"Bernoulli", "RandomUniform", "RandomUniformLike"}
 _EMX_STRING_MAX_LEN = 256
 _ENABLE_SANITIZE_ENV = "EMX_ENABLE_SANITIZE"
+VERIFICATION_MODES = ("global", "local")
 
 
 def _serialize_string_tensor(array: np.ndarray) -> bytes:
@@ -464,7 +466,7 @@ class _VerificationModeState:
             else _VerificationReferenceSource.ORT
         )
         if args.test_data_dir is not None and not (
-            args.per_node_accuracy or args.test_data_inputs_only
+            _exposes_node_outputs(args) or args.test_data_inputs_only
         ):
             reference_source = _VerificationReferenceSource.DATA
         return cls(input_source=input_source, reference_source=reference_source)
@@ -1472,6 +1474,20 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     verify_parser.add_argument(
+        "--verification",
+        choices=VERIFICATION_MODES,
+        default="global",
+        help=(
+            "global (default): compare the model outputs with the reference "
+            "runtime; local: run every node on its own in ONNX Runtime (also "
+            "with --runtime onnx-reference), fed "
+            "with the values the generated code computed for its inputs, and "
+            "compare only its outputs, so that differences from earlier nodes "
+            "(e.g. an int8 rounding that flips) do not count again "
+            "(see docs/verification.md)"
+        ),
+    )
+    verify_parser.add_argument(
         "--per-node-accuracy",
         action="store_true",
         help=(
@@ -2084,6 +2100,114 @@ def _augment_model_with_tensor_node_outputs(
     return augmented
 
 
+def _exposes_node_outputs(args: argparse.Namespace) -> bool:
+    """Whether verify needs the intermediate tensors of the generated code."""
+    return args.per_node_accuracy or args.verification == "local"
+
+
+def _verify_nodes_locally(
+    reporter: _VerifyReporter,
+    args: argparse.Namespace,
+    *,
+    reference_model: onnx.ModelProto,
+    inputs: Mapping[str, Any],
+    decoded_outputs: Mapping[str, tuple[np.ndarray, np.ndarray]],
+    output_dtypes: Mapping[str, ScalarType],
+    original_output_names: Sequence[str],
+) -> tuple[str | None, str | None]:
+    """--verification local: (success message, error) of the node checks."""
+    from .local_verification import verify_locally
+
+    global_ulp = 0
+    for name in original_output_names:
+        pair = decoded_outputs.get(name)
+        dtype = output_dtypes.get(name)
+        if pair is None or dtype is None or not dtype.is_float:
+            continue
+        kind, value, _ = _compare_numeric_outputs(
+            *pair, dtype=dtype, atol_eps=args.atol_eps
+        )
+        if kind == "ulp":
+            global_ulp = max(global_ulp, int(value))
+    reporter.info(f"  Model outputs (not used for the result): max ULP {global_ulp}")
+
+    def compare(
+        actual: np.ndarray, reference: np.ndarray, name: str
+    ) -> tuple[str, float, bool]:
+        dtype = output_dtypes[name]
+        reference = reference.astype(dtype.np_dtype, copy=False)
+        if actual.shape != reference.shape:
+            return "abs", float("inf"), True
+        if not _supports_numeric_output_comparison(dtype):
+            mismatch = _first_exact_mismatch(actual, reference)
+            return "abs", 0 if mismatch is None else 1, mismatch is not None
+        kind, value, _ = _compare_numeric_outputs(
+            actual, reference, dtype=dtype, atol_eps=args.atol_eps
+        )
+        failed = value > args.max_ulp if kind == "ulp" else value > 0
+        return kind, value, failed
+
+    started = reporter.start_step(
+        f"  Comparing nodes locally [--max-ulp={args.max_ulp}]"
+    )
+    result = verify_locally(
+        reference_model,
+        inputs,
+        {name: pair[0] for name, pair in decoded_outputs.items()},
+        compare,
+    )
+    failures = result.failures
+    summary = (
+        f"{result.checked_nodes} nodes, max ULP {int(result.max_of('ulp'))}, "
+        f"max abs diff {result.max_of('abs')}"
+    )
+    if result.skipped:
+        summary += f", {len(result.skipped)} not checked"
+    if failures or result.checked_nodes == 0:
+        reporter.step_fail(f"{len(failures)} outputs out of tolerance")
+    else:
+        reporter.step_ok(started)
+    reporter.info(f"    Checked: {summary}")
+    if result.tolerated:
+        reporter.info(
+            f"    Tolerated (not counted as failures): {len(result.tolerated)} "
+            "outputs (rounding ties of rounding-sensitive nodes, MatMul sums "
+            "within their accumulation error bound)"
+        )
+        for tolerated in result.tolerated[:10]:
+            metric = "ULP" if tolerated.metric_kind == "ulp" else "abs diff"
+            reporter.info(
+                f"      {tolerated.node_name} [{tolerated.op_type}] "
+                f"{tolerated.output_name}: max {metric} {tolerated.max_value} "
+                f"({tolerated.tolerated})"
+            )
+    if result.skipped:
+        reporter.info(f"    Not checked: {len(result.skipped)} nodes")
+        for skipped in result.skipped[:10]:
+            reporter.info(
+                f"      {skipped.node_name} [{skipped.op_type}]: {skipped.reason}"
+            )
+    for failure in failures[:20]:
+        metric = "ULP" if failure.metric_kind == "ulp" else "abs diff"
+        reporter.info(
+            f"    {failure.node_name} [{failure.op_type}] {failure.output_name}: "
+            f"max {metric} {failure.max_value}"
+        )
+    if result.checked_nodes == 0:
+        return None, (
+            "Local verification checked no node: ONNX Runtime ran none of "
+            "them on its own (see 'Not checked'). Hint: use --verification "
+            "global."
+        )
+    if failures:
+        first = failures[0]
+        return None, (
+            f"Out of tolerance locally: {len(failures)} node outputs, first "
+            f"{first.node_name} [{first.op_type}]"
+        )
+    return f"OK (local: {summary})", None
+
+
 def _report_per_node_accuracy(
     reporter: _VerifyReporter,
     *,
@@ -2216,6 +2340,90 @@ def _report_per_node_accuracy(
             f"max_ulp={node_max_ulp.get(node_index, 0)}, "
             f"max_abs={node_max_abs.get(node_index, 0)})"
         )
+    amplifiers = [
+        (node_index, op)
+        for node_index in sorted(failing_nodes)
+        if (op := _node_sensitivity(graph, graph.nodes[node_index])) is not None
+    ]
+    if amplifiers:
+        reporter.info(
+            "Rounding-sensitive failing nodes (a small input difference can "
+            "change their result; --verification local checks each node on "
+            "its own inputs):"
+        )
+        for node_index, op in amplifiers[:10]:
+            node = graph.nodes[node_index]
+            name = node.name or f"node_{node_index}"
+            reporter.info(
+                f"    {name} [{node.op_type}] {op.reason} "
+                f"(max_abs={node_max_abs.get(node_index, 0)})"
+            )
+
+
+def _node_sensitivity(graph: Any, node: Any) -> Sensitivity | None:
+    """The rounding sensitivity of an IR node; a Cast only from a float."""
+    if node.op_type == "Cast" and node.inputs:
+        try:
+            source = graph.find_value(node.inputs[0]).type
+        except KeyError:
+            return None
+        if not (isinstance(source, TensorType) and source.dtype.is_float):
+            return None
+    return sensitivity(node.op_type, getattr(node, "domain", ""))
+
+
+def _sensitive_nodes_before(graph: Any, output_name: str) -> list[Any]:
+    """Rounding-sensitive nodes that `output_name` depends on, in graph order."""
+    producer = {
+        name: index
+        for index, node in enumerate(graph.nodes)
+        for name in node.outputs
+        if name
+    }
+    seen: set[int] = set()
+    stack = [producer[output_name]] if output_name in producer else []
+    while stack:
+        index = stack.pop()
+        if index in seen:
+            continue
+        seen.add(index)
+        stack.extend(
+            producer[name] for name in graph.nodes[index].inputs if name in producer
+        )
+    return [
+        graph.nodes[index]
+        for index in sorted(seen)
+        if _node_sensitivity(graph, graph.nodes[index]) is not None
+    ]
+
+
+def _report_sensitive_nodes_hint(
+    reporter: _VerifyReporter,
+    graph: Any,
+    output_name: str,
+    *,
+    with_state_pairs: bool = False,
+) -> None:
+    """Point at a possible rounding cascade behind a failing model output."""
+    nodes = _sensitive_nodes_before(graph, output_name)
+    if not nodes:
+        return
+    counts: dict[str, int] = {}
+    for node in nodes:
+        counts[node.op_type] = counts.get(node.op_type, 0) + 1
+    ops = ", ".join(f"{op} x{count}" for op, count in sorted(counts.items()))
+    subject = (
+        "1 rounding-sensitive node lies"
+        if len(nodes) == 1
+        else f"{len(nodes)} rounding-sensitive nodes lie"
+    )
+    check = "--verification local"
+    if with_state_pairs:
+        check += " (with --no-state-pairs)"
+    reporter.note(
+        f"{subject} before output {output_name} ({ops}). The difference may "
+        f"be a rounding cascade rather than a kernel error; check with {check}."
+    )
 
 
 def _verify_model(
@@ -2352,7 +2560,7 @@ def _verify_model(
             None,
         )
     original_output_names = tuple(value.name for value in graph.outputs)
-    if args.per_node_accuracy:
+    if _exposes_node_outputs(args):
         original_output_count = len(model.graph.output)
         model = _augment_model_with_tensor_node_outputs(model, graph)
         reference_model = _augment_model_with_tensor_node_outputs(
@@ -2361,7 +2569,8 @@ def _verify_model(
         added_outputs = len(model.graph.output) - original_output_count
         if added_outputs > 0:
             active_reporter.note(
-                f"Per-node accuracy enabled: added {added_outputs} tensor node outputs."
+                f"Intermediate outputs exposed: added {added_outputs} tensor "
+                "node outputs."
             )
         try:
             graph = _import_with_bounds(model, args)
@@ -2387,6 +2596,7 @@ def _verify_model(
             for flag, enabled in (
                 ("--test-data-dir", args.test_data_dir is not None),
                 ("--per-node-accuracy", args.per_node_accuracy),
+                ("--verification local", args.verification == "local"),
             )
             if enabled
         ]
@@ -2435,7 +2645,7 @@ def _verify_model(
                 "strict mode is enabled for explicit test data."
             )
         testbench_outputs = None
-        if not args.per_node_accuracy and not args.test_data_inputs_only:
+        if not _exposes_node_outputs(args) and not args.test_data_inputs_only:
             testbench_outputs = _load_test_data_outputs(model, args.test_data_dir)
             if adjusted_test_inputs and testbench_outputs is not None:
                 raise CodegenError(
@@ -2456,10 +2666,10 @@ def _verify_model(
             verification_mode.use_random_inputs()
         if testbench_outputs is not None:
             verification_mode.use_test_data_reference()
-        if args.per_node_accuracy:
+        if _exposes_node_outputs(args):
             active_reporter.note(
-                "Per-node accuracy: ignoring --test-data-dir reference outputs "
-                "and running runtime backend for all node outputs."
+                "Node outputs compared: ignoring --test-data-dir reference "
+                "outputs and running runtime backend for all node outputs."
             )
         options = CompilerOptions(
             dim_param_upper_bounds=_input_dim_overrides(args).upper_bounds,
@@ -3027,6 +3237,21 @@ def _verify_model(
                 )
             decoded_outputs[output_name] = (output_data, runtime_cast)
 
+        if args.verification == "local":
+            return (
+                *_verify_nodes_locally(
+                    active_reporter,
+                    args,
+                    reference_model=reference_model,
+                    inputs=inputs,
+                    decoded_outputs=decoded_outputs,
+                    output_dtypes=output_dtypes,
+                    original_output_names=original_output_names,
+                ),
+                operators,
+                opset_version,
+                generated_checksum,
+            )
         active_reporter.start_step(f"  Comparing outputs [--max-ulp={args.max_ulp}]")
         try:
             for value in graph.outputs:
@@ -3217,6 +3442,12 @@ def _verify_model(
                     f"ref={metrics.worst_abs_diff.reference} "
                     f"abs_diff={metrics.worst_abs_diff.abs_diff}"
                 )
+                _report_sensitive_nodes_hint(
+                    active_reporter,
+                    graph,
+                    metrics.worst_abs_diff.output_name,
+                    with_state_pairs=bool(state_pairs),
+                )
             if args.per_node_accuracy:
                 active_reporter.defer(
                     lambda: _report_per_node_accuracy(
@@ -3249,6 +3480,12 @@ def _verify_model(
                     f"got={metrics.worst_diff.got:.8g} "
                     f"ref={metrics.worst_diff.reference:.8g} "
                     f"ulp={metrics.worst_diff.ulp}"
+                )
+                _report_sensitive_nodes_hint(
+                    active_reporter,
+                    graph,
+                    metrics.worst_diff.output_name,
+                    with_state_pairs=bool(state_pairs),
                 )
             if args.per_node_accuracy:
                 active_reporter.defer(
