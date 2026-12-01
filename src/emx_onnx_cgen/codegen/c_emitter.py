@@ -312,10 +312,17 @@ AUTO_POOL_HEAP_BYTES = 1024**3
 # global pointers that <model>_load() points at zeroed heap buffers and
 # <model>_unload() frees, e.g. for a KV cache above the 2 GB of static data a
 # Windows executable can hold. "auto" is static, or malloc once the static data
-# (weights, static temporaries and state) reaches AUTO_STATE_HEAP_BYTES.
+# (weights, static temporaries and state) reaches AUTO_HEAP_BYTES.
 STATE_STORAGE_CHOICES = ("auto", "static", "malloc")
 DEFAULT_STATE_STORAGE = "auto"
-AUTO_STATE_HEAP_BYTES = 1024**3
+# Storage of the weights in the weight file (--large-weight-threshold): "static"
+# global arrays, or "malloc": global pointers to heap buffers that
+# <model>_load() allocates and fills from the file and <model>_unload() frees.
+# "auto" is static, or malloc once the static data reaches AUTO_HEAP_BYTES.
+# Weights written into the C source stay initialized const arrays.
+WEIGHT_STORAGE_CHOICES = ("auto", "static", "malloc")
+DEFAULT_WEIGHT_STORAGE = "auto"
+AUTO_HEAP_BYTES = 1024**3
 _FIRST_EXTENT_RE = re.compile(r"^\[([^\[\]]*)\](.*)$")
 
 _C_IDENTIFIER_RE = re.compile(r"[^a-zA-Z0-9_]")
@@ -529,6 +536,7 @@ class CEmitter:
         large_temp_threshold_bytes: int = 1024,
         large_temp_storage: str = DEFAULT_LARGE_TEMP_STORAGE,
         state_storage: str = DEFAULT_STATE_STORAGE,
+        weight_storage: str = DEFAULT_WEIGHT_STORAGE,
         large_weight_threshold: int = 1024,
         replicate_ort_bugs: bool = False,
         sequence_element_shapes: Mapping[str, SequenceElementShapeHint] | None = None,
@@ -593,6 +601,15 @@ class CEmitter:
         # The storage the code is emitted for: auto emits as static, or as
         # malloc when the static data is too large (_resolve_auto_storage).
         self._state_storage = "static" if state_storage == "auto" else state_storage
+        if weight_storage not in WEIGHT_STORAGE_CHOICES:
+            raise CodegenError(
+                "weight_storage must be one of "
+                f"{', '.join(WEIGHT_STORAGE_CHOICES)}, got {weight_storage!r}"
+            )
+        self._configured_weight_storage = weight_storage
+        # Like the state storage: auto emits as static, or as malloc when the
+        # static data is too large (_resolve_auto_storage).
+        self._weight_storage = "static" if weight_storage == "auto" else weight_storage
         self._last_memory: MemoryReport | None = None
         self._resolved_pool_storage: str | None = None
         if large_weight_threshold < 0:
@@ -1610,33 +1627,41 @@ class CEmitter:
         return templates
 
     def _resolve_auto_storage(self, emit: Callable[[], _T]) -> _T:
-        """Run ``emit`` for the storages auto-pool and auto state stand for.
+        """Run ``emit`` for the storages the auto options stand for.
 
-        auto state emits the state arrays as static; if the static data
+        auto state and auto weights emit as static; if the static data
         (weights, static temporaries and state) is then at least
-        ``AUTO_STATE_HEAP_BYTES``, it emits again with the state on the heap.
-        That pass keeps the pool storage auto-pool chose, since the pool does
-        not depend on the state storage: at most three emits.
+        ``AUTO_HEAP_BYTES``, it emits again with the state and the weight-file
+        weights of the auto options on the heap. That pass keeps the pool
+        storage auto-pool chose, since the pool does not depend on them: at
+        most three emits.
         """
-        if self._configured_state_storage != "auto":
+        auto_state = self._configured_state_storage == "auto"
+        auto_weights = self._configured_weight_storage == "auto"
+        if not (auto_state or auto_weights):
             return self._resolve_auto_pool(emit)
-        self._state_storage = "static"
         self._last_memory = None
         try:
             result = self._resolve_auto_pool(emit)
             memory = self._last_memory
-            if (
-                memory is not None
-                and memory.state_arrays
-                and memory.static_data >= AUTO_STATE_HEAP_BYTES
-            ):
+            if memory is None or memory.static_data < AUTO_HEAP_BYTES:
+                return result
+            move_state = auto_state and memory.state_arrays > 0
+            move_weights = auto_weights and memory.weights_file > 0
+            if move_state:
                 self._state_storage = "malloc"
+            if move_weights:
+                self._weight_storage = "malloc"
+            if move_state or move_weights:
                 result = self._resolve_auto_pool(
                     emit, storage=self._resolved_pool_storage
                 )
             return result
         finally:
-            self._state_storage = "static"
+            if auto_state:
+                self._state_storage = "static"
+            if auto_weights:
+                self._weight_storage = "static"
 
     def _resolve_auto_pool(
         self, emit: Callable[[], _T], *, storage: str | None = None
@@ -1791,7 +1816,7 @@ class CEmitter:
                 tensor_dim_names.get(temp.name),
             )
         }
-        if self._state_on_heap(model):
+        if self._state_on_heap(model) or self._heap_weights(model):
             heap_temp_include.add("#include <stdlib.h>")
         pool_align_define = self._pool_align_defines(
             temp_buffers.values(), tensor_dim_names
@@ -1907,7 +1932,9 @@ class CEmitter:
         constants_section = self._emit_constant_declarations(inline_constants)
         if constants_section:
             sections.extend((constants_section.rstrip(), ""))
-        storage_declarations = self._emit_constant_storage_declarations(large_constants)
+        storage_declarations = self._emit_constant_storage_declarations(
+            large_constants, heap=self._weight_storage == "malloc"
+        )
         if storage_declarations:
             sections.extend((storage_declarations.rstrip(), ""))
         constants_section = self._emit_constant_definitions(
@@ -1916,7 +1943,7 @@ class CEmitter:
         if constants_section:
             sections.extend((constants_section.rstrip(), ""))
         large_constants_section = self._emit_constant_storage_definitions(
-            large_constants, storage_prefix=""
+            large_constants, storage_prefix="", heap=self._weight_storage == "malloc"
         )
         if large_constants_section:
             sections.extend((large_constants_section.rstrip(), ""))
@@ -2079,7 +2106,7 @@ class CEmitter:
                 tensor_dim_names.get(temp.name),
             )
         }
-        if self._state_on_heap(model):
+        if self._state_on_heap(model) or self._heap_weights(model):
             heap_temp_include.add("#include <stdlib.h>")
         pool_align_define = self._pool_align_defines(
             temp_buffers.values(), tensor_dim_names
@@ -2195,11 +2222,13 @@ class CEmitter:
         constants_section = self._emit_constant_declarations(inline_constants)
         if constants_section:
             sections.extend((constants_section.rstrip(), ""))
-        storage_declarations = self._emit_constant_storage_declarations(large_constants)
+        storage_declarations = self._emit_constant_storage_declarations(
+            large_constants, heap=self._weight_storage == "malloc"
+        )
         if storage_declarations:
             sections.extend((storage_declarations.rstrip(), ""))
         large_constants_section = self._emit_constant_storage_definitions(
-            large_constants, storage_prefix=""
+            large_constants, storage_prefix="", heap=self._weight_storage == "malloc"
         )
         if large_constants_section:
             sections.extend((large_constants_section.rstrip(), ""))
@@ -2994,6 +3023,11 @@ class CEmitter:
             # Without a successful <model>_load() there is no state.
             first = model.state_bindings[0].input_name
             lines.extend([f"    if ({first} == NULL) {{", "        return;", "    }"])
+        heap_weights = self._heap_weights(model)
+        if heap_weights:
+            # Nor weights: _load allocates them all, or none.
+            first = heap_weights[0].name
+            lines.extend([f"    if ({first} == NULL) {{", "        return;", "    }"])
         heap_temp_names: list[str] = []
         scoped_heap = self._large_temp_storage in (
             "malloc-scoped",
@@ -3242,6 +3276,7 @@ class CEmitter:
             ),
             state_arrays=len(model.state_bindings),
             state_on_heap=self._state_on_heap(model),
+            weights_on_heap=self._weight_storage == "malloc" and bool(large_constants),
             temporaries=temporaries,
             weight_file_name=self._weight_data_filename(model),
         )
@@ -3375,6 +3410,16 @@ class CEmitter:
         lines.append(f"void {model.name}({signature});")
         return "\n".join(lines)
 
+    def _heap_weights(self, model: LoweredModel) -> tuple[ConstTensor, ...]:
+        """The weight-file weights that are heap buffers (--weight-storage malloc)."""
+        if self._weight_storage != "malloc":
+            return ()
+        return self._partition_constants(model.constants)[1]
+
+    @staticmethod
+    def _weights_free_name_for(model_name: str) -> str:
+        return f"{model_name}_weights_free"
+
     def _state_on_heap(self, model: LoweredModel | None = None) -> bool:
         """State arrays are heap buffers (``--state-storage malloc``).
 
@@ -3425,6 +3470,8 @@ class CEmitter:
             names.add(self._temp_pool_name_for(model_name))
         if heap_state:
             names.add(self._state_free_name_for(model_name))
+        if self._configured_weight_storage in ("auto", "malloc"):
+            names.add(self._weights_free_name_for(model_name))
         return names
 
     @staticmethod
@@ -3484,7 +3531,14 @@ class CEmitter:
         ``float x[1][8][N][128]`` becomes ``float (*x)[8][N][128]``, indexed
         the same way and passed to the kernels like the array.
         """
-        match = _FIRST_EXTENT_RE.match(self._array_suffix(binding.shape, binding.dtype))
+        return self._first_extent_parts(
+            self._array_suffix(binding.shape, binding.dtype)
+        )
+
+    @staticmethod
+    def _first_extent_parts(suffix: str) -> dict[str, str]:
+        """``[R][A][B]`` split into the rows ``R`` and the row suffix ``[A][B]``."""
+        match = _FIRST_EXTENT_RE.match(suffix)
         assert match is not None
         return {"rows": match.group(1), "row_suffix": match.group(2)}
 
@@ -6030,9 +6084,11 @@ class CEmitter:
         large_constants: tuple[ConstTensor, ...],
         pool_plan: PoolPlan,
     ) -> str:
+        heap = self._weight_storage == "malloc"
         lines = [
             *self._temp_pool_definition_lines(model, pool_plan),
             *self._state_free_lines(model),
+            *(self._weights_free_lines(model, large_constants) if heap else ()),
         ]
         pool_lines = [
             *self._temp_pool_allocation_lines(model, pool_plan),
@@ -6050,15 +6106,27 @@ class CEmitter:
         lines.append("")
         lines.append(f"_Bool {model.name}_load(const char *path) {{")
         lines.extend(pool_lines)
+        # A failed load frees the heap weights, so that the model function,
+        # which checks the first one, does not run on unfilled buffers.
+        free_weights = (
+            [f"        {self._weights_free_name_for(model.name)}();"] if heap else []
+        )
+        if heap:
+            lines.extend(self._weight_allocation_lines(model, large_constants))
         lines.append('    FILE *file = fopen(path, "rb");')
         lines.append("    if (!file) {")
         lines.append(
             '        fprintf(stderr, "Failed to open weight file: %s\\n", path);'
         )
+        lines.extend(free_weights)
         lines.append("        return 0;")
         lines.append("    }")
         lines.append(f"    _Bool ok = {model.name}_load_file(file);")
         lines.append("    fclose(file);")
+        if heap:
+            lines.append("    if (!ok) {")
+            lines.extend(free_weights)
+            lines.append("    }")
         lines.append("    return ok;")
         lines.append("}")
         lines.extend(self._unload_lines(model, pool_plan))
@@ -6139,7 +6207,45 @@ class CEmitter:
             )
         if self._state_on_heap(model):
             lines.append(f"    {self._state_free_name_for(model.name)}();")
+        if self._heap_weights(model):
+            lines.append(f"    {self._weights_free_name_for(model.name)}();")
         lines.append("}")
+        return lines
+
+    def _weights_free_lines(
+        self, model: LoweredModel, large_constants: Sequence[ConstTensor]
+    ) -> list[str]:
+        """``<model>_weights_free()``: frees the heap weights, all or nothing."""
+        if not large_constants:
+            return []
+        lines = [f"static void {self._weights_free_name_for(model.name)}(void) {{"]
+        for const in large_constants:
+            lines.extend([f"    free({const.name});", f"    {const.name} = NULL;"])
+        lines.extend(["}", ""])
+        return lines
+
+    def _weight_allocation_lines(
+        self, model: LoweredModel, large_constants: Sequence[ConstTensor]
+    ) -> list[str]:
+        """Heap weights, allocated by the first ``_load``, together or not
+        at all; a repeated ``_load`` reads the file into the same buffers."""
+        first = large_constants[0].name
+        free_name = self._weights_free_name_for(model.name)
+        lines = [f"    if ({first} == NULL) {{"]
+        for const in large_constants:
+            rows = self._first_extent_parts(
+                self._array_suffix(self._codegen_shape(const.shape), const.dtype)
+            )["rows"]
+            lines.extend(
+                [
+                    f"        {const.name} = malloc({rows} * sizeof(*{const.name}));",
+                    f"        if ({const.name} == NULL) {{",
+                    f"            {free_name}();",
+                    "            return 0;",
+                    "        }",
+                ]
+            )
+        lines.append("    }")
         return lines
 
     def _state_free_lines(self, model: LoweredModel) -> list[str]:
@@ -6232,22 +6338,37 @@ class CEmitter:
         return "\n".join(lines)
 
     def _emit_constant_storage_declarations(
-        self, constants: tuple[ConstTensor, ...]
+        self, constants: tuple[ConstTensor, ...], *, heap: bool = False
     ) -> str:
         if not constants:
             return ""
         lines = []
-        for index, const in enumerate(constants, start=1):
-            c_type = const.dtype.c_type
-            array_suffix = self._array_suffix(const.shape, const.dtype)
-            lines.append(f"extern {c_type} {const.name}{array_suffix};")
+        for const in constants:
+            lines.append(f"extern {self._weight_storage_declarator(const, heap)};")
         return "\n".join(lines)
+
+    def _weight_storage_declarator(self, const: ConstTensor, heap: bool) -> str:
+        """``float w[4][8]``, or with ``heap`` the pointer to its rows
+        ``float (*restrict w)[8]``, indexed the same way and passed to the
+        kernels like the array. Each heap weight is a buffer of its own, only
+        reached through its pointer, hence ``restrict``."""
+        suffix = self._array_suffix(const.shape, const.dtype)
+        if not heap:
+            return f"{const.dtype.c_type} {const.name}{suffix}"
+        pointer = (
+            f"*restrict {const.name}" if self._restrict_arrays else (f"*{const.name}")
+        )
+        row_suffix = self._first_extent_parts(suffix)["row_suffix"]
+        if not row_suffix:
+            return f"{const.dtype.c_type} {pointer}"
+        return f"{const.dtype.c_type} ({pointer}){row_suffix}"
 
     def _emit_constant_storage_definitions(
         self,
         constants: tuple[ConstTensor, ...],
         *,
         storage_prefix: str = "static",
+        heap: bool = False,
     ) -> str:
         if not constants:
             return ""
@@ -6255,9 +6376,7 @@ class CEmitter:
         prefix = f"{storage_prefix} " if storage_prefix else ""
         for index, const in enumerate(constants, start=1):
             lines.append(self._emit_constant_comment(const, index))
-            c_type = const.dtype.c_type
-            array_suffix = self._array_suffix(const.shape, const.dtype)
-            lines.append(f"{prefix}{c_type} {const.name}{array_suffix};")
+            lines.append(f"{prefix}{self._weight_storage_declarator(const, heap)};")
             lines.append("")
         if lines and not lines[-1]:
             lines.pop()
