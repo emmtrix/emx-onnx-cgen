@@ -37,6 +37,10 @@ the heap by itself (`--state-storage auto`, the default), allocated by
 
 ${model_table}
 
+The last column holds the arguments that `run --context max` passes to
+`emx-onnx-cgen compile <onnx file> model.c`; a smaller context only
+lowers the bound on `past_sequence_length`.
+
 Licenses are those of the original models; read the model card before
 using a model.
 
@@ -52,9 +56,3 @@ way: a summation order that differs from ONNX Runtime's (and is not
 less exact) then changes single int8 values, and the logits differ
 from that step on. Greedy decoding can therefore pick a different token
 where ONNX Runtime's top two candidates are close.
-
-## Compile commands (context ${default_context})
-
-```bash
-${compile_commands}
-```

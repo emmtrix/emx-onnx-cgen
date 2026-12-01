@@ -37,6 +37,15 @@ def test_readme_is_up_to_date() -> None:
     )
 
 
+def test_table_lists_the_arguments_at_full_context() -> None:
+    cell = llms._arguments_cell(_model("qwen3-0.6b"))
+    assert cell.split("<br>")[:3] == [
+        "`--input-dim batch_size=1`",
+        '`--input-dim "sequence_length<=64"`',
+        '`--input-dim "past_sequence_length<=40896"`',
+    ]
+
+
 def test_template_dollar_signs(tmp_path: Path) -> None:
     template = tmp_path / "README.md.in"
     template.write_text("cost $$5, context ${default_context}\n", encoding="utf-8")

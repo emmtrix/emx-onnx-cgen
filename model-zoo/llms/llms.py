@@ -267,15 +267,13 @@ def _shell_quote(arg: str) -> str:
 def render_markdown(
     models: Sequence[LlmModel], template_path: Path = README_TEMPLATE
 ) -> str:
-    """``README.md``: the text of `template_path` with the model table and the
-    compile commands from `models` filled in. A literal ``$`` in the template
-    is written ``$$``."""
+    """``README.md``: the text of `template_path` with the model table from
+    `models` filled in. A literal ``$`` in the template is written ``$$``."""
     template = string.Template(template_path.read_text(encoding="utf-8"))
     try:
         body = template.substitute(
             default_context=DEFAULT_CONTEXT,
             model_table="\n".join(_model_table(models)),
-            compile_commands="\n".join(_compile_commands(models)),
         )
     except (KeyError, ValueError) as error:
         raise ModelZooError(
@@ -287,8 +285,9 @@ def render_markdown(
 def _model_table(models: Sequence[LlmModel]) -> list[str]:
     lines = [
         "| Model | Hugging Face | Params | Architecture | License | Context | "
-        "KV cache at full context | Tokens per call | Download |",
-        "|---|---|---|---|---|---:|---:|---|---:|",
+        "KV cache at full context | Tokens per call | Download | "
+        "emx-onnx-cgen arguments (full context) |",
+        "|---|---|---|---|---|---:|---:|---|---:|---|",
     ]
     for model in models:
         url = f"https://huggingface.co/{model.repo}"
@@ -301,22 +300,22 @@ def _model_table(models: Sequence[LlmModel]) -> list[str]:
             f"| `{model.name}` | [{model.title}]({url}) | {model.params} | "
             f"{model.architecture} | {model.license} | {model.max_context} | "
             f"{_format_bytes(model.kv_cache_bytes(model.max_context))} | "
-            f"{per_call} | {model.download_size / 2**20:.0f} MiB |"
+            f"{per_call} | {model.download_size / 2**20:.0f} MiB<br>"
+            f"`{model.onnx_file}` | {_arguments_cell(model)} |"
         )
     return lines
 
 
-def _compile_commands(models: Sequence[LlmModel]) -> list[str]:
-    lines = []
-    for model in models:
-        args = " ".join(
-            _shell_quote(arg) for arg in model.compile_arguments(DEFAULT_CONTEXT)
-        )
-        lines.append(f"# {model.name}")
-        lines.append(
-            f"emx-onnx-cgen compile {Path(model.onnx_file).name} model.c {args}"
-        )
-    return lines
+def _arguments_cell(model: LlmModel) -> str:
+    """The compile arguments at the model's full context, one option with its
+    value per line, quoted for a shell."""
+    options: list[list[str]] = []
+    for arg in model.compile_arguments("max"):
+        if arg.startswith("--") or not options:
+            options.append([arg])
+        else:
+            options[-1].append(_shell_quote(arg))
+    return "<br>".join(f"`{' '.join(option)}`" for option in options)
 
 
 def _split_extra_args(argv: Sequence[str]) -> tuple[list[str], list[str]]:
