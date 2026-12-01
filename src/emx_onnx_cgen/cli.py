@@ -1484,7 +1484,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "with the values the generated code computed for its inputs, and "
             "compare only its outputs, so that differences from earlier nodes "
             "(e.g. an int8 rounding that flips) do not count again "
-            "(see docs/local-verification.md)"
+            "(see docs/verification.md)"
         ),
     )
     verify_parser.add_argument(
