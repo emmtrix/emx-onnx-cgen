@@ -30,6 +30,8 @@ from .sensitive_ops import sensitivity
 
 # (actual, reference, output name) -> (metric kind "ulp"/"abs", max, failed)
 CompareFn = Callable[[np.ndarray, np.ndarray, str], tuple[str, float, bool]]
+# (index in the graph, node) -> whether to check the node
+SelectFn = Callable[[int, onnx.NodeProto], bool]
 
 
 @dataclass(frozen=True)
@@ -114,7 +116,7 @@ def _attribute_graphs(attribute: onnx.AttributeProto) -> Iterable[onnx.GraphProt
         yield from attribute.graphs
 
 
-def _value_info(name: str, value: np.ndarray) -> onnx.ValueInfoProto:
+def value_info_for(name: str, value: np.ndarray) -> onnx.ValueInfoProto:
     if value.dtype.kind in "OSU":
         elem_type = onnx.TensorProto.STRING
     else:
@@ -142,7 +144,7 @@ class _NodeRunner:
         graph = onnx.helper.make_graph(
             [node],
             "local",
-            [_value_info(name, value) for name, value in feeds.items()],
+            [value_info_for(name, value) for name, value in feeds.items()],
             [onnx.ValueInfoProto(name=name) for name in node.output if name],
             initializer=list(initializers.values()),
         )
@@ -165,13 +167,16 @@ def verify_locally(
     inputs: Mapping[str, Any],
     actual: Mapping[str, np.ndarray],
     compare: CompareFn,
+    *,
+    select: SelectFn | None = None,
 ) -> LocalVerification:
     """Check every top-level node of `model` on the values in `actual`.
 
     `inputs` are the graph inputs the generated code ran with, `actual` the
     tensors it computed (graph outputs and intermediate values). A node input
     that the generated code did not compute (e.g. a folded constant) comes
-    from the local run of its producer.
+    from the local run of its producer, or from `inputs` if the producer is
+    not selected. `select` limits the check to some nodes.
     """
 
     runner = _NodeRunner(model)
@@ -179,6 +184,8 @@ def verify_locally(
     values: dict[str, Any] = dict(inputs)
     result = LocalVerification()
     for index, node in enumerate(model.graph.node):
+        if select is not None and not select(index, node):
+            continue
         node_name = node.name or f"node_{index}"
         names = [name for name in node.input if name]
         names += [name for name in _subgraph_free_names(node) if name not in names]
@@ -284,7 +291,7 @@ def _is_rounding_tie(
     if metric_kind != "abs" or not np.issubdtype(generated.dtype, np.integer):
         return False
     if node.op_type == "Cast" and not (
-        inputs and inputs[0] is not None and _is_float(inputs[0].dtype)
+        inputs and inputs[0] is not None and is_float_dtype(inputs[0].dtype)
     ):
         return False  # an integer-to-integer Cast does not round
     op = sensitivity(node.op_type, node.domain)
@@ -316,6 +323,6 @@ def _within_accumulation_bound(
     return diff.shape == bound.shape and bool(np.all(diff <= bound))
 
 
-def _is_float(dtype: np.dtype) -> bool:
+def is_float_dtype(dtype: np.dtype) -> bool:
     """numpy floats and bfloat16 (ml_dtypes, no np.floating)."""
     return np.issubdtype(dtype, np.floating) or supports_ulp(dtype)
