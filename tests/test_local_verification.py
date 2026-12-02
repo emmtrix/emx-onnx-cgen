@@ -249,14 +249,16 @@ def test_a_failing_global_output_names_the_sensitive_nodes_before_it() -> None:
     assert reporter.lines == [
         "1 rounding-sensitive node lies before output c (QuantizeLinear x1). "
         "The difference may be a rounding cascade rather than a kernel error; "
-        "check with --verification local."
+        "check with --verification segmented or local."
     ]
     reporter = _Recorder()
     _report_sensitive_nodes_hint(reporter, ir, "f", with_state_pairs=True)
     assert reporter.lines[0].startswith(
         "1 rounding-sensitive node lies before output f (Cast x1)"
     )
-    assert reporter.lines[0].endswith("--verification local (with --no-state-pairs).")
+    assert reporter.lines[0].endswith(
+        "--verification segmented or local (with --no-state-pairs)."
+    )
 
 
 class _Recorder:

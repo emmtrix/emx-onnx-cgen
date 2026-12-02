@@ -92,7 +92,7 @@ LOGGER = logging.getLogger(__name__)
 _NONDETERMINISTIC_OPERATORS = {"Bernoulli", "RandomUniform", "RandomUniformLike"}
 _EMX_STRING_MAX_LEN = 256
 _ENABLE_SANITIZE_ENV = "EMX_ENABLE_SANITIZE"
-VERIFICATION_MODES = ("global", "local")
+VERIFICATION_MODES = ("global", "segmented", "local")
 
 
 def _serialize_string_tensor(array: np.ndarray) -> bytes:
@@ -1447,12 +1447,15 @@ def _build_parser() -> argparse.ArgumentParser:
         default="global",
         help=(
             "global (default): compare the model outputs with the reference "
-            "runtime; local: run every node on its own in ONNX Runtime (also "
+            "runtime; segmented: run the model in ONNX Runtime with the "
+            "generated values at the outputs of rounding-sensitive nodes "
+            "(e.g. DynamicQuantizeLinear), so that a rounding that flips does "
+            "not travel on, and compare their inputs and the model outputs; "
+            "local: run every node on its own in ONNX Runtime (both also "
             "with --runtime onnx-reference), fed "
             "with the values the generated code computed for its inputs, and "
             "compare only its outputs, so that differences from earlier nodes "
-            "(e.g. an int8 rounding that flips) do not count again "
-            "(see docs/verification.md)"
+            "do not count again (see docs/verification.md)"
         ),
     )
     verify_parser.add_argument(
@@ -2070,22 +2073,18 @@ def _augment_model_with_tensor_node_outputs(
 
 def _exposes_node_outputs(args: argparse.Namespace) -> bool:
     """Whether verify needs the intermediate tensors of the generated code."""
-    return args.per_node_accuracy or args.verification == "local"
+    return args.per_node_accuracy or args.verification != "global"
 
 
-def _verify_nodes_locally(
+def _report_model_outputs(
     reporter: _VerifyReporter,
     args: argparse.Namespace,
     *,
-    reference_model: onnx.ModelProto,
-    inputs: Mapping[str, Any],
     decoded_outputs: Mapping[str, tuple[np.ndarray, np.ndarray]],
     output_dtypes: Mapping[str, ScalarType],
     original_output_names: Sequence[str],
-) -> tuple[str | None, str | None]:
-    """--verification local: (success message, error) of the node checks."""
-    from .local_verification import verify_locally
-
+) -> None:
+    """The global result, for information next to a local or segmented one."""
     global_ulp = 0
     for name in original_output_names:
         pair = decoded_outputs.get(name)
@@ -2098,6 +2097,12 @@ def _verify_nodes_locally(
         if kind == "ulp":
             global_ulp = max(global_ulp, int(value))
     reporter.info(f"  Model outputs (not used for the result): max ULP {global_ulp}")
+
+
+def _tensor_compare_fn(
+    args: argparse.Namespace, output_dtypes: Mapping[str, ScalarType]
+) -> Callable[[np.ndarray, np.ndarray, str], tuple[str, float, bool]]:
+    """Compares one tensor like a model output: (metric kind, max, failed)."""
 
     def compare(
         actual: np.ndarray, reference: np.ndarray, name: str
@@ -2115,27 +2120,11 @@ def _verify_nodes_locally(
         failed = value > args.max_ulp if kind == "ulp" else value > 0
         return kind, value, failed
 
-    started = reporter.start_step(
-        f"  Comparing nodes locally [--max-ulp={args.max_ulp}]"
-    )
-    result = verify_locally(
-        reference_model,
-        inputs,
-        {name: pair[0] for name, pair in decoded_outputs.items()},
-        compare,
-    )
-    failures = result.failures
-    summary = (
-        f"{result.checked_nodes} nodes, max ULP {int(result.max_of('ulp'))}, "
-        f"max abs diff {result.max_of('abs')}"
-    )
-    if result.skipped:
-        summary += f", {len(result.skipped)} not checked"
-    if failures or result.checked_nodes == 0:
-        reporter.step_fail(f"{len(failures)} outputs out of tolerance")
-    else:
-        reporter.step_ok(started)
-    reporter.info(f"    Checked: {summary}")
+    return compare
+
+
+def _report_node_checks(reporter: _VerifyReporter, result: Any) -> None:
+    """Tolerated, unchecked and failing nodes of a LocalVerification."""
     if result.tolerated:
         reporter.info(
             f"    Tolerated (not counted as failures): {len(result.tolerated)} "
@@ -2155,12 +2144,56 @@ def _verify_nodes_locally(
             reporter.info(
                 f"      {skipped.node_name} [{skipped.op_type}]: {skipped.reason}"
             )
-    for failure in failures[:20]:
+    for failure in result.failures[:20]:
         metric = "ULP" if failure.metric_kind == "ulp" else "abs diff"
         reporter.info(
             f"    {failure.node_name} [{failure.op_type}] {failure.output_name}: "
             f"max {metric} {failure.max_value}"
         )
+
+
+def _verify_nodes_locally(
+    reporter: _VerifyReporter,
+    args: argparse.Namespace,
+    *,
+    reference_model: onnx.ModelProto,
+    inputs: Mapping[str, Any],
+    decoded_outputs: Mapping[str, tuple[np.ndarray, np.ndarray]],
+    output_dtypes: Mapping[str, ScalarType],
+    original_output_names: Sequence[str],
+) -> tuple[str | None, str | None]:
+    """--verification local: (success message, error) of the node checks."""
+    from .local_verification import verify_locally
+
+    _report_model_outputs(
+        reporter,
+        args,
+        decoded_outputs=decoded_outputs,
+        output_dtypes=output_dtypes,
+        original_output_names=original_output_names,
+    )
+    started = reporter.start_step(
+        f"  Comparing nodes locally [--max-ulp={args.max_ulp}]"
+    )
+    result = verify_locally(
+        reference_model,
+        inputs,
+        {name: pair[0] for name, pair in decoded_outputs.items()},
+        _tensor_compare_fn(args, output_dtypes),
+    )
+    failures = result.failures
+    summary = (
+        f"{result.checked_nodes} nodes, max ULP {int(result.max_of('ulp'))}, "
+        f"max abs diff {result.max_of('abs')}"
+    )
+    if result.skipped:
+        summary += f", {len(result.skipped)} not checked"
+    if failures or result.checked_nodes == 0:
+        reporter.step_fail(f"{len(failures)} outputs out of tolerance")
+    else:
+        reporter.step_ok(started)
+    reporter.info(f"    Checked: {summary}")
+    _report_node_checks(reporter, result)
     if result.checked_nodes == 0:
         return None, (
             "Local verification checked no node: ONNX Runtime ran none of "
@@ -2174,6 +2207,93 @@ def _verify_nodes_locally(
             f"{first.node_name} [{first.op_type}]"
         )
     return f"OK (local: {summary})", None
+
+
+def _verify_segments(
+    reporter: _VerifyReporter,
+    args: argparse.Namespace,
+    *,
+    reference_model: onnx.ModelProto,
+    inputs: Mapping[str, Any],
+    decoded_outputs: Mapping[str, tuple[np.ndarray, np.ndarray]],
+    output_dtypes: Mapping[str, ScalarType],
+    original_output_names: Sequence[str],
+) -> tuple[str | None, str | None]:
+    """--verification segmented: (success message, error)."""
+    from .segmented_verification import verify_segmented
+
+    _report_model_outputs(
+        reporter,
+        args,
+        decoded_outputs=decoded_outputs,
+        output_dtypes=output_dtypes,
+        original_output_names=original_output_names,
+    )
+    started = reporter.start_step(
+        f"  Comparing segments between rounding-sensitive nodes "
+        f"[--max-ulp={args.max_ulp}]"
+    )
+    try:
+        result = verify_segmented(
+            reference_model,
+            inputs,
+            {name: pair[0] for name, pair in decoded_outputs.items()},
+            _tensor_compare_fn(args, output_dtypes),
+            output_names=original_output_names,
+        )
+    except Exception as exc:  # ORT rejects the cut model
+        message = str(exc).strip().splitlines()[0] if str(exc).strip() else "error"
+        reporter.step_fail(message)
+        return None, (
+            f"onnxruntime failed to run the segments of the model: {message}. "
+            "Hint: use --verification local."
+        )
+    summary = (
+        f"{result.cut_nodes} cut nodes, {len(result.tensors)} tensors, "
+        f"max ULP {int(result.max_of('ulp'))}, max abs diff {result.max_of('abs')}"
+    )
+    if result.kept:
+        summary += f", {len(result.kept)} kept in their segment"
+    failures = result.failures
+    node_failures = result.nodes.failures
+    if result.failed:
+        reporter.step_fail(
+            f"{len(failures) + len(node_failures)} tensors out of tolerance"
+        )
+    else:
+        reporter.step_ok(started)
+    reporter.info(f"    Checked: {summary}")
+    if result.kept:
+        reporter.info(
+            f"    Kept in their segment (ONNX Runtime cannot check them on "
+            f"their own): {len(result.kept)} nodes"
+        )
+        for kept in result.kept[:10]:
+            reporter.info(f"      {kept.node_name} [{kept.op_type}]: {kept.reason}")
+    _report_node_checks(reporter, result.nodes)
+    for failure in failures[:20]:
+        metric = "ULP" if failure.metric_kind == "ulp" else "abs diff"
+        producer = (
+            f" (from {failure.producer} [{failure.op_type}])"
+            if failure.producer
+            else ""
+        )
+        reporter.info(f"    {failure.name}{producer}: max {metric} {failure.max_value}")
+    if failures:
+        first = failures[0]
+        where = f" from {first.producer} [{first.op_type}]" if first.producer else ""
+        return None, (
+            f"Out of tolerance in the segments: {len(failures)} tensors, first "
+            f"{first.name}{where}. Hint: --verification local names the node "
+            "that computes something else."
+        )
+    if node_failures:
+        first = node_failures[0]
+        return None, (
+            f"Out of tolerance at the cut nodes: {len(node_failures)} node "
+            f"outputs, first {first.node_name} [{first.op_type}]"
+        )
+    return f"OK (segmented: {summary})", None
 
 
 def _report_per_node_accuracy(
@@ -2385,7 +2505,7 @@ def _report_sensitive_nodes_hint(
         if len(nodes) == 1
         else f"{len(nodes)} rounding-sensitive nodes lie"
     )
-    check = "--verification local"
+    check = "--verification segmented or local"
     if with_state_pairs:
         check += " (with --no-state-pairs)"
     reporter.note(
@@ -2564,7 +2684,10 @@ def _verify_model(
             for flag, enabled in (
                 ("--test-data-dir", args.test_data_dir is not None),
                 ("--per-node-accuracy", args.per_node_accuracy),
-                ("--verification local", args.verification == "local"),
+                (
+                    f"--verification {args.verification}",
+                    args.verification != "global",
+                ),
             )
             if enabled
         ]
@@ -3205,9 +3328,14 @@ def _verify_model(
                 )
             decoded_outputs[output_name] = (output_data, runtime_cast)
 
-        if args.verification == "local":
+        if args.verification != "global":
+            check = (
+                _verify_nodes_locally
+                if args.verification == "local"
+                else _verify_segments
+            )
             return (
-                *_verify_nodes_locally(
+                *check(
                     active_reporter,
                     args,
                     reference_model=reference_model,
