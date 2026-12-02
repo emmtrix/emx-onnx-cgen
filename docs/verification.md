@@ -70,7 +70,9 @@ rounding-sensitive nodes the worst output depends on and points to
   rounding-tie tolerance;
 - a rounding-sensitive node whose outputs the generated code does not compute
   (a folded constant) stays in its segment, and so does a `Cast` from an
-  integer.
+  integer. A cut node that ONNX Runtime cannot check on its own is put back
+  into its segment and the segments run again, so its value is never passed
+  on unchecked; the result names these nodes.
 
 The result names the number of cut nodes and compared tensors and the largest
 differences; a failure names the first tensor out of tolerance and the node

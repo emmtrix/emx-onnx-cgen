@@ -1816,7 +1816,7 @@ def _compile_model(
         shape_inference_json = None
         if getattr(args, "shape_inference_json", None) is not None:
             report = compiler.shape_inference_report(model)
-            shape_inference_json = json.dumps(report, indent=2) + "\r\n"
+            shape_inference_json = json.dumps(report, indent=2) + "\n"
         active_reporter.step_ok(codegen_started)
         if args.verbose:
             _report_codegen_timings(active_reporter, timings=timings)
@@ -1937,7 +1937,7 @@ def _compile_testbench_declarations(
 
 
 def _wrap_separate_testbench_source(declarations: str, testbench_source: str) -> str:
-    preamble = "\r\n".join(
+    preamble = "\n".join(
         [
             "/* Testbench (separate translation unit). */",
             "#include <stdint.h>",
@@ -1961,7 +1961,7 @@ def _wrap_separate_testbench_source(declarations: str, testbench_source: str) ->
             "",
         ]
     )
-    return f"{preamble}\r\n{testbench_source}"
+    return f"{preamble}\n{testbench_source}"
 
 
 def _resolve_testbench_output_path(output_path: Path, testbench_file: str) -> Path:
@@ -2252,8 +2252,8 @@ def _verify_segments(
         f"{result.cut_nodes} cut nodes, {len(result.tensors)} tensors, "
         f"max ULP {int(result.max_of('ulp'))}, max abs diff {result.max_of('abs')}"
     )
-    if result.nodes.skipped:
-        summary += f", {len(result.nodes.skipped)} cut nodes not checked"
+    if result.kept:
+        summary += f", {len(result.kept)} kept in their segment"
     failures = result.failures
     node_failures = result.nodes.failures
     if result.failed:
@@ -2263,6 +2263,13 @@ def _verify_segments(
     else:
         reporter.step_ok(started)
     reporter.info(f"    Checked: {summary}")
+    if result.kept:
+        reporter.info(
+            f"    Kept in their segment (ONNX Runtime cannot check them on "
+            f"their own): {len(result.kept)} nodes"
+        )
+        for kept in result.kept[:10]:
+            reporter.info(f"      {kept.node_name} [{kept.op_type}]: {kept.reason}")
     _report_node_checks(reporter, result.nodes)
     for failure in failures[:20]:
         metric = "ULP" if failure.metric_kind == "ulp" else "abs diff"

@@ -28,6 +28,7 @@ from onnx import helper
 from .local_verification import (
     CompareFn,
     LocalVerification,
+    SkippedNode,
     is_float_dtype,
     value_info_for,
     verify_locally,
@@ -52,6 +53,9 @@ class SegmentedVerification:
     cut_nodes: int
     tensors: list[TensorResult] = field(default_factory=list)
     nodes: LocalVerification = field(default_factory=LocalVerification)
+    # Rounding-sensitive nodes ONNX Runtime could not check on their own;
+    # they stay in their segment instead of passing on unchecked values.
+    kept: list[SkippedNode] = field(default_factory=list)
 
     @property
     def failures(self) -> list[TensorResult]:
@@ -93,15 +97,32 @@ def verify_segmented(
     `output_names` the outputs of the original model.
     """
 
-    segments = _cut_at_sensitive_nodes(model, actual, output_names)
-    reference = dict(zip(segments.compared, _run(segments, inputs, actual)))
+    names = [node.name or f"node_{i}" for i, node in enumerate(model.graph.node)]
+    kept: list[SkippedNode] = []
+    while True:
+        segments = _cut_at_sensitive_nodes(
+            model, actual, output_names, keep={names.index(k.node_name) for k in kept}
+        )
+        reference = dict(zip(segments.compared, _run(segments, inputs, actual)))
+        nodes = verify_locally(
+            model,
+            {**inputs, **reference},
+            actual,
+            compare,
+            select=lambda index, _node: index in segments.cut_indices,
+        )
+        if not nodes.skipped:
+            break
+        kept += nodes.skipped
     producers = {
-        name: (node.name or f"node_{index}", node.op_type)
+        name: (names[index], node.op_type)
         for index, node in enumerate(model.graph.node)
         for name in node.output
         if name
     }
-    result = SegmentedVerification(cut_nodes=len(segments.cut_indices))
+    result = SegmentedVerification(
+        cut_nodes=len(segments.cut_indices), nodes=nodes, kept=kept
+    )
     for name in segments.compared:
         generated = actual.get(name)
         expected = reference[name]
@@ -114,13 +135,6 @@ def verify_segmented(
         result.tensors.append(
             TensorResult(name, producer, op_type, metric_kind, max_value, failed)
         )
-    result.nodes = verify_locally(
-        model,
-        {**inputs, **reference},
-        actual,
-        compare,
-        select=lambda index, _node: index in segments.cut_indices,
-    )
     return result
 
 
@@ -128,16 +142,21 @@ def _cut_at_sensitive_nodes(
     model: onnx.ModelProto,
     actual: Mapping[str, np.ndarray],
     output_names: Sequence[str],
+    *,
+    keep: set[int],
 ) -> _Segments:
     """The model without its cut nodes; their outputs become graph inputs.
 
     A rounding-sensitive node is cut only if the generated code computed all
-    of its outputs (a folded constant stays in the segment).
+    of its outputs (a folded constant stays in the segment) and it is not in
+    `keep`.
     """
 
     graph = model.graph
     cut = frozenset(
-        index for index, node in enumerate(graph.node) if _is_cut(model, node, actual)
+        index
+        for index, node in enumerate(graph.node)
+        if index not in keep and _is_cut(model, node, actual)
     )
     cut_outputs = [
         name for index in sorted(cut) for name in graph.node[index].output if name
@@ -200,11 +219,17 @@ def _dtype_of(
     graph = model.graph
     for info in (*graph.input, *graph.value_info, *graph.output):
         if info.name == name and info.type.HasField("tensor_type"):
-            return helper.tensor_dtype_to_np_dtype(info.type.tensor_type.elem_type)
+            return _np_dtype(info.type.tensor_type.elem_type)
     for init in graph.initializer:
         if init.name == name:
-            return helper.tensor_dtype_to_np_dtype(init.data_type)
+            return _np_dtype(init.data_type)
     return None
+
+
+def _np_dtype(elem_type: int) -> np.dtype | None:
+    if elem_type == onnx.TensorProto.UNDEFINED:
+        return None
+    return helper.tensor_dtype_to_np_dtype(elem_type)
 
 
 def _run(

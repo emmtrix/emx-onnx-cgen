@@ -149,3 +149,23 @@ def test_verify_segmented_passes_on_a_correct_model(tmp_path: Path) -> None:
     assert result.result.startswith(
         "OK (segmented: 2 cut nodes, 2 tensors"
     ), result.result
+
+
+def test_a_cut_node_that_cannot_be_checked_stays_in_its_segment(monkeypatch) -> None:
+    from emx_onnx_cgen import local_verification
+
+    run = local_verification._NodeRunner.run
+
+    def run_all_but_q(self, node, feeds, initializers):
+        if node.name == "q":
+            raise RuntimeError("not runnable on its own")
+        return run(self, node, feeds, initializers)
+
+    monkeypatch.setattr(local_verification._NodeRunner, "run", run_all_but_q)
+    # q is wrong; unchecked, it must not feed its value to the reference.
+    result = _verify(_generated(np.array([0, 2, 0, 0])))
+    assert [(k.node_name, k.reason) for k in result.kept] == [
+        ("q", "not runnable on its own")
+    ]
+    assert result.cut_nodes == 1
+    assert [(r.name, r.failed) for r in result.tensors] == [("y", True)]
