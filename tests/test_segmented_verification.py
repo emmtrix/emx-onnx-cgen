@@ -146,9 +146,9 @@ def test_verify_segmented_passes_on_a_correct_model(tmp_path: Path) -> None:
         ]
     )
     assert result.exit_code == 0, result.result
-    assert result.result.startswith(
-        "OK (segmented: 2 cut nodes, 2 tensors"
-    ), result.result
+    assert result.result.startswith("OK (segmented: 2 cut nodes, 2 tensors"), (
+        result.result
+    )
 
 
 def test_a_cut_node_that_cannot_be_checked_stays_in_its_segment(monkeypatch) -> None:
