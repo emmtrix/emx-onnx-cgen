@@ -6070,6 +6070,13 @@ class SoftmaxOp(RenderableOpBase):
             len(output_shape_exprs) if self.use_legacy_axis_semantics else axis + 1
         )
         nest = AxisLoopNest.over(output_shape_exprs, axis, reduce_end)
+        reduce_bytes: int | None = output_dtype.np_dtype.itemsize
+        for size in nest.reduce_sizes:
+            reduce_bytes = (
+                reduce_bytes * size
+                if isinstance(size, int) and reduce_bytes is not None
+                else None
+            )
         rendered = (
             state.templates["softmax"]
             .render(
@@ -6081,6 +6088,10 @@ class SoftmaxOp(RenderableOpBase):
                 c_type=output_dtype.c_type,
                 dtype=output_dtype,
                 nest=nest,
+                # exp() of a long or runtime-sized axis is computed again instead of
+                # kept on the stack (--large-temp-threshold); an empty axis needs none
+                exp_in_local_array=reduce_bytes != 0
+                and emitter.fits_on_stack(reduce_bytes),
             )
             .rstrip()
         )

@@ -458,14 +458,15 @@ EMX_NODE_FN void node20_softmax(const float input0[restrict 2][4][8][6], float o
                 for (idx_t i3 = 1; i3 < 6; ++i3) {
                     max_value = ref_scalar_f32_maximum(max_value, input0[i0][i1][i2][i3]);
                 }
+                float exp_values[6];
                 float sum = 0;
                 for (idx_t i3 = 0; i3 < 6; ++i3) {
                     float value = ref_scalar_f32_exp(input0[i0][i1][i2][i3] - max_value);
-                    output[i0][i1][i2][i3] = value;
+                    exp_values[i3] = value;
                     sum += value;
                 }
                 for (idx_t i3 = 0; i3 < 6; ++i3) {
-                    output[i0][i1][i2][i3] /= sum;
+                    output[i0][i1][i2][i3] = exp_values[i3] / sum;
                 }
             }
         }
