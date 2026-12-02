@@ -151,7 +151,13 @@ SmolLM2-360M (int8) shows this in a decode step with a KV cache:
 All kernels are correct; the global comparison fails anyway (max ULP 2.1e9).
 The first decode step (one token, so the softmax is exactly 1) matches to
 6e-5. Local verification passes: 3825 nodes checked, 10 `MatMul` outputs
-tolerated as accumulation order.
+tolerated as accumulation order. Segmented verification cuts at 196 nodes and
+compares 262 tensors. With the default tolerances 30 of them fail, mostly the
+attention outputs in front of the quantization of `o_proj` (up to 10240 ULP:
+the different `exp` rounding of the `Softmax` and the summation order of the
+`MatMul` behind it, near zero). All 262 stay below about 1.2e-4 absolute and
+pass with `--atol-eps 1000`, while the global comparison still fails with
+that tolerance.
 
 ### Options
 
