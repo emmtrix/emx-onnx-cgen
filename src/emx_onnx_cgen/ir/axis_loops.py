@@ -50,6 +50,16 @@ class AxisLoopNest:
         )
 
     @property
+    def reduce_index(self) -> str:
+        """Index of the current element within the reduced axes, e.g. `[i1]`."""
+        return "".join(f"[{var}]" for var in self.reduce_vars)
+
+    @property
+    def reduce_extent(self) -> str:
+        """Declarator of a local array over the reduced axes, e.g. `[C]`."""
+        return "".join(f"[{size}]" for size in self.reduce_sizes)
+
+    @property
     def zero_starts(self) -> tuple[int, ...]:
         return (0,) * len(self.reduce_vars)
 

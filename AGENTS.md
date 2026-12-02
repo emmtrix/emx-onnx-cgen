@@ -285,6 +285,19 @@ for (idx_t idx = 0; idx < N * 3 * 5; ++idx)
 * Existing kernels with flat pointers are legacy: convert a kernel when you change it, in a
   separate commit with golden reference updates.
 
+### Generated kernels: write outputs only
+
+A kernel writes every element of an output once and does not read it back. Intermediate
+values go to locals, e.g. Softmax keeps `exp()` in a local array over the reduced axes and
+writes `output[i0][i1] = exp_values[i1] / sum`.
+
+* Why: test tools such as TESSY derive the direction of a parameter from its accesses. An
+  output that is read becomes in/out, and every test then needs input values for it.
+* Exceptions only where the op itself updates a buffer (ScatterElements/ScatterND, which
+  start from a copy of `data`). Accumulating into the output (`output[...] += acc` in
+  ConvTranspose, Col2Im, MoE and others) is legacy: accumulate in a local when you change
+  such a kernel.
+
 ### Error handling
 
 * Prefer explicit custom exceptions:

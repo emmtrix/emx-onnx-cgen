@@ -3604,6 +3604,16 @@ class CEmitter:
             "#endif",
         ]
 
+    def fits_on_stack(self, size_bytes: int | None) -> bool:
+        """Whether a kernel-local array of ``size_bytes`` may live on the stack.
+
+        ``None`` is a runtime-sized array of unknown size; it stays on the
+        stack only with ``--large-temp-threshold 0``.
+        """
+        if size_bytes is None:
+            return self._large_temp_threshold_bytes == 0
+        return not self._exceeds_temp_threshold(size_bytes)
+
     def _exceeds_temp_threshold(self, size_bytes: int) -> bool:
         """Return whether a buffer of ``size_bytes`` counts as "large".
 
