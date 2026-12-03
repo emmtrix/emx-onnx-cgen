@@ -689,6 +689,21 @@ def test_derived_dim_is_an_expression_of_its_parameter() -> None:
     assert "float present[restrict 2][(p_dim + 1)][3])" in generated
 
 
+def test_dim_named_like_a_local_with_a_template_type_is_renamed(
+    tmp_path: Path,
+) -> None:
+    # Softmax declares `{{ c_type }} sum`; a dim `sum` would be shadowed by it
+    # and the loops over the axis would run to the running sum instead.
+    model = _make_model(
+        [helper.make_node("Softmax", ["x"], ["y"], axis=1)],
+        [_float("x", [2, "sum"])],
+        [_float("y", [2, "sum"])],
+    )
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert "void model(int sum_dim, const float x[restrict 2][sum_dim]," in generated
+    verify_for_dims(model, tmp_path, [{"sum": 1}, {"sum": 5}])
+
+
 def test_dim_param_that_is_no_identifier_is_sanitized() -> None:
     model = _make_model(
         [helper.make_node("Relu", ["x"], ["y"])],
