@@ -76,11 +76,6 @@
  */
 EMX_NODE_FN void node0_node1(const _Float16 input[restrict 2][16], const _Float16 router_probs[restrict 2][2], const uint8_t fc1_w[restrict 2][32][16], const float fc1_scales[restrict 2][32], const uint8_t fc2_w[restrict 2][16][16], const float fc2_scales[restrict 2][16], const _Float16 fc2_bias[restrict 2][16], const _Float16 router_weights[restrict 2][2], _Float16 output[restrict 2][16]) {
     for (int b = 0; b < 2; ++b) {
-        for (int j = 0; j < 16; ++j) {
-            output[b][j] = 0.0f;
-        }
-    }
-    for (int b = 0; b < 2; ++b) {
         /* Select top-2 experts by router_probs */
         int selected_experts[2];
         float selected_weights[2];
@@ -111,10 +106,10 @@ EMX_NODE_FN void node0_node1(const _Float16 input[restrict 2][16], const _Float1
                 selected_weights[ki] = (float)router_weights[b][chosen[ki]];
             }
         }
-        /* Process each selected expert */
+        /* SwiGLU activations of each selected expert */
+        float swiglu[2][16];
         for (int ki = 0; ki < 2; ++ki) {
             int e = selected_experts[ki];
-            float rw = selected_weights[ki];
             /* fc1: input[b] @ dequant(fc1_w[e]) → fc1_out[fc1_out_size] */
             float fc1_out[32];
             for (int k2 = 0; k2 < 32; ++k2) {
@@ -126,23 +121,27 @@ EMX_NODE_FN void node0_node1(const _Float16 input[restrict 2][16], const _Float1
                 fc1_out[k2] = acc;
             }
             /* SwiGLU: gate=fc1_out[:fc2_in_size], value=fc1_out[fc2_in_size:] */
-            float swiglu[16];
             for (int k2 = 0; k2 < 16; ++k2) {
                 float gate  = fc1_out[k2];
                 float value = fc1_out[16 + k2];
                 float sig = (float)1.0f / ((float)1.0f + expf(-(float)gate));
-                swiglu[k2] = gate * sig * (value + 0.0f);
+                swiglu[ki][k2] = gate * sig * (value + 0.0f);
             }
-            /* fc2: swiglu @ dequant(fc2_w[e]) → fc2_out[model_dim] */
-            for (int j = 0; j < 16; ++j) {
+        }
+        /* fc2: the routing-weighted sum of swiglu @ dequant(fc2_w[e]) over the experts */
+        for (int j = 0; j < 16; ++j) {
+            _Float16 sum = 0.0f;
+            for (int ki = 0; ki < 2; ++ki) {
+                int e = selected_experts[ki];
                 float acc = (float)0.0f;
                 for (int k2 = 0; k2 < 16; ++k2) {
                     float w = (float)(signed char)fc2_w[e][k2][j] * (float)fc2_scales[e][k2];
-                    acc += swiglu[k2] * w;
+                    acc += swiglu[ki][k2] * w;
                 }
                 acc += (float)fc2_bias[e][j];
-                output[b][j] += (_Float16)(rw * acc);
+                sum += (_Float16)(selected_weights[ki] * acc);
             }
+            output[b][j] = sum;
         }
     }
 }

@@ -87,11 +87,6 @@ EMX_NODE_FN void node0_node1(const float input[restrict 2][4], const float route
     const float (*fc1_view)[16][4] = (const float (*)[16][4])fc1_w;
     const float (*fc2_view)[4][8] = (const float (*)[4][8])fc2_w;
     for (int b = 0; b < 2; ++b) {
-        for (int j = 0; j < 4; ++j) {
-            output[b][j] = 0.0f;
-        }
-    }
-    for (int b = 0; b < 2; ++b) {
         /* Routing probabilities: softmax over the router logits. */
         float max_logit = -INFINITY;
         for (int e = 0; e < 2; ++e) {
@@ -132,10 +127,10 @@ EMX_NODE_FN void node0_node1(const float input[restrict 2][4], const float route
         for (int ki = 0; ki < 1; ++ki) {
             selected_weights[ki] = selected_weights[ki] / selected_sum;
         }
-        /* Process each selected expert */
+        /* Hidden activations of each selected expert */
+        float hidden[1][8];
         for (int ki = 0; ki < 1; ++ki) {
             int e = selected_experts[ki];
-            float rw = selected_weights[ki];
             /* fc1: input[b] @ fc1_w[e] -> fc1_out[fc1_out_size] */
             float fc1_out[16];
             for (int k2 = 0; k2 < 16; ++k2) {
@@ -145,23 +140,27 @@ EMX_NODE_FN void node0_node1(const float input[restrict 2][4], const float route
                 }
                 fc1_out[k2] = acc;
             }
-            float hidden[8];
             for (int k2 = 0; k2 < 8; ++k2) {
                 /* SwiGLU: gate = fc1_out[:inter], value = fc1_out[inter:] */
                 float gate = fc1_out[k2];
                 float value = fc1_out[8 + k2];
                 /* swiglu = silu(gate) * (value + beta) */
                 float sig = (float)1.0f / ((float)1.0f + expf(-gate));
-                hidden[k2] = gate * sig * (value + 1.0f);
+                hidden[ki][k2] = gate * sig * (value + 1.0f);
             }
-            /* fc2: hidden @ fc2_w[e] -> fc2_out[model_dim] */
-            for (int j = 0; j < 4; ++j) {
+        }
+        /* fc2: the routing-weighted sum of hidden @ fc2_w[e] over the experts */
+        for (int j = 0; j < 4; ++j) {
+            float sum = 0.0f;
+            for (int ki = 0; ki < 1; ++ki) {
+                int e = selected_experts[ki];
                 float acc = 0.0f;
                 for (int k2 = 0; k2 < 8; ++k2) {
-                    acc += hidden[k2] * fc2_view[e][j][k2];
+                    acc += hidden[ki][k2] * fc2_view[e][j][k2];
                 }
-                output[b][j] += rw * acc;
+                sum += selected_weights[ki] * acc;
             }
+            output[b][j] = sum;
         }
     }
 }
