@@ -111,3 +111,46 @@ def test_tree_ensemble_writes_every_output_once_and_matches_onnxruntime(
     )
     assert result.exit_code == 0, result.result
     assert result.result.startswith("OK"), result.result
+
+
+def test_tfidf_takes_the_dim_parameters_like_every_kernel() -> None:
+    tfidf = helper.make_node(
+        "TfIdfVectorizer",
+        ["x"],
+        ["y"],
+        mode="TF",
+        min_gram_length=1,
+        max_gram_length=1,
+        max_skip_count=0,
+        ngram_counts=[0],
+        ngram_indexes=[0, 1],
+        pool_int64s=[2, 3],
+    )
+    graph = helper.make_graph(
+        [tfidf, helper.make_node("Relu", ["z"], ["w"])],
+        "tfidf_with_dim",
+        [
+            helper.make_tensor_value_info("x", TensorProto.INT64, [4]),
+            helper.make_tensor_value_info("z", TensorProto.FLOAT, ["N"]),
+        ],
+        [
+            helper.make_tensor_value_info("y", TensorProto.FLOAT, [2]),
+            helper.make_tensor_value_info("w", TensorProto.FLOAT, ["N"]),
+        ],
+    )
+    model = helper.make_model(
+        graph, opset_imports=[helper.make_opsetid("", 13)], ir_version=10
+    )
+    source = Compiler(CompilerOptions(model_name="model")).compile(model)
+    assert "void node0_tfidfvectorizer(int N, " in source
+    assert "node0_tfidfvectorizer(N, x, y);" in source
+
+
+def test_tfidf_rejects_a_negative_ngram_index() -> None:
+    model = _tfidf_model("TF", None)
+    attribute = next(
+        a for a in model.graph.node[0].attribute if a.name == "ngram_indexes"
+    )
+    attribute.ints[:] = [0, 1, 2, -1, 4]
+    with pytest.raises(Exception, match="ngram_indexes must be non-negative"):
+        Compiler(CompilerOptions(model_name="model")).compile(model)

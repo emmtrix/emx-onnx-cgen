@@ -156,6 +156,8 @@ def lower_tfidf_vectorizer(graph: Graph, node: Node) -> TfIdfVectorizerOp:
             f"{node.op_type} weights length {len(weights)} does not match "
             f"ngram_indexes length {len(ngram_indexes)}"
         )
+    if any(value < 0 for value in ngram_indexes):
+        raise UnsupportedOpError(f"{node.op_type} ngram_indexes must be non-negative")
     output_dim = max(ngram_indexes, default=-1) + 1
     _validate_output_shape(node, input_shape, output_shape, output_dim)
     return TfIdfVectorizerOp(

@@ -6249,7 +6249,7 @@ class TfIdfVectorizerOp(RenderableOpBase):
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
-        emitter.dim_args_str()
+        dim_args = emitter.dim_args_str()
         output_dtype = emitter.op_output_dtype(self)
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
@@ -6294,6 +6294,7 @@ class TfIdfVectorizerOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
+                dim_args=dim_args,
                 input0=params["input0"],
                 output=params["output"],
                 params=param_decls,
