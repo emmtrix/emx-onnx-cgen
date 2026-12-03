@@ -6210,11 +6210,46 @@ class TfIdfVectorizerOp(RenderableOpBase):
     pool_int64s: tuple[int, ...]
     weights: tuple[float, ...] | None
 
+    def _ngrams_by_output(
+        self, output_dim: int
+    ) -> tuple[list[int], list[int], list[int]]:
+        """The n-grams of the counted lengths, grouped by output index.
+
+        Returns the start of each output's group (plus the end), and the
+        length and pool offset of each n-gram. Grouping lets the kernel count
+        one output at a time and write it once.
+        """
+
+        by_output: list[list[tuple[int, int]]] = [[] for _ in range(output_dim)]
+        index = 0
+        pool_size = len(self.pool_int64s)
+        for gram_len in range(1, self.max_gram_length + 1):
+            count_start = self.ngram_counts[gram_len - 1]
+            count_end = (
+                self.ngram_counts[gram_len]
+                if gram_len < len(self.ngram_counts)
+                else pool_size
+            )
+            for ngram in range((count_end - count_start) // gram_len):
+                if gram_len >= self.min_gram_length:
+                    by_output[self.ngram_indexes[index]].append(
+                        (gram_len, count_start + ngram * gram_len)
+                    )
+                index += 1
+        starts = [0]
+        lengths: list[int] = []
+        offsets: list[int] = []
+        for ngrams in by_output:
+            lengths.extend(gram_len for gram_len, _ in ngrams)
+            offsets.extend(offset for _, offset in ngrams)
+            starts.append(len(lengths))
+        return starts, lengths, offsets
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
-        emitter.dim_args_str()
+        dim_args = emitter.dim_args_str()
         output_dtype = emitter.op_output_dtype(self)
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
@@ -6248,13 +6283,7 @@ class TfIdfVectorizerOp(RenderableOpBase):
         pool_values = [
             emitter.format_literal(ScalarType.I64, value) for value in self.pool_int64s
         ]
-        ngram_counts_values = [
-            emitter.format_literal(ScalarType.I64, value) for value in self.ngram_counts
-        ]
-        ngram_indexes_values = [
-            emitter.format_literal(ScalarType.I64, value)
-            for value in self.ngram_indexes
-        ]
+        ngram_starts, ngram_lengths, ngram_offsets = self._ngrams_by_output(output_dim)
         weights_values = (
             [emitter.format_literal(output_dtype, value) for value in self.weights]
             if self.weights is not None
@@ -6265,6 +6294,7 @@ class TfIdfVectorizerOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
+                dim_args=dim_args,
                 input0=params["input0"],
                 output=params["output"],
                 params=param_decls,
@@ -6278,12 +6308,12 @@ class TfIdfVectorizerOp(RenderableOpBase):
                 max_gram_length=self.max_gram_length,
                 max_skip_count=self.max_skip_count,
                 mode_id=mode_id,
-                ngram_counts_len=len(self.ngram_counts),
                 pool_size=len(self.pool_int64s),
-                ngram_index_len=len(self.ngram_indexes),
                 pool_values=pool_values,
-                ngram_counts_values=ngram_counts_values,
-                ngram_indexes_values=ngram_indexes_values,
+                ngram_starts=ngram_starts,
+                ngram_lengths=ngram_lengths,
+                ngram_offsets=ngram_offsets,
+                batch_index="[b]" if len(input_shape) == 2 else "",
                 weights_values=weights_values,
                 zero_literal=output_dtype.zero_literal,
                 one_literal=emitter.format_literal(output_dtype, 1.0),
@@ -7114,6 +7144,12 @@ class TreeEnsembleOp(RenderableOpBase):
                 zero_literal=output_dtype.zero_literal,
                 input_c_type=input_dtype.c_type,
                 output_c_type=output_dtype.c_type,
+                # Many targets are summed one at a time instead of in a local
+                # array on the stack (--large-temp-threshold).
+                scores_in_local_array=self.n_targets > 0
+                and emitter.fits_on_stack(
+                    self.n_targets * output_dtype.np_dtype.itemsize
+                ),
             )
             .rstrip()
         )
