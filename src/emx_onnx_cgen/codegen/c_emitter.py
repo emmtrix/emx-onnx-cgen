@@ -457,6 +457,9 @@ _TEMPLATE_LOCAL_DECLARATION = re.compile(
     r"([A-Za-z_][A-Za-z0-9_]*)\s*(?:=|;|\[|,)"
 )
 _TEMPLATE_TAG = re.compile(r"\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\}", re.S)
+# A type rendered from a template variable ({{ c_type }}, {{ acc_type }}, ...);
+# it stands in for a C type so that the declaration after it is found too.
+_TEMPLATE_TYPE_TAG = re.compile(r"\{\{\s*\w*type\s*\}\}")
 
 
 @functools.lru_cache(maxsize=1)
@@ -468,7 +471,8 @@ def kernel_local_names() -> frozenset[str]:
 
     names: set[str] = set()
     for template in (Path(__file__).resolve().parent.parent / "templates").glob("*.j2"):
-        text = _TEMPLATE_TAG.sub(" ", template.read_text(encoding="utf-8"))
+        text = _TEMPLATE_TYPE_TAG.sub(" float ", template.read_text(encoding="utf-8"))
+        text = _TEMPLATE_TAG.sub(" ", text)
         names.update(_TEMPLATE_LOCAL_DECLARATION.findall(text))
     return frozenset(names)
 
