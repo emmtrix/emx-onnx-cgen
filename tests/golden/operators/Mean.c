@@ -66,8 +66,9 @@
  */
 EMX_NODE_FN void node0_mean(const float input0[restrict 3], float output[restrict 3]) {
     for (idx_t i0 = 0; i0 < 3; ++i0) {
-        output[i0] = input0[i0];
-        output[i0] = output[i0] / 1;
+        float acc = input0[i0];
+        acc = acc / 1;
+        output[i0] = acc;
     }
 }
 

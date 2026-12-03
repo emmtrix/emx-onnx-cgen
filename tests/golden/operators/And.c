@@ -72,8 +72,9 @@ static inline bool ref_scalar_bool_logical_and(bool a, bool b) {
 EMX_NODE_FN void node0_and(const bool input0[restrict 3][4], const bool input1[restrict 3][4], bool output[restrict 3][4]) {
     for (idx_t i0 = 0; i0 < 3; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
-            output[i0][i1] = input0[i0][i1];
-            output[i0][i1] = ref_scalar_bool_logical_and(output[i0][i1], input1[i0][i1]);
+            bool acc = input0[i0][i1];
+            acc = ref_scalar_bool_logical_and(acc, input1[i0][i1]);
+            output[i0][i1] = acc;
         }
     }
 }
