@@ -391,7 +391,6 @@ class MultiInputBinaryOp(VariadicOp):
         output_expr = f"{params['output']}" + "".join(f"[{var}]" for var in loop_vars)
         operator = op_spec.operator
         operator_kind = self.operator_kind
-        operator_expr = None
         mean_scale = None
         if self.function == ScalarFunction.MEAN:
             operator = "+"
@@ -414,7 +413,6 @@ class MultiInputBinaryOp(VariadicOp):
                 output_expr=output_expr,
                 operator=operator,
                 operator_kind=operator_kind.value,
-                operator_expr=operator_expr,
                 mean_scale=mean_scale,
                 is_mean=self.function == ScalarFunction.MEAN,
             )
