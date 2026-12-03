@@ -127,8 +127,11 @@ EMX_NODE_FN void node0_node1(const float input[restrict 2][4], const float route
         for (int ki = 0; ki < 1; ++ki) {
             selected_weights[ki] = selected_weights[ki] / selected_sum;
         }
-        /* Hidden activations of each selected expert */
-        float hidden[1][8];
+        /* Routing-weighted sum of the expert outputs, written to the output once */
+        float out_sum[4];
+        for (int j = 0; j < 4; ++j) {
+            out_sum[j] = 0.0f;
+        }
         for (int ki = 0; ki < 1; ++ki) {
             int e = selected_experts[ki];
             /* fc1: input[b] @ fc1_w[e] -> fc1_out[fc1_out_size] */
@@ -140,27 +143,26 @@ EMX_NODE_FN void node0_node1(const float input[restrict 2][4], const float route
                 }
                 fc1_out[k2] = acc;
             }
+            float hidden[8];
             for (int k2 = 0; k2 < 8; ++k2) {
                 /* SwiGLU: gate = fc1_out[:inter], value = fc1_out[inter:] */
                 float gate = fc1_out[k2];
                 float value = fc1_out[8 + k2];
                 /* swiglu = silu(gate) * (value + beta) */
                 float sig = (float)1.0f / ((float)1.0f + expf(-gate));
-                hidden[ki][k2] = gate * sig * (value + 1.0f);
+                hidden[k2] = gate * sig * (value + 1.0f);
             }
-        }
-        /* fc2: the routing-weighted sum of hidden @ fc2_w[e] over the experts */
-        for (int j = 0; j < 4; ++j) {
-            float sum = 0.0f;
-            for (int ki = 0; ki < 1; ++ki) {
-                int e = selected_experts[ki];
+            /* fc2: hidden @ fc2_w[e] -> fc2_out[model_dim] */
+            for (int j = 0; j < 4; ++j) {
                 float acc = 0.0f;
                 for (int k2 = 0; k2 < 8; ++k2) {
-                    acc += hidden[ki][k2] * fc2_view[e][j][k2];
+                    acc += hidden[k2] * fc2_view[e][j][k2];
                 }
-                sum += selected_weights[ki] * acc;
+                out_sum[j] += selected_weights[ki] * acc;
             }
-            output[b][j] = sum;
+        }
+        for (int j = 0; j < 4; ++j) {
+            output[b][j] = out_sum[j];
         }
     }
 }

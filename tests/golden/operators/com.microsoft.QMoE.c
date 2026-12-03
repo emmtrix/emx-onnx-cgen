@@ -106,8 +106,11 @@ EMX_NODE_FN void node0_node1(const _Float16 input[restrict 2][16], const _Float1
                 selected_weights[ki] = (float)router_weights[b][chosen[ki]];
             }
         }
-        /* SwiGLU activations of each selected expert */
-        float swiglu[2][16];
+        /* Routing-weighted sum of the expert outputs, written to the output once */
+        _Float16 out_sum[16];
+        for (int j = 0; j < 16; ++j) {
+            out_sum[j] = 0.0f;
+        }
         for (int ki = 0; ki < 2; ++ki) {
             int e = selected_experts[ki];
             /* fc1: input[b] @ dequant(fc1_w[e]) → fc1_out[fc1_out_size] */
@@ -121,27 +124,26 @@ EMX_NODE_FN void node0_node1(const _Float16 input[restrict 2][16], const _Float1
                 fc1_out[k2] = acc;
             }
             /* SwiGLU: gate=fc1_out[:fc2_in_size], value=fc1_out[fc2_in_size:] */
+            float swiglu[16];
             for (int k2 = 0; k2 < 16; ++k2) {
                 float gate  = fc1_out[k2];
                 float value = fc1_out[16 + k2];
                 float sig = (float)1.0f / ((float)1.0f + expf(-(float)gate));
-                swiglu[ki][k2] = gate * sig * (value + 0.0f);
+                swiglu[k2] = gate * sig * (value + 0.0f);
             }
-        }
-        /* fc2: the routing-weighted sum of swiglu @ dequant(fc2_w[e]) over the experts */
-        for (int j = 0; j < 16; ++j) {
-            _Float16 sum = 0.0f;
-            for (int ki = 0; ki < 2; ++ki) {
-                int e = selected_experts[ki];
+            /* fc2: swiglu @ dequant(fc2_w[e]) -> fc2_out[model_dim] */
+            for (int j = 0; j < 16; ++j) {
                 float acc = (float)0.0f;
                 for (int k2 = 0; k2 < 16; ++k2) {
                     float w = (float)(signed char)fc2_w[e][k2][j] * (float)fc2_scales[e][k2];
-                    acc += swiglu[ki][k2] * w;
+                    acc += swiglu[k2] * w;
                 }
                 acc += (float)fc2_bias[e][j];
-                sum += (_Float16)(selected_weights[ki] * acc);
+                out_sum[j] += (_Float16)(selected_weights[ki] * acc);
             }
-            output[b][j] = sum;
+        }
+        for (int j = 0; j < 16; ++j) {
+            output[b][j] = out_sum[j];
         }
     }
 }

@@ -52,8 +52,11 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% else %}
         (void)selected_sum;
 {% endif %}
-        /* Hidden activations of each selected expert */
-        {{ c_type }} hidden[{{ k }}][{{ fc2_in_size }}];
+        /* Routing-weighted sum of the expert outputs, written to the output once */
+        {{ c_type }} out_sum[{{ model_dim }}];
+        for (int j = 0; j < {{ model_dim }}; ++j) {
+            out_sum[j] = {{ zero_literal }};
+        }
         for (int ki = 0; ki < {{ k }}; ++ki) {
             int e = selected_experts[ki];
             /* fc1: input[b] @ fc1_w[e] -> fc1_out[fc1_out_size] */
@@ -68,6 +71,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% endif %}
                 fc1_out[k2] = acc;
             }
+            {{ c_type }} hidden[{{ fc2_in_size }}];
             for (int k2 = 0; k2 < {{ fc2_in_size }}; ++k2) {
 {% if activation == "swiglu" %}
                 /* SwiGLU: gate = fc1_out[:inter], value = fc1_out[inter:] */
@@ -75,29 +79,27 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 {{ c_type }} value = fc1_out[{{ fc2_in_size }} + k2];
                 /* swiglu = silu(gate) * (value + beta) */
                 {{ c_type }} sig = ({{ c_type }})1.0f / (({{ c_type }})1.0f + expf(-gate));
-                hidden[ki][k2] = gate * sig * (value + {{ beta_literal }});
+                hidden[k2] = gate * sig * (value + {{ beta_literal }});
 {% elif activation_fn %}
-                hidden[ki][k2] = {{ activation_fn }}(fc1_out[k2]);
+                hidden[k2] = {{ activation_fn }}(fc1_out[k2]);
 {% else %}
-                hidden[ki][k2] = fc1_out[k2];
+                hidden[k2] = fc1_out[k2];
 {% endif %}
             }
-        }
-        /* fc2: the routing-weighted sum of hidden @ fc2_w[e] over the experts */
-        for (int j = 0; j < {{ model_dim }}; ++j) {
-            {{ c_type }} sum = {{ zero_literal }};
-            for (int ki = 0; ki < {{ k }}; ++ki) {
-                int e = selected_experts[ki];
+            /* fc2: hidden @ fc2_w[e] -> fc2_out[model_dim] */
+            for (int j = 0; j < {{ model_dim }}; ++j) {
                 {{ c_type }} acc = {{ zero_literal }};
                 for (int k2 = 0; k2 < {{ fc2_in_size }}; ++k2) {
-                    acc += hidden[ki][k2] * {{ fc2_view }}[e][j][k2];
+                    acc += hidden[k2] * {{ fc2_view }}[e][j][k2];
                 }
 {% if fc2_bias %}
                 acc += {{ fc2_bias }}[e][j];
 {% endif %}
-                sum += selected_weights[ki] * acc;
+                out_sum[j] += selected_weights[ki] * acc;
             }
-            {{ output }}[b][j] = sum;
+        }
+        for (int j = 0; j < {{ model_dim }}; ++j) {
+            {{ output }}[b][j] = out_sum[j];
         }
     }
 }

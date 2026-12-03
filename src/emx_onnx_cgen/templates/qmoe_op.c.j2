@@ -46,8 +46,11 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% endif %}
             }
         }
-        /* SwiGLU activations of each selected expert */
-        {{ acc_type }} swiglu[{{ k }}][{{ fc2_in_size }}];
+        /* Routing-weighted sum of the expert outputs, written to the output once */
+        {{ c_type }} out_sum[{{ model_dim }}];
+        for (int j = 0; j < {{ model_dim }}; ++j) {
+            out_sum[j] = {{ zero_literal }};
+        }
         for (int ki = 0; ki < {{ k }}; ++ki) {
             int e = selected_experts[ki];
             /* fc1: input[b] @ dequant(fc1_w[e]) → fc1_out[fc1_out_size] */
@@ -64,29 +67,28 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 fc1_out[k2] = acc;
             }
             /* SwiGLU: gate=fc1_out[:fc2_in_size], value=fc1_out[fc2_in_size:] */
+            {{ acc_type }} swiglu[{{ fc2_in_size }}];
             for (int k2 = 0; k2 < {{ fc2_in_size }}; ++k2) {
                 {{ acc_type }} gate  = fc1_out[k2];
                 {{ acc_type }} value = fc1_out[{{ fc2_in_size }} + k2];
                 {{ acc_type }} sig = ({{ acc_type }})1.0f / (({{ acc_type }})1.0f + expf(-(float)gate));
-                swiglu[ki][k2] = gate * sig * (value + {{ beta_literal }});
+                swiglu[k2] = gate * sig * (value + {{ beta_literal }});
             }
-        }
-        /* fc2: the routing-weighted sum of swiglu @ dequant(fc2_w[e]) over the experts */
-        for (int j = 0; j < {{ model_dim }}; ++j) {
-            {{ c_type }} sum = {{ zero_literal }};
-            for (int ki = 0; ki < {{ k }}; ++ki) {
-                int e = selected_experts[ki];
+            /* fc2: swiglu @ dequant(fc2_w[e]) -> fc2_out[model_dim] */
+            for (int j = 0; j < {{ model_dim }}; ++j) {
                 {{ acc_type }} acc = ({{ acc_type }})0.0f;
                 for (int k2 = 0; k2 < {{ fc2_in_size }}; ++k2) {
                     {{ acc_type }} w = ({{ acc_type }})(signed char){{ fc2_w }}[e][k2][j] * ({{ acc_type }}){{ fc2_scales }}[e][k2];
-                    acc += swiglu[ki][k2] * w;
+                    acc += swiglu[k2] * w;
                 }
 {% if fc2_bias %}
                 acc += ({{ acc_type }}){{ fc2_bias }}[e][j];
 {% endif %}
-                sum += ({{ c_type }})(selected_weights[ki] * acc);
+                out_sum[j] += ({{ c_type }})(selected_weights[ki] * acc);
             }
-            {{ output }}[b][j] = sum;
+        }
+        for (int j = 0; j < {{ model_dim }}; ++j) {
+            {{ output }}[b][j] = out_sum[j];
         }
     }
 }
