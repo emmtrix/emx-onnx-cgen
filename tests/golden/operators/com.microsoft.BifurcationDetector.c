@@ -66,12 +66,16 @@
  *   max_ngram_size: 3
  *   min_ngram_size: 1
  */
-static idx_t node0_node1_search(const int64_t haystack[26], idx_t haystack_start, const int64_t needle[6], idx_t needle_start, idx_t needle_len) {
+static int64_t node0_node1_token(const int64_t cur[6], idx_t t) {
+    return cur[t];
+}
+
+static idx_t node0_node1_search(const int64_t haystack[26], idx_t haystack_start, const int64_t cur[6], idx_t needle_start, idx_t needle_len) {
     if (needle_len == 0 || needle_len > (idx_t)(26) - haystack_start) return -1;
     for (idx_t i = haystack_start; i <= (idx_t)(26) - needle_len; ++i) {
         idx_t j;
         for (j = 0; j < needle_len; ++j) {
-            if (haystack[i + j] != needle[needle_start + j]) break;
+            if (haystack[i + j] != node0_node1_token(cur, needle_start + j)) break;
         }
         if (j == needle_len) return i;
     }
@@ -90,9 +94,9 @@ EMX_NODE_FN void node0_node1(const int64_t src_tokens[restrict 26], const int64_
     for (idx_t ngram_len = (idx_t)(1); ngram_len <= (idx_t)(3); ++ngram_len) {
         if (ngram_len > actual_len) break;
         const idx_t ngram_start = actual_len - ngram_len;
-        const idx_t pos = node0_node1_search(src_tokens, 0, tokens, ngram_start, ngram_len);
+        const idx_t pos = node0_node1_search(src_tokens, 0, cur_tokens, ngram_start, ngram_len);
         if (pos < 0) break;
-        if (node0_node1_search(src_tokens, pos + 1, tokens, ngram_start, ngram_len) >= 0) {
+        if (node0_node1_search(src_tokens, pos + 1, cur_tokens, ngram_start, ngram_len) >= 0) {
             suffix_idx = -1;
             continue;
         }
