@@ -70,9 +70,7 @@
  */
 EMX_NODE_FN void node0_linearattention(const float query[restrict 2][4][32], const float key[restrict 2][4][32], const float value[restrict 2][4][32], float output[restrict 2][4][32], float present_state[restrict 2][4][8][8]) {
     const float scale = 0.353553391f;
-    /* Every column dv of the state evolves on its own: decay, delta update
-    and output only combine the rows dk of one column. Each column is kept
-    in a local over all tokens and written to present_state once. */
+    /* Each column dv of the state evolves on its own; it stays in a local over all tokens. */
     for (int b = 0; b < 2; ++b) {
         for (int h = 0; h < 4; ++h) {
             int k_head = h / 1;

@@ -1,8 +1,6 @@
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     const {{ c_type }} scale = {{ scale_literal }};
-    /* Every column dv of the state evolves on its own: decay, delta update
-       and output only combine the rows dk of one column. Each column is kept
-       in a local over all tokens and written to present_state once. */
+    /* Each column dv of the state evolves on its own; it stays in a local over all tokens. */
     for (int b = 0; b < {{ batch }}; ++b) {
         for (int h = 0; h < {{ kv_heads }}; ++h) {
             int k_head = h / {{ kv_per_k_head }};

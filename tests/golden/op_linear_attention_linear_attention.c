@@ -77,9 +77,7 @@ static inline float ref_scalar_f32_exp(float a) {
  */
 EMX_NODE_FN void node0_linearattention(const float query[restrict 1][2][8], const float key[restrict 1][2][4], const float value[restrict 1][2][6], const float past_state[restrict 1][2][2][3], const float decay[restrict 1][2][2], const float beta[restrict 1][2][2], float output[restrict 1][2][12], float present_state[restrict 1][2][2][3]) {
     const float scale = 0.5f;
-    /* Every column dv of the state evolves on its own: decay, delta update
-    and output only combine the rows dk of one column. Each column is kept
-    in a local over all tokens and written to present_state once. */
+    /* Each column dv of the state evolves on its own; it stays in a local over all tokens. */
     for (int b = 0; b < 1; ++b) {
         for (int h = 0; h < 2; ++h) {
             int k_head = h / 1;
