@@ -4610,9 +4610,6 @@ class CEmitter:
                 else ScalarType.I64.c_type
             )
             input_indices = "".join(f"[{var}]" for var in input_loop_vars)
-            output_indices = "".join(
-                f"[out_indices[{idx}]]" for idx in range(len(output_shape))
-            )
             output_loop_index_expr = "".join(f"[{var}]" for var in output_loop_vars)
             value_expr = f"{name_params['input0']}{input_indices}"
             update_expr = None
@@ -4633,38 +4630,38 @@ class CEmitter:
             )
             if op.reduce_kind == "sum":
                 init_literal = zero_literal
-                update_expr = f"*out_ptr += {value_expr};"
+                update_expr = f"acc += {value_expr};"
             elif op.reduce_kind == "mean":
                 init_literal = zero_literal
-                update_expr = f"*out_ptr += {value_expr};"
-                post_expr = "*out_ptr = *out_ptr / reduce_count;"
+                update_expr = f"acc += {value_expr};"
+                post_expr = "acc = acc / reduce_count;"
             elif op.reduce_kind == "max":
                 init_literal = min_literal
-                update_expr = f"if ({value_expr} > *out_ptr) *out_ptr = {value_expr};"
+                update_expr = f"if ({value_expr} > acc) acc = {value_expr};"
             elif op.reduce_kind == "min":
                 init_literal = max_literal
-                update_expr = f"if ({value_expr} < *out_ptr) *out_ptr = {value_expr};"
+                update_expr = f"if ({value_expr} < acc) acc = {value_expr};"
             elif op.reduce_kind == "prod":
                 init_literal = CEmitter._format_literal(reduce_dtype, 1)
-                update_expr = f"*out_ptr *= {value_expr};"
+                update_expr = f"acc *= {value_expr};"
             elif op.reduce_kind == "l1":
                 init_literal = zero_literal
-                update_expr = f"*out_ptr += {fabs_fn}({value_expr});"
+                update_expr = f"acc += {fabs_fn}({value_expr});"
             elif op.reduce_kind == "l2":
                 init_literal = zero_literal
-                update_expr = f"*out_ptr += {value_expr} * {value_expr};"
-                post_expr = f"*out_ptr = {sqrt_fn}(*out_ptr);"
+                update_expr = f"acc += {value_expr} * {value_expr};"
+                post_expr = f"acc = {sqrt_fn}(acc);"
             elif op.reduce_kind == "logsum":
                 init_literal = zero_literal
-                update_expr = f"*out_ptr += {value_expr};"
-                post_expr = f"*out_ptr = {log_fn}(*out_ptr);"
+                update_expr = f"acc += {value_expr};"
+                post_expr = f"acc = {log_fn}(acc);"
             elif op.reduce_kind == "logsumexp":
                 init_literal = zero_literal
-                update_expr = f"*out_ptr += {exp_fn}({value_expr});"
-                post_expr = f"*out_ptr = {log_fn}(*out_ptr);"
+                update_expr = f"acc += {exp_fn}({value_expr});"
+                post_expr = f"acc = {log_fn}(acc);"
             elif op.reduce_kind == "sumsquare":
                 init_literal = zero_literal
-                update_expr = f"*out_ptr += {value_expr} * {value_expr};"
+                update_expr = f"acc += {value_expr} * {value_expr};"
             else:
                 raise CodegenError(f"Unsupported reduce kind {op.reduce_kind}")
             input_suffix = self._param_array_suffix(input_shape_raw)
@@ -4701,7 +4698,6 @@ class CEmitter:
                     output_shape=output_shape,
                     input_loop_vars=input_loop_vars,
                     output_loop_vars=output_loop_vars,
-                    output_index_expr=output_indices,
                     output_loop_index_expr=output_loop_index_expr,
                     input_index_expr=input_indices,
                     init_literal=init_literal,
