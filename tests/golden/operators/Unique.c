@@ -65,50 +65,61 @@
  * Attrs: n/a
  */
 EMX_NODE_FN void node0_unique(const float input0[restrict 6], float y[restrict 6], int64_t indices[restrict 6], int64_t inverse_indices[restrict 6], int64_t counts[restrict 6], idx_t * y__dim_0, idx_t * indices__dim_0, idx_t * counts__dim_0) {
-    idx_t unique_count = 0;
     /* Without an axis ONNX defines Unique on the flattened input. */
     const float *input_flat = (const float *)input0;
-    for (idx_t i = 0; i < 6; ++i) {
-        idx_t found = -1;
-        for (idx_t u = 0; u < unique_count; ++u) {
-            if (y[u] == input_flat[i]) {
-                found = u;
-                break;
-            }
+    /* Input position of each unique element (first occurrence); the outputs are written from it. */
+    idx_t unique_pos[6];
+    idx_t unique_count = 0;
+    for (idx_t a = 0; a < 6; ++a) {
+        int found = 0;
+        for (idx_t u = 0; found == 0 && u < unique_count; ++u) {
+            const idx_t b = unique_pos[u];
+            int same = input_flat[a] == input_flat[b];
+
+            found = same;
         }
-        if (found >= 0) {
-            inverse_indices[i] = found;
-            counts[found] += 1;
-            continue;
+        if (found == 0) {
+            unique_pos[unique_count] = a;
+            unique_count += 1;
         }
-        y[unique_count] = input_flat[i];
-        indices[unique_count] = i;
-        counts[unique_count] = 1;
-        inverse_indices[i] = unique_count;
-        unique_count += 1;
     }
     for (idx_t i = 0; i < unique_count; ++i) {
         for (idx_t j = i + 1; j < unique_count; ++j) {
-            if (y[j] < y[i]) {
-                float y_tmp = y[i];
-                y[i] = y[j];
-                y[j] = y_tmp;
-                int64_t idx_tmp = indices[i];
-                indices[i] = indices[j];
-                indices[j] = idx_tmp;
-                int64_t count_tmp = counts[i];
-                counts[i] = counts[j];
-                counts[j] = count_tmp;
+            if (input_flat[unique_pos[j]] < input_flat[unique_pos[i]]) {
+                const idx_t pos_tmp = unique_pos[i];
+                unique_pos[i] = unique_pos[j];
+                unique_pos[j] = pos_tmp;
             }
         }
     }
-    for (idx_t i = 0; i < 6; ++i) {
-        for (idx_t u = 0; u < unique_count; ++u) {
-            if (y[u] == input_flat[i]) {
-                inverse_indices[i] = u;
-                break;
+    for (idx_t u = 0; u < unique_count; ++u) {
+        const idx_t b = unique_pos[u];
+        y[u] = input_flat[b];
+        indices[u] = b;
+        /* An element equal to nothing (NaN) still counts itself. */
+        int64_t count = 0;
+        for (idx_t a = 0; a < 6; ++a) {
+            int same = input_flat[a] == input_flat[b];
+
+            if (same != 0 || a == b) {
+                count += 1;
             }
         }
+        counts[u] = count;
+    }
+    for (idx_t a = 0; a < 6; ++a) {
+        idx_t inverse = 0;
+        int matched = 0;
+        for (idx_t u = 0; matched == 0 && u < unique_count; ++u) {
+            const idx_t b = unique_pos[u];
+            int same = input_flat[a] == input_flat[b];
+
+            if (same != 0 || a == b) {
+                inverse = u;
+                matched = 1;
+            }
+        }
+        inverse_indices[a] = inverse;
     }
     *y__dim_0 = unique_count;
     *indices__dim_0 = unique_count;
