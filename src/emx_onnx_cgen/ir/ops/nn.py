@@ -11033,6 +11033,10 @@ class SparseToDenseMatMulOp(RenderableOpBase):
                 trans_a=self.trans_a,
                 trans_b=self.trans_b,
                 scale=scale,
+                # A long output row is summed element by element instead of
+                # in a local array on the stack (--large-temp-threshold).
+                row_in_local_array=self.n > 0
+                and emitter.fits_on_stack(self.n * self.dtype.np_dtype.itemsize),
             )
             .rstrip()
         )
