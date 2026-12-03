@@ -77,49 +77,43 @@ static inline float ref_scalar_f32_exp(float a) {
  */
 EMX_NODE_FN void node0_linearattention(const float query[restrict 1][2][8], const float key[restrict 1][2][4], const float value[restrict 1][2][6], const float past_state[restrict 1][2][2][3], const float decay[restrict 1][2][2], const float beta[restrict 1][2][2], float output[restrict 1][2][12], float present_state[restrict 1][2][2][3]) {
     const float scale = 0.5f;
+    /* Every column dv of the state evolves on its own: decay, delta update
+    and output only combine the rows dk of one column. Each column is kept
+    in a local over all tokens and written to present_state once. */
     for (int b = 0; b < 1; ++b) {
         for (int h = 0; h < 2; ++h) {
-            for (int dk = 0; dk < 2; ++dk) {
-                for (int dv = 0; dv < 3; ++dv) {
-                    present_state[b][h][dk][dv] = past_state[b][h][dk][dv];
-                }
-            }
-        }
-    }
-    for (int b = 0; b < 1; ++b) {
-        for (int ti = 0; ti < 2; ++ti) {
-            for (int h = 0; h < 2; ++h) {
-                int k_head = h / 1;
-                float decay_factor = ref_scalar_f32_exp(decay[b][ti][h]);
+            int k_head = h / 1;
+            for (int dv = 0; dv < 3; ++dv) {
+                float state[2];
                 for (int dk = 0; dk < 2; ++dk) {
-                    for (int dv = 0; dv < 3; ++dv) {
-                        present_state[b][h][dk][dv] *= decay_factor;
-                    }
+                    state[dk] = past_state[b][h][dk][dv];
                 }
-                float residual[3];
-                for (int dv = 0; dv < 3; ++dv) {
+                for (int ti = 0; ti < 2; ++ti) {
+                    float decay_factor = ref_scalar_f32_exp(decay[b][ti][h]);
+                    for (int dk = 0; dk < 2; ++dk) {
+                        state[dk] *= decay_factor;
+                    }
                     float prev_value = 0.0f;
                     for (int dk = 0; dk < 2; ++dk) {
-                        prev_value += present_state[b][h][dk][dv] * key[b][ti][k_head * 2 + dk];
+                        prev_value += state[dk] * key[b][ti][k_head * 2 + dk];
                     }
-                    residual[dv] = value[b][ti][h * 3 + dv] - prev_value;
-                }
-                float beta_value = beta[b][ti][h];
-                for (int dk = 0; dk < 2; ++dk) {
-                    float key_value = key[b][ti][k_head * 2 + dk];
-                    for (int dv = 0; dv < 3; ++dv) {
-                        present_state[b][h][dk][dv] += beta_value * key_value * residual[dv];
+                    float residual = value[b][ti][h * 3 + dv] - prev_value;
+                    float beta_value = beta[b][ti][h];
+                    for (int dk = 0; dk < 2; ++dk) {
+                        float key_value = key[b][ti][k_head * 2 + dk];
+                        state[dk] += beta_value * key_value * residual;
                     }
-                }
-                for (int gh = 0; gh < 2; ++gh) {
-                    int qh = h * 2 + gh;
-                    for (int dv = 0; dv < 3; ++dv) {
+                    for (int gh = 0; gh < 2; ++gh) {
+                        int qh = h * 2 + gh;
                         float acc = 0.0f;
                         for (int dk = 0; dk < 2; ++dk) {
-                            acc += query[b][ti][qh * 2 + dk] * present_state[b][h][dk][dv];
+                            acc += query[b][ti][qh * 2 + dk] * state[dk];
                         }
                         output[b][ti][qh * 3 + dv] = scale * acc;
                     }
+                }
+                for (int dk = 0; dk < 2; ++dk) {
+                    present_state[b][h][dk][dv] = state[dk];
                 }
             }
         }

@@ -70,34 +70,33 @@
  */
 EMX_NODE_FN void node0_linearattention(const float query[restrict 2][4][32], const float key[restrict 2][4][32], const float value[restrict 2][4][32], float output[restrict 2][4][32], float present_state[restrict 2][4][8][8]) {
     const float scale = 0.353553391f;
+    /* Every column dv of the state evolves on its own: decay, delta update
+    and output only combine the rows dk of one column. Each column is kept
+    in a local over all tokens and written to present_state once. */
     for (int b = 0; b < 2; ++b) {
         for (int h = 0; h < 4; ++h) {
-            for (int dk = 0; dk < 8; ++dk) {
-                for (int dv = 0; dv < 8; ++dv) {
-                    present_state[b][h][dk][dv] = 0.0f;
-                }
-            }
-        }
-    }
-    for (int b = 0; b < 2; ++b) {
-        for (int ti = 0; ti < 4; ++ti) {
-            for (int h = 0; h < 4; ++h) {
-                int k_head = h / 1;
+            int k_head = h / 1;
+            for (int dv = 0; dv < 8; ++dv) {
+                float state[8];
                 for (int dk = 0; dk < 8; ++dk) {
-                    float key_value = key[b][ti][k_head * 8 + dk];
-                    for (int dv = 0; dv < 8; ++dv) {
-                        present_state[b][h][dk][dv] += key_value * value[b][ti][h * 8 + dv];
-                    }
+                    state[dk] = 0.0f;
                 }
-                for (int gh = 0; gh < 1; ++gh) {
-                    int qh = h * 1 + gh;
-                    for (int dv = 0; dv < 8; ++dv) {
+                for (int ti = 0; ti < 4; ++ti) {
+                    for (int dk = 0; dk < 8; ++dk) {
+                        float key_value = key[b][ti][k_head * 8 + dk];
+                        state[dk] += key_value * value[b][ti][h * 8 + dv];
+                    }
+                    for (int gh = 0; gh < 1; ++gh) {
+                        int qh = h * 1 + gh;
                         float acc = 0.0f;
                         for (int dk = 0; dk < 8; ++dk) {
-                            acc += query[b][ti][qh * 8 + dk] * present_state[b][h][dk][dv];
+                            acc += query[b][ti][qh * 8 + dk] * state[dk];
                         }
                         output[b][ti][qh * 8 + dv] = scale * acc;
                     }
+                }
+                for (int dk = 0; dk < 8; ++dk) {
+                    present_state[b][h][dk][dv] = state[dk];
                 }
             }
         }
