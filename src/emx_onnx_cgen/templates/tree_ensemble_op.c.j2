@@ -1,3 +1,52 @@
+{% macro trees(accumulate) %}
+        for (idx_t tree_idx = 0; tree_idx < tree_count; ++tree_idx) {
+            int64_t node_id = tree_roots[tree_idx];
+            int done = 0;
+            while (!done) {
+                if (node_id < 0 || node_id >= node_count) {
+                    break;
+                }
+                const int32_t mode = node_modes[node_id];
+                const {{ input_c_type }} feature_value = {{ input0 }}[b][node_feature_ids[node_id]];
+                const {{ input_c_type }} threshold = node_splits[node_id];
+                int take_true = 0;
+                if (mode == 0) {
+                    take_true = feature_value <= threshold;
+                } else if (mode == 1) {
+                    take_true = feature_value < threshold;
+                } else if (mode == 2) {
+                    take_true = feature_value >= threshold;
+                } else if (mode == 3) {
+                    take_true = feature_value > threshold;
+                } else if (mode == 4) {
+                    take_true = feature_value == threshold;
+                } else if (mode == 5) {
+                    take_true = feature_value != threshold;
+                } else if (mode == 6) {
+                    const int64_t start = member_range_starts[node_id];
+                    const int64_t end = member_range_ends[node_id];
+                    for (int64_t i = start; i < end; ++i) {
+                        if (feature_value == membership_values[i]) {
+                            take_true = 1;
+                            break;
+                        }
+                    }
+                }
+
+                const int64_t next_id = take_true ? node_true_ids[node_id] : node_false_ids[node_id];
+                const int64_t next_is_leaf = take_true ? node_true_leafs[node_id] : node_false_leafs[node_id];
+                if (next_is_leaf) {
+                    if (next_id >= 0 && next_id < {{ leaf_count }}) {
+                        const int64_t target_id = leaf_target_ids[next_id];
+                        {{ accumulate }}
+                    }
+                    done = 1;
+                } else {
+                    node_id = next_id;
+                }
+            }
+        }
+{% endmacro %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     const int64_t tree_roots[{{ tree_roots | length if tree_roots else 1 }}] = {
         {% if tree_roots %}{{ tree_roots | join(', ') }}{% else %}0{% endif %}
@@ -45,58 +94,22 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     const idx_t node_count = {{ node_count }};
 
     for (idx_t b = 0; b < batch; ++b) {
+{% if scores_in_local_array %}
+        {{ output_c_type }} scores[{{ target_count }}];
         for (idx_t t = 0; t < target_count; ++t) {
-            {{ output }}[b][t] = {{ zero_literal }};
+            scores[t] = {{ zero_literal }};
         }
-
-        for (idx_t tree_idx = 0; tree_idx < tree_count; ++tree_idx) {
-            int64_t node_id = tree_roots[tree_idx];
-            int done = 0;
-            while (!done) {
-                if (node_id < 0 || node_id >= node_count) {
-                    break;
-                }
-                const int32_t mode = node_modes[node_id];
-                const {{ input_c_type }} feature_value = {{ input0 }}[b][node_feature_ids[node_id]];
-                const {{ input_c_type }} threshold = node_splits[node_id];
-                int take_true = 0;
-                if (mode == 0) {
-                    take_true = feature_value <= threshold;
-                } else if (mode == 1) {
-                    take_true = feature_value < threshold;
-                } else if (mode == 2) {
-                    take_true = feature_value >= threshold;
-                } else if (mode == 3) {
-                    take_true = feature_value > threshold;
-                } else if (mode == 4) {
-                    take_true = feature_value == threshold;
-                } else if (mode == 5) {
-                    take_true = feature_value != threshold;
-                } else if (mode == 6) {
-                    const int64_t start = member_range_starts[node_id];
-                    const int64_t end = member_range_ends[node_id];
-                    for (int64_t i = start; i < end; ++i) {
-                        if (feature_value == membership_values[i]) {
-                            take_true = 1;
-                            break;
-                        }
-                    }
-                }
-
-                const int64_t next_id = take_true ? node_true_ids[node_id] : node_false_ids[node_id];
-                const int64_t next_is_leaf = take_true ? node_true_leafs[node_id] : node_false_leafs[node_id];
-                if (next_is_leaf) {
-                    if (next_id >= 0 && next_id < {{ leaf_count }}) {
-                        const int64_t target_id = leaf_target_ids[next_id];
-                        if (target_id >= 0 && target_id < target_count) {
-                            {{ output }}[b][target_id] += leaf_weights[next_id];
-                        }
-                    }
-                    done = 1;
-                } else {
-                    node_id = next_id;
-                }
-            }
+{{ trees("if (target_id >= 0 && target_id < target_count) { scores[target_id] += leaf_weights[next_id]; }") }}
+        for (idx_t t = 0; t < target_count; ++t) {
+            {{ output }}[b][t] = scores[t];
         }
+{% else %}
+        /* Too many targets for a local array (--large-temp-threshold): walk the trees once per target. */
+        for (idx_t t = 0; t < target_count; ++t) {
+            {{ output_c_type }} score = {{ zero_literal }};
+{{ trees("if (target_id == (int64_t)t) { score += leaf_weights[next_id]; }") }}
+            {{ output }}[b][t] = score;
+        }
+{% endif %}
     }
 }

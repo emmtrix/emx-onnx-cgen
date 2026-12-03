@@ -130,10 +130,10 @@ EMX_NODE_FN void node0_treeensemble(const double input0[restrict 3][2], double o
     const idx_t node_count = 3;
 
     for (idx_t b = 0; b < batch; ++b) {
+        double scores[2];
         for (idx_t t = 0; t < target_count; ++t) {
-            output[b][t] = 0.0;
+            scores[t] = 0.0;
         }
-
         for (idx_t tree_idx = 0; tree_idx < tree_count; ++tree_idx) {
             int64_t node_id = tree_roots[tree_idx];
             int done = 0;
@@ -173,15 +173,17 @@ EMX_NODE_FN void node0_treeensemble(const double input0[restrict 3][2], double o
                 if (next_is_leaf) {
                     if (next_id >= 0 && next_id < 4) {
                         const int64_t target_id = leaf_target_ids[next_id];
-                        if (target_id >= 0 && target_id < target_count) {
-                            output[b][target_id] += leaf_weights[next_id];
-                        }
+                        if (target_id >= 0 && target_id < target_count) { scores[target_id] += leaf_weights[next_id]; }
                     }
                     done = 1;
                 } else {
                     node_id = next_id;
                 }
             }
+        }
+
+        for (idx_t t = 0; t < target_count; ++t) {
+            output[b][t] = scores[t];
         }
     }
 }
