@@ -262,12 +262,12 @@ def resolve_attention_spec(
         nonpad_dtype = _value_dtype(graph, nonpad_name, node)
         if nonpad_dtype != ScalarType.I64:
             raise UnsupportedOpError("Attention nonpad_kv_seqlen must be int64")
-    scale = float(node.attrs.get("scale", 1.0 / math.sqrt(qk_head_size)))
-    softcap = float(node.attrs.get("softcap", 0.0))
-    is_causal = int(node.attrs.get("is_causal", 0))
+    scale = node.attr_float("scale", 1.0 / math.sqrt(qk_head_size))
+    softcap = node.attr_float("softcap", 0.0)
+    is_causal = node.attr_int("is_causal", 0)
     if is_causal not in (0, 1):
         raise UnsupportedOpError("Unsupported op Attention")
-    qk_matmul_output_mode = int(node.attrs.get("qk_matmul_output_mode", 0))
+    qk_matmul_output_mode = node.attr_int("qk_matmul_output_mode", 0)
     if qk_matmul_output_mode not in {0, 1, 2, 3}:
         raise UnsupportedOpError("Unsupported op Attention")
     left_window_size = _window_size(node, "left_window_size")

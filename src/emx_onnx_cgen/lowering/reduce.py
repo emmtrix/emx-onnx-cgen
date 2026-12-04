@@ -375,7 +375,7 @@ def resolve_reduce_axes(
         raise UnsupportedOpError(
             f"{node.op_type} cannot set both axes attribute and axes input"
         )
-    keepdims = bool(int(node.attrs.get("keepdims", 1)))
+    keepdims = bool(node.attr_int("keepdims", 1))
     if axes_attr is not None:
         axes = tuple(int(value) for value in axes_attr)
         axes_input_name = None
@@ -412,7 +412,7 @@ def resolve_reduce_axes(
         axes_input_name = None
         axes_input_shape = None
         axes_input_dtype = None
-    noop_with_empty_axes = bool(int(node.attrs.get("noop_with_empty_axes", 0)))
+    noop_with_empty_axes = bool(node.attr_int("noop_with_empty_axes", 0))
     if axes is not None and not axes:
         if noop_with_empty_axes:
             return None, True
@@ -592,7 +592,7 @@ def lower_reduce(graph: Graph, node: Node) -> ReduceOp | ReshapeOp:
         axes=spec.axes or (),
         axes_input=spec.axes_input,
         keepdims=spec.keepdims,
-        noop_with_empty_axes=bool(int(node.attrs.get("noop_with_empty_axes", 0))),
+        noop_with_empty_axes=bool(node.attr_int("noop_with_empty_axes", 0)),
         reduce_kind=REDUCE_KIND_BY_OP[node.op_type],
         reduce_count=spec.reduce_count,
     )

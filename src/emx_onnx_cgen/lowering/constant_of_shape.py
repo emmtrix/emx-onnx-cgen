@@ -53,7 +53,7 @@ def lower_constant_of_shape(graph: Graph, node: Node) -> ConstantOfShapeOp:
         raise ShapeInferenceError("ConstantOfShape input length must match output rank")
     # A dynamic output axis is fine once it is named: the fill loop runs to
     # the runtime dimension and the shape input is not read.
-    output_dim_params = graph.find_value(node.outputs[0]).type.dim_params
+    output_dim_params = graph.find_value(node.outputs[0]).tensor_type.dim_params
     for axis, dim in enumerate(output_shape):
         named = axis < len(output_dim_params) and output_dim_params[axis]
         if dim < 0 and not named:

@@ -190,7 +190,7 @@ def resolve_lstm_spec(graph: Graph, node: Node) -> LstmSpec:
     x_shape = value_shape(graph, input_x, node)
     if len(x_shape) != 3:
         raise UnsupportedOpError("LSTM input X must be rank 3")
-    layout = int(node.attrs.get("layout", 0))
+    layout = node.attr_int("layout", 0)
     if layout not in {0, 1}:
         raise UnsupportedOpError("LSTM layout must be 0 or 1")
     if layout == 0:
@@ -266,7 +266,7 @@ def resolve_lstm_spec(graph: Graph, node: Node) -> LstmSpec:
             value_shape(graph, output_y_c, node),
             state_shape,
         )
-    input_forget = int(node.attrs.get("input_forget", 0))
+    input_forget = node.attr_int("input_forget", 0)
     if input_forget not in {0, 1}:
         raise UnsupportedOpError("LSTM input_forget must be 0 or 1")
     clip = node.attrs.get("clip")

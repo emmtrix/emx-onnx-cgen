@@ -30,7 +30,7 @@ def lower_murmur_hash3(graph: Graph, node: Node) -> MurmurHash3Op:
             f"supported: int8, int32, int64, float, double, string"
         )
 
-    positive = int(node.attrs.get("positive", 0))
+    positive = node.attr_int("positive", 0)
     if positive not in _OUTPUT_DTYPE_BY_POSITIVE:
         raise UnsupportedOpError(
             f"MurmurHash3 attribute 'positive' must be 0 or 1, got {positive}"
@@ -52,7 +52,7 @@ def lower_murmur_hash3(graph: Graph, node: Node) -> MurmurHash3Op:
             f"output shape {output_shape}"
         )
 
-    seed = int(node.attrs.get("seed", 0))
+    seed = node.attr_int("seed", 0)
 
     return MurmurHash3Op(
         input0=input_name,

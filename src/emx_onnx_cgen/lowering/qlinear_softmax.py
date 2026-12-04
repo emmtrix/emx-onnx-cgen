@@ -72,11 +72,11 @@ def lower_qlinear_softmax(graph: Graph, node: Node) -> QLinearSoftmaxOp:
         graph, node.inputs[4], node, "y_zero_point"
     )
 
-    softmax_opset = int(node.attrs["opset"]) if "opset" in node.attrs else None
+    softmax_opset = node.attr_int("opset") if "opset" in node.attrs else None
     if softmax_opset is None:
         softmax_opset = onnx_opset_version(graph)
     use_legacy_axis_semantics = softmax_opset is not None and softmax_opset < 13
-    axis = int(node.attrs["axis"]) if "axis" in node.attrs else None
+    axis = node.attr_int("axis") if "axis" in node.attrs else None
     if axis is None:
         axis = 1 if use_legacy_axis_semantics else -1
     if axis < 0:

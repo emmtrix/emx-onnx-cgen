@@ -83,9 +83,9 @@ def lower_adagrad(graph: Graph, node: Node) -> AdagradOp:
         input_shapes.append(x_shape)
         output_shapes.append(out_shape)
 
-    norm_coefficient = float(node.attrs.get("norm_coefficient", 0.0))
-    epsilon = float(node.attrs.get("epsilon", 0.0))
-    decay_factor = float(node.attrs.get("decay_factor", 0.0))
+    norm_coefficient = node.attr_float("norm_coefficient", 0.0)
+    epsilon = node.attr_float("epsilon", 0.0)
+    decay_factor = node.attr_float("decay_factor", 0.0)
 
     return AdagradOp(
         rate=rate_name,

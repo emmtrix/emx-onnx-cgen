@@ -109,9 +109,9 @@ def lower_qgemm(graph: Graph, node: Node) -> QGemmOp:
     b_zero_shape = _value_shape(graph, node.inputs[5], node)
 
     # Determine transpose attributes.
-    trans_a = int(node.attrs.get("transA", 0))
-    trans_b = int(node.attrs.get("transB", 0))
-    alpha = float(node.attrs.get("alpha", 1.0))
+    trans_a = node.attr_int("transA", 0)
+    trans_b = node.attr_int("transB", 0)
+    alpha = node.attr_float("alpha", 1.0)
 
     # Resolve matrix shapes and compute output dimensions.
     input_a_shape = _value_shape(graph, node.inputs[0], node)

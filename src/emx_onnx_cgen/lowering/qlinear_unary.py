@@ -66,5 +66,5 @@ def lower_qlinear_sigmoid(graph: Graph, node: Node) -> QLinearUnaryOp:
 
 @register_lowering("QLinearLeakyRelu", domains=(MICROSOFT_DOMAIN,))
 def lower_qlinear_leaky_relu(graph: Graph, node: Node) -> QLinearUnaryOp:
-    alpha = float(node.attrs.get("alpha", 0.01))
+    alpha = node.attr_float("alpha", 0.01)
     return _lower_qlinear_unary(graph, node, op_kind="leaky_relu", alpha=alpha)

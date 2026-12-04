@@ -60,8 +60,8 @@ def lower_random_uniform_like(graph: Graph, node: Node) -> RandomUniformLikeOp:
             f"got {output_dtype.onnx_name}"
         )
 
-    low = float(node.attrs.get("low", 0.0))
-    high = float(node.attrs.get("high", 1.0))
+    low = node.attr_float("low", 0.0)
+    high = node.attr_float("high", 1.0)
     if high < low:
         raise UnsupportedOpError(
             "RandomUniformLike high must be greater than or equal to low, "

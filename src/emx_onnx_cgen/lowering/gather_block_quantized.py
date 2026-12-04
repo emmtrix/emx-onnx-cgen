@@ -64,10 +64,10 @@ def lower_gather_block_quantized(graph: Graph, node: Node) -> GatherBlockQuantiz
 
     # Defaults of the ORT schema (the typing rule in contrib_shape_inference
     # uses the same).
-    bits = int(node.attrs.get("bits", 4))
-    block_size = int(node.attrs.get("block_size", 128))
-    gather_axis = int(node.attrs.get("gather_axis", 0))
-    quantize_axis = int(node.attrs.get("quantize_axis", 1))
+    bits = node.attr_int("bits", 4)
+    block_size = node.attr_int("block_size", 128)
+    gather_axis = node.attr_int("gather_axis", 0)
+    quantize_axis = node.attr_int("quantize_axis", 1)
 
     if bits <= 0:
         raise UnsupportedOpError(f"GatherBlockQuantized bits must be > 0, got {bits}")

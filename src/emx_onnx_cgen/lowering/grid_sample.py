@@ -115,7 +115,7 @@ def lower_grid_sample(graph: Graph, node: Node) -> GridSampleOp:
     mode = _decode_attr(node.attrs.get("mode"), "linear")
     mode = _MODE_ALIASES.get(mode, mode)
     padding_mode = _decode_attr(node.attrs.get("padding_mode"), "zeros")
-    align_corners = int(node.attrs.get("align_corners", 0))
+    align_corners = node.attr_int("align_corners", 0)
     if mode not in _SUPPORTED_MODES:
         raise UnsupportedOpError(f"GridSample mode {mode!r} is not supported")
     if padding_mode not in _SUPPORTED_PADDING_MODES:

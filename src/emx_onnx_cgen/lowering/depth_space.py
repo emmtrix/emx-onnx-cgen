@@ -10,7 +10,7 @@ from .registry import register_lowering
 def _blocksize(node: Node) -> int:
     if "blocksize" not in node.attrs:
         raise UnsupportedOpError(f"{node.op_type} requires blocksize attribute")
-    blocksize = int(node.attrs["blocksize"])
+    blocksize = node.attr_int("blocksize")
     if blocksize <= 0:
         raise UnsupportedOpError(
             f"{node.op_type} blocksize must be > 0, got {blocksize}"

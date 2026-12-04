@@ -45,8 +45,8 @@ def lower_bifurcation_detector(graph: Graph, node: Node) -> BifurcationDetectorO
     else:
         pred_len = 0
 
-    min_ngram_size = int(node.attrs.get("min_ngram_size", 1))
-    max_ngram_size = int(node.attrs.get("max_ngram_size", 3))
+    min_ngram_size = node.attr_int("min_ngram_size", 1)
+    max_ngram_size = node.attr_int("max_ngram_size", 3)
 
     return BifurcationDetectorOp(
         src_tokens=src_tokens_name,

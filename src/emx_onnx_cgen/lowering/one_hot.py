@@ -61,9 +61,7 @@ def lower_onehot(graph: Graph, node: Node) -> OneHotOp:
         raise ShapeInferenceError(
             f"OneHot output rank must be {output_rank}, got {len(output_shape)}"
         )
-    axis = _normalize_onehot_axis(
-        int(node.attrs.get("axis", -1)), len(indices_shape), node
-    )
+    axis = _normalize_onehot_axis(node.attr_int("axis", -1), len(indices_shape), node)
     depth_value = _read_scalar_initializer(graph, depth_name, node, "depth")
     if depth_value is not None:
         if depth_value < 0:

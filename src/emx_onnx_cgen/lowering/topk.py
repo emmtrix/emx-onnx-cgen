@@ -49,7 +49,7 @@ def lower_topk(graph: Graph, node: Node) -> TopKOp:
     output_indices = node.outputs[1]
     input_shape = value_shape(graph, input_name, node)
     shape_product(input_shape)
-    axis = int(node.attrs.get("axis", -1))
+    axis = node.attr_int("axis", -1)
     axis = normalize_axis(axis, input_shape, node)
     k = _read_k(graph, k_name, node)
     axis_dim = input_shape[axis]
@@ -103,8 +103,8 @@ def lower_topk(graph: Graph, node: Node) -> TopKOp:
     indices_dtype = value_dtype(graph, output_indices, node)
     if indices_dtype != ScalarType.I64:
         raise UnsupportedOpError(f"{node.op_type} indices output dtype must be int64")
-    largest = bool(int(node.attrs.get("largest", 1)))
-    sorted_output = bool(int(node.attrs.get("sorted", 1)))
+    largest = bool(node.attr_int("largest", 1))
+    sorted_output = bool(node.attr_int("sorted", 1))
     return TopKOp(
         input0=input_name,
         k_input=k_name,

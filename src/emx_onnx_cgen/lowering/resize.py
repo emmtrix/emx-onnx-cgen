@@ -52,7 +52,7 @@ class _InputConfig:
 
 def _value_shape(graph: Graph, name: str, node: Node) -> tuple[int, ...]:
     try:
-        return graph.find_value(name).type.shape
+        return graph.find_value(name).tensor_type.shape
     except KeyError as exc:
         raise ShapeInferenceError(
             f"Missing shape for value '{name}' in op {node.op_type}. "
@@ -62,7 +62,7 @@ def _value_shape(graph: Graph, name: str, node: Node) -> tuple[int, ...]:
 
 def _value_dtype(graph: Graph, name: str, node: Node) -> ScalarType:
     try:
-        return graph.find_value(name).type.dtype
+        return graph.find_value(name).tensor_type.dtype
     except KeyError as exc:
         raise ShapeInferenceError(
             f"Missing dtype for value '{name}' in op {node.op_type}. "
@@ -186,9 +186,11 @@ def _resolve_scales_from_values(
     for index, axis in enumerate(axes):
         full_scales[axis] = scales[index]
     output_shape = tuple(
-        int(input_shape[axis] * full_scales[axis])
-        if axis in axes
-        else input_shape[axis]
+        (
+            int(input_shape[axis] * full_scales[axis])
+            if axis in axes
+            else input_shape[axis]
+        )
         for axis in range(rank)
     )
     return _ResolvedScales(
@@ -252,9 +254,11 @@ def _resolve_scales(
         values = _load_initializer_values(graph, inputs.scales, node)
         if values is None:
             scales = tuple(
-                config.output_shape[axis] / config.input_shape[axis]
-                if axis in scale_axes
-                else 1.0
+                (
+                    config.output_shape[axis] / config.input_shape[axis]
+                    if axis in scale_axes
+                    else 1.0
+                )
                 for axis in range(rank)
             )
             return scales, config.output_shape
@@ -278,9 +282,11 @@ def _resolve_scales(
         values = _load_initializer_values(graph, inputs.sizes, node)
         if values is None:
             scales = tuple(
-                config.output_shape[axis] / config.input_shape[axis]
-                if axis in size_axes
-                else 1.0
+                (
+                    config.output_shape[axis] / config.input_shape[axis]
+                    if axis in size_axes
+                    else 1.0
+                )
                 for axis in range(rank)
             )
             return scales, config.output_shape
@@ -323,10 +329,10 @@ def lower_resize(graph: Graph, node: Node) -> ResizeOp:
     keep_aspect_ratio_policy = _decode_attr(
         node.attrs.get("keep_aspect_ratio_policy"), "stretch"
     )
-    antialias = bool(int(node.attrs.get("antialias", 0)))
-    cubic_coeff_a = float(node.attrs.get("cubic_coeff_a", -0.75))
-    exclude_outside = bool(int(node.attrs.get("exclude_outside", 0)))
-    extrapolation_value = float(node.attrs.get("extrapolation_value", 0.0))
+    antialias = bool(node.attr_int("antialias", 0))
+    cubic_coeff_a = node.attr_float("cubic_coeff_a", -0.75)
+    exclude_outside = bool(node.attr_int("exclude_outside", 0))
+    extrapolation_value = node.attr_float("extrapolation_value", 0.0)
     if mode not in _SUPPORTED_MODES:
         raise UnsupportedOpError(f"Resize mode {mode!r} is not supported")
     if coordinate_mode not in _SUPPORTED_COORD_MODES:

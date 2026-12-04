@@ -14,7 +14,6 @@ from ..lowering.common import (
 )
 from .registry import register_lowering
 
-
 _SUPPORTED_RANGE_DTYPES = {
     ScalarType.BF16,
     ScalarType.F16,
@@ -75,7 +74,7 @@ def lower_range(graph: Graph, node: Node) -> RangeOp:
             )
     else:
         length = output_shape[0]
-        output_dim_params = graph.find_value(node.outputs[0]).type.dim_params
+        output_dim_params = graph.find_value(node.outputs[0]).tensor_type.dim_params
         # A named dynamic length is a runtime dimension; the kernel loops to it
         # and never reads `limit` (start + i * delta only).
         if length < 0 and not (output_dim_params and output_dim_params[0]):

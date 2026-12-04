@@ -129,18 +129,18 @@ def lower_tree_ensemble(graph: Graph, node: Node) -> TreeEnsembleOp:
             raise UnsupportedOpError(f"{node.op_type} requires {name} attribute")
         attrs[name] = value
 
-    aggregate_function = int(node.attrs.get("aggregate_function", 1))
+    aggregate_function = node.attr_int("aggregate_function", 1)
     if aggregate_function != 1:
         raise UnsupportedOpError(
             f"{node.op_type} only aggregate_function=SUM (1) is supported"
         )
-    post_transform = int(node.attrs.get("post_transform", 0))
+    post_transform = node.attr_int("post_transform", 0)
     if post_transform != 0:
         raise UnsupportedOpError(
             f"{node.op_type} only post_transform=NONE (0) is supported"
         )
 
-    n_targets = int(node.attrs.get("n_targets", output_shape[1]))
+    n_targets = node.attr_int("n_targets", output_shape[1])
     if n_targets != output_shape[1]:
         raise UnsupportedOpError(
             f"{node.op_type} n_targets must match output shape second dim"

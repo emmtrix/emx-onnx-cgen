@@ -107,7 +107,7 @@ def lower_qembed_layer_normalization(graph: Graph, node: Node) -> QEmbedLayerNor
     gamma_zp = _read_scalar_int(graph, gamma_zp_name) if gamma_zp_name else 0
     beta_zp = _read_scalar_int(graph, beta_zp_name) if beta_zp_name else 0
 
-    epsilon = float(node.attrs.get("epsilon", 1e-12))
+    epsilon = node.attr_float("epsilon", 1e-12)
 
     return QEmbedLayerNormOp(
         input_ids=input_ids_name,

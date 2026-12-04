@@ -42,7 +42,7 @@ def lower_affine_grid(graph: Graph, node: Node) -> AffineGridOp:
             f"AffineGrid theta must be float, got {theta_dtype.onnx_name}"
         )
 
-    align_corners = int(node.attrs.get("align_corners", 0))
+    align_corners = node.attr_int("align_corners", 0)
     if align_corners not in {0, 1}:
         raise UnsupportedOpError("AffineGrid align_corners must be 0 or 1")
 

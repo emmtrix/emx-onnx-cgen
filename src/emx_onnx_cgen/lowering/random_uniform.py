@@ -58,8 +58,8 @@ def lower_random_uniform(graph: Graph, node: Node) -> RandomUniformOp:
             f"got {output_shape} and {shape}"
         )
 
-    low = float(node.attrs.get("low", 0.0))
-    high = float(node.attrs.get("high", 1.0))
+    low = node.attr_float("low", 0.0)
+    high = node.attr_float("high", 1.0)
     if high < low:
         raise UnsupportedOpError(
             f"RandomUniform high must be greater than or equal to low, got {high} < {low}"
