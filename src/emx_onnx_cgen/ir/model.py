@@ -38,7 +38,8 @@ class Value:
         """The tensor type of this value; a sequence value is rejected."""
         if not isinstance(self.type, TensorType):
             raise UnsupportedOpError(
-                f"Value '{self.name}' is a sequence where a tensor is expected"
+                f"Value '{self.name}' is a sequence where an op expects a tensor; "
+                "only ops that take sequences accept it"
             )
         return self.type
 
@@ -72,7 +73,8 @@ class Node:
             return value
         raise UnsupportedOpError(
             f"{self.op_type} node {self.name or '<unnamed>'}: attribute "
-            f"'{name}' must be {kind}, got {type(value).__name__}"
+            f"'{name}' must be {kind}, got {type(value).__name__}. "
+            "Hint: check the model with onnx.checker.check_model."
         )
 
 
