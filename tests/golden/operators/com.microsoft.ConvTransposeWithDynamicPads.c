@@ -72,34 +72,28 @@
  */
 EMX_NODE_FN void node0_node1(const float input0[restrict 1][1][3][3], const float weights[restrict 1][1][3][3], const int64_t pads_tensor[restrict 4], float output[restrict 1][1][6][6]) {
     for (idx_t n = 0; n < 1; ++n) {
-        for (idx_t oc = 0; oc < 1; ++oc) {
-            for (idx_t od0 = 0; od0 < 6; ++od0) {
-                for (idx_t od1 = 0; od1 < 6; ++od1) {
-                    output[n][oc][od0][od1] = 0.0f;
-                }
-            }
-        }
-    }
-    for (idx_t n = 0; n < 1; ++n) {
         for (idx_t g = 0; g < 1; ++g) {
             for (idx_t oc = 0; oc < 1; ++oc) {
                 const idx_t oc_global = g * 1 + oc;
-                for (idx_t kd0 = 0; kd0 < 3; ++kd0) {
-                    for (idx_t kd1 = 0; kd1 < 3; ++kd1) {
-                        for (idx_t id0 = 0; id0 < 3; ++id0) {
-                            for (idx_t id1 = 0; id1 < 3; ++id1) {
-                                float acc = 0.0f;
-                                for (idx_t ic = 0; ic < 1; ++ic) {
-                                    const idx_t ic_global = g * 1 + ic;
-                                    acc += input0[n][ic_global][id0][id1] * weights[ic_global][oc][kd0][kd1];
-                                }
-                                const idx_t od0 = id0 * 2 + kd0 * 1 - (idx_t)pads_tensor[0];
-                                const idx_t od1 = id1 * 2 + kd1 * 1 - (idx_t)pads_tensor[1];
-                                if (od0 >= 0 && od0 < 6 && od1 >= 0 && od1 < 6) {
-                                    output[n][oc_global][od0][od1] += acc;
+                for (idx_t od0 = 0; od0 < 6; ++od0) {
+                    for (idx_t od1 = 0; od1 < 6; ++od1) {
+                        /* Sum the input positions that land here, in kernel order. */
+                        float sum = 0.0f;
+                        for (idx_t kd0 = 0; kd0 < 3; ++kd0) {
+                            for (idx_t kd1 = 0; kd1 < 3; ++kd1) {
+                                const idx_t id0 = od0 + (idx_t)pads_tensor[0] - kd0 * 1;
+                                const idx_t id1 = od1 + (idx_t)pads_tensor[1] - kd1 * 1;
+                                if (id0 >= 0 && id0 % 2 == 0 && (id0 / 2) < 3 && id1 >= 0 && id1 % 2 == 0 && (id1 / 2) < 3) {
+                                    float acc = 0.0f;
+                                    for (idx_t ic = 0; ic < 1; ++ic) {
+                                        const idx_t ic_global = g * 1 + ic;
+                                        acc += input0[n][ic_global][(id0 / 2)][(id1 / 2)] * weights[ic_global][oc][kd0][kd1];
+                                    }
+                                    sum += acc;
                                 }
                             }
                         }
+                        output[n][oc_global][od0][od1] = sum;
                     }
                 }
             }

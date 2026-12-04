@@ -69,20 +69,25 @@
  */
 EMX_NODE_FN void node0_node1(int A_nnz, const float values[restrict A_nnz], const int64_t indices[restrict A_nnz][2], const float input_b[restrict 9][9], float output[restrict 9][9]) {
     for (idx_t i = 0; i < 9; ++i) {
+        float row_sum[9];
         for (idx_t j = 0; j < 9; ++j) {
-            output[i][j] = 0.0f;
+            row_sum[j] = 0.0f;
         }
-    }
-    for (idx_t e = 0; e < A_nnz; ++e) {
-        const int64_t row = indices[e][0];
-        const int64_t inner = indices[e][1];
-        /* ORT rejects coordinates outside the dense shape; skip them. */
-        if (row < 0 || row >= 9 || inner < 0 || inner >= 9) {
-            continue;
+        for (idx_t e = 0; e < A_nnz; ++e) {
+            const int64_t row = indices[e][0];
+            const int64_t inner = indices[e][1];
+            /* ORT rejects coordinates outside the dense shape; skip them. */
+            if (row != (int64_t)i || inner < 0 || inner >= 9) {
+                continue;
+            }
+            const float a_value = values[e];
+
+            for (idx_t j = 0; j < 9; ++j) {
+                row_sum[j] += a_value * input_b[inner][j];
+            }
         }
-        const float a_value = values[e];
         for (idx_t j = 0; j < 9; ++j) {
-            output[row][j] += a_value * input_b[inner][j];
+            output[i][j] = row_sum[j];
         }
     }
 }

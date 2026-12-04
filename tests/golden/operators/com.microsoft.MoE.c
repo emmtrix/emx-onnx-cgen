@@ -87,11 +87,6 @@ EMX_NODE_FN void node0_node1(const float input[restrict 2][4], const float route
     const float (*fc1_view)[16][4] = (const float (*)[16][4])fc1_w;
     const float (*fc2_view)[4][8] = (const float (*)[4][8])fc2_w;
     for (int b = 0; b < 2; ++b) {
-        for (int j = 0; j < 4; ++j) {
-            output[b][j] = 0.0f;
-        }
-    }
-    for (int b = 0; b < 2; ++b) {
         /* Routing probabilities: softmax over the router logits. */
         float max_logit = -INFINITY;
         for (int e = 0; e < 2; ++e) {
@@ -132,10 +127,13 @@ EMX_NODE_FN void node0_node1(const float input[restrict 2][4], const float route
         for (int ki = 0; ki < 1; ++ki) {
             selected_weights[ki] = selected_weights[ki] / selected_sum;
         }
-        /* Process each selected expert */
+        /* Routing-weighted sum of the expert outputs, written to the output once */
+        float out_sum[4];
+        for (int j = 0; j < 4; ++j) {
+            out_sum[j] = 0.0f;
+        }
         for (int ki = 0; ki < 1; ++ki) {
             int e = selected_experts[ki];
-            float rw = selected_weights[ki];
             /* fc1: input[b] @ fc1_w[e] -> fc1_out[fc1_out_size] */
             float fc1_out[16];
             for (int k2 = 0; k2 < 16; ++k2) {
@@ -160,8 +158,11 @@ EMX_NODE_FN void node0_node1(const float input[restrict 2][4], const float route
                 for (int k2 = 0; k2 < 8; ++k2) {
                     acc += hidden[k2] * fc2_view[e][j][k2];
                 }
-                output[b][j] += rw * acc;
+                out_sum[j] += selected_weights[ki] * acc;
             }
+        }
+        for (int j = 0; j < 4; ++j) {
+            output[b][j] = out_sum[j];
         }
     }
 }

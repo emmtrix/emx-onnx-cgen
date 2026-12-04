@@ -66,28 +66,24 @@
  */
 EMX_NODE_FN void node0_convtranspose(const float input0[restrict 1][1][3], const float weights[restrict 1][2][3], float output[restrict 1][2][5]) {
     for (idx_t n = 0; n < 1; ++n) {
-        for (idx_t oc = 0; oc < 2; ++oc) {
-            for (idx_t od0 = 0; od0 < 5; ++od0) {
-                output[n][oc][od0] = 0.0f;
-            }
-        }
-    }
-    for (idx_t n = 0; n < 1; ++n) {
         for (idx_t g = 0; g < 1; ++g) {
             for (idx_t oc = 0; oc < 2; ++oc) {
                 const idx_t oc_global = g * 2 + oc;
-                for (idx_t kd0 = 0; kd0 < 3; ++kd0) {
-                    for (idx_t id0 = 0; id0 < 3; ++id0) {
-                        float acc = 0.0f;
-                        for (idx_t ic = 0; ic < 1; ++ic) {
-                            const idx_t ic_global = g * 1 + ic;
-                            acc += input0[n][ic_global][id0] * weights[ic_global][oc][kd0];
-                        }
-                        const idx_t od0 = id0 * 1 + kd0 * 1 - 0;
-                        if (od0 >= 0 && od0 < 5) {
-                            output[n][oc_global][od0] += acc;
+                for (idx_t od0 = 0; od0 < 5; ++od0) {
+                    /* Sum the input positions that land here, in kernel order. */
+                    float sum = 0.0f;
+                    for (idx_t kd0 = 0; kd0 < 3; ++kd0) {
+                        const idx_t id0 = od0 + 0 - kd0 * 1;
+                        if (id0 >= 0 && id0 < 3) {
+                            float acc = 0.0f;
+                            for (idx_t ic = 0; ic < 1; ++ic) {
+                                const idx_t ic_global = g * 1 + ic;
+                                acc += input0[n][ic_global][id0] * weights[ic_global][oc][kd0];
+                            }
+                            sum += acc;
                         }
                     }
+                    output[n][oc_global][od0] = sum;
                 }
             }
         }

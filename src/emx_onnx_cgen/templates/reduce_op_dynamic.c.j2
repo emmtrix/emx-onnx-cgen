@@ -36,42 +36,46 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
         reduce_count *= {{ dim }};
     }
 {% endfor %}
+{% set rank = input_shape | length %}
+{% set out_rank = output_shape | length %}
 {% for dim in output_shape %}
     for (idx_t {{ output_loop_vars[loop.index0] }} = 0; {{ output_loop_vars[loop.index0] }} < {{ dim }}; ++{{ output_loop_vars[loop.index0] }}) {
 {% endfor %}
-        {{ output }}{{ output_loop_index_expr }} = {{ init_literal }};
-{% for _ in output_shape %}
-    }
-{% endfor %}
-{% for dim in input_shape %}
-    for (idx_t {{ input_loop_vars[loop.index0] }} = 0; {{ input_loop_vars[loop.index0] }} < {{ dim }}; ++{{ input_loop_vars[loop.index0] }}) {
-{% endfor %}
-        idx_t out_indices[{{ output_shape | length }}];
+        /* Input range of this output element: a reduced axis whole, the others at its coordinate. */
+        idx_t in_start[{{ rank if rank > 0 else 1 }}];
+        idx_t in_end[{{ rank if rank > 0 else 1 }}];
 {% if keepdims %}
-{% for axis in range(input_shape | length) %}
-        out_indices[{{ axis }}] = reduce_mask[{{ axis }}] ? 0 : {{ input_loop_vars[axis] }};
+{% for axis in range(rank) %}
+        in_start[{{ axis }}] = reduce_mask[{{ axis }}] ? 0 : {{ output_loop_vars[axis] }};
+        in_end[{{ axis }}] = reduce_mask[{{ axis }}] ? {{ input_shape[axis] }} : {{ output_loop_vars[axis] }} + 1;
 {% endfor %}
 {% else %}
+        const idx_t out_coords[{{ out_rank if out_rank > 0 else 1 }}] = { {% if out_rank > 0 %}{{ output_loop_vars | join(', ') }}{% else %}0{% endif %} };
         idx_t out_pos = 0;
-{% for axis in range(input_shape | length) %}
-        if (!reduce_mask[{{ axis }}]) {
-            out_indices[out_pos++] = {{ input_loop_vars[axis] }};
+{% for axis in range(rank) %}
+        if (reduce_mask[{{ axis }}]) {
+            in_start[{{ axis }}] = 0;
+            in_end[{{ axis }}] = {{ input_shape[axis] }};
+        } else {
+            in_start[{{ axis }}] = out_pos < {{ out_rank }} ? out_coords[out_pos] : 0;
+            in_end[{{ axis }}] = in_start[{{ axis }}] + 1;
+            ++out_pos;
         }
 {% endfor %}
 {% endif %}
-        {{ c_type }} *out_ptr = &{{ output }}{{ output_index_expr }};
-        {{ update_expr }}
+        {{ c_type }} acc = {{ init_literal }};
+{% for dim in input_shape %}
+        for (idx_t {{ input_loop_vars[loop.index0] }} = in_start[{{ loop.index0 }}]; {{ input_loop_vars[loop.index0] }} < in_end[{{ loop.index0 }}]; ++{{ input_loop_vars[loop.index0] }}) {
+{% endfor %}
+            {{ update_expr }}
 {% for _ in input_shape %}
-    }
+        }
 {% endfor %}
 {% if post_expr %}
-{% for dim in output_shape %}
-    for (idx_t {{ output_loop_vars[loop.index0] }} = 0; {{ output_loop_vars[loop.index0] }} < {{ dim }}; ++{{ output_loop_vars[loop.index0] }}) {
-{% endfor %}
-        {{ c_type }} *out_ptr = &{{ output }}{{ output_loop_index_expr }};
         {{ post_expr }}
+{% endif %}
+        {{ output }}{{ output_loop_index_expr }} = acc;
 {% for _ in output_shape %}
     }
 {% endfor %}
-{% endif %}
 }

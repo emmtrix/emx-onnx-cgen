@@ -69,26 +69,20 @@ EMX_NODE_FN void node0_col2im(const float input0[restrict 1][5][5], float output
         for (idx_t c = 0; c < 1; ++c) {
             for (idx_t od0 = 0; od0 < 5; ++od0) {
                 for (idx_t od1 = 0; od1 < 5; ++od1) {
-                    output[n][c][od0][od1] = 0.0f;
-                }
-            }
-        }
-    }
-    for (idx_t n = 0; n < 1; ++n) {
-        for (idx_t c = 0; c < 1; ++c) {
-            for (idx_t kd0 = 0; kd0 < 1; ++kd0) {
-                for (idx_t kd1 = 0; kd1 < 5; ++kd1) {
-                    const idx_t k_flat = kd0 * 5 + kd1;
-                    for (idx_t cd0 = 0; cd0 < 5; ++cd0) {
-                        for (idx_t cd1 = 0; cd1 < 1; ++cd1) {
-                            const idx_t col_flat = cd0 * 1 + cd1;
-                            const idx_t im0 = cd0 * 1 - 0 + kd0 * 1;
-                            const idx_t im1 = cd1 * 1 - 0 + kd1 * 1;
-                            if (im0 >= 0 && im0 < 5 && im1 >= 0 && im1 < 5) {
-                                output[n][c][im0][im1] += input0[n][c * 5 + k_flat][col_flat];
+                    /* Sum the column entries that land here, in kernel order. */
+                    float sum = 0.0f;
+                    for (idx_t kd0 = 0; kd0 < 1; ++kd0) {
+                        for (idx_t kd1 = 0; kd1 < 5; ++kd1) {
+                            const idx_t im0 = od0 + 0 - kd0 * 1;
+                            const idx_t im1 = od1 + 0 - kd1 * 1;
+                            if (im0 >= 0 && im0 < 5 && im1 >= 0 && im1 < 1) {
+                                const idx_t k_flat = kd0 * 5 + kd1;
+                                const idx_t col_flat = im0 * 1 + im1;
+                                sum += input0[n][c * 5 + k_flat][col_flat];
                             }
                         }
                     }
+                    output[n][c][od0][od1] = sum;
                 }
             }
         }

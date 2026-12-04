@@ -293,10 +293,13 @@ writes `output[i0][i1] = exp_values[i1] / sum`.
 
 * Why: test tools such as TESSY derive the direction of a parameter from its accesses. An
   output that is read becomes in/out, and every test then needs input values for it.
-* Exceptions only where the op itself updates a buffer (ScatterElements/ScatterND, which
-  start from a copy of `data`). Accumulating into the output (`output[...] += acc` in
-  ConvTranspose, Col2Im, MoE and others) is legacy: accumulate in a local when you change
-  such a kernel.
+* Exceptions only where the op itself updates a buffer: ScatterElements/ScatterND start
+  from a copy of `data`, and GroupQueryAttention appends the new rows to the KV cache in
+  `present_key`/`present_value` and attends over them (a state that is aliased with its
+  past input is in/out anyway, and a local copy of the new rows is too large in prefill).
+* Ops that scatter into the output (ConvTranspose, Col2Im) gather instead: per output
+  element, loop over the contributing inputs in the original order so the sum is
+  bit-identical.
 
 ### Error handling
 
