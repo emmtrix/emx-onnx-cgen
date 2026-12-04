@@ -16,7 +16,7 @@ def lower_gather(graph: Graph, node: Node) -> GatherOp:
     data_name, indices_name = node.inputs
     data_shape = value_shape(graph, data_name, node)
     indices_shape = value_shape(graph, indices_name, node)
-    axis = normalize_axis(int(node.attrs.get("axis", 0)), data_shape, node)
+    axis = normalize_axis(node.attr_int("axis", 0), data_shape, node)
     output_shape = data_shape[:axis] + indices_shape + data_shape[axis + 1 :]
     if isinstance(graph, GraphContext):
         graph.set_shape(node.outputs[0], output_shape)

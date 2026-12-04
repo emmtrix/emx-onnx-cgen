@@ -16,9 +16,9 @@ def lower_unfold_tensor(graph: Graph, node: Node) -> UnfoldTensorOp:
     input_shape = value_shape(graph, node.inputs[0], node)
     ndim = len(input_shape)
 
-    dim = int(node.attrs.get("dim", 0))
+    dim = node.attr_int("dim", 0)
     size = int(node.attrs.get("size"))
-    step = int(node.attrs.get("step", 1))
+    step = node.attr_int("step", 1)
 
     if dim < 0:
         dim += ndim

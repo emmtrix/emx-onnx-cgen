@@ -39,8 +39,8 @@ def lower_moe(graph: Graph, node: Node) -> MoEOp:
         raise UnsupportedOpError("MoE supports float inputs only")
 
     # Read attributes
-    k = int(node.attrs.get("k", 1))
-    normalize_routing_weights = int(node.attrs.get("normalize_routing_weights", 0))
+    k = node.attr_int("k", 1)
+    normalize_routing_weights = node.attr_int("normalize_routing_weights", 0)
     activation_type = node.attrs.get("activation_type", b"swiglu")
     if isinstance(activation_type, bytes):
         activation_type = activation_type.decode("utf-8")
@@ -50,9 +50,9 @@ def lower_moe(graph: Graph, node: Node) -> MoEOp:
             f"(supported: {', '.join(sorted(_MOE_ACTIVATIONS))})"
         )
     is_swiglu = activation_type == "swiglu"
-    if is_swiglu and int(node.attrs.get("swiglu_fusion", 0)) != 1:
+    if is_swiglu and node.attr_int("swiglu_fusion", 0) != 1:
         raise UnsupportedOpError("MoE: only swiglu_fusion=1 is supported")
-    activation_beta = float(node.attrs.get("activation_beta", 0.0))
+    activation_beta = node.attr_float("activation_beta", 0.0)
 
     # Read shapes
     inp_shape = value_shape(graph, input_name, node)

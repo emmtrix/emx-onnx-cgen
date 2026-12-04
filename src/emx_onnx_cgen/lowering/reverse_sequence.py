@@ -24,8 +24,8 @@ def lower_reverse_sequence(graph: Graph, node: Node) -> ReverseSequenceOp:
     output_shape = value_shape(graph, node.outputs[0], node)
     if output_shape and output_shape != input_shape:
         raise ShapeInferenceError("ReverseSequence output shape must match input shape")
-    batch_axis = normalize_axis(int(node.attrs.get("batch_axis", 1)), input_shape, node)
-    time_axis = normalize_axis(int(node.attrs.get("time_axis", 0)), input_shape, node)
+    batch_axis = normalize_axis(node.attr_int("batch_axis", 1), input_shape, node)
+    time_axis = normalize_axis(node.attr_int("time_axis", 0), input_shape, node)
     if batch_axis == time_axis:
         raise UnsupportedOpError("ReverseSequence batch_axis and time_axis must differ")
 

@@ -41,8 +41,8 @@ def lower_group_normalization(graph: Graph, node: Node) -> GroupNormalizationOp:
         )
     spatial_size = shape_product(input_shape[2:])
     group_size = channels // num_groups
-    epsilon = float(node.attrs.get("epsilon", 1e-5))
-    stash_type = int(node.attrs.get("stash_type", 1))
+    epsilon = node.attr_float("epsilon", 1e-5)
+    stash_type = node.attr_int("stash_type", 1)
     if stash_type != 1:
         raise UnsupportedOpError("GroupNormalization supports stash_type=1 only")
     return GroupNormalizationOp(

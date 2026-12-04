@@ -22,7 +22,7 @@ class _BatchNormSpec:
 
 def _value_shape(graph: Graph, name: str, node: Node) -> tuple[int, ...]:
     try:
-        return graph.find_value(name).type.shape
+        return graph.find_value(name).tensor_type.shape
     except KeyError as exc:
         raise ShapeInferenceError(
             f"Missing shape for value '{name}' in op {node.op_type}. "
@@ -32,7 +32,7 @@ def _value_shape(graph: Graph, name: str, node: Node) -> tuple[int, ...]:
 
 def _value_dtype(graph: Graph, name: str, node: Node) -> str:
     try:
-        return graph.find_value(name).type.dtype
+        return graph.find_value(name).tensor_type.dtype
     except KeyError as exc:
         raise ShapeInferenceError(
             f"Missing dtype for value '{name}' in op {node.op_type}. "
@@ -63,10 +63,10 @@ def _resolve_batch_norm_spec(graph: Graph, node: Node) -> _BatchNormSpec:
     }
     if set(node.attrs) - supported_attrs:
         raise UnsupportedOpError("BatchNormalization has unsupported attributes")
-    is_test = int(node.attrs.get("is_test", 1))
+    is_test = node.attr_int("is_test", 1)
     if is_test != 1:
         raise UnsupportedOpError("BatchNormalization supports is_test=1 only")
-    training_mode = int(node.attrs.get("training_mode", 0))
+    training_mode = node.attr_int("training_mode", 0)
     if training_mode not in {0, 1}:
         raise UnsupportedOpError("BatchNormalization training_mode must be 0 or 1")
     if training_mode == 0 and len(node.outputs) != 1:
@@ -77,11 +77,11 @@ def _resolve_batch_norm_spec(graph: Graph, node: Node) -> _BatchNormSpec:
         raise UnsupportedOpError(
             "BatchNormalization requires exactly 3 outputs when training_mode=1"
         )
-    spatial = int(node.attrs.get("spatial", 1))
+    spatial = node.attr_int("spatial", 1)
     if spatial != 1:
         raise UnsupportedOpError("BatchNormalization supports spatial=1 only")
-    epsilon = float(node.attrs.get("epsilon", 1e-5))
-    momentum = float(node.attrs.get("momentum", 0.9))
+    epsilon = node.attr_float("epsilon", 1e-5)
+    momentum = node.attr_float("momentum", 0.9)
 
     input_shape = _value_shape(graph, node.inputs[0], node)
     if len(input_shape) < 2:

@@ -8,7 +8,7 @@ from pathlib import Path
 import functools
 import re
 import struct
-from typing import Callable, Iterable, Mapping, Sequence, TypeVar
+from typing import Callable, Iterable, Mapping, Sequence, TypeVar, overload
 
 from jinja2 import (
     Environment,
@@ -4300,8 +4300,8 @@ class CEmitter:
 
     def param_array_suffix(
         self,
-        shape: tuple[int, ...],
-        dim_names: Mapping[int, str] | None = None,
+        shape: tuple[int | str, ...],
+        dim_names: Mapping[int, str | CodegenDim] | None = None,
         *,
         dtype: ScalarType | None = None,
     ) -> str:
@@ -4395,7 +4395,9 @@ class CEmitter:
     def emit_initializer_lines(self, values, shape: tuple[int, ...]) -> list[str]:
         return self._emit_initializer_lines(values, shape)
 
-    def index_expr(self, shape: tuple[int, ...], loop_vars: tuple[str, ...]) -> str:
+    def index_expr(
+        self, shape: tuple[int | str, ...], loop_vars: tuple[str, ...]
+    ) -> str:
         return self._index_expr(shape, loop_vars)
 
     def format_c_indentation(self, text: str) -> str:
@@ -4802,8 +4804,16 @@ class CEmitter:
     def _op_output_dtype(self, op: OpBase) -> ScalarType:
         return op.computed_output_dtype(self)
 
+    @overload
     @staticmethod
-    def _codegen_shape(shape: tuple[int, ...]) -> tuple[int, ...]:
+    def _codegen_shape(shape: tuple[int, ...]) -> tuple[int, ...]: ...
+
+    @overload
+    @staticmethod
+    def _codegen_shape(shape: tuple[int | str, ...]) -> tuple[int | str, ...]: ...
+
+    @staticmethod
+    def _codegen_shape(shape: tuple[int | str, ...]) -> tuple[int | str, ...]:
         if not shape:
             return (1,)
         return tuple(max(1, dim) if isinstance(dim, int) else dim for dim in shape)
@@ -4817,7 +4827,7 @@ class CEmitter:
         return suffix
 
     @staticmethod
-    def _dim_expr(dim: int | CodegenDim) -> str:
+    def _dim_expr(dim: int | str | CodegenDim) -> str:
         if isinstance(dim, CodegenDim) and dim.storage is not None:
             return dim.storage
         return str(dim)
@@ -4841,8 +4851,8 @@ class CEmitter:
 
     def _param_array_suffix(
         self,
-        shape: tuple[int, ...],
-        dim_names: Mapping[int, CodegenDim] | None = None,
+        shape: tuple[int | str, ...],
+        dim_names: Mapping[int, str | CodegenDim] | None = None,
         *,
         use_restrict: bool = False,
         dtype: ScalarType | None = None,
@@ -6403,7 +6413,7 @@ class CEmitter:
         return b"".join(chunks)
 
     @staticmethod
-    def _index_expr(shape: tuple[int, ...], loop_vars: tuple[str, ...]) -> str:
+    def _index_expr(shape: tuple[int | str, ...], loop_vars: tuple[str, ...]) -> str:
         shape = CEmitter._codegen_shape(shape)
         if len(shape) != len(loop_vars):
             raise CodegenError("Loop variables must match shape rank")

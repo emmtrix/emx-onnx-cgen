@@ -161,7 +161,7 @@ def lower_attn_lstm(graph: Graph, node: Node) -> AttnLSTMOp:
         activations, activation_alpha, activation_beta
     )
 
-    input_forget = int(node.attrs.get("input_forget", 0))
+    input_forget = node.attr_int("input_forget", 0)
 
     # sequence_lens dtype
     sequence_lens_dtype = None

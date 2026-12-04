@@ -41,7 +41,7 @@ def lower_scatter_elements(graph: Graph, node: Node) -> ScatterElementsOp:
             f"got {len(indices_shape)} and {len(data_shape)}"
         )
 
-    axis = normalize_axis(int(node.attrs.get("axis", 0)), data_shape, node)
+    axis = normalize_axis(node.attr_int("axis", 0), data_shape, node)
 
     data_dtype = value_dtype(graph, data_name, node)
     updates_dtype = value_dtype(graph, updates_name, node)

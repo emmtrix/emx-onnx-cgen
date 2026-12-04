@@ -178,7 +178,7 @@ def resolve_gru_spec(graph: Graph, node: Node) -> GruSpec:
     x_shape = value_shape(graph, input_x, node)
     if len(x_shape) != 3:
         raise UnsupportedOpError("GRU input X must be rank 3")
-    layout = int(node.attrs.get("layout", 0))
+    layout = node.attr_int("layout", 0)
     if layout not in {0, 1}:
         raise UnsupportedOpError("GRU layout must be 0 or 1")
     if layout == 0:
@@ -236,7 +236,7 @@ def resolve_gru_spec(graph: Graph, node: Node) -> GruSpec:
             value_shape(graph, output_y_h, node),
             state_shape,
         )
-    linear_before_reset = int(node.attrs.get("linear_before_reset", 0))
+    linear_before_reset = node.attr_int("linear_before_reset", 0)
     if linear_before_reset not in {0, 1}:
         raise UnsupportedOpError("GRU linear_before_reset must be 0 or 1")
     clip = node.attrs.get("clip")

@@ -29,7 +29,7 @@ def lower_cast(graph: Graph, node: Node) -> CastOp:
         raise UnsupportedOpError("Cast must have 1 input and 1 output")
     if "to" not in node.attrs:
         raise UnsupportedOpError("Cast requires a 'to' attribute")
-    target_onnx_dtype = int(node.attrs["to"])
+    target_onnx_dtype = node.attr_int("to")
     target_dtype = scalar_type_from_onnx(target_onnx_dtype)
     if target_dtype is None:
         name = onnx.TensorProto.DataType.Name(target_onnx_dtype)
@@ -54,7 +54,7 @@ def lower_cast(graph: Graph, node: Node) -> CastOp:
     output_shape = input_shape
     if isinstance(graph, GraphContext):
         graph.set_shape(node.outputs[0], output_shape)
-    saturate = bool(int(node.attrs.get("saturate", 1)))
+    saturate = bool(node.attr_int("saturate", 1))
     return CastOp(
         input0=node.inputs[0],
         output=node.outputs[0],
@@ -85,7 +85,7 @@ def lower_castlike(graph: Graph, node: Node) -> CastOp:
     output_shape = input_shape
     if isinstance(graph, GraphContext):
         graph.set_shape(node.outputs[0], output_shape)
-    saturate = bool(int(node.attrs.get("saturate", 1)))
+    saturate = bool(node.attr_int("saturate", 1))
     return CastOp(
         input0=node.inputs[0],
         output=node.outputs[0],

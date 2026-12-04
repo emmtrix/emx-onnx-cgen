@@ -41,7 +41,7 @@ def resolve_dequantize_spec(graph: Graph, node: Node) -> DequantizeSpec:
     supported_attrs = {"axis", "block_size"}
     if set(node.attrs) - supported_attrs:
         raise UnsupportedOpError("DequantizeLinear has unsupported attributes")
-    block_size = int(node.attrs.get("block_size", 0))
+    block_size = node.attr_int("block_size", 0)
     if block_size < 0:
         raise UnsupportedOpError("DequantizeLinear block_size must be >= 0")
     try:
@@ -57,7 +57,7 @@ def resolve_dequantize_spec(graph: Graph, node: Node) -> DequantizeSpec:
                 "DequantizeLinear zero_point shape must match scale shape"
             )
     if scale_shape not in {(), (1,)}:
-        axis = int(node.attrs.get("axis", 1))
+        axis = node.attr_int("axis", 1)
         axis = normalize_axis(axis, input_shape, node)
         if block_size > 0:
             if len(scale_shape) != len(input_shape):

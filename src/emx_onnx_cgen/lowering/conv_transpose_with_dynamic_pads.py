@@ -56,7 +56,7 @@ def lower_conv_transpose_with_dynamic_pads(
     else:
         kernel_shape = tuple(kernel_shape_from_weight)
 
-    group = int(node.attrs.get("group", 1))
+    group = node.attr_int("group", 1)
     if group <= 0:
         raise UnsupportedOpError("ConvTransposeWithDynamicPads expects group >= 1")
     if in_channels % group != 0:

@@ -74,7 +74,7 @@ def resolve_conv_spec(
             )
     else:
         kernel_shape = tuple(weight_shape[2:])
-    group = int(node.attrs.get("group", 1))
+    group = node.attr_int("group", 1)
     if group <= 0:
         raise UnsupportedOpError("Conv expects group >= 1")
     if in_channels % group != 0 or out_channels % group != 0:

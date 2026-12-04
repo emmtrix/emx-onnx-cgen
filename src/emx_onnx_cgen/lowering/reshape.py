@@ -112,7 +112,7 @@ def _shape_values_from_input(
         if source_node.op_type == "Shape":
             return _shape_values_from_shape_node(graph, source_node, node)
         if source_node.op_type == "Concat":
-            axis = int(source_node.attrs.get("axis", 0))
+            axis = source_node.attr_int("axis", 0)
             rank = len(_value_shape(graph, source_node.outputs[0], node))
             if axis < 0:
                 axis += rank
@@ -366,7 +366,7 @@ def lower_reshape(graph: Graph, node: Node) -> ReshapeOp:
     output_value = graph.find_value(node.outputs[0])
     output_shape = resolved_value_shape(graph, node.outputs[0], node)
     output_dim_params = output_value.type.dim_params
-    allowzero = int(node.attrs.get("allowzero", 0))
+    allowzero = node.attr_int("allowzero", 0)
     resolved_shape: tuple[int, ...] | None = None
     shape_values = resolve_int_list_from_value(graph, node.inputs[1], node)
     if shape_values is not None:

@@ -39,7 +39,7 @@ def lower_scatter(graph: Graph, node: Node) -> ScatterOp:
             f"got {len(indices_shape)} and {len(data_shape)}"
         )
 
-    axis = normalize_axis(int(node.attrs.get("axis", 0)), data_shape, node)
+    axis = normalize_axis(node.attr_int("axis", 0), data_shape, node)
     for dim_index, (data_dim, index_dim) in enumerate(zip(data_shape, indices_shape)):
         if dim_index == axis:
             continue

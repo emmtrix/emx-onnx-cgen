@@ -314,7 +314,7 @@ def _lower_loop_sequence_map(
             if kind == "sequence_elem":
                 src_shape = graph.find_value(src_name).type.elem.shape
             else:
-                src_shape = graph.find_value(src_name).type.shape
+                src_shape = graph.find_value(src_name).tensor_type.shape
             output_elem_shapes.append(src_shape)
         elif kind == "add":
             a_name, b_name = args
@@ -337,7 +337,7 @@ def _lower_loop_sequence_map(
             if a_kind == "sequence_elem":
                 src_shape = graph.find_value(a_args[0]).type.elem.shape
             else:
-                src_shape = graph.find_value(a_args[0]).type.shape
+                src_shape = graph.find_value(a_args[0]).tensor_type.shape
             output_elem_shapes.append(src_shape)
         else:
             raise UnsupportedOpError("Unsupported op Loop")

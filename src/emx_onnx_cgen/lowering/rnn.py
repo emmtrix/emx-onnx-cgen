@@ -176,7 +176,7 @@ def resolve_rnn_spec(graph: Graph, node: Node) -> RnnSpec:
     x_shape = value_shape(graph, input_x, node)
     if len(x_shape) != 3:
         raise UnsupportedOpError("RNN input X must be rank 3")
-    layout = int(node.attrs.get("layout", 0))
+    layout = node.attr_int("layout", 0)
     if layout not in {0, 1}:
         raise UnsupportedOpError("RNN layout must be 0 or 1")
     if layout == 0:

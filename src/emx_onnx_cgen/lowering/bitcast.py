@@ -42,7 +42,7 @@ def lower_bitcast(graph: Graph, node: Node) -> BitCastOp:
     if input_dtype == ScalarType.STRING:
         raise UnsupportedOpError("BitCast does not support string inputs")
 
-    target_onnx_dtype = int(node.attrs["to"])
+    target_onnx_dtype = node.attr_int("to")
     target_dtype = scalar_type_from_onnx(target_onnx_dtype)
     if target_dtype is None:
         name = onnx.TensorProto.DataType.Name(target_onnx_dtype)

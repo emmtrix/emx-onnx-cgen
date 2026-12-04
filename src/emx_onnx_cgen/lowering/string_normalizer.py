@@ -80,6 +80,6 @@ def lower_string_normalizer(graph: Graph, node: Node) -> StringNormalizerOp:
         input0=input_name,
         output=output_name,
         case_change_action=case_change_action,
-        is_case_sensitive=bool(int(node.attrs.get("is_case_sensitive", 0))),
+        is_case_sensitive=bool(node.attr_int("is_case_sensitive", 0)),
         stopwords=_decode_stopwords(node.attrs.get("stopwords")),
     )

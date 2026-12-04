@@ -74,6 +74,19 @@ class ScalarFunctionError(RuntimeError):
 
 
 class ScalarType(str, Enum):
+    # Set per member in __new__; declared here so that type checkers see them.
+    suffix: str
+    onnx_name: str
+    c_type: str
+    np_dtype: np.dtype
+    zero_literal: str
+    min_literal: str
+    max_literal: str
+    is_float: bool
+    is_signed: bool
+    is_bool: bool
+    bits: int | None
+
     def __new__(
         cls,
         suffix: str,

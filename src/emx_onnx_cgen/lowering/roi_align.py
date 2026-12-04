@@ -67,10 +67,10 @@ def lower_roi_align(graph: Graph, node: Node) -> RoiAlignOp:
             f"{batch_indices_shape[0]} and {num_rois}"
         )
 
-    output_height = int(node.attrs.get("output_height", 1))
-    output_width = int(node.attrs.get("output_width", 1))
-    sampling_ratio = int(node.attrs.get("sampling_ratio", 0))
-    spatial_scale = float(node.attrs.get("spatial_scale", 1.0))
+    output_height = node.attr_int("output_height", 1)
+    output_width = node.attr_int("output_width", 1)
+    sampling_ratio = node.attr_int("sampling_ratio", 0)
+    spatial_scale = node.attr_float("spatial_scale", 1.0)
     mode = _decode_attr(node.attrs.get("mode"), "avg")
     coordinate_transformation_mode = _decode_attr(
         node.attrs.get("coordinate_transformation_mode"), "half_pixel"

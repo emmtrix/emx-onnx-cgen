@@ -126,8 +126,8 @@ def _shape_node_dims(
     if len(shape_node.inputs) != 1 or len(shape_node.outputs) != 1:
         raise UnsupportedOpError("Shape must have 1 input and 1 output")
     source_shape = value_shape(graph, shape_node.inputs[0], node)
-    start = int(shape_node.attrs.get("start", 0))
-    end = int(shape_node.attrs.get("end", len(source_shape)))
+    start = shape_node.attr_int("start", 0)
+    end = shape_node.attr_int("end", len(source_shape))
     if start < 0:
         start += len(source_shape)
     if end < 0:
@@ -192,7 +192,7 @@ def _gather_literal_values(
 ) -> list[LiteralValue] | None:
     if len(source_node.inputs) != 2 or len(source_node.outputs) != 1:
         raise UnsupportedOpError("Gather must have 2 inputs and 1 output")
-    axis = int(source_node.attrs.get("axis", 0))
+    axis = source_node.attr_int("axis", 0)
     data_shape = value_shape(graph, source_node.inputs[0], node)
     if len(data_shape) != 1:
         return None
@@ -268,7 +268,7 @@ def _shape_values_from_input(
                 return None
             return [shape_product(input_shape)]
         if source_node.op_type == "Concat":
-            axis = int(source_node.attrs.get("axis", 0))
+            axis = source_node.attr_int("axis", 0)
             if axis not in {0, -1}:
                 raise UnsupportedOpError("Reshape shape concat must use axis 0")
             values: list[int] = []
@@ -585,7 +585,7 @@ def _numeric_values_from_input(
                 return None
             return [shape_product(input_shape)]
         if source_node.op_type == "Concat":
-            axis = int(source_node.attrs.get("axis", 0))
+            axis = source_node.attr_int("axis", 0)
             rank = len(value_shape(graph, source_node.outputs[0], node))
             if axis < 0:
                 axis += rank
@@ -1054,7 +1054,9 @@ def _resolve_value_shape_uncached(
                     graph, source_node.inputs[0], node, _visited=_visited
                 )
                 if input_shape is None:
-                    input_shape = graph.find_value(source_node.inputs[0]).type.shape
+                    input_shape = graph.find_value(
+                        source_node.inputs[0]
+                    ).tensor_type.shape
                 expanded = _expand_shape(input_shape, tuple(shape_values))
                 if expanded is not None and all(dim >= 0 for dim in expanded):
                     return expanded
@@ -1074,7 +1076,7 @@ def _resolve_value_shape_uncached(
             shape_values = _shape_values_from_input(graph, source_node.inputs[1], node)
             if shape_values is None:
                 return None
-            allowzero = int(source_node.attrs.get("allowzero", 0))
+            allowzero = source_node.attr_int("allowzero", 0)
             input_shape = _resolve_value_shape(
                 graph,
                 source_node.inputs[0],
@@ -1371,7 +1373,7 @@ def value_has_dim_params(
     graph: Graph | GraphContext,
     name: str,
 ) -> bool:
-    return any(graph.find_value(name).type.dim_params)
+    return any(graph.find_value(name).tensor_type.dim_params)
 
 
 def value_dim_params(

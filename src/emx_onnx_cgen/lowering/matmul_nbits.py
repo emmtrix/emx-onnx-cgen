@@ -127,7 +127,7 @@ def lower_matmul_nbits(graph: Graph, node: Node) -> MatMulNBitsOp:
     block_size = _int_attr(node, "block_size")
     k = _int_attr(node, "K")
     n = _int_attr(node, "N")
-    accuracy_level = int(node.attrs.get("accuracy_level", 0))
+    accuracy_level = node.attr_int("accuracy_level", 0)
 
     if bits not in _SUPPORTED_BITS:
         raise UnsupportedOpError(

@@ -196,7 +196,7 @@ def resolve_dynamic_quantize_lstm_spec(
             state_shape,
         )
 
-    input_forget = int(node.attrs.get("input_forget", 0))
+    input_forget = node.attr_int("input_forget", 0)
     if input_forget not in {0, 1}:
         raise UnsupportedOpError("DynamicQuantizeLSTM input_forget must be 0 or 1")
 

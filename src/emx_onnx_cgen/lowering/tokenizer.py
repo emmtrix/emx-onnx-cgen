@@ -88,11 +88,11 @@ def lower_tokenizer(graph: Graph, node: Node) -> TokenizerOp:
                 "Tokenizer output last dimension must be statically known"
             )
 
-    mark = int(node.attrs.get("mark", 0))
+    mark = node.attr_int("mark", 0)
     if mark not in (0, 1):
         raise UnsupportedOpError(f"Tokenizer mark must be 0 or 1, got {mark}")
 
-    mincharnum = int(node.attrs.get("mincharnum", 1))
+    mincharnum = node.attr_int("mincharnum", 1)
     if mincharnum < 1:
         raise UnsupportedOpError(f"Tokenizer mincharnum must be >= 1, got {mincharnum}")
 

@@ -37,7 +37,7 @@ def lower_deform_conv(graph: Graph, node: Node) -> DeformConvOp:
     out_channels = weight_shape[0]
     kernel_h, kernel_w = weight_shape[2], weight_shape[3]
 
-    group = int(node.attrs.get("group", 1))
+    group = node.attr_int("group", 1)
     if group <= 0:
         raise UnsupportedOpError("DeformConv expects group >= 1")
     if in_channels % group != 0 or out_channels % group != 0:
@@ -51,7 +51,7 @@ def lower_deform_conv(graph: Graph, node: Node) -> DeformConvOp:
             f"got {weight_shape[1]} vs {in_channels // group}"
         )
 
-    offset_group = int(node.attrs.get("offset_group", 1))
+    offset_group = node.attr_int("offset_group", 1)
     if offset_group <= 0:
         raise UnsupportedOpError("DeformConv expects offset_group >= 1")
     if in_channels % offset_group != 0:

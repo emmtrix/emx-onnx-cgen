@@ -812,9 +812,7 @@ class Compiler:
                     continue
                 shape_product(value.type.shape)
 
-    def _collect_io_specs(
-        self, graph: Graph
-    ) -> tuple[
+    def _collect_io_specs(self, graph: Graph) -> tuple[
         tuple[str, ...],
         tuple[str | None, ...],
         tuple[tuple[int, ...], ...],
@@ -872,12 +870,12 @@ class Compiler:
                     input_shape = input_value.type.shape
                     if not input_shape:
                         continue
-                    axis = int(node.attrs.get("axis", 0))
+                    axis = node.attr_int("axis", 0)
                     if axis < 0:
                         axis += len(input_shape)
                     if axis < 0 or axis >= len(input_shape):
                         continue
-                    keepdims = bool(int(node.attrs.get("keepdims", 1)))
+                    keepdims = bool(node.attr_int("keepdims", 1))
                     split_name = None
                     if len(node.inputs) > 1 and node.inputs[1]:
                         split_name = node.inputs[1]

@@ -61,7 +61,7 @@ def resolve_multihead_attention_spec(
     }
     if set(node.attrs) - supported_attrs:
         raise UnsupportedOpError("Unsupported op MultiHeadAttention")
-    if int(node.attrs.get("do_rotary", 0)) != 0:
+    if node.attr_int("do_rotary", 0) != 0:
         raise UnsupportedOpError("Unsupported op MultiHeadAttention")
 
     num_heads = node.attrs.get("num_heads")
@@ -266,9 +266,9 @@ def resolve_multihead_attention_spec(
             f"got {output_shape}"
         )
 
-    scale = float(node.attrs.get("scale", 1.0 / math.sqrt(qk_head_size)))
-    unidirectional = bool(int(node.attrs.get("unidirectional", 0)))
-    mask_filter_value = float(node.attrs.get("mask_filter_value", -10000.0))
+    scale = node.attr_float("scale", 1.0 / math.sqrt(qk_head_size))
+    unidirectional = bool(node.attr_int("unidirectional", 0))
+    mask_filter_value = node.attr_float("mask_filter_value", -10000.0)
 
     return MultiHeadAttentionSpec(
         batch=batch,

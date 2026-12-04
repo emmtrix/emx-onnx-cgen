@@ -43,7 +43,7 @@ def _resolve_lp_pool_spec(graph: Graph, node: Node) -> LpPoolSpec:
         auto_pad = auto_pad.decode("utf-8", errors="ignore")
     if auto_pad not in ("", "NOTSET", "VALID", "SAME_UPPER", "SAME_LOWER"):
         raise UnsupportedOpError("LpPool has unsupported auto_pad mode")
-    ceil_mode = int(node.attrs.get("ceil_mode", 0))
+    ceil_mode = node.attr_int("ceil_mode", 0)
     if ceil_mode not in (0, 1):
         raise UnsupportedOpError("LpPool supports ceil_mode=0 or 1 only")
     kernel_shape = node.attrs.get("kernel_shape")
@@ -100,7 +100,7 @@ def _resolve_lp_pool_spec(graph: Graph, node: Node) -> LpPoolSpec:
             pad_end.append(pad_needed - pad_start)
         pad_begin = tuple(pad_begin)
         pad_end = tuple(pad_end)
-    p = float(node.attrs.get("p", 2))
+    p = node.attr_float("p", 2)
     if p < 1.0:
         raise UnsupportedOpError("LpPool p must be >= 1")
     batch, channels = input_shape[:2]
