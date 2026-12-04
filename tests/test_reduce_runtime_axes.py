@@ -89,4 +89,4 @@ def test_runtime_axes_match_onnxruntime(
         ]
     )
     assert result.exit_code == 0, result.result
-    assert result.result.startswith("OK"), result.result
+    assert result.result is not None and result.result.startswith("OK"), result.result
