@@ -91,8 +91,6 @@ def resolve_attention_spec(
         kv_heads = node.optional_attr_int("kv_num_heads")
         if q_heads is None or kv_heads is None:
             raise UnsupportedOpError("Unsupported op Attention")
-        q_heads = int(q_heads)
-        kv_heads = int(kv_heads)
         q_seq = q_shape[1]
         kv_seq = k_shape[1]
         if kv_seq != v_shape[1]:

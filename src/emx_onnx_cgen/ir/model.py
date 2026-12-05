@@ -48,9 +48,14 @@ class Value:
         """The sequence type of this value; a tensor value is rejected."""
         if not isinstance(self.type, SequenceType):
             raise UnsupportedOpError(
-                f"Value '{self.name}' is a tensor where an op expects a sequence"
+                f"Value '{self.name}' is a tensor where an op expects a sequence; "
+                "only ops that take sequences accept it"
             )
         return self.type
+
+
+# np.bool_ is not an np.number, but int() and float() accept it.
+_NUMERIC_ATTR_TYPES = (int, float, np.number, np.bool_)
 
 
 @dataclass(frozen=True)
@@ -100,29 +105,36 @@ class Node:
 
     def _numeric_attr(
         self, name: str, default: float | None, kind: str
-    ) -> int | float | np.number:
+    ) -> int | float | np.number | np.bool_:
         if name not in self.attrs:
             if default is None:
-                raise KeyError(name)
+                raise self._missing_attr_error(name)
             return default
         value = self.attrs[name]
-        if isinstance(value, (int, float, np.number)):
+        if isinstance(value, _NUMERIC_ATTR_TYPES):
             return value
         raise self._attr_type_error(name, value, kind)
 
     def _list_attr(
         self, name: str, default: Sequence[float] | None, kind: str
-    ) -> Iterable[float | np.integer | np.floating]:
+    ) -> Iterable[float | np.integer | np.floating | np.bool_]:
         if name not in self.attrs:
             if default is None:
-                raise KeyError(name)
+                raise self._missing_attr_error(name)
             return default
         value = self.attrs[name]
         if isinstance(value, (list, tuple, np.ndarray)) and all(
-            isinstance(item, (int, float, np.number)) for item in value
+            isinstance(item, _NUMERIC_ATTR_TYPES) for item in value
         ):
             return value
         raise self._attr_type_error(name, value, f"a list of {kind}")
+
+    def _missing_attr_error(self, name: str) -> UnsupportedOpError:
+        return UnsupportedOpError(
+            f"{self.op_type} node {self.name or '<unnamed>'}: required attribute "
+            f"'{name}' is missing. "
+            "Hint: check the model with onnx.checker.check_model."
+        )
 
     def _attr_type_error(
         self, name: str, value: object, kind: str

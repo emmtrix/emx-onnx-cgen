@@ -48,7 +48,7 @@ def _resolve_axes(graph: Graph, node: Node) -> tuple[int, ...] | None:
                 )
             axes_values = [int(value) for value in axes_initializer.data.reshape(-1)]
     elif axes_attr is not None:
-        axes_values = [int(value) for value in axes_attr]
+        axes_values = list(axes_attr)
     if axes_values is None:
         return None
     return tuple(axes_values)

@@ -103,7 +103,7 @@ def _resolve_inputs(graph: Graph, node: Node) -> SliceInputs:
         starts = list(node.attr_ints("starts", []))
         ends = list(node.attr_ints("ends", []))
         axes_attr = node.optional_attr_ints("axes")
-        axes = [int(value) for value in axes_attr] if axes_attr else None
+        axes = list(axes_attr) if axes_attr else None
         steps = None
         return SliceInputs(
             starts=starts,

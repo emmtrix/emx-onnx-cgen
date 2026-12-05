@@ -20,8 +20,6 @@ def lower_transpose(graph: Graph, node: Node) -> TransposeOp:
     perm = node.optional_attr_ints("perm")
     if perm is None:
         perm = tuple(reversed(range(len(input_shape))))
-    else:
-        perm = tuple(int(axis) for axis in perm)
     if set(perm) != set(range(len(perm))):
         raise UnsupportedOpError(f"Transpose perm must be a permutation, got {perm}")
     input_rank_unknown = input_shape == () and len(perm) > 0

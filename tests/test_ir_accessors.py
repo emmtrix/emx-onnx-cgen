@@ -29,9 +29,13 @@ def test_attr_defaults_apply_only_to_missing_attributes() -> None:
     assert node.attr_float("missing", 1e-5) == 1e-5
 
 
-def test_required_attribute_raises_key_error() -> None:
-    with pytest.raises(KeyError):
+def test_missing_required_attribute_names_op_node_and_attribute() -> None:
+    with pytest.raises(
+        UnsupportedOpError, match="Foo node foo0: required attribute 'axis' is missing"
+    ):
         _node().attr_int("axis")
+    with pytest.raises(UnsupportedOpError, match="required attribute 'pads'"):
+        _node().attr_ints("pads")
 
 
 def test_non_numeric_attribute_names_op_node_and_attribute() -> None:
@@ -59,8 +63,12 @@ def test_list_attributes_convert_to_tuples() -> None:
     assert node.attr_floats("scales") == (1.5, 2.0)
     assert node.attr_ints("strides", (1,) * 2) == (1, 1)
     assert node.attr_floats("missing", ()) == ()
-    with pytest.raises(KeyError):
-        node.attr_ints("missing")
+
+
+def test_numpy_bool_attributes_are_numeric() -> None:
+    node = _node(upper=np.bool_(True), flags=np.array([True, False]))
+    assert node.attr_int("upper") == 1
+    assert node.attr_ints("flags") == (1, 0)
 
 
 def test_non_list_attribute_names_op_node_and_attribute() -> None:

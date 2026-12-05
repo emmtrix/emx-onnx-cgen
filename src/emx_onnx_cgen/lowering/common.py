@@ -1243,7 +1243,7 @@ def _resolve_value_shape_uncached(
                 else:
                     pads_attr = source_node.optional_attr_ints("pads")
                     if pads_attr is not None:
-                        pads = [int(v) for v in pads_attr]
+                        pads = list(pads_attr)
                     else:
                         pads = [0] * (2 * rank)
                 if pads is not None:
