@@ -126,9 +126,7 @@ def resolve_conv_transpose_spec(graph: Graph, node: Node) -> ConvTransposeSpec:
     pads = node.attr_ints("pads", (0,) * (2 * spatial_rank))
     if len(pads) != 2 * spatial_rank:
         raise UnsupportedOpError("ConvTranspose pads rank mismatch")
-    auto_pad = node.attrs.get("auto_pad", b"NOTSET")
-    if isinstance(auto_pad, bytes):
-        auto_pad = auto_pad.decode("utf-8", errors="ignore")
+    auto_pad = node.attr_str("auto_pad", "NOTSET")
     if auto_pad == "":
         auto_pad = "NOTSET"
     output_shape_attr = node.optional_attr_ints("output_shape")

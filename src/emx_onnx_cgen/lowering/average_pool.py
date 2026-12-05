@@ -88,9 +88,7 @@ def _resolve_average_pool_spec(
     }
     if set(node.attrs) - supported_attrs:
         raise UnsupportedOpError("AveragePool has unsupported attributes")
-    auto_pad = node.attrs.get("auto_pad", b"NOTSET")
-    if isinstance(auto_pad, bytes):
-        auto_pad = auto_pad.decode("utf-8", errors="ignore")
+    auto_pad = node.attr_str("auto_pad", "NOTSET")
     ceil_mode = node.attr_int("ceil_mode", 0)
     if ceil_mode not in (0, 1):
         raise UnsupportedOpError("AveragePool supports ceil_mode=0 or 1 only")

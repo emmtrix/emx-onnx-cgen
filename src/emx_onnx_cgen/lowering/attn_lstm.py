@@ -139,11 +139,9 @@ def lower_attn_lstm(graph: Graph, node: Node) -> AttnLSTMOp:
     direction = resolve_direction(node, num_directions)
 
     # Activations
-    activations_attr = node.attrs.get("activations")
-    if activations_attr is None:
-        activations = list(DEFAULT_ACTIVATIONS)
-    else:
-        activations = _normalize_activation_names(activations_attr)
+    activations = _normalize_activation_names(
+        node.attr_strs("activations", DEFAULT_ACTIVATIONS)
+    )
     if num_directions == 1:
         if len(activations) != 3:
             raise UnsupportedOpError(
@@ -155,8 +153,8 @@ def lower_attn_lstm(graph: Graph, node: Node) -> AttnLSTMOp:
         elif len(activations) != 6:
             raise UnsupportedOpError("AttnLSTM needs 6 activations for bidirectional")
 
-    activation_alpha = node.attrs.get("activation_alpha")
-    activation_beta = node.attrs.get("activation_beta")
+    activation_alpha = node.optional_attr_floats("activation_alpha")
+    activation_beta = node.optional_attr_floats("activation_beta")
     activation_kinds, activation_alphas, activation_betas = _resolve_activation_params(
         activations, activation_alpha, activation_beta
     )

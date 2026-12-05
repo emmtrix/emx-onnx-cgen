@@ -69,9 +69,7 @@ def resolve_maxpool_spec(graph: Graph, node: Node) -> MaxPoolSpec:
     pads = node.attr_ints("pads", (0,) * (2 * spatial_rank))
     if len(pads) != 2 * spatial_rank:
         raise UnsupportedOpError("MaxPool pads rank mismatch")
-    auto_pad = node.attrs.get("auto_pad", b"NOTSET")
-    if isinstance(auto_pad, bytes):
-        auto_pad = auto_pad.decode("utf-8", errors="ignore")
+    auto_pad = node.attr_str("auto_pad", "NOTSET")
     if auto_pad in ("", "NOTSET"):
         pad_begin = pads[:spatial_rank]
         pad_end = pads[spatial_rank:]

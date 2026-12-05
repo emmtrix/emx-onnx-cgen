@@ -54,11 +54,7 @@ def lower_momentum(graph: Graph, node: Node) -> MomentumOp:
     if rate_dtype != dtype:
         raise UnsupportedOpError("Momentum R input dtype must match tensor dtype")
 
-    mode_attr = node.attrs.get("mode", "standard")
-    if isinstance(mode_attr, bytes):
-        mode = mode_attr.decode()
-    else:
-        mode = str(mode_attr)
+    mode = node.attr_str("mode", "standard")
     if mode not in {"standard", "nesterov"}:
         raise UnsupportedOpError(
             f"Momentum mode must be 'standard' or 'nesterov', got '{mode}'"

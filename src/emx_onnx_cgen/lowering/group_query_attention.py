@@ -47,10 +47,7 @@ _QUANT_TYPES = ("NONE", "PER_TENSOR", "PER_CHANNEL")
 
 
 def _quant_type(node: Node, name: str) -> str:
-    value = node.attrs.get(name, "NONE")
-    if isinstance(value, bytes):
-        value = value.decode("utf-8", errors="ignore")
-    quant_type = str(value).upper()
+    quant_type = node.attr_str(name, "NONE").upper()
     if quant_type not in _QUANT_TYPES:
         raise UnsupportedOpError(
             f"GroupQueryAttention {name}={quant_type} is not supported "

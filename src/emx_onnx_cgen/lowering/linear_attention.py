@@ -13,14 +13,6 @@ from .registry import DEFAULT_DOMAIN, MICROSOFT_DOMAIN, register_lowering
 _SUPPORTED_UPDATE_RULES = {"linear", "gated", "delta", "gated_delta"}
 
 
-def _decode_update_rule(value: object) -> str:
-    if isinstance(value, bytes):
-        return value.decode("utf-8")
-    if isinstance(value, str):
-        return value
-    raise UnsupportedOpError("Unsupported op LinearAttention")
-
-
 @register_lowering(
     "LinearAttention",
     domains=(
@@ -76,7 +68,7 @@ def lower_linear_attention(graph: Graph, node: Node) -> LinearAttentionOp:
     if chunk_size <= 0:
         raise ShapeInferenceError("LinearAttention chunk_size must be positive")
 
-    update_rule = _decode_update_rule(node.attrs.get("update_rule", "gated_delta"))
+    update_rule = node.attr_str("update_rule", "gated_delta")
     if update_rule not in _SUPPORTED_UPDATE_RULES:
         raise UnsupportedOpError("Unsupported op LinearAttention")
 

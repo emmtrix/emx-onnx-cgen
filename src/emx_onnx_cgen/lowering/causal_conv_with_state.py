@@ -13,15 +13,7 @@ _SUPPORTED_ACTIVATIONS = {"none", "silu", "swish"}
 
 
 def _parse_activation(node: Node) -> str:
-    activation_raw = node.attrs.get("activation", b"none")
-    if isinstance(activation_raw, bytes):
-        activation = activation_raw.decode("utf-8", errors="ignore")
-    elif isinstance(activation_raw, str):
-        activation = activation_raw
-    else:
-        raise UnsupportedOpError(
-            "CausalConvWithState activation must be a string attribute"
-        )
+    activation = node.attr_str("activation", "none")
     if activation not in _SUPPORTED_ACTIVATIONS:
         raise UnsupportedOpError(
             "CausalConvWithState activation must be one of "

@@ -176,14 +176,7 @@ def _value_dims(
 def lower_einsum(graph: Graph, node: Node) -> EinsumOp:
     if not node.inputs or len(node.outputs) != 1:
         raise UnsupportedOpError("Einsum must have 1 output and at least 1 input")
-    equation_value = node.attrs.get("equation")
-    if equation_value is None:
-        raise UnsupportedOpError("Einsum equation attribute is required")
-    equation = (
-        equation_value.decode()
-        if isinstance(equation_value, (bytes, bytearray))
-        else str(equation_value)
-    )
+    equation = node.attr_str("equation")
     input_shapes = tuple(_value_shape(graph, name, node) for name in node.inputs)
     output_shape = _value_shape(graph, node.outputs[0], node)
     op_dtype = _node_dtype(graph, node, *node.inputs, *node.outputs)

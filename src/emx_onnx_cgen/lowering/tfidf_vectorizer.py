@@ -13,38 +13,6 @@ _SUPPORTED_OUTPUT_DTYPES = {ScalarType.F32}
 _SUPPORTED_MODES = {"TF", "IDF", "TFIDF"}
 
 
-def _decode_mode(value: object) -> str:
-    if isinstance(value, bytes):
-        return value.decode()
-    return str(value)
-
-
-def _ensure_int_list(
-    values: object | None, *, name: str, node: Node
-) -> tuple[int, ...]:
-    if values is None:
-        raise UnsupportedOpError(f"{node.op_type} requires {name} attribute")
-    try:
-        return tuple(int(value) for value in values)  # type: ignore[arg-type]
-    except TypeError as exc:
-        raise UnsupportedOpError(
-            f"{node.op_type} {name} attribute must be a list of integers"
-        ) from exc
-
-
-def _ensure_float_list(
-    values: object | None, *, name: str, node: Node
-) -> tuple[float, ...] | None:
-    if values is None:
-        return None
-    try:
-        return tuple(float(value) for value in values)  # type: ignore[arg-type]
-    except TypeError as exc:
-        raise UnsupportedOpError(
-            f"{node.op_type} {name} attribute must be a list of floats"
-        ) from exc
-
-
 def _validate_output_shape(
     node: Node,
     input_shape: tuple[int, ...],
@@ -84,10 +52,7 @@ def lower_tfidf_vectorizer(graph: Graph, node: Node) -> TfIdfVectorizerOp:
         raise UnsupportedOpError(
             f"{node.op_type} input rank must be 1 or 2, got {len(input_shape)}"
         )
-    mode_value = node.attrs.get("mode")
-    if mode_value is None:
-        raise UnsupportedOpError(f"{node.op_type} requires mode attribute")
-    mode = _decode_mode(mode_value)
+    mode = node.attr_str("mode")
     if mode not in _SUPPORTED_MODES:
         raise UnsupportedOpError(
             f"{node.op_type} mode must be one of {sorted(_SUPPORTED_MODES)}, got {mode}"
@@ -106,18 +71,12 @@ def lower_tfidf_vectorizer(graph: Graph, node: Node) -> TfIdfVectorizerOp:
         )
     if max_skip_count < 0:
         raise UnsupportedOpError(f"{node.op_type} max_skip_count must be non-negative")
-    ngram_counts = _ensure_int_list(
-        node.attrs.get("ngram_counts"), name="ngram_counts", node=node
-    )
-    ngram_indexes = _ensure_int_list(
-        node.attrs.get("ngram_indexes"), name="ngram_indexes", node=node
-    )
+    ngram_counts = node.attr_ints("ngram_counts")
+    ngram_indexes = node.attr_ints("ngram_indexes")
     if "pool_strings" in node.attrs:
         raise UnsupportedOpError(f"{node.op_type} string pools are not supported")
-    pool_int64s = _ensure_int_list(
-        node.attrs.get("pool_int64s"), name="pool_int64s", node=node
-    )
-    weights = _ensure_float_list(node.attrs.get("weights"), name="weights", node=node)
+    pool_int64s = node.attr_ints("pool_int64s")
+    weights = node.optional_attr_floats("weights")
     if len(ngram_counts) < max_gram_length:
         raise UnsupportedOpError(
             f"{node.op_type} ngram_counts length must be >= max_gram_length"

@@ -75,17 +75,9 @@ class LstmSpec:
     sequence_lens_dtype: ScalarType | None
 
 
-def _normalize_activation_names(values: Iterable[object]) -> list[str]:
-    names: list[str] = []
-    for value in values:
-        if isinstance(value, bytes):
-            value = value.decode("utf-8")
-        if not isinstance(value, str):
-            raise UnsupportedOpError("LSTM activations must be strings")
-        # Normalize case: "sigmoid" → "Sigmoid", "tanh" → "Tanh", etc.
-        normalized = value[:1].upper() + value[1:] if value else value
-        names.append(normalized)
-    return names
+def _normalize_activation_names(values: Iterable[str]) -> list[str]:
+    # Normalize case: "sigmoid" → "Sigmoid", "tanh" → "Tanh", etc.
+    return [value[:1].upper() + value[1:] for value in values]
 
 
 def _resolve_activation_params(
@@ -123,13 +115,11 @@ def _resolve_activation_params(
 
 
 def _resolve_activations(
-    direction: str, num_directions: int, attrs: dict[str, object]
+    direction: str, num_directions: int, node: Node
 ) -> tuple[tuple[int, ...], tuple[float, ...], tuple[float, ...]]:
-    activations_attr = attrs.get("activations")
-    if activations_attr is None:
-        activations = list(DEFAULT_ACTIVATIONS)
-    else:
-        activations = _normalize_activation_names(activations_attr)
+    activations = _normalize_activation_names(
+        node.attr_strs("activations", DEFAULT_ACTIVATIONS)
+    )
     if num_directions == 1:
         if len(activations) != 3:
             raise UnsupportedOpError("LSTM activations must have length 3")
@@ -138,8 +128,8 @@ def _resolve_activations(
             activations = activations * 2
         elif len(activations) != 6:
             raise UnsupportedOpError("Bidirectional LSTM activations must be length 6")
-    activation_alpha = attrs.get("activation_alpha")
-    activation_beta = attrs.get("activation_beta")
+    activation_alpha = node.optional_attr_floats("activation_alpha")
+    activation_beta = node.optional_attr_floats("activation_beta")
     return _resolve_activation_params(
         activations,
         activation_alpha,
@@ -275,7 +265,7 @@ def resolve_lstm_spec(graph: Graph, node: Node) -> LstmSpec:
         if clip < 0:
             raise UnsupportedOpError("LSTM clip must be non-negative")
     activation_kinds, activation_alphas, activation_betas = _resolve_activations(
-        direction, num_directions, node.attrs
+        direction, num_directions, node
     )
     sequence_lens_dtype = (
         value_dtype(graph, input_sequence_lens, node)

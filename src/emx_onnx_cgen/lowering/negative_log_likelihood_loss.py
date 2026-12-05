@@ -197,9 +197,7 @@ def lower_negative_log_likelihood_loss(
             raise ShapeInferenceError(
                 "NegativeLogLikelihoodLoss weight must have shape (C,)"
             )
-    reduction = node.attrs.get("reduction", "mean")
-    if isinstance(reduction, bytes):
-        reduction = reduction.decode("utf-8")
+    reduction = node.attr_str("reduction", "mean")
     if reduction not in {"none", "mean", "sum"}:
         raise UnsupportedOpError(
             "NegativeLogLikelihoodLoss reduction must be none, mean, or sum"

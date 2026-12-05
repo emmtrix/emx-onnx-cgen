@@ -103,6 +103,47 @@ class Node:
         """Float list attribute ``name``, or None if the node does not set it."""
         return self.attr_floats(name) if name in self.attrs else None
 
+    def attr_str(self, name: str, default: str | None = None) -> str:
+        """String attribute ``name``, or ``default``; required if ``default`` is None."""
+        if name not in self.attrs:
+            if default is None:
+                raise self._missing_attr_error(name)
+            return default
+        return self._decode_str(name, self.attrs[name], "a string")
+
+    def optional_attr_str(self, name: str) -> str | None:
+        """String attribute ``name``, or None if the node does not set it."""
+        return self.attr_str(name) if name in self.attrs else None
+
+    def attr_strs(
+        self, name: str, default: Sequence[str] | None = None
+    ) -> tuple[str, ...]:
+        """String list attribute ``name``, or ``default``; required if ``default`` is None."""
+        if name not in self.attrs:
+            if default is None:
+                raise self._missing_attr_error(name)
+            return tuple(default)
+        value = self.attrs[name]
+        if not isinstance(value, (list, tuple, np.ndarray)):
+            raise self._attr_type_error(name, value, "a list of strings")
+        return tuple(
+            self._decode_str(name, item, "a list of strings") for item in value
+        )
+
+    def optional_attr_strs(self, name: str) -> tuple[str, ...] | None:
+        """String list attribute ``name``, or None if the node does not set it."""
+        return self.attr_strs(name) if name in self.attrs else None
+
+    def _decode_str(self, name: str, value: object, kind: str) -> str:
+        if isinstance(value, str):
+            return value
+        if isinstance(value, bytes):
+            try:
+                return value.decode("utf-8")
+            except UnicodeDecodeError:
+                pass
+        raise self._attr_type_error(name, value, kind)
+
     def _numeric_attr(
         self, name: str, default: float | None, kind: str
     ) -> int | float | np.number | np.bool_:

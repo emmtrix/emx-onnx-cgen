@@ -16,15 +16,6 @@ from .registry import ONNX_ML_DOMAIN, register_lowering
 _SUPPORTED_MODES = {0, 1, 2, 3, 4, 5, 6}
 
 
-def _as_int_tuple(values: object, *, name: str, node: Node) -> tuple[int, ...]:
-    try:
-        return tuple(int(value) for value in values)  # type: ignore[arg-type]
-    except Exception as exc:  # pragma: no cover - defensive
-        raise UnsupportedOpError(
-            f"{node.op_type} {name} must be an integer list"
-        ) from exc
-
-
 def _as_float_tensor(values: object, *, name: str, node: Node) -> tuple[float, ...]:
     if not isinstance(values, onnx.TensorProto):
         raise UnsupportedOpError(f"{node.op_type} {name} must be a tensor")
@@ -110,20 +101,9 @@ def lower_tree_ensemble(graph: Graph, node: Node) -> TreeEnsembleOp:
             f"{node.op_type} output dtype must match input dtype ({input_dtype.name.lower()})"
         )
 
-    required = (
-        "leaf_targetids",
-        "leaf_weights",
-        "nodes_falseleafs",
-        "nodes_falsenodeids",
-        "nodes_featureids",
-        "nodes_modes",
-        "nodes_splits",
-        "nodes_trueleafs",
-        "nodes_truenodeids",
-        "tree_roots",
-    )
+    # The list attributes are read through Node.attr_ints; these are tensors.
     attrs: dict[str, object] = {}
-    for name in required:
+    for name in ("leaf_weights", "nodes_modes", "nodes_splits"):
         value = node.attrs.get(name)
         if value is None:
             raise UnsupportedOpError(f"{node.op_type} requires {name} attribute")
@@ -147,24 +127,14 @@ def lower_tree_ensemble(graph: Graph, node: Node) -> TreeEnsembleOp:
         )
 
     node_modes = _as_mode_tensor(attrs["nodes_modes"], node=node)
-    node_feature_ids = _as_int_tuple(
-        attrs["nodes_featureids"], name="nodes_featureids", node=node
-    )
+    node_feature_ids = node.attr_ints("nodes_featureids")
     node_splits_raw = _as_float_tensor(
         attrs["nodes_splits"], name="nodes_splits", node=node
     )
-    node_true_leafs = _as_int_tuple(
-        attrs["nodes_trueleafs"], name="nodes_trueleafs", node=node
-    )
-    node_true_ids = _as_int_tuple(
-        attrs["nodes_truenodeids"], name="nodes_truenodeids", node=node
-    )
-    node_false_leafs = _as_int_tuple(
-        attrs["nodes_falseleafs"], name="nodes_falseleafs", node=node
-    )
-    node_false_ids = _as_int_tuple(
-        attrs["nodes_falsenodeids"], name="nodes_falsenodeids", node=node
-    )
+    node_true_leafs = node.attr_ints("nodes_trueleafs")
+    node_true_ids = node.attr_ints("nodes_truenodeids")
+    node_false_leafs = node.attr_ints("nodes_falseleafs")
+    node_false_ids = node.attr_ints("nodes_falsenodeids")
 
     node_count = len(node_modes)
     node_fields = (
@@ -184,9 +154,7 @@ def lower_tree_ensemble(graph: Graph, node: Node) -> TreeEnsembleOp:
         node=node,
     )
 
-    leaf_target_ids = _as_int_tuple(
-        attrs["leaf_targetids"], name="leaf_targetids", node=node
-    )
+    leaf_target_ids = node.attr_ints("leaf_targetids")
     leaf_weights = _as_float_tensor(
         attrs["leaf_weights"], name="leaf_weights", node=node
     )
@@ -195,7 +163,7 @@ def lower_tree_ensemble(graph: Graph, node: Node) -> TreeEnsembleOp:
             f"{node.op_type} leaf_targetids and leaf_weights must have same length"
         )
 
-    tree_roots = _as_int_tuple(attrs["tree_roots"], name="tree_roots", node=node)
+    tree_roots = node.attr_ints("tree_roots")
 
     membership_values_attr = node.attrs.get("membership_values")
     membership_values_raw = (

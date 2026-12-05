@@ -68,9 +68,7 @@ def _resolve_nhwc_maxpool_spec(graph: Graph, node: Node) -> _NhwcMaxPoolSpec:
     pads = node.attr_ints("pads", (0,) * (2 * spatial_rank))
     if len(pads) != 2 * spatial_rank:
         raise UnsupportedOpError("NhwcMaxPool pads rank mismatch")
-    auto_pad = node.attrs.get("auto_pad", b"NOTSET")
-    if isinstance(auto_pad, bytes):
-        auto_pad = auto_pad.decode("utf-8", errors="ignore")
+    auto_pad = node.attr_str("auto_pad", "NOTSET")
     batch = input_shape[0]
     channels = input_shape[-1]
     in_spatial = input_shape[1:-1]

@@ -74,9 +74,7 @@ def lower_qmoe(graph: Graph, node: Node) -> QMoEOp:
         )
     k = node.attr_int("k", 1)
     normalize_routing_weights = node.attr_int("normalize_routing_weights", 0)
-    activation_type = node.attrs.get("activation_type", b"swiglu")
-    if isinstance(activation_type, bytes):
-        activation_type = activation_type.decode("utf-8")
+    activation_type = node.attr_str("activation_type", "swiglu")
     if activation_type != "swiglu":
         raise UnsupportedOpError(
             f"QMoE: only activation_type='swiglu' is supported, got '{activation_type}'"

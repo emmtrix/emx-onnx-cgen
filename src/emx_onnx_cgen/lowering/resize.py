@@ -77,16 +77,6 @@ def _find_initializer(graph: Graph, name: str) -> Initializer | None:
     return None
 
 
-def _decode_attr(value: object, default: str) -> str:
-    if value is None:
-        return default
-    if isinstance(value, bytes):
-        return value.decode("utf-8", errors="ignore")
-    if isinstance(value, str):
-        return value
-    return str(value)
-
-
 def _normalize_axes(axes: tuple[int, ...], rank: int, node: Node) -> tuple[int, ...]:
     normalized: list[int] = []
     for axis in axes:
@@ -321,14 +311,10 @@ def lower_resize(graph: Graph, node: Node) -> ResizeOp:
         raise UnsupportedOpError("Resize cannot set both scales and sizes")
     if not inputs.scales and not inputs.sizes:
         raise UnsupportedOpError("Resize expects scales or sizes input")
-    mode = _decode_attr(node.attrs.get("mode"), "nearest")
-    coordinate_mode = _decode_attr(
-        node.attrs.get("coordinate_transformation_mode"), "half_pixel"
-    )
-    nearest_mode = _decode_attr(node.attrs.get("nearest_mode"), "round_prefer_floor")
-    keep_aspect_ratio_policy = _decode_attr(
-        node.attrs.get("keep_aspect_ratio_policy"), "stretch"
-    )
+    mode = node.attr_str("mode", "nearest")
+    coordinate_mode = node.attr_str("coordinate_transformation_mode", "half_pixel")
+    nearest_mode = node.attr_str("nearest_mode", "round_prefer_floor")
+    keep_aspect_ratio_policy = node.attr_str("keep_aspect_ratio_policy", "stretch")
     antialias = bool(node.attr_int("antialias", 0))
     cubic_coeff_a = node.attr_float("cubic_coeff_a", -0.75)
     exclude_outside = bool(node.attr_int("exclude_outside", 0))

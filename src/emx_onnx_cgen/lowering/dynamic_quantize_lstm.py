@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from shared.scalar_types import ScalarType
@@ -23,23 +23,15 @@ if TYPE_CHECKING:
 _ACTIVATION_NAME_LOWER = {name.lower(): name for name in ACTIVATION_KIND_BY_NAME}
 
 
-def _normalize_contrib_activations(attrs: dict[str, object]) -> dict[str, object]:
+def _normalize_contrib_activations(node: Node) -> Node:
     """Normalize lowercase activation names from contrib ops to Title Case."""
-    activations = attrs.get("activations")
+    activations = node.optional_attr_strs("activations")
     if activations is None:
-        return attrs
-    normalized: list[str] = []
-    for name in activations:
-        if isinstance(name, bytes):
-            name = name.decode("utf-8")
-        if isinstance(name, str):
-            canonical = _ACTIVATION_NAME_LOWER.get(name.lower())
-            if canonical is not None:
-                name = canonical
-        normalized.append(name)
-    result = dict(attrs)
-    result["activations"] = normalized
-    return result
+        return node
+    normalized = [
+        _ACTIVATION_NAME_LOWER.get(name.lower(), name) for name in activations
+    ]
+    return replace(node, attrs={**node.attrs, "activations": normalized})
 
 
 @dataclass(frozen=True)
@@ -207,7 +199,7 @@ def resolve_dynamic_quantize_lstm_spec(
             raise UnsupportedOpError("DynamicQuantizeLSTM clip must be non-negative")
 
     activation_kinds, activation_alphas, activation_betas = _resolve_activations(
-        direction, num_directions, _normalize_contrib_activations(node.attrs)
+        direction, num_directions, _normalize_contrib_activations(node)
     )
     sequence_lens_dtype = (
         value_dtype(graph, input_sequence_lens, node)

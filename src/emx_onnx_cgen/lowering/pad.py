@@ -90,9 +90,7 @@ def lower_pad(graph: Graph, node: Node) -> PadOp:
             "Pad expects matching input/output dtypes, "
             f"got {input_dtype.onnx_name} and {output_dtype.onnx_name}"
         )
-    mode = node.attrs.get("mode", "constant")
-    if isinstance(mode, bytes):
-        mode = mode.decode("utf-8")
+    mode = node.attr_str("mode", "constant")
     if mode not in {"constant", "edge", "reflect", "wrap"}:
         raise UnsupportedOpError(f"Pad mode '{mode}' is not supported")
     pads_name = optional_name(node.inputs, 1)

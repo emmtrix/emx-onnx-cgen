@@ -29,10 +29,7 @@ def lower_image_decoder(graph: Graph, node: Node) -> ImageDecoderOp:
             f"got rank {len(input_shape)}"
         )
 
-    pixel_format_attr = node.attrs.get("pixel_format", "RGB")
-    if isinstance(pixel_format_attr, bytes):
-        pixel_format_attr = pixel_format_attr.decode()
-    pixel_format = str(pixel_format_attr)
+    pixel_format = node.attr_str("pixel_format", "RGB")
     channels = _PIXEL_FORMAT_CHANNELS.get(pixel_format)
     if channels is None:
         raise UnsupportedOpError(

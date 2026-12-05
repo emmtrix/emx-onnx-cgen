@@ -14,16 +14,6 @@ _SUPPORTED_MODES = {"avg", "max"}
 _SUPPORTED_COORDINATE_TRANSFORMATION_MODES = {"half_pixel", "output_half_pixel"}
 
 
-def _decode_attr(value: object, default: str) -> str:
-    if value is None:
-        return default
-    if isinstance(value, bytes):
-        return value.decode("utf-8", errors="ignore")
-    if isinstance(value, str):
-        return value
-    return str(value)
-
-
 @register_lowering("RoiAlign")
 def lower_roi_align(graph: Graph, node: Node) -> RoiAlignOp:
     if len(node.inputs) != 3 or len(node.outputs) != 1:
@@ -71,9 +61,9 @@ def lower_roi_align(graph: Graph, node: Node) -> RoiAlignOp:
     output_width = node.attr_int("output_width", 1)
     sampling_ratio = node.attr_int("sampling_ratio", 0)
     spatial_scale = node.attr_float("spatial_scale", 1.0)
-    mode = _decode_attr(node.attrs.get("mode"), "avg")
-    coordinate_transformation_mode = _decode_attr(
-        node.attrs.get("coordinate_transformation_mode"), "half_pixel"
+    mode = node.attr_str("mode", "avg")
+    coordinate_transformation_mode = node.attr_str(
+        "coordinate_transformation_mode", "half_pixel"
     )
 
     if output_height <= 0 or output_width <= 0:
