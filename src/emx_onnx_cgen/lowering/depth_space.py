@@ -20,8 +20,7 @@ def _blocksize(node: Node) -> int:
 
 def _mode(node: Node) -> str:
     """DCR or CRD; SpaceToDepth has the attribute since opset 28."""
-    mode_attr = node.attrs.get("mode", "DCR")
-    mode = mode_attr.decode() if isinstance(mode_attr, bytes) else str(mode_attr)
+    mode = node.attr_str("mode", "DCR")
     if mode not in {"DCR", "CRD"}:
         raise UnsupportedOpError(
             f"{node.op_type} only supports mode DCR or CRD, got {mode}"

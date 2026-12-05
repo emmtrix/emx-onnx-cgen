@@ -41,13 +41,8 @@ def lower_crop_and_resize(graph: Graph, node: Node) -> CropAndResizeOp:
     output_height = output_shape[2]
     output_width = output_shape[3]
 
-    extrapolation_value = 0.0
-    method = "bilinear"
-    for name, val in node.attrs.items():
-        if name == "extrapolation_value":
-            extrapolation_value = node.attr_float(name)
-        elif name == "mode":
-            method = val.decode("utf-8") if isinstance(val, bytes) else str(val)
+    extrapolation_value = node.attr_float("extrapolation_value", 0.0)
+    method = node.attr_str("mode", "bilinear")
 
     if method not in {"bilinear", "nearest"}:
         raise UnsupportedOpError(f"CropAndResize method {method!r} is not supported")

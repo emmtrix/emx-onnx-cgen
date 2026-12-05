@@ -25,16 +25,6 @@ class _GridSampleShapes:
     spatial_rank: int
 
 
-def _decode_attr(value: object, default: str) -> str:
-    if value is None:
-        return default
-    if isinstance(value, bytes):
-        return value.decode("utf-8", errors="ignore")
-    if isinstance(value, str):
-        return value
-    return str(value)
-
-
 def _resolve_shapes(graph: Graph, node: Node) -> _GridSampleShapes:
     input_shape = value_shape(graph, node.inputs[0], node)
     grid_shape = value_shape(graph, node.inputs[1], node)
@@ -112,9 +102,9 @@ def lower_grid_sample(graph: Graph, node: Node) -> GridSampleOp:
         raise UnsupportedOpError("GridSample expects 2 inputs (X, grid) and 1 output")
     shapes = _resolve_shapes(graph, node)
     _validate_shapes(shapes)
-    mode = _decode_attr(node.attrs.get("mode"), "linear")
+    mode = node.attr_str("mode", "linear")
     mode = _MODE_ALIASES.get(mode, mode)
-    padding_mode = _decode_attr(node.attrs.get("padding_mode"), "zeros")
+    padding_mode = node.attr_str("padding_mode", "zeros")
     align_corners = node.attr_int("align_corners", 0)
     if mode not in _SUPPORTED_MODES:
         raise UnsupportedOpError(f"GridSample mode {mode!r} is not supported")

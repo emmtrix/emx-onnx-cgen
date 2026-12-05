@@ -62,11 +62,7 @@ def lower_cdist(graph: Graph, node: Node) -> CDistOp:
             "CDist does not support dynamic K dimension; export with static shapes"
         )
 
-    metric_attr = node.attrs.get("metric", b"euclidean")
-    if isinstance(metric_attr, bytes):
-        metric = metric_attr.decode("utf-8")
-    else:
-        metric = str(metric_attr)
+    metric = node.attr_str("metric", "euclidean")
     if metric not in _SUPPORTED_METRICS:
         raise UnsupportedOpError(
             f"CDist does not support metric '{metric}'; expected 'euclidean' or 'sqeuclidean'"

@@ -27,16 +27,7 @@ def lower_fused_conv(graph: Graph, node: Node) -> FusedConvOp:
             "FusedConv supports float16, float, and double inputs only"
         )
 
-    activation_raw = node.attrs.get("activation", b"")
-    if isinstance(activation_raw, bytes):
-        activation = activation_raw.decode("utf-8")
-    elif isinstance(activation_raw, str):
-        activation = activation_raw
-    else:
-        raise UnsupportedOpError(
-            f"FusedConv 'activation' attribute must be a string, "
-            f"got {type(activation_raw).__name__}"
-        )
+    activation = node.attr_str("activation", "")
 
     node_label = f" (node '{node.name}')" if node.name else ""
     if activation not in _SUPPORTED_ACTIVATIONS:

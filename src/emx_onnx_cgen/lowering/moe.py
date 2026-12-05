@@ -41,9 +41,7 @@ def lower_moe(graph: Graph, node: Node) -> MoEOp:
     # Read attributes
     k = node.attr_int("k", 1)
     normalize_routing_weights = node.attr_int("normalize_routing_weights", 0)
-    activation_type = node.attrs.get("activation_type", b"swiglu")
-    if isinstance(activation_type, bytes):
-        activation_type = activation_type.decode("utf-8")
+    activation_type = node.attr_str("activation_type", "swiglu")
     if activation_type not in _MOE_ACTIVATIONS:
         raise UnsupportedOpError(
             f"MoE: activation_type '{activation_type}' is not supported "

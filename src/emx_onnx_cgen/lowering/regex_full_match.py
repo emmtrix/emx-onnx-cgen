@@ -7,16 +7,6 @@ from .common import value_dtype, value_shape
 from .registry import register_lowering
 
 
-def _decode_pattern(value: object | None) -> str:
-    if value is None:
-        raise UnsupportedOpError("RegexFullMatch requires a pattern attribute")
-    if isinstance(value, bytes):
-        return value.decode("utf-8")
-    if isinstance(value, str):
-        return value
-    raise UnsupportedOpError("RegexFullMatch pattern must be a string")
-
-
 @register_lowering("RegexFullMatch")
 def lower_regex_full_match(graph: Graph, node: Node) -> RegexFullMatchOp:
     if len(node.inputs) != 1 or len(node.outputs) != 1:
@@ -41,5 +31,5 @@ def lower_regex_full_match(graph: Graph, node: Node) -> RegexFullMatchOp:
     return RegexFullMatchOp(
         input0=input_name,
         output=output_name,
-        pattern=_decode_pattern(node.attrs.get("pattern")),
+        pattern=node.attr_str("pattern"),
     )

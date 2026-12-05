@@ -93,3 +93,27 @@ def test_sequence_type_rejects_tensors() -> None:
     assert Value("s", sequence).sequence_type is sequence
     with pytest.raises(UnsupportedOpError, match="'x' is a tensor"):
         _ = Value("x", tensor).sequence_type
+
+
+def test_string_attributes_decode_bytes() -> None:
+    node = _node(mode=b"linear", name="already str", modes=[b"LEAF", "BRANCH_LT"])
+    assert node.attr_str("mode") == "linear"
+    assert node.attr_str("name") == "already str"
+    assert node.attr_str("missing", "nearest") == "nearest"
+    assert node.optional_attr_str("missing") is None
+    assert node.attr_strs("modes") == ("LEAF", "BRANCH_LT")
+    assert node.attr_strs("missing", ("Tanh",)) == ("Tanh",)
+    assert node.optional_attr_strs("missing") is None
+
+
+def test_non_string_attribute_names_op_node_and_attribute() -> None:
+    with pytest.raises(UnsupportedOpError, match="'mode' must be a string, got int"):
+        _node(mode=1).attr_str("mode")
+    with pytest.raises(
+        UnsupportedOpError, match="must be a list of strings, got bytes"
+    ):
+        _node(modes=b"LEAF").attr_strs("modes")
+    with pytest.raises(UnsupportedOpError, match="must be a list of strings, got int"):
+        _node(modes=[b"LEAF", 3]).attr_strs("modes")
+    with pytest.raises(UnsupportedOpError, match="required attribute 'equation'"):
+        _node().attr_str("equation")

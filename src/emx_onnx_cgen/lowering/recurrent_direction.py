@@ -11,11 +11,7 @@ def resolve_direction(node: Node, num_directions: int) -> str:
 
     ONNX stores string attributes as bytes.
     """
-    direction = node.attrs.get("direction", "forward")
-    if isinstance(direction, bytes):
-        direction = direction.decode("utf-8")
-    if not isinstance(direction, str):
-        raise UnsupportedOpError(f"{node.op_type} direction must be a string")
+    direction = node.attr_str("direction", "forward")
     expected = _NUM_DIRECTIONS_BY_DIRECTION.get(direction)
     if expected is None:
         raise UnsupportedOpError(f"Unsupported {node.op_type} direction {direction}")

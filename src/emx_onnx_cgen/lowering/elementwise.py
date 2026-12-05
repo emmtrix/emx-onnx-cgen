@@ -135,11 +135,7 @@ def lower_gelu(graph: Graph, node: Node) -> UnaryOp:
     for key in node.attrs:
         if key != "approximate":
             raise UnsupportedOpError(f"Gelu does not support attribute {key}")
-    approximate_attr = node.attrs.get("approximate", "none")
-    if isinstance(approximate_attr, bytes):
-        approximate = approximate_attr.decode()
-    else:
-        approximate = str(approximate_attr)
+    approximate = node.attr_str("approximate", "none")
     if approximate == "none":
         function = ScalarFunction.GELU
     elif approximate == "tanh":
@@ -368,11 +364,7 @@ def _lower_binary_unary(graph: Graph | GraphContext, node: Node) -> BinaryOp | U
     if node.op_type == "BitShift":
         if len(node.inputs) != 2 or len(node.outputs) != 1:
             raise UnsupportedOpError("BitShift must have 2 inputs and 1 output")
-        direction_attr = node.attrs.get("direction", "LEFT")
-        if isinstance(direction_attr, bytes):
-            direction = direction_attr.decode()
-        else:
-            direction = str(direction_attr)
+        direction = node.attr_str("direction", "LEFT")
         if direction not in {"LEFT", "RIGHT"}:
             raise UnsupportedOpError("BitShift direction must be LEFT or RIGHT")
         op_dtype = node_dtype(graph, node, *node.inputs, *node.outputs)

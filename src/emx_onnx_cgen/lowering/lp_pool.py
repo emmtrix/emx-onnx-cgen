@@ -38,9 +38,7 @@ def _resolve_lp_pool_spec(graph: Graph, node: Node) -> LpPoolSpec:
     }
     if set(node.attrs) - supported_attrs:
         raise UnsupportedOpError("LpPool has unsupported attributes")
-    auto_pad = node.attrs.get("auto_pad", b"NOTSET")
-    if isinstance(auto_pad, bytes):
-        auto_pad = auto_pad.decode("utf-8", errors="ignore")
+    auto_pad = node.attr_str("auto_pad", "NOTSET")
     if auto_pad not in ("", "NOTSET", "VALID", "SAME_UPPER", "SAME_LOWER"):
         raise UnsupportedOpError("LpPool has unsupported auto_pad mode")
     ceil_mode = node.attr_int("ceil_mode", 0)

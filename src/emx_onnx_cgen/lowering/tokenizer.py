@@ -7,26 +7,6 @@ from .common import value_dtype, value_shape
 from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-def _decode_string(value: object, *, attr_name: str) -> str:
-    if isinstance(value, bytes):
-        return value.decode("utf-8")
-    if isinstance(value, str):
-        return value
-    raise UnsupportedOpError(f"Tokenizer {attr_name} must be a string")
-
-
-def _decode_strings(value: object | None) -> tuple[str, ...]:
-    if value is None:
-        return ()
-    try:
-        items = tuple(value)  # type: ignore[arg-type]
-    except TypeError as exc:
-        raise UnsupportedOpError(
-            "Tokenizer separators must be a list of strings"
-        ) from exc
-    return tuple(_decode_string(item, attr_name="separators item") for item in items)
-
-
 @register_lowering("Tokenizer", domains=(MICROSOFT_DOMAIN,))
 def lower_tokenizer(graph: Graph, node: Node) -> TokenizerOp:
     if len(node.inputs) != 1:
@@ -96,17 +76,9 @@ def lower_tokenizer(graph: Graph, node: Node) -> TokenizerOp:
     if mincharnum < 1:
         raise UnsupportedOpError(f"Tokenizer mincharnum must be >= 1, got {mincharnum}")
 
-    pad_value_raw = node.attrs.get("pad_value", "0xdeadbeaf")
-    pad_value = _decode_string(pad_value_raw, attr_name="pad_value")
-
-    separators = _decode_strings(node.attrs.get("separators"))
-
-    tokenexp_raw = node.attrs.get("tokenexp")
-    tokenexp = (
-        _decode_string(tokenexp_raw, attr_name="tokenexp")
-        if tokenexp_raw is not None
-        else ""
-    )
+    pad_value = node.attr_str("pad_value", "0xdeadbeaf")
+    separators = node.attr_strs("separators", ())
+    tokenexp = node.attr_str("tokenexp", "")
 
     return TokenizerOp(
         input0=input_name,
