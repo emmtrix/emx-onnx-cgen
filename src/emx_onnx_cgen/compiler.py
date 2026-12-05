@@ -53,7 +53,7 @@ from .ir.op_context import OpContext
 from .ir.state import StatePair, index_input_bounds
 from .lowering import load_lowering_registry
 from .lowering.common import ensure_supported_dtype, shape_product
-from .dim_params import parse_dim_param
+from .dim_params import expression_symbols, parse_dim_param
 from .lowering.registry import get_lowering_registry, lowering_key
 from .explicit_padding import (
     DEFAULT_EXPLICIT_PADDING,
@@ -601,7 +601,7 @@ class Compiler:
             symbol.name
             for dim_param in dim_params
             if (expression := parse_dim_param(dim_param)) is not None
-            for symbol in expression.free_symbols
+            for symbol in expression_symbols(expression)
         }
         for value in graph.values:
             if not isinstance(value.type, TensorType):
@@ -612,7 +612,7 @@ class Compiler:
                 expression = parse_dim_param(dim_param)
                 if (
                     expression is not None
-                    and {symbol.name for symbol in expression.free_symbols}
+                    and {symbol.name for symbol in expression_symbols(expression)}
                     <= identifiers
                 ):
                     dim_params.add(dim_param)
@@ -812,9 +812,7 @@ class Compiler:
                     continue
                 shape_product(value.type.shape)
 
-    def _collect_io_specs(
-        self, graph: Graph
-    ) -> tuple[
+    def _collect_io_specs(self, graph: Graph) -> tuple[
         tuple[str, ...],
         tuple[str | None, ...],
         tuple[tuple[int, ...], ...],

@@ -8,7 +8,7 @@ from pathlib import Path
 import functools
 import re
 import struct
-from typing import Callable, Iterable, Mapping, Sequence, TypeVar, overload
+from typing import Callable, Iterable, Mapping, Sequence, TypeVar, cast, overload
 
 from jinja2 import (
     Environment,
@@ -21,7 +21,7 @@ import numpy as np
 import sympy
 from onnx import GraphProto
 
-from ..dim_params import parse_dim_param
+from ..dim_params import expression_symbols, parse_dim_param
 from ..errors import CodegenError, CompilerError
 from .memory_report import MEMORY_TITLE, MemoryReport, TemporaryMemory
 from .temp_pool import PoolPlan, PoolRequest, live_ranges, plan_temp_pool
@@ -51,119 +51,19 @@ from ..ir.model import SequenceType, TensorType, ValueType
 from ..ir.state import StateBinding, index_input_bounds
 from ..testbench import FileTestbenchInput, StateTestbenchData
 from ..ir.ops import (
-    ArgReduceOp,
     ImageDecoderOp,
-    AttentionOp,
-    GroupQueryAttentionOp,
-    AveragePoolOp,
-    BatchNormOp,
-    BinaryOp,
-    BlackmanWindowOp,
-    CastOp,
-    ClipOp,
-    CompressOp,
-    ConcatOp,
-    ConcatFromSequenceOp,
-    ConstantOfShapeOp,
-    Col2ImOp,
-    ConvOp,
-    FusedConvOp,
-    ConvIntegerOp,
-    ConvTransposeOp,
-    DeformConvOp,
-    DetOp,
-    CumProdOp,
-    CumSumOp,
-    DFTOp,
-    DepthToSpaceOp,
-    DequantizeLinearOp,
-    DynamicTimeWarpingOp,
-    EinsumOp,
-    ExpandOp,
-    EyeLikeOp,
-    GatherElementsOp,
-    GatherNDOp,
-    GatherOp,
-    GemmOp,
-    GruOp,
-    AffineGridOp,
-    GridSampleOp,
-    GroupNormalizationOp,
-    HammingWindowOp,
-    HannWindowOp,
-    FastGeluOp,
-    BiasGeluOp,
-    ImageScalerOp,
     IfOptionalSequenceConstOp,
-    HardmaxOp,
-    IdentityOp,
-    InstanceNormalizationOp,
-    LayerNormalizationOp,
-    LinearAttentionOp,
-    LogSoftmaxOp,
-    LpNormalizationOp,
-    LpPoolOp,
-    LrnOp,
-    MsAttentionOp,
-    MultiHeadAttentionOp,
-    QAttentionOp,
-    RnnOp,
-    LstmOp,
-    MatMulOp,
-    MaxPoolOp,
-    MeanVarianceNormalizationOp,
-    NegativeLogLikelihoodLossOp,
-    NonMaxSuppressionOp,
-    NonZeroOp,
-    OneHotOp,
-    QuantizeLinearOp,
-    QLinearAddOp,
-    QLinearMulOp,
-    QLinearMatMulOp,
-    QLinearSoftmaxOp,
-    QLinearUnaryOp,
-    QLinearWhereOp,
     LoopSequenceInsertOp,
     LoopSequenceMapOp,
-    RangeOp,
-    SequenceAtOp,
     SequenceConstructOp,
     SequenceEmptyOp,
     SequenceEraseOp,
     SequenceIdentityOp,
     SequenceInsertOp,
-    SequenceLengthOp,
     ReduceOp,
-    ReshapeOp,
-    ResizeOp,
-    RMSNormalizationOp,
-    CropAndResizeOp,
-    QEmbedLayerNormOp,
-    RoiAlignOp,
-    ShapeOp,
-    SizeOp,
-    EmbedLayerNormOp,
-    SkipLayerNormalizationOp,
-    SliceOp,
-    SoftmaxCrossEntropyLossOp,
-    SoftmaxOp,
-    SpaceToDepthOp,
-    SplitOp,
     SplitToSequenceOp,
     TreeEnsembleClassifierOp,
-    TileOp,
-    CenterCropPadOp,
-    TopKOp,
     TransposeOp,
-    TriluOp,
-    UniqueOp,
-    UnaryOp,
-    WhereOp,
-    NGramRepeatBlockOp,
-    SampleOp,
-    UnfoldTensorOp,
-    MaxpoolWithMaskOp,
-    ConvTransposeWithDynamicPadsOp,
 )
 from shared.scalar_functions import (
     ScalarFunction,
@@ -646,10 +546,12 @@ class CEmitter:
         def fft_kernel(dtype: ScalarType, fft_length: int) -> str:
             return fft_kernel_registry.request(dtype=dtype, fft_length=fft_length)
 
-        self._env.globals["scalar_fn"] = scalar_fn
-        self._env.globals["fft_kernel"] = fft_kernel
-        self._env.globals["SF"] = ScalarFunction
-        self._env.globals["ST"] = ScalarType
+        self._template_globals.update(
+            scalar_fn=scalar_fn,
+            fft_kernel=fft_kernel,
+            SF=ScalarFunction,
+            ST=ScalarType,
+        )
 
     @staticmethod
     def _sanitize_identifier(name: str) -> str:
@@ -1763,7 +1665,7 @@ class CEmitter:
             name_map,
         )
         dim_args = self._format_dim_args_prefix(dim_order)
-        self._env.globals["dim_args"] = dim_args
+        self._template_globals["dim_args"] = dim_args
         templates = self._load_templates(emit_testbench)
         scalar_registry = ScalarFunctionRegistry()
         fft_kernel_registry = FFTKernelRegistry(
@@ -2053,7 +1955,7 @@ class CEmitter:
             name_map,
         )
         dim_args = self._format_dim_args_prefix(dim_order)
-        self._env.globals["dim_args"] = dim_args
+        self._template_globals["dim_args"] = dim_args
         templates = self._load_templates(emit_testbench)
         scalar_registry = ScalarFunctionRegistry()
         fft_kernel_registry = FFTKernelRegistry(
@@ -2314,7 +2216,7 @@ class CEmitter:
             variable_dim_outputs,
         )
         dim_args = self._format_dim_args_prefix(dim_order)
-        self._env.globals["dim_args"] = dim_args
+        self._template_globals["dim_args"] = dim_args
         templates = self._load_templates(True)
         testbench_template = templates.get("testbench")
         if testbench_template is None:
@@ -2884,113 +2786,7 @@ class CEmitter:
     def _emit_model_wrapper(
         self,
         model: LoweredModel,
-        resolved_ops: list[
-            BinaryOp
-            | WhereOp
-            | UnaryOp
-            | ClipOp
-            | CastOp
-            | QuantizeLinearOp
-            | DequantizeLinearOp
-            | QLinearAddOp
-            | QLinearMulOp
-            | QLinearMatMulOp
-            | QLinearSoftmaxOp
-            | MatMulOp
-            | EinsumOp
-            | GemmOp
-            | AttentionOp
-            | GroupQueryAttentionOp
-            | LinearAttentionOp
-            | MsAttentionOp
-            | MultiHeadAttentionOp
-            | QAttentionOp
-            | ConvOp
-            | FusedConvOp
-            | ConvIntegerOp
-            | ConvTransposeOp
-            | Col2ImOp
-            | DeformConvOp
-            | AveragePoolOp
-            | LpPoolOp
-            | BatchNormOp
-            | LpNormalizationOp
-            | InstanceNormalizationOp
-            | GroupNormalizationOp
-            | LayerNormalizationOp
-            | SkipLayerNormalizationOp
-            | EmbedLayerNormOp
-            | MeanVarianceNormalizationOp
-            | RMSNormalizationOp
-            | LrnOp
-            | GruOp
-            | RnnOp
-            | LstmOp
-            | SoftmaxOp
-            | LogSoftmaxOp
-            | HardmaxOp
-            | NegativeLogLikelihoodLossOp
-            | SoftmaxCrossEntropyLossOp
-            | MaxPoolOp
-            | RoiAlignOp
-            | CropAndResizeOp
-            | QEmbedLayerNormOp
-            | ConcatOp
-            | ConcatFromSequenceOp
-            | CompressOp
-            | GatherElementsOp
-            | GatherOp
-            | GatherNDOp
-            | TransposeOp
-            | ReshapeOp
-            | IdentityOp
-            | EyeLikeOp
-            | TriluOp
-            | TileOp
-            | CenterCropPadOp
-            | DepthToSpaceOp
-            | SpaceToDepthOp
-            | SliceOp
-            | ResizeOp
-            | GridSampleOp
-            | AffineGridOp
-            | ReduceOp
-            | DetOp
-            | DynamicTimeWarpingOp
-            | ArgReduceOp
-            | TopKOp
-            | ConstantOfShapeOp
-            | ShapeOp
-            | SizeOp
-            | NonZeroOp
-            | UniqueOp
-            | NonMaxSuppressionOp
-            | ExpandOp
-            | CumProdOp
-            | CumSumOp
-            | DFTOp
-            | RangeOp
-            | BlackmanWindowOp
-            | HammingWindowOp
-            | HannWindowOp
-            | ImageScalerOp
-            | FastGeluOp
-            | BiasGeluOp
-            | QLinearUnaryOp
-            | OneHotOp
-            | SplitOp
-            | SequenceAtOp
-            | SequenceConstructOp
-            | SequenceEraseOp
-            | SequenceInsertOp
-            | SequenceLengthOp
-            | QLinearWhereOp
-            | NGramRepeatBlockOp
-            | SampleOp
-            | UnfoldTensorOp
-            | MaxpoolWithMaskOp
-            | ConvTransposeWithDynamicPadsOp
-        ],
+        resolved_ops: Sequence[OpBase],
         temp_buffers: tuple[TempBuffer, ...],
         *,
         call_args: Sequence[Sequence[str]],
@@ -2999,7 +2795,7 @@ class CEmitter:
         dim_order: Sequence[str],
         input_dim_names: Mapping[int, Mapping[int, CodegenDim]],
         output_dim_names: Mapping[int, Mapping[int, CodegenDim]],
-    ) -> str:
+    ) -> tuple[str, PoolPlan, TemporaryMemory]:
         signature = self._entrypoint_signature(
             model,
             dim_order=dim_order,
@@ -3227,7 +3023,7 @@ class CEmitter:
             size = expression.subs(
                 {
                     symbol: bounds[symbol.name]
-                    for symbol in expression.free_symbols
+                    for symbol in expression_symbols(expression)
                     if symbol.name in bounds
                 }
             )
@@ -4310,7 +4106,7 @@ class CEmitter:
     def build_param_decls(
         self,
         params: list[tuple[str | None, str, str, bool]],
-    ) -> tuple[str, ...]:
+    ) -> list[str]:
         return self._build_param_decls(params)
 
     def accumulation_dtype(self, dtype: ScalarType) -> ScalarType:
@@ -4322,7 +4118,7 @@ class CEmitter:
     def format_floating(self, value: float, dtype: ScalarType) -> str:
         return CEmitter._format_floating(value, dtype)
 
-    def dim_names_for(self, name: str | None) -> Mapping[int, str]:
+    def dim_names_for(self, name: str | None) -> Mapping[int, CodegenDim]:
         if self._emit_state is None:
             return {}
         tensor_dim_names = self._emit_state.tensor_dim_names or {}
@@ -4334,7 +4130,7 @@ class CEmitter:
         return self._emit_state.dim_args
 
     def rnn_activation_function_name(
-        self, kind: str, alpha: float, beta: float, dtype: ScalarType
+        self, kind: int, alpha: float, beta: float, dtype: ScalarType
     ) -> str:
         if self._emit_state is None:
             raise CodegenError("Emitter state not initialized")
@@ -4344,6 +4140,11 @@ class CEmitter:
                 "Scalar function registry is required for RNN activation codegen."
             )
         return self._rnn_activation_function_name(kind, alpha, beta, dtype, sr)
+
+    @property
+    def _template_globals(self) -> dict[str, object]:
+        # jinja2's stubs narrow Environment.globals to its default entries.
+        return cast(dict[str, object], self._env.globals)
 
     @property
     def _active_emit_state(self) -> _EmitState:
@@ -4750,7 +4551,7 @@ class CEmitter:
         op_name = self._op_function_name(model, index)
         tensor_dim_names = state.tensor_dim_names or {}
 
-        def _dim_names_for(name: str) -> Mapping[int, str]:
+        def _dim_names_for(name: str) -> Mapping[int, CodegenDim]:
             return tensor_dim_names.get(name, {})
 
         def with_node_comment(rendered: str) -> str:
@@ -4779,7 +4580,7 @@ class CEmitter:
     def _propagate_tensor_dim_names(
         self,
         resolved_ops: Sequence[OpBase],
-        tensor_dim_names: dict[str, dict[int, str]],
+        tensor_dim_names: dict[str, dict[int, CodegenDim]],
     ) -> None:
         for op in resolved_ops:
             for output_name, output_shape, _ in self._op_outputs(op):
@@ -4861,7 +4662,7 @@ class CEmitter:
     ) -> tuple[int, ...]:
         dim_names = dim_names or {}
         return tuple(
-            dim_names.get(index, dim).expected_size if index in dim_names else dim
+            dim_names[index].expected_size if index in dim_names else dim
             for index, dim in enumerate(shape)
         )
 
@@ -4967,7 +4768,7 @@ class CEmitter:
                 renamed = spelling.expression.subs(
                     {
                         symbol: sympy.Symbol(_unique_dim_name(symbol.name))
-                        for symbol in spelling.expression.free_symbols
+                        for symbol in expression_symbols(spelling.expression)
                     }
                 )
                 derived = DimSpelling(f"({sympy.ccode(renamed)})", renamed)
@@ -5085,12 +4886,15 @@ class CEmitter:
     @staticmethod
     def _shape_dim_exprs(
         shape: tuple[int, ...],
-        dim_names: Mapping[int, str] | None,
+        dim_names: Mapping[int, str | CodegenDim] | None,
     ) -> tuple[str | int, ...]:
         dim_names = dim_names or {}
         if not shape:
             shape = (1,)
-        return tuple(dim_names.get(index, dim) for index, dim in enumerate(shape))
+        return tuple(
+            str(dim_names[index]) if index in dim_names else dim
+            for index, dim in enumerate(shape)
+        )
 
     @staticmethod
     def _element_count_expr(shape_exprs: Sequence[str | int]) -> str:
@@ -5136,11 +4940,11 @@ class CEmitter:
             # An internal dim named by an expression of interface dims
             # (16*sequence_length behind a Reshape), spelled like derived dims.
             expression = parse_dim_param(dim_param)
-            if expression is None or not expression.free_symbols:
+            if expression is None or not expression_symbols(expression):
                 return None
             sizes = {}
             c_names = {}
-            for symbol in expression.free_symbols:
+            for symbol in expression_symbols(expression):
                 dim_ref = symbol_dims.get(symbol.name)
                 if dim_ref is None or not dim_ref.name.isidentifier():
                     return None
@@ -5214,7 +5018,7 @@ class CEmitter:
                 tensor_dim_names[temp_name] = dict(dim_names)
 
     @staticmethod
-    def _loop_vars(shape: tuple[int, ...]) -> tuple[str, ...]:
+    def _loop_vars(shape: tuple[int | str, ...]) -> tuple[str, ...]:
         shape = CEmitter._codegen_shape(shape)
         return tuple(f"i{index}" for index in range(len(shape)))
 
@@ -5330,8 +5134,10 @@ class CEmitter:
         step_input_values: dict[str, np.ndarray] = {}
         initial_state_values: dict[str, np.ndarray] = {}
         index_bounds: dict[str, int] = {}
+        state_steps = 0
         if model.state_bindings:
             state_testbench = state_testbench or StateTestbenchData(steps=1)
+            state_steps = state_testbench.steps
             self._check_state_testbench_model(
                 model, dim_order, state_testbench, testbench_inputs
             )
@@ -5815,7 +5621,7 @@ class CEmitter:
         step_var = "step"
         if model.state_bindings:
             step_var = unique_name(step_var)
-            steps = state_testbench.steps
+            steps = state_steps
             inputs = [
                 self._with_testbench_loop_vars(
                     entry, loop_vars_for(len(entry["shape"]))
@@ -5851,7 +5657,7 @@ class CEmitter:
                 for binding in model.state_bindings
             ]
         rendered = testbench_template.render(
-            state_steps=state_testbench.steps if model.state_bindings else 0,
+            state_steps=state_steps,
             step_var=step_var,
             state_reset=self._state_reset_name(model),
             unload_name=self._unload_name(model),
@@ -6021,8 +5827,9 @@ class CEmitter:
     ) -> dict[str, object]:
         shape = self._codegen_shape(binding.shape)
         constant_lines = None
+        initial_constant: str | None = constant_name
         if initial_values is None:
-            constant_name = None
+            initial_constant = None
         else:
             flat_values = initial_values.reshape(-1).tolist()
             constant_lines = self._emit_initializer_lines(
@@ -6037,7 +5844,7 @@ class CEmitter:
             "loop_vars": loop_vars,
             "array_index_expr": "".join(f"[{var}]" for var in loop_vars),
             "index_expr": self._index_expr(shape, loop_vars),
-            "constant_name": constant_name,
+            "constant_name": initial_constant,
             "constant_lines": constant_lines,
         }
 

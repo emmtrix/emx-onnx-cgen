@@ -56,7 +56,7 @@ from dataclasses import dataclass, field
 
 import onnx
 
-from .dim_params import parse_dim_param
+from .dim_params import dim_param_symbols, expression_symbols, parse_dim_param
 
 _PARAM_KEY_RE = re.compile(r"^(?P<name>[A-Za-z_][A-Za-z0-9_]*)$")
 _POSITION_KEY_RE = re.compile(r"^(?P<name>.+):(?P<axis>0|[1-9][0-9]*)$")
@@ -205,7 +205,7 @@ def parse_input_dim_overrides(specs: list[str] | tuple[str, ...]) -> InputDimOve
                 f"--input-dim {name}={expression} also pins or bounds {name}; "
                 "use one of them."
             )
-        for symbol in sorted(parse_dim_param(expression).free_symbols, key=str):
+        for symbol in dim_param_symbols(expression):
             if symbol.name in by_param:
                 raise ValueError(
                     f"--input-dim {name}={expression} uses {symbol.name}, which is "
@@ -233,9 +233,9 @@ def _parse_alias(spec: str, key: str, raw_value: str) -> str | None:
     expression = parse_dim_param(raw_value)
     if expression is None or expression.is_Integer:
         return None
-    if not expression.free_symbols:
+    if not expression_symbols(expression):
         return None
-    if key in {symbol.name for symbol in expression.free_symbols}:
+    if key in {symbol.name for symbol in expression_symbols(expression)}:
         raise ValueError(
             f"Invalid --input-dim {spec!r}: the expression must not use {key}."
         )
@@ -360,7 +360,8 @@ def _is_named_by(value_info: onnx.ValueInfoProto, identifiers: set[str]) -> bool
         expression = parse_dim_param(dim.dim_param)
         if (
             expression is None
-            or not {symbol.name for symbol in expression.free_symbols} <= identifiers
+            or not {symbol.name for symbol in expression_symbols(expression)}
+            <= identifiers
         ):
             return False
     return True
@@ -378,7 +379,9 @@ def _interface_identifiers(model: onnx.ModelProto) -> set[str]:
                 continue
             expression = parse_dim_param(dim.dim_param)
             if expression is not None:
-                identifiers.update(symbol.name for symbol in expression.free_symbols)
+                identifiers.update(
+                    symbol.name for symbol in expression_symbols(expression)
+                )
     return identifiers
 
 
@@ -417,7 +420,7 @@ def apply_input_dim_overrides(
                 f"--input-dim {name}={expression}: no dynamic input dimension uses "
                 f"the parameter {name!r}."
             )
-        for symbol in sorted(parse_dim_param(expression).free_symbols, key=str):
+        for symbol in dim_param_symbols(expression):
             if symbol.name not in dynamic_params:
                 raise ValueError(
                     f"--input-dim {name}={expression}: no dynamic input dimension "

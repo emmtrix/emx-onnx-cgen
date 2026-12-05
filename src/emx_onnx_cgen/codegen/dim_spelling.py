@@ -19,7 +19,7 @@ from dataclasses import dataclass
 
 import sympy
 
-from ..dim_params import parse_dim_param
+from ..dim_params import expression_symbols, parse_dim_param
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -43,7 +43,7 @@ class DimSpelling:
         substituted = self.expression.subs(
             {
                 symbol: parameter_sizes.get(symbol.name, default)
-                for symbol in self.expression.free_symbols
+                for symbol in expression_symbols(self.expression)
             }
         )
         return max(int(substituted), 0) if substituted.is_Integer else default
@@ -77,8 +77,10 @@ def spell_dim_params(dim_params: Iterable[str]) -> dict[str, DimSpelling]:
         expression = parse_dim_param(name)
         if (
             expression is not None
-            and expression.free_symbols
-            and all(symbol.name in identifiers for symbol in expression.free_symbols)
+            and expression_symbols(expression)
+            and all(
+                symbol.name in identifiers for symbol in expression_symbols(expression)
+            )
         ):
             spellings[name] = DimSpelling(
                 f"({sympy.ccode(expression)})", expression=expression
