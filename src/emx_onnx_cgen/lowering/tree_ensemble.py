@@ -101,20 +101,9 @@ def lower_tree_ensemble(graph: Graph, node: Node) -> TreeEnsembleOp:
             f"{node.op_type} output dtype must match input dtype ({input_dtype.name.lower()})"
         )
 
-    required = (
-        "leaf_targetids",
-        "leaf_weights",
-        "nodes_falseleafs",
-        "nodes_falsenodeids",
-        "nodes_featureids",
-        "nodes_modes",
-        "nodes_splits",
-        "nodes_trueleafs",
-        "nodes_truenodeids",
-        "tree_roots",
-    )
+    # The list attributes are read through Node.attr_ints; these are tensors.
     attrs: dict[str, object] = {}
-    for name in required:
+    for name in ("leaf_weights", "nodes_modes", "nodes_splits"):
         value = node.attrs.get(name)
         if value is None:
             raise UnsupportedOpError(f"{node.op_type} requires {name} attribute")

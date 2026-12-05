@@ -124,7 +124,7 @@ class Node:
                 raise self._missing_attr_error(name)
             return tuple(default)
         value = self.attrs[name]
-        if not isinstance(value, (list, tuple)):
+        if not isinstance(value, (list, tuple, np.ndarray)):
             raise self._attr_type_error(name, value, "a list of strings")
         return tuple(
             self._decode_str(name, item, "a list of strings") for item in value
@@ -135,10 +135,13 @@ class Node:
         return self.attr_strs(name) if name in self.attrs else None
 
     def _decode_str(self, name: str, value: object, kind: str) -> str:
-        if isinstance(value, bytes):
-            return value.decode("utf-8")
         if isinstance(value, str):
             return value
+        if isinstance(value, bytes):
+            try:
+                return value.decode("utf-8")
+            except UnicodeDecodeError:
+                pass
         raise self._attr_type_error(name, value, kind)
 
     def _numeric_attr(

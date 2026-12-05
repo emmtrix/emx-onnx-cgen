@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from typing import Iterable
 
 from shared.scalar_types import ScalarType
 
@@ -29,12 +28,6 @@ def _node_mode_ids(node: Node) -> tuple[int, ...]:
             raise UnsupportedOpError(f"{node.op_type} mode '{mode}' is not supported")
         mode_ids.append(mode_id)
     return tuple(mode_ids)
-
-
-def _require_attrs(node: Node, names: Iterable[str]) -> None:
-    for name in names:
-        if node.attrs.get(name) is None:
-            raise UnsupportedOpError(f"{node.op_type} requires {name} attribute")
 
 
 @register_lowering("TreeEnsembleClassifier", domains=(ONNX_ML_DOMAIN,))
@@ -70,23 +63,6 @@ def lower_tree_ensemble_classifier(
     if prob_dtype != ScalarType.F32:
         raise UnsupportedOpError(f"{node.op_type} probabilities dtype must be float32")
 
-    _require_attrs(
-        node,
-        (
-            "classlabels_int64s",
-            "nodes_treeids",
-            "nodes_nodeids",
-            "nodes_featureids",
-            "nodes_modes",
-            "nodes_values",
-            "nodes_truenodeids",
-            "nodes_falsenodeids",
-            "class_treeids",
-            "class_nodeids",
-            "class_ids",
-            "class_weights",
-        ),
-    )
     class_labels = node.attr_ints("classlabels_int64s")
     if probabilities_shape[1] != len(class_labels):
         raise UnsupportedOpError(

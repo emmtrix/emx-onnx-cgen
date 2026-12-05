@@ -117,3 +117,9 @@ def test_non_string_attribute_names_op_node_and_attribute() -> None:
         _node(modes=[b"LEAF", 3]).attr_strs("modes")
     with pytest.raises(UnsupportedOpError, match="required attribute 'equation'"):
         _node().attr_str("equation")
+    with pytest.raises(UnsupportedOpError, match="'mode' must be a string, got bytes"):
+        _node(mode=b"\xff").attr_str("mode")
+
+
+def test_string_list_attribute_accepts_numpy_arrays() -> None:
+    assert _node(acts=np.array(["Tanh", "Relu"])).attr_strs("acts") == ("Tanh", "Relu")
