@@ -13,10 +13,9 @@ _SUPPORTED_QUANT_TYPES = {0, 1}  # 0 = FP4, 1 = NF4
 
 
 def _int_attr(node: Node, name: str) -> int:
-    val = node.attrs.get(name)
-    if val is None:
+    if name not in node.attrs:
         raise UnsupportedOpError(f"MatMulBnb4 requires attribute '{name}'")
-    return int(val)
+    return node.attr_int(name)
 
 
 @register_lowering("MatMulBnb4", domains=(MICROSOFT_DOMAIN,))

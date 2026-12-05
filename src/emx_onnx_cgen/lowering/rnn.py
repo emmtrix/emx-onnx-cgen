@@ -187,7 +187,7 @@ def resolve_rnn_spec(graph: Graph, node: Node) -> RnnSpec:
     if len(w_shape) != 3:
         raise UnsupportedOpError("RNN input W must be rank 3")
     num_directions = w_shape[0]
-    hidden_size_attr = node.attrs.get("hidden_size")
+    hidden_size_attr = node.optional_attr_int("hidden_size")
     if hidden_size_attr is None:
         hidden_size = w_shape[1]
     else:
@@ -234,7 +234,7 @@ def resolve_rnn_spec(graph: Graph, node: Node) -> RnnSpec:
         _expect_shape(output_y, value_shape(graph, output_y, node), expected_y_shape)
     if output_y_h is not None:
         _expect_shape(output_y_h, value_shape(graph, output_y_h, node), state_shape)
-    clip = node.attrs.get("clip")
+    clip = node.optional_attr_float("clip")
     if clip is not None:
         clip = float(clip)
         if clip < 0:

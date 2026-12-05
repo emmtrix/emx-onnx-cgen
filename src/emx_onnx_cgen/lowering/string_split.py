@@ -62,7 +62,7 @@ def lower_string_split(graph: Graph, node: Node) -> StringSplitOp:
 
     delimiter = _decode_string_attr(node.attrs.get("delimiter"), attr_name="delimiter")
 
-    maxsplit_raw = node.attrs.get("maxsplit")
+    maxsplit_raw = node.optional_attr_int("maxsplit")
     if maxsplit_raw is None:
         maxsplit = -1
     else:

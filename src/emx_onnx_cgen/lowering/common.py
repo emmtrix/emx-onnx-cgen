@@ -978,7 +978,7 @@ def _resolve_value_shape_uncached(
                     graph, source_node.inputs[1], node
                 )
             elif "axes" in source_node.attrs:
-                axes_values = [int(a) for a in source_node.attrs["axes"]]
+                axes_values = list(source_node.attr_ints("axes"))
             if axes_values is None:
                 return None
             out_rank = len(input_shape) + len(axes_values)
@@ -1004,7 +1004,7 @@ def _resolve_value_shape_uncached(
                     graph, source_node.inputs[1], node
                 )
             elif "axes" in source_node.attrs:
-                squeeze_axes = [int(a) for a in source_node.attrs["axes"]]
+                squeeze_axes = list(source_node.attr_ints("axes"))
             if squeeze_axes is not None:
                 normalized_sq = sorted(
                     (a if a >= 0 else a + len(input_shape) for a in squeeze_axes),
@@ -1241,7 +1241,7 @@ def _resolve_value_shape_uncached(
                 if pads_name:
                     pads = _shape_values_from_input(graph, pads_name, node)
                 else:
-                    pads_attr = source_node.attrs.get("pads")
+                    pads_attr = source_node.optional_attr_ints("pads")
                     if pads_attr is not None:
                         pads = [int(v) for v in pads_attr]
                     else:

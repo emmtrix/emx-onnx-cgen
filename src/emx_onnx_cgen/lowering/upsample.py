@@ -110,7 +110,7 @@ def lower_upsample(graph: Graph, node: Node) -> ResizeOp:
             )
             _validate_output_shape(expected, output_shape)
     else:
-        scales_attr = node.attrs.get("scales")
+        scales_attr = node.optional_attr_floats("scales")
         if scales_attr is None:
             raise UnsupportedOpError("Upsample requires scales attribute or input")
         scales = tuple(float(value) for value in scales_attr)

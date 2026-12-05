@@ -23,7 +23,7 @@ def lower_group_normalization(graph: Graph, node: Node) -> GroupNormalizationOp:
     if len(input_shape) < 3:
         raise ShapeInferenceError("GroupNormalization expects input rank of at least 3")
     channels = input_shape[1]
-    num_groups_attr = node.attrs.get("num_groups")
+    num_groups_attr = node.optional_attr_int("num_groups")
     if num_groups_attr is None:
         raise UnsupportedOpError("GroupNormalization requires num_groups")
     num_groups = int(num_groups_attr)

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import chain
-from typing import Mapping
+from typing import Iterable, Mapping, Sequence
 
 import numpy as np
 
@@ -43,6 +43,15 @@ class Value:
             )
         return self.type
 
+    @property
+    def sequence_type(self) -> SequenceType:
+        """The sequence type of this value; a tensor value is rejected."""
+        if not isinstance(self.type, SequenceType):
+            raise UnsupportedOpError(
+                f"Value '{self.name}' is a tensor where an op expects a sequence"
+            )
+        return self.type
+
 
 @dataclass(frozen=True)
 class Node:
@@ -61,6 +70,34 @@ class Node:
         """Float attribute ``name``, or ``default``; required if ``default`` is None."""
         return float(self._numeric_attr(name, default, "a number"))
 
+    def optional_attr_int(self, name: str) -> int | None:
+        """Integer attribute ``name``, or None if the node does not set it."""
+        return self.attr_int(name) if name in self.attrs else None
+
+    def optional_attr_float(self, name: str) -> float | None:
+        """Float attribute ``name``, or None if the node does not set it."""
+        return self.attr_float(name) if name in self.attrs else None
+
+    def attr_ints(
+        self, name: str, default: Sequence[int] | None = None
+    ) -> tuple[int, ...]:
+        """Integer list attribute ``name``, or ``default``; required if ``default`` is None."""
+        return tuple(int(v) for v in self._list_attr(name, default, "integers"))
+
+    def attr_floats(
+        self, name: str, default: Sequence[float] | None = None
+    ) -> tuple[float, ...]:
+        """Float list attribute ``name``, or ``default``; required if ``default`` is None."""
+        return tuple(float(v) for v in self._list_attr(name, default, "numbers"))
+
+    def optional_attr_ints(self, name: str) -> tuple[int, ...] | None:
+        """Integer list attribute ``name``, or None if the node does not set it."""
+        return self.attr_ints(name) if name in self.attrs else None
+
+    def optional_attr_floats(self, name: str) -> tuple[float, ...] | None:
+        """Float list attribute ``name``, or None if the node does not set it."""
+        return self.attr_floats(name) if name in self.attrs else None
+
     def _numeric_attr(
         self, name: str, default: float | None, kind: str
     ) -> int | float | np.number:
@@ -71,7 +108,26 @@ class Node:
         value = self.attrs[name]
         if isinstance(value, (int, float, np.number)):
             return value
-        raise UnsupportedOpError(
+        raise self._attr_type_error(name, value, kind)
+
+    def _list_attr(
+        self, name: str, default: Sequence[float] | None, kind: str
+    ) -> Iterable[float | np.integer | np.floating]:
+        if name not in self.attrs:
+            if default is None:
+                raise KeyError(name)
+            return default
+        value = self.attrs[name]
+        if isinstance(value, (list, tuple, np.ndarray)) and all(
+            isinstance(item, (int, float, np.number)) for item in value
+        ):
+            return value
+        raise self._attr_type_error(name, value, f"a list of {kind}")
+
+    def _attr_type_error(
+        self, name: str, value: object, kind: str
+    ) -> UnsupportedOpError:
+        return UnsupportedOpError(
             f"{self.op_type} node {self.name or '<unnamed>'}: attribute "
             f"'{name}' must be {kind}, got {type(value).__name__}. "
             "Hint: check the model with onnx.checker.check_model."

@@ -69,17 +69,17 @@ def lower_deform_conv(graph: Graph, node: Node) -> DeformConvOp:
                 f"{(kernel_h, kernel_w)}"
             )
 
-    strides = tuple(int(v) for v in node.attrs.get("strides", (1, 1)))
+    strides = node.attr_ints("strides", (1, 1))
     if len(strides) != 2:
         raise UnsupportedOpError("DeformConv strides must have 2 elements")
     stride_h, stride_w = strides
 
-    dilations = tuple(int(v) for v in node.attrs.get("dilations", (1, 1)))
+    dilations = node.attr_ints("dilations", (1, 1))
     if len(dilations) != 2:
         raise UnsupportedOpError("DeformConv dilations must have 2 elements")
     dilation_h, dilation_w = dilations
 
-    pads = tuple(int(v) for v in node.attrs.get("pads", (0, 0, 0, 0)))
+    pads = node.attr_ints("pads", (0, 0, 0, 0))
     if len(pads) != 4:
         raise UnsupportedOpError("DeformConv pads must have 4 elements")
     pad_top, pad_left = pads[0], pads[1]

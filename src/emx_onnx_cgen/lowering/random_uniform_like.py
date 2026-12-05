@@ -17,10 +17,9 @@ _SUPPORTED_OUTPUT_DTYPES = {
 }
 
 
-def _normalized_seed(seed_attr: object | None) -> int | None:
-    if seed_attr is None:
-        return None
-    return int(float(seed_attr))
+def _normalized_seed(node: Node) -> int | None:
+    seed = node.optional_attr_float("seed")
+    return None if seed is None else int(seed)
 
 
 @register_lowering("RandomUniformLike")
@@ -42,7 +41,7 @@ def lower_random_uniform_like(graph: Graph, node: Node) -> RandomUniformLikeOp:
 
     input_dtype = value_dtype(graph, input_name, node)
     output_dtype = value_dtype(graph, output_name, node)
-    dtype_attr = node.attrs.get("dtype")
+    dtype_attr = node.optional_attr_int("dtype")
     if dtype_attr is not None:
         attr_dtype = dtype_info(int(dtype_attr))
         if attr_dtype != output_dtype:
@@ -73,5 +72,5 @@ def lower_random_uniform_like(graph: Graph, node: Node) -> RandomUniformLikeOp:
         output=output_name,
         low=low,
         high=high,
-        seed=_normalized_seed(node.attrs.get("seed")),
+        seed=_normalized_seed(node),
     )

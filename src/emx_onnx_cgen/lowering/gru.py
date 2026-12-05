@@ -189,7 +189,7 @@ def resolve_gru_spec(graph: Graph, node: Node) -> GruSpec:
     if len(w_shape) != 3:
         raise UnsupportedOpError("GRU input W must be rank 3")
     num_directions = w_shape[0]
-    hidden_size_attr = node.attrs.get("hidden_size")
+    hidden_size_attr = node.optional_attr_int("hidden_size")
     if hidden_size_attr is None:
         if w_shape[1] % 3 != 0:
             raise UnsupportedOpError("GRU W shape is not divisible by 3")
@@ -239,7 +239,7 @@ def resolve_gru_spec(graph: Graph, node: Node) -> GruSpec:
     linear_before_reset = node.attr_int("linear_before_reset", 0)
     if linear_before_reset not in {0, 1}:
         raise UnsupportedOpError("GRU linear_before_reset must be 0 or 1")
-    clip = node.attrs.get("clip")
+    clip = node.optional_attr_float("clip")
     if clip is not None:
         clip = float(clip)
         if clip < 0:

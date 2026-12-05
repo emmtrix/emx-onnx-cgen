@@ -69,7 +69,7 @@ def lower_attn_lstm(graph: Graph, node: Node) -> AttnLSTMOp:
     num_directions = w_shape[0]
     if w_shape[1] % 4 != 0:
         raise UnsupportedOpError("AttnLSTM W second dim must be divisible by 4")
-    hidden_size_attr = node.attrs.get("hidden_size")
+    hidden_size_attr = node.optional_attr_int("hidden_size")
     if hidden_size_attr is None:
         hidden_size = w_shape[1] // 4
     else:

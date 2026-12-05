@@ -54,7 +54,7 @@ def lower_decoder_masked_mha(graph: Graph, node: Node) -> DecoderMaskedMHAOp:
     if not op_dtype.is_float:
         raise UnsupportedOpError("DecoderMaskedMultiHeadAttention supports float only")
 
-    num_heads_attr = node.attrs.get("num_heads")
+    num_heads_attr = node.optional_attr_int("num_heads")
     if num_heads_attr is None:
         raise UnsupportedOpError(
             "DecoderMaskedMultiHeadAttention requires num_heads attribute"

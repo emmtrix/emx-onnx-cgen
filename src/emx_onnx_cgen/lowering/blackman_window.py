@@ -68,7 +68,7 @@ def lower_blackman_window(graph: Graph, node: Node) -> BlackmanWindowOp:
         raise UnsupportedOpError(
             f"BlackmanWindow output dtype must be numeric, got {output_dtype.onnx_name}"
         )
-    output_datatype = node.attrs.get("output_datatype")
+    output_datatype = node.optional_attr_int("output_datatype")
     if output_datatype is not None:
         attr_dtype = dtype_info(int(output_datatype))
         if attr_dtype != output_dtype:

@@ -129,8 +129,8 @@ def _check_cache_shape(
 
 
 def _resolve_heads(node: Node) -> tuple[int, int]:
-    num_heads = node.attrs.get("num_heads")
-    kv_num_heads = node.attrs.get("kv_num_heads")
+    num_heads = node.optional_attr_int("num_heads")
+    kv_num_heads = node.optional_attr_int("kv_num_heads")
     if num_heads is None or kv_num_heads is None:
         raise UnsupportedOpError(
             "GroupQueryAttention requires num_heads and kv_num_heads"

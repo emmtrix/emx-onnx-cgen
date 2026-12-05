@@ -147,10 +147,10 @@ def lower_label_encoder(graph: Graph, node: Node) -> LabelEncoderOp:
     raw_default_string = node.attrs.get("default_string")
     if raw_default_string is not None:
         default_string = _decode_string(raw_default_string)
-    raw_default_int64 = node.attrs.get("default_int64")
+    raw_default_int64 = node.optional_attr_int("default_int64")
     if raw_default_int64 is not None:
         default_int64 = int(raw_default_int64)
-    raw_default_float = node.attrs.get("default_float")
+    raw_default_float = node.optional_attr_float("default_float")
     if raw_default_float is not None:
         default_float = float(raw_default_float)
 

@@ -60,7 +60,7 @@ def resolve_conv_spec(
     batch, in_channels = input_shape[0], input_shape[1]
     in_spatial = input_shape[2:]
     out_channels, weight_in_channels, *kernel_shape = weight_shape
-    kernel_shape = node.attrs.get("kernel_shape")
+    kernel_shape = node.optional_attr_ints("kernel_shape")
     if kernel_shape is not None:
         kernel_shape = tuple(int(value) for value in kernel_shape)
         if len(kernel_shape) != spatial_rank:
@@ -94,19 +94,13 @@ def resolve_conv_spec(
             raise ShapeInferenceError(
                 f"Conv bias shape must be {(out_channels,)}, got {bias_shape}"
             )
-    strides = tuple(
-        int(value) for value in node.attrs.get("strides", (1,) * spatial_rank)
-    )
+    strides = node.attr_ints("strides", (1,) * spatial_rank)
     if len(strides) != spatial_rank:
         raise UnsupportedOpError("Conv stride rank mismatch")
-    dilations = tuple(
-        int(value) for value in node.attrs.get("dilations", (1,) * spatial_rank)
-    )
+    dilations = node.attr_ints("dilations", (1,) * spatial_rank)
     if len(dilations) != spatial_rank:
         raise UnsupportedOpError("Conv dilation rank mismatch")
-    pads = tuple(
-        int(value) for value in node.attrs.get("pads", (0,) * (2 * spatial_rank))
-    )
+    pads = node.attr_ints("pads", (0,) * (2 * spatial_rank))
     if len(pads) != 2 * spatial_rank:
         raise UnsupportedOpError("Conv pads rank mismatch")
     auto_pad = node.attrs.get("auto_pad", b"NOTSET")

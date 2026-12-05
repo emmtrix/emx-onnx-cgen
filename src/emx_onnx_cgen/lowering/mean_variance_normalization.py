@@ -36,7 +36,7 @@ def lower_mean_variance_normalization(
             axes = (0, *range(2, rank))
         normalize_variance = bool(node.attr_int("normalize_variance", 1))
     else:
-        axes_attr = node.attrs.get("axes")
+        axes_attr = node.optional_attr_ints("axes")
         if axes_attr is None:
             axes = (0, 2, 3)
         else:

@@ -17,10 +17,9 @@ _SUPPORTED_OUTPUT_DTYPES = {
 }
 
 
-def _normalized_seed(seed_attr: object | None) -> int | None:
-    if seed_attr is None:
-        return None
-    return int(float(seed_attr))
+def _normalized_seed(node: Node) -> int | None:
+    seed = node.optional_attr_float("seed")
+    return None if seed is None else int(seed)
 
 
 @register_lowering("RandomUniform")
@@ -32,7 +31,7 @@ def lower_random_uniform(graph: Graph, node: Node) -> RandomUniformOp:
 
     output_name = node.outputs[0]
     output_dtype = value_dtype(graph, output_name, node)
-    dtype_attr = node.attrs.get("dtype")
+    dtype_attr = node.optional_attr_int("dtype")
     if dtype_attr is not None:
         attr_dtype = dtype_info(int(dtype_attr))
         if attr_dtype != output_dtype:
@@ -44,7 +43,7 @@ def lower_random_uniform(graph: Graph, node: Node) -> RandomUniformOp:
             f"RandomUniform output dtype must be float, got {output_dtype.onnx_name}"
         )
 
-    shape_attr = node.attrs.get("shape")
+    shape_attr = node.optional_attr_ints("shape")
     if shape_attr is None:
         raise UnsupportedOpError("RandomUniform requires shape attribute")
     shape = tuple(int(dim) for dim in shape_attr)
@@ -69,5 +68,5 @@ def lower_random_uniform(graph: Graph, node: Node) -> RandomUniformOp:
         output=output_name,
         low=low,
         high=high,
-        seed=_normalized_seed(node.attrs.get("seed")),
+        seed=_normalized_seed(node),
     )

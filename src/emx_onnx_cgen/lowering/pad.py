@@ -96,7 +96,7 @@ def lower_pad(graph: Graph, node: Node) -> PadOp:
     if mode not in {"constant", "edge", "reflect", "wrap"}:
         raise UnsupportedOpError(f"Pad mode '{mode}' is not supported")
     pads_name = optional_name(node.inputs, 1)
-    pads_attr = node.attrs.get("pads")
+    pads_attr = node.optional_attr_ints("pads")
     if pads_name and pads_attr:
         raise UnsupportedOpError("Pad pads must be provided via input or attribute")
     pads = None

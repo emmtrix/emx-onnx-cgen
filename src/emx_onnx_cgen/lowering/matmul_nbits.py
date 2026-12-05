@@ -68,10 +68,9 @@ def _resolve_matmul_nbits_spec(
 
 
 def _int_attr(node: Node, name: str) -> int:
-    val = node.attrs.get(name)
-    if val is None:
+    if name not in node.attrs:
         raise UnsupportedOpError(f"MatMulNBits requires attribute '{name}'")
-    return int(val)
+    return node.attr_int(name)
 
 
 def _optional_input(node: Node, index: int) -> str | None:

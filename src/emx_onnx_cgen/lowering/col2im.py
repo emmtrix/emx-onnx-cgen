@@ -130,21 +130,21 @@ def resolve_col2im_spec(graph: Graph, node: Node) -> Col2ImSpec:
             f"spatial rank ({spatial_rank})"
         )
 
-    strides = tuple(int(v) for v in node.attrs.get("strides", (1,) * spatial_rank))
+    strides = node.attr_ints("strides", (1,) * spatial_rank)
     if len(strides) != spatial_rank:
         raise UnsupportedOpError(
             f"Col2Im strides rank ({len(strides)}) must match "
             f"spatial rank ({spatial_rank})"
         )
 
-    dilations = tuple(int(v) for v in node.attrs.get("dilations", (1,) * spatial_rank))
+    dilations = node.attr_ints("dilations", (1,) * spatial_rank)
     if len(dilations) != spatial_rank:
         raise UnsupportedOpError(
             f"Col2Im dilations rank ({len(dilations)}) must match "
             f"spatial rank ({spatial_rank})"
         )
 
-    pads = tuple(int(v) for v in node.attrs.get("pads", (0,) * (2 * spatial_rank)))
+    pads = node.attr_ints("pads", (0,) * (2 * spatial_rank))
     if len(pads) != 2 * spatial_rank:
         raise UnsupportedOpError(
             f"Col2Im pads rank ({len(pads)}) must be "

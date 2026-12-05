@@ -100,9 +100,9 @@ def _resolve_inputs(graph: Graph, node: Node) -> SliceInputs:
             raise UnsupportedOpError(
                 f"{node.op_type} must specify both starts and ends"
             )
-        starts = [int(value) for value in node.attrs.get("starts", [])]
-        ends = [int(value) for value in node.attrs.get("ends", [])]
-        axes_attr = node.attrs.get("axes")
+        starts = list(node.attr_ints("starts", []))
+        ends = list(node.attr_ints("ends", []))
+        axes_attr = node.optional_attr_ints("axes")
         axes = [int(value) for value in axes_attr] if axes_attr else None
         steps = None
         return SliceInputs(

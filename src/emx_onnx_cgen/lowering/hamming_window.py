@@ -68,7 +68,7 @@ def lower_hamming_window(graph: Graph, node: Node) -> HammingWindowOp:
         raise UnsupportedOpError(
             f"HammingWindow output dtype must be numeric, got {output_dtype.onnx_name}"
         )
-    output_datatype = node.attrs.get("output_datatype")
+    output_datatype = node.optional_attr_int("output_datatype")
     if output_datatype is not None:
         attr_dtype = dtype_info(int(output_datatype))
         if attr_dtype != output_dtype:

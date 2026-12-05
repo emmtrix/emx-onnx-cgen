@@ -17,10 +17,10 @@ def lower_det(graph: Graph, node: Node) -> DetOp:
 
     input_value = graph.find_value(input_name)
     output_value = graph.find_value(output_name)
-    input_shape = input_value.type.shape
-    output_shape = output_value.type.shape
-    input_dtype = input_value.type.dtype
-    output_dtype = output_value.type.dtype
+    input_shape = input_value.tensor_type.shape
+    output_shape = output_value.tensor_type.shape
+    input_dtype = input_value.tensor_type.dtype
+    output_dtype = output_value.tensor_type.dtype
 
     if input_dtype != output_dtype:
         raise UnsupportedOpError(

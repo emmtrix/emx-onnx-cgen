@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from shared.scalar_types import ScalarType
+
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import BatchNormOp
@@ -30,7 +32,7 @@ def _value_shape(graph: Graph, name: str, node: Node) -> tuple[int, ...]:
         ) from exc
 
 
-def _value_dtype(graph: Graph, name: str, node: Node) -> str:
+def _value_dtype(graph: Graph, name: str, node: Node) -> ScalarType:
     try:
         return graph.find_value(name).tensor_type.dtype
     except KeyError as exc:
@@ -40,7 +42,7 @@ def _value_dtype(graph: Graph, name: str, node: Node) -> str:
         ) from exc
 
 
-def _node_dtype(graph: Graph, node: Node, *names: str) -> str:
+def _node_dtype(graph: Graph, node: Node, *names: str) -> ScalarType:
     dtypes = {_value_dtype(graph, name, node) for name in names}
     if len(dtypes) != 1:
         raise UnsupportedOpError(

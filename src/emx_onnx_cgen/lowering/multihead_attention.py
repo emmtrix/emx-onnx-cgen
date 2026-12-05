@@ -64,7 +64,7 @@ def resolve_multihead_attention_spec(
     if node.attr_int("do_rotary", 0) != 0:
         raise UnsupportedOpError("Unsupported op MultiHeadAttention")
 
-    num_heads = node.attrs.get("num_heads")
+    num_heads = node.optional_attr_int("num_heads")
     if num_heads is None:
         raise UnsupportedOpError("Unsupported op MultiHeadAttention")
     num_heads = int(num_heads)
@@ -120,7 +120,7 @@ def resolve_multihead_attention_spec(
         k_hidden_size = num_heads * key_shape[3]
         v_hidden_size = num_heads * value_shape[3]
 
-    qkv_hidden_sizes = node.attrs.get("qkv_hidden_sizes")
+    qkv_hidden_sizes = node.optional_attr_ints("qkv_hidden_sizes")
     if qkv_hidden_sizes is not None:
         qkv_hidden_sizes = [int(x) for x in qkv_hidden_sizes]
         if len(qkv_hidden_sizes) != 3:

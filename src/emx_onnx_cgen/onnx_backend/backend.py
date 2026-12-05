@@ -344,7 +344,7 @@ def _prepare_sequence_input_data(
     lowered_sequence_input_shapes: dict[str, tuple[int, ...]],
     sequence_element_shapes: dict[str, SequenceElementShapeHint],
 ) -> tuple[np.ndarray, tuple[int, ...], int, dict[int, list[int]]]:
-    seq_type = value.type
+    seq_type = value.sequence_type
     seq_dtype = seq_type.elem.dtype.np_dtype
     seq_items = (
         [] if input_data is None else _sequence_input_items(input_data, dtype=seq_dtype)

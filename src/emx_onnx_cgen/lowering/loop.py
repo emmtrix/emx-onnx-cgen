@@ -295,9 +295,9 @@ def _lower_loop_sequence_map(
             if src_is_sequence:
                 if not isinstance(src_value.type, SequenceType):
                     raise UnsupportedOpError("Unsupported op Loop")
-                src_shape = src_value.type.elem.shape
+                src_shape = src_value.sequence_type.elem.shape
             else:
-                src_shape = src_value.type.shape
+                src_shape = src_value.tensor_type.shape
             output_kinds.append("shape")
             output_input0.append(src_name)
             output_input1.append(None)
@@ -312,7 +312,7 @@ def _lower_loop_sequence_map(
             output_input0_is_sequence.append(kind == "sequence_elem")
             output_input1_is_sequence.append(False)
             if kind == "sequence_elem":
-                src_shape = graph.find_value(src_name).type.elem.shape
+                src_shape = graph.find_value(src_name).sequence_type.elem.shape
             else:
                 src_shape = graph.find_value(src_name).tensor_type.shape
             output_elem_shapes.append(src_shape)
@@ -335,7 +335,7 @@ def _lower_loop_sequence_map(
             output_input0_is_sequence.append(a_kind == "sequence_elem")
             output_input1_is_sequence.append(b_kind == "sequence_elem")
             if a_kind == "sequence_elem":
-                src_shape = graph.find_value(a_args[0]).type.elem.shape
+                src_shape = graph.find_value(a_args[0]).sequence_type.elem.shape
             else:
                 src_shape = graph.find_value(a_args[0]).tensor_type.shape
             output_elem_shapes.append(src_shape)
@@ -345,7 +345,7 @@ def _lower_loop_sequence_map(
         output_value = graph.find_value(output_name)
         if not isinstance(output_value.type, SequenceType):
             raise UnsupportedOpError("Unsupported op Loop")
-        output_elem_dtypes.append(output_value.type.elem.dtype)
+        output_elem_dtypes.append(output_value.sequence_type.elem.dtype)
 
     trip_count_shape = value_shape(graph, node.inputs[0], node)
     cond_shape = value_shape(graph, node.inputs[1], node)
@@ -421,10 +421,10 @@ def _lower_loop_sequence_insert(
         output_value.type, SequenceType
     ):
         raise UnsupportedOpError("Unsupported op Loop")
-    if input_value.type.elem.shape != output_value.type.elem.shape:
+    if input_value.sequence_type.elem.shape != output_value.sequence_type.elem.shape:
         raise UnsupportedOpError("Unsupported op Loop")
 
-    elem_dtype = input_value.type.elem.dtype
+    elem_dtype = input_value.sequence_type.elem.dtype
     if elem_dtype.name not in {"F32", "F64", "I32", "I64", "I16"}:
         raise UnsupportedOpError("Unsupported op Loop")
 
@@ -436,7 +436,7 @@ def _lower_loop_sequence_insert(
         table_data=tuple(table_values),
         table_shape=(int(table.shape[0]),),
         elem_shape=(int(table.shape[0]),),
-        elem_dtype=input_value.type.elem.dtype,
+        elem_dtype=input_value.sequence_type.elem.dtype,
         prefix_slices=True,
     )
 
@@ -600,14 +600,14 @@ def _lower_loop_optional_sequence_insert(
         raise UnsupportedOpError("Unsupported op Loop")
     if not input_value.type.is_optional:
         raise UnsupportedOpError("Unsupported op Loop")
-    if input_value.type.elem.shape != output_value.type.elem.shape:
+    if input_value.sequence_type.elem.shape != output_value.sequence_type.elem.shape:
         raise UnsupportedOpError("Unsupported op Loop")
     if len(default_values) > 1:
         raise UnsupportedOpError(
             "Loop optional sequence insert with non-scalar default tensors is not supported"
         )
 
-    elem_dtype = input_value.type.elem.dtype
+    elem_dtype = input_value.sequence_type.elem.dtype
     if elem_dtype.name not in {"F32", "F64", "I32", "I64", "I16"}:
         raise UnsupportedOpError("Unsupported op Loop")
 

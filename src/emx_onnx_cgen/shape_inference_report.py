@@ -122,7 +122,7 @@ def _inferred_entry(
     except (KeyError, ShapeInferenceError, UnsupportedOpError):
         return None
     dim_params: tuple[str | None, ...] = ()
-    if isinstance(value.type if value is not None else None, TensorType):
+    if value is not None and isinstance(value.type, TensorType):
         if len(value.type.dim_params) == len(shape):
             dim_params = value.type.dim_params
     return {

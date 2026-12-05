@@ -64,7 +64,7 @@ def resolve_qattention_spec(graph: Graph, node: Node) -> QAttentionSpec:
         raise UnsupportedOpError("Unsupported op QAttention")
     if node.attr_int("do_rotary", 0) != 0:
         raise UnsupportedOpError("Unsupported op QAttention")
-    num_heads = node.attrs.get("num_heads")
+    num_heads = node.optional_attr_int("num_heads")
     if num_heads is None:
         raise UnsupportedOpError("Unsupported op QAttention")
     num_heads = int(num_heads)

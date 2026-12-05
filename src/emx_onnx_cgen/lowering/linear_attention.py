@@ -61,8 +61,8 @@ def lower_linear_attention(graph: Graph, node: Node) -> LinearAttentionOp:
     if not op_dtype.is_float:
         raise UnsupportedOpError("Unsupported op LinearAttention")
 
-    q_heads = node.attrs.get("q_num_heads")
-    kv_heads = node.attrs.get("kv_num_heads")
+    q_heads = node.optional_attr_int("q_num_heads")
+    kv_heads = node.optional_attr_int("kv_num_heads")
     if q_heads is None or kv_heads is None:
         raise UnsupportedOpError("Unsupported op LinearAttention")
     q_heads = int(q_heads)

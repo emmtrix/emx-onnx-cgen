@@ -55,7 +55,7 @@ def _value_shape(graph: Graph, name: str, node: Node) -> tuple[int, ...]:
         ) from exc
 
 
-def _value_dtype(graph: Graph, name: str, node: Node) -> str:
+def _value_dtype(graph: Graph, name: str, node: Node) -> ScalarType:
     if isinstance(graph, GraphContext):
         return graph.dtype(name, node)
     try:
@@ -97,7 +97,7 @@ def _resolve_average_pool_spec(
     count_include_pad = node.attr_int("count_include_pad", 0)
     if count_include_pad not in (0, 1):
         raise UnsupportedOpError("AveragePool supports count_include_pad 0 or 1")
-    kernel_shape = node.attrs.get("kernel_shape")
+    kernel_shape = node.optional_attr_ints("kernel_shape")
     if kernel_shape is None:
         raise UnsupportedOpError("AveragePool requires kernel_shape")
     kernel_shape = tuple(int(value) for value in kernel_shape)
@@ -112,19 +112,13 @@ def _resolve_average_pool_spec(
             "AveragePool kernel_shape must have "
             f"{spatial_rank} dims, got {kernel_shape}"
         )
-    strides = tuple(
-        int(value) for value in node.attrs.get("strides", (1,) * spatial_rank)
-    )
+    strides = node.attr_ints("strides", (1,) * spatial_rank)
     if len(strides) != spatial_rank:
         raise UnsupportedOpError("AveragePool stride rank mismatch")
-    dilations = tuple(
-        int(value) for value in node.attrs.get("dilations", (1,) * spatial_rank)
-    )
+    dilations = node.attr_ints("dilations", (1,) * spatial_rank)
     if len(dilations) != spatial_rank:
         raise UnsupportedOpError("AveragePool dilation rank mismatch")
-    pads = tuple(
-        int(value) for value in node.attrs.get("pads", (0,) * (2 * spatial_rank))
-    )
+    pads = node.attr_ints("pads", (0,) * (2 * spatial_rank))
     if len(pads) != 2 * spatial_rank:
         raise UnsupportedOpError("AveragePool pads rank mismatch")
     if channels_last:

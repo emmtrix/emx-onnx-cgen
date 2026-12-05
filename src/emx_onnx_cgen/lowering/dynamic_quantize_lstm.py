@@ -120,7 +120,7 @@ def resolve_dynamic_quantize_lstm_spec(
     if len(w_shape) != 3:
         raise UnsupportedOpError("DynamicQuantizeLSTM input W must be rank 3")
     num_directions = w_shape[0]
-    hidden_size_attr = node.attrs.get("hidden_size")
+    hidden_size_attr = node.optional_attr_int("hidden_size")
     if hidden_size_attr is None:
         if w_shape[1] % 4 != 0:
             raise UnsupportedOpError(
@@ -200,7 +200,7 @@ def resolve_dynamic_quantize_lstm_spec(
     if input_forget not in {0, 1}:
         raise UnsupportedOpError("DynamicQuantizeLSTM input_forget must be 0 or 1")
 
-    clip = node.attrs.get("clip")
+    clip = node.optional_attr_float("clip")
     if clip is not None:
         clip = float(clip)
         if clip < 0:

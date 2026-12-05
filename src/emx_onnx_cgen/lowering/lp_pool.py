@@ -46,7 +46,7 @@ def _resolve_lp_pool_spec(graph: Graph, node: Node) -> LpPoolSpec:
     ceil_mode = node.attr_int("ceil_mode", 0)
     if ceil_mode not in (0, 1):
         raise UnsupportedOpError("LpPool supports ceil_mode=0 or 1 only")
-    kernel_shape = node.attrs.get("kernel_shape")
+    kernel_shape = node.optional_attr_ints("kernel_shape")
     if kernel_shape is None:
         raise UnsupportedOpError("LpPool requires kernel_shape")
     kernel_shape = tuple(int(value) for value in kernel_shape)
@@ -60,21 +60,15 @@ def _resolve_lp_pool_spec(graph: Graph, node: Node) -> LpPoolSpec:
         raise UnsupportedOpError(
             f"LpPool kernel_shape must have {spatial_rank} dims, got {kernel_shape}"
         )
-    strides = tuple(
-        int(value) for value in node.attrs.get("strides", (1,) * spatial_rank)
-    )
+    strides = node.attr_ints("strides", (1,) * spatial_rank)
     if len(strides) != spatial_rank:
         raise UnsupportedOpError("LpPool stride rank mismatch")
-    dilations = tuple(
-        int(value) for value in node.attrs.get("dilations", (1,) * spatial_rank)
-    )
+    dilations = node.attr_ints("dilations", (1,) * spatial_rank)
     if len(dilations) != spatial_rank:
         raise UnsupportedOpError("LpPool dilation rank mismatch")
     if any(value < 1 for value in dilations):
         raise UnsupportedOpError("LpPool requires dilations >= 1")
-    pads = tuple(
-        int(value) for value in node.attrs.get("pads", (0,) * (2 * spatial_rank))
-    )
+    pads = node.attr_ints("pads", (0,) * (2 * spatial_rank))
     if len(pads) != 2 * spatial_rank:
         raise UnsupportedOpError("LpPool pads rank mismatch")
     if auto_pad in ("", "NOTSET"):

@@ -62,7 +62,7 @@ def lower_unique(graph: Graph, node: Node) -> UniqueOp:
         raise UnsupportedOpError(f"{node.op_type} counts output dtype must be int64")
 
     sorted_attr = bool(node.attr_int("sorted", sorted_default))
-    axis_attr = node.attrs.get("axis")
+    axis_attr = node.optional_attr_int("axis")
     axis: int | None = None
     if axis_attr is not None:
         axis = normalize_axis(int(axis_attr), input_shape, node)

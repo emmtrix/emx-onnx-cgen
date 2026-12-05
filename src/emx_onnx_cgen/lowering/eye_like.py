@@ -20,7 +20,7 @@ def lower_eye_like(graph: Graph, node: Node) -> EyeLikeOp:
         raise UnsupportedOpError("EyeLike expects input rank >= 2")
     _ = value_dtype(graph, node.inputs[0], node)
     output_dtype = value_dtype(graph, node.outputs[0], node)
-    dtype_attr = node.attrs.get("dtype")
+    dtype_attr = node.optional_attr_int("dtype")
     if dtype_attr is not None:
         target_dtype = scalar_type_from_onnx(int(dtype_attr))
         if target_dtype is None:

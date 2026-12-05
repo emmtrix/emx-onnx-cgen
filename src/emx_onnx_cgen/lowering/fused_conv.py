@@ -45,8 +45,7 @@ def lower_fused_conv(graph: Graph, node: Node) -> FusedConvOp:
             f"supported: {sorted(_SUPPORTED_ACTIVATIONS)}"
         )
 
-    activation_params_raw = node.attrs.get("activation_params", ())
-    activation_params = tuple(float(v) for v in activation_params_raw)
+    activation_params = node.attr_floats("activation_params", ())
 
     # resolve_conv_spec validates Conv-specific attributes; strip the FusedConv extras.
     conv_node = replace(

@@ -32,7 +32,7 @@ def _num_heads_attr(node: Node) -> int | None:
     from the cache.
     """
 
-    value = node.attrs.get("num_heads")
+    value = node.optional_attr_int("num_heads")
     if value is None:
         return None
     num_heads = int(value)
