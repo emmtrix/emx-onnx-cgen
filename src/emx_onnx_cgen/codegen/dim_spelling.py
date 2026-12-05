@@ -75,12 +75,11 @@ def spell_dim_params(dim_params: Iterable[str]) -> dict[str, DimSpelling]:
             spellings[name] = DimSpelling(name)
             continue
         expression = parse_dim_param(name)
+        symbols = expression_symbols(expression) if expression is not None else []
         if (
             expression is not None
-            and expression_symbols(expression)
-            and all(
-                symbol.name in identifiers for symbol in expression_symbols(expression)
-            )
+            and symbols
+            and all(symbol.name in identifiers for symbol in symbols)
         ):
             spellings[name] = DimSpelling(
                 f"({sympy.ccode(expression)})", expression=expression

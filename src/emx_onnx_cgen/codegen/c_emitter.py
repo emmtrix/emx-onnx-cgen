@@ -4261,7 +4261,7 @@ class CEmitter:
             input_dim_names = self.dim_names_for(op.input0)
             output_dim_names = self.dim_names_for(op.output)
             output_shape = tuple(
-                CEmitter._dim_expr(dim)
+                str(dim)
                 for dim in CEmitter._codegen_shape(
                     CEmitter._shape_dim_exprs(output_shape_raw, output_dim_names)
                 )
