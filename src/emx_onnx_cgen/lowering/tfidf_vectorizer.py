@@ -92,9 +92,9 @@ def lower_tfidf_vectorizer(graph: Graph, node: Node) -> TfIdfVectorizerOp:
         raise UnsupportedOpError(
             f"{node.op_type} mode must be one of {sorted(_SUPPORTED_MODES)}, got {mode}"
         )
-    min_gram_length = int(node.attrs.get("min_gram_length", 0))
-    max_gram_length = int(node.attrs.get("max_gram_length", 0))
-    max_skip_count = int(node.attrs.get("max_skip_count", 0))
+    min_gram_length = node.attr_int("min_gram_length", 0)
+    max_gram_length = node.attr_int("max_gram_length", 0)
+    max_skip_count = node.attr_int("max_skip_count", 0)
     if min_gram_length <= 0 or max_gram_length <= 0:
         raise UnsupportedOpError(
             f"{node.op_type} requires positive min/max gram lengths"

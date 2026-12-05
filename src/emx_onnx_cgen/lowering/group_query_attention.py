@@ -153,7 +153,7 @@ def _check_unsupported(node: Node) -> None:
         raise UnsupportedOpError(
             f"GroupQueryAttention attributes {', '.join(unknown)} are not supported"
         )
-    if int(node.attrs.get("qk_output", 0)) != 0:
+    if node.attr_int("qk_output", 0) != 0:
         raise UnsupportedOpError("GroupQueryAttention qk_output is not supported")
     if _optional_name(node.inputs, 11) is not None:
         raise UnsupportedOpError(
@@ -195,7 +195,7 @@ def _resolve_quantization(
                 "GroupQueryAttention present cache dtype must match the query dtype"
             )
         return 0, cache_dtype, head_size, 0, 0
-    bits = int(node.attrs.get("kv_cache_bit_width", 8))
+    bits = node.attr_int("kv_cache_bit_width", 8)
     expected = {8: ScalarType.I8, 4: ScalarType.U8}.get(bits)
     if expected is None:
         raise UnsupportedOpError(
@@ -376,7 +376,7 @@ def resolve_group_query_attention_spec(
             "GroupQueryAttention without new key/value tokens needs a past cache"
         )
 
-    do_rotary = int(node.attrs.get("do_rotary", 0)) != 0
+    do_rotary = node.attr_int("do_rotary", 0) != 0
     cos_cache, sin_cache = (
         _optional_name(node.inputs, 7),
         _optional_name(node.inputs, 8),
@@ -429,10 +429,10 @@ def resolve_group_query_attention_spec(
         graph, node, dtype, batch, num_heads, q_axis
     )
 
-    softcap = float(node.attrs.get("softcap", 0.0))
+    softcap = node.attr_float("softcap", 0.0)
     if softcap < 0:
         raise ShapeInferenceError("GroupQueryAttention softcap must be >= 0")
-    local_window_size = int(node.attrs.get("local_window_size", -1))
+    local_window_size = node.attr_int("local_window_size", -1)
     if local_window_size == 0 or local_window_size < -1:
         raise ShapeInferenceError(
             "GroupQueryAttention local_window_size must be -1 or positive"
@@ -448,15 +448,15 @@ def resolve_group_query_attention_spec(
         v_head_size=v_head_size,
         past_seq_len=past_seq_len,
         present_seq_len=present_seq_len,
-        scale=float(node.attrs.get("scale", 1.0 / math.sqrt(head_size))),
+        scale=node.attr_float("scale", 1.0 / math.sqrt(head_size)),
         softcap=softcap,
         local_window_size=local_window_size,
-        smooth_softmax=int(node.attrs.get("smooth_softmax", -1)) == 1,
+        smooth_softmax=node.attr_int("smooth_softmax", -1) == 1,
         seqlens_rank=len(seqlens_shape),
         seqlens_rows=seqlens_rows,
         seqlens_cols=seqlens_cols,
         do_rotary=do_rotary,
-        rotary_interleaved=int(node.attrs.get("rotary_interleaved", 0)) != 0,
+        rotary_interleaved=node.attr_int("rotary_interleaved", 0) != 0,
         rotary_half=rotary_half,
         cos_cache_rows=cos_rows,
         position_ids_rows=pos_rows,

@@ -65,12 +65,12 @@ def _lower_rms_normalization(graph: Graph, node: Node) -> RMSNormalizationOp:
         )
     input_shape = value_shape(graph, node.inputs[0], node)
     ensure_output_like_input(graph, node, output_name, op_dtype, input_shape)
-    axis = normalize_axis(int(node.attrs.get("axis", -1)), input_shape, node)
+    axis = normalize_axis(node.attr_int("axis", -1), input_shape, node)
     normalized_shape = input_shape[axis:]
     scale_shape = value_shape(graph, node.inputs[1], node)
     _ensure_broadcastable(op_type, "scale", scale_shape, normalized_shape)
-    epsilon = float(node.attrs.get("epsilon", 1e-5))
-    stash_type = int(node.attrs.get("stash_type", 1))
+    epsilon = node.attr_float("epsilon", 1e-5)
+    stash_type = node.attr_int("stash_type", 1)
     if stash_type != 1:
         raise UnsupportedOpError(f"{op_type} supports stash_type=1 only")
     if any(dim < 0 for dim in normalized_shape):

@@ -61,9 +61,9 @@ def lower_decoder_masked_mha(graph: Graph, node: Node) -> DecoderMaskedMHAOp:
         )
     num_heads = int(num_heads_attr)
 
-    mask_filter_value = float(node.attrs.get("mask_filter_value", -10000.0))
-    scale_attr = float(node.attrs.get("scale", 0.0))
-    output_qk = bool(int(node.attrs.get("output_qk", 0)))
+    mask_filter_value = node.attr_float("mask_filter_value", -10000.0)
+    scale_attr = node.attr_float("scale", 0.0)
+    output_qk = bool(node.attr_int("output_qk", 0))
 
     q_shape = value_shape(graph, query_name, node)
     if len(q_shape) != 3 or q_shape[1] != 1:

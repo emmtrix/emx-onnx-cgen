@@ -94,9 +94,9 @@ def lower_momentum(graph: Graph, node: Node) -> MomentumOp:
         input_shapes.append(x_shape)
         output_shapes.append(out_shape)
 
-    norm_coefficient = float(node.attrs.get("norm_coefficient", 0.0))
-    alpha = float(node.attrs.get("alpha", 0.0))
-    beta = float(node.attrs.get("beta", 0.0))
+    norm_coefficient = node.attr_float("norm_coefficient", 0.0)
+    alpha = node.attr_float("alpha", 0.0)
+    beta = node.attr_float("beta", 0.0)
 
     return MomentumOp(
         rate=rate_name,

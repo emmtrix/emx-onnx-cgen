@@ -80,7 +80,7 @@ def resolve_conv_transpose_spec(graph: Graph, node: Node) -> ConvTransposeSpec:
         kernel_shape = list(kernel_attr)
     else:
         kernel_shape = list(kernel_shape)
-    group = int(node.attrs.get("group", 1))
+    group = node.attr_int("group", 1)
     if group <= 0:
         raise UnsupportedOpError("ConvTranspose expects group >= 1")
     if in_channels % group != 0:

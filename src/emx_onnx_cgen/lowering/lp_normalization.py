@@ -21,8 +21,8 @@ def lower_lp_normalization(graph: Graph, node: Node) -> LpNormalizationOp:
     input_shape = value_shape(graph, node.inputs[0], node)
     output_shape = value_shape(graph, node.outputs[0], node)
     ensure_output_shape_matches_input(node, input_shape, output_shape)
-    axis = normalize_axis(int(node.attrs.get("axis", -1)), input_shape, node)
-    p = int(node.attrs.get("p", 2))
+    axis = normalize_axis(node.attr_int("axis", -1), input_shape, node)
+    p = node.attr_int("p", 2)
     if p not in {1, 2}:
         raise UnsupportedOpError("LpNormalization only supports p=1 or p=2")
     return LpNormalizationOp(

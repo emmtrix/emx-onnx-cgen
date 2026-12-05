@@ -30,7 +30,7 @@ def lower_eye_like(graph: Graph, node: Node) -> EyeLikeOp:
                 "EyeLike output dtype must match dtype attribute, "
                 f"got {output_dtype.onnx_name} and {target_dtype.onnx_name}"
             )
-    k = int(node.attrs.get("k", 0))
+    k = node.attr_int("k", 0)
     return EyeLikeOp(
         input0=node.inputs[0],
         output=node.outputs[0],

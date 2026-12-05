@@ -94,7 +94,7 @@ def lower_embed_layer_normalization(graph: Graph, node: Node) -> EmbedLayerNormO
             )
         pos_ids_batch = pos_ids_shape[0]
 
-    epsilon = float(node.attrs.get("epsilon", 1e-12))
+    epsilon = node.attr_float("epsilon", 1e-12)
 
     return EmbedLayerNormOp(
         input_ids=input_ids_name,

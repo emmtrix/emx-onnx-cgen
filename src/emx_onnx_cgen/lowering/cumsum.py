@@ -11,7 +11,6 @@ from ..lowering.common import value_dtype, value_shape
 from ..validation import ensure_output_shape_matches_input, normalize_axis
 from .registry import register_lowering
 
-
 _SUPPORTED_CUMULATIVE_DTYPES = {
     ScalarType.F16,
     ScalarType.F32,
@@ -90,8 +89,8 @@ def _lower_cumulative(
         if axis_input_dtype not in {ScalarType.I64, ScalarType.I32}:
             raise UnsupportedOpError(f"{op_type} axis input must be int64 or int32")
         axis_input = axis_name
-    exclusive = int(node.attrs.get("exclusive", 0))
-    reverse = int(node.attrs.get("reverse", 0))
+    exclusive = node.attr_int("exclusive", 0)
+    reverse = node.attr_int("reverse", 0)
     if exclusive not in {0, 1}:
         raise UnsupportedOpError(f"{op_type} exclusive must be 0 or 1")
     if reverse not in {0, 1}:

@@ -37,7 +37,7 @@ def lower_qlinear_concat(graph: Graph, node: Node) -> QLinearConcatOp:
         )
 
     n = (n_inputs - 2) // 3
-    axis = int(node.attrs.get("axis", 0))
+    axis = node.attr_int("axis", 0)
 
     output_scale_name = node.inputs[0]
     output_zero_name = node.inputs[1]

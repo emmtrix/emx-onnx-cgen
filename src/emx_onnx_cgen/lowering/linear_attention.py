@@ -72,7 +72,7 @@ def lower_linear_attention(graph: Graph, node: Node) -> LinearAttentionOp:
             "LinearAttention q_num_heads/kv_num_heads must be positive"
         )
 
-    chunk_size = int(node.attrs.get("chunk_size", 64))
+    chunk_size = node.attr_int("chunk_size", 64)
     if chunk_size <= 0:
         raise ShapeInferenceError("LinearAttention chunk_size must be positive")
 
@@ -190,7 +190,7 @@ def lower_linear_attention(graph: Graph, node: Node) -> LinearAttentionOp:
                 "LinearAttention beta last dimension must be 1 or kv_num_heads"
             )
 
-    scale = float(node.attrs.get("scale", 0.0))
+    scale = node.attr_float("scale", 0.0)
     if scale == 0.0:
         scale = 1.0 / math.sqrt(qk_head_size)
 

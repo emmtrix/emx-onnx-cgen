@@ -15,6 +15,6 @@ def lower_hardmax(graph: Graph, node: Node) -> HardmaxOp:
     return HardmaxOp(
         input0=node.inputs[0],
         output=node.outputs[0],
-        axis=int(node.attrs["axis"]) if "axis" in node.attrs else None,
+        axis=node.attr_int("axis") if "axis" in node.attrs else None,
         use_legacy_axis_semantics=opset_version is not None and opset_version < 13,
     )

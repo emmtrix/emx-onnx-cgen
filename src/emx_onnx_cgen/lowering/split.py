@@ -100,7 +100,7 @@ def lower_split(graph: Graph, node: Node) -> SplitOp:
     if not input_name:
         raise UnsupportedOpError("Split input must be provided")
     input_shape = value_shape(graph, input_name, node)
-    axis = normalize_axis(int(node.attrs.get("axis", 0)), input_shape, node)
+    axis = normalize_axis(node.attr_int("axis", 0), input_shape, node)
     _validate_static_split_axis(input_shape, axis, node)
     output_shapes = [value_shape(graph, output, node) for output in node.outputs]
     _validate_output_ranks(output_shapes, input_shape, node)

@@ -67,7 +67,7 @@ def _resolve_rotary_spec(
         elif cos_half_dim is not None:
             # Infer num_heads from the cos/sin cache: each head is fully rotated,
             # so head_size = rotary_dim = 2 * cos_half_dim.
-            rotary_embedding_dim = int(node.attrs.get("rotary_embedding_dim", 0))
+            rotary_embedding_dim = node.attr_int("rotary_embedding_dim", 0)
             if rotary_embedding_dim == 0:
                 head_size = 2 * cos_half_dim
             elif (node.domain or "") == _MICROSOFT_DOMAIN:
@@ -96,7 +96,7 @@ def _resolve_rotary_spec(
             )
     if head_size % 2 != 0:
         raise ShapeInferenceError("RotaryEmbedding head size must be even")
-    rotary_dim = int(node.attrs.get("rotary_embedding_dim", 0))
+    rotary_dim = node.attr_int("rotary_embedding_dim", 0)
     if rotary_dim == 0:
         rotary_dim = head_size
     if rotary_dim < 0 or rotary_dim > head_size:
@@ -217,7 +217,7 @@ def lower_rotary_embedding(graph: Graph, node: Node) -> RotaryEmbeddingOp:
                 "RotaryEmbedding sin/cos cache shape must be "
                 "[batch, seq_len, rotary_dim/2]"
             )
-    interleaved = bool(int(node.attrs.get("interleaved", 0)))
+    interleaved = bool(node.attr_int("interleaved", 0))
     return RotaryEmbeddingOp(
         input0=input_name,
         cos_cache=cos_name,

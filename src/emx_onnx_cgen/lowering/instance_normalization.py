@@ -34,7 +34,7 @@ def lower_instance_normalization(graph: Graph, node: Node) -> InstanceNormalizat
             "InstanceNormalization scale and bias must be 1D with length C"
         )
     spatial_size = shape_product(input_shape[2:])
-    epsilon = float(node.attrs.get("epsilon", 1e-5))
+    epsilon = node.attr_float("epsilon", 1e-5)
     return InstanceNormalizationOp(
         input0=node.inputs[0],
         scale=node.inputs[1],

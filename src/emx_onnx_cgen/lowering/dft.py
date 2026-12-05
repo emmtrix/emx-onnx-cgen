@@ -80,8 +80,8 @@ def lower_dft(graph: Graph | GraphContext, node: Node) -> DFTOp:
     if any(dim < 0 for dim in input_shape + output_shape):
         raise ShapeInferenceError("DFT does not support dynamic dimensions")
 
-    inverse = bool(int(node.attrs.get("inverse", 0)))
-    onesided = bool(int(node.attrs.get("onesided", 0)))
+    inverse = bool(node.attr_int("inverse", 0))
+    onesided = bool(node.attr_int("onesided", 0))
     input_complex_lanes = input_shape[-1]
     if input_complex_lanes not in {1, 2}:
         raise ShapeInferenceError(
@@ -117,7 +117,7 @@ def lower_dft(graph: Graph | GraphContext, node: Node) -> DFTOp:
                 "DFT onesided output requires real input (last dim = 1)"
             )
 
-    axis_value = int(node.attrs.get("axis", -2))
+    axis_value = node.attr_int("axis", -2)
     axis_input: str | None = None
     axis_name = optional_name(node.inputs, 2)
     if axis_name is not None:

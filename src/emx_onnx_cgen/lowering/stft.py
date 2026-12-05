@@ -116,7 +116,7 @@ def lower_stft(graph: Graph | GraphContext, node: Node) -> STFTOp:
             f"STFT supports only float and double, got {signal_dtype.onnx_name}"
         )
 
-    onesided = bool(int(node.attrs.get("onesided", 1)))
+    onesided = bool(node.attr_int("onesided", 1))
     if signal_shape[2] == 2 and onesided:
         raise UnsupportedOpError(
             "STFT onesided output is not supported for complex input"

@@ -11,7 +11,6 @@ from ..ir.ops import HammingWindowOp
 from ..lowering.common import value_dtype, value_shape
 from .registry import register_lowering
 
-
 _SUPPORTED_INPUT_DTYPES = {ScalarType.I32, ScalarType.I64}
 _SUPPORTED_OUTPUT_DTYPES = {
     ScalarType.U8,
@@ -76,7 +75,7 @@ def lower_hamming_window(graph: Graph, node: Node) -> HammingWindowOp:
             raise UnsupportedOpError(
                 "HammingWindow output_datatype does not match output dtype"
             )
-    periodic = int(node.attrs.get("periodic", 1))
+    periodic = node.attr_int("periodic", 1)
     if periodic not in {0, 1}:
         raise UnsupportedOpError("HammingWindow periodic must be 0 or 1")
     size_value = _read_scalar_initializer(graph, node.inputs[0], node)

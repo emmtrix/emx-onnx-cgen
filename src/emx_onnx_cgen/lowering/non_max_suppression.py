@@ -27,5 +27,5 @@ def lower_non_max_suppression(graph: Graph, node: Node) -> NonMaxSuppressionOp:
         iou_threshold=optional_name(node.inputs, 3),
         score_threshold=optional_name(node.inputs, 4),
         output=node.outputs[0],
-        center_point_box=int(node.attrs.get("center_point_box", 0)),
+        center_point_box=node.attr_int("center_point_box", 0),
     )

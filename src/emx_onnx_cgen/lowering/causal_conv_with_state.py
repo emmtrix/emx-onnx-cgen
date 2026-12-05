@@ -51,7 +51,7 @@ def lower_causal_conv_with_state(
             f"{sorted(unsupported_attrs)}"
         )
 
-    ndim = int(node.attrs.get("ndim", 1))
+    ndim = node.attr_int("ndim", 1)
     if ndim != 1:
         raise UnsupportedOpError("CausalConvWithState currently supports ndim=1 only")
 

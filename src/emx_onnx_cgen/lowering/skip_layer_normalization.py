@@ -135,7 +135,7 @@ def _lower_skip_normalization(
             graph, node, skip_input_bias_add_name, op_dtype, input_shape
         )
 
-    epsilon = float(node.attrs.get("epsilon", 1e-12))
+    epsilon = node.attr_float("epsilon", 1e-12)
     if hidden_size < 0:
         raise UnsupportedOpError(f"{op_type} needs a static hidden size")
     leading = input_shape[:-1]

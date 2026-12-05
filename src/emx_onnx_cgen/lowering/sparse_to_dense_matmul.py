@@ -49,8 +49,8 @@ def lower_sparse_to_dense_matmul(graph: Graph, node: Node) -> SparseToDenseMatMu
             "SparseToDenseMatMul supports 2-D matrices only, "
             f"got B {b_shape} and output {output_shape}"
         )
-    trans_a = int(node.attrs.get("transA", 0)) != 0
-    trans_b = int(node.attrs.get("transB", 0)) != 0
+    trans_a = node.attr_int("transA", 0) != 0
+    trans_b = node.attr_int("transB", 0) != 0
     k, n = (b_shape[1], b_shape[0]) if trans_b else (b_shape[0], b_shape[1])
     m = output_shape[0]
     if m < 0 or k < 0 or n < 0 or output_shape[1] != n:
@@ -59,7 +59,7 @@ def lower_sparse_to_dense_matmul(graph: Graph, node: Node) -> SparseToDenseMatMu
             f"op(B) of shape [{k}, {n}], got output {output_shape}. "
             "Hint: export the model with static shapes."
         )
-    alpha = float(node.attrs.get("alpha", 1.0))
+    alpha = node.attr_float("alpha", 1.0)
     if alpha != 1.0 and not dtype.is_float:
         raise UnsupportedOpError(
             "SparseToDenseMatMul supports alpha != 1 for float types only"

@@ -47,7 +47,7 @@ def _value_shape(graph: Graph, name: str, node: Node) -> tuple[int, ...]:
             return graph.shape(name, node)
         return graph.shape(name, node)
     try:
-        return graph.find_value(name).type.shape
+        return graph.find_value(name).tensor_type.shape
     except KeyError as exc:
         raise ShapeInferenceError(
             f"Missing shape for value '{name}' in op {node.op_type}. "
@@ -59,7 +59,7 @@ def _value_dtype(graph: Graph, name: str, node: Node) -> str:
     if isinstance(graph, GraphContext):
         return graph.dtype(name, node)
     try:
-        return graph.find_value(name).type.dtype
+        return graph.find_value(name).tensor_type.dtype
     except KeyError as exc:
         raise ShapeInferenceError(
             f"Missing dtype for value '{name}' in op {node.op_type}. "
@@ -91,10 +91,10 @@ def _resolve_average_pool_spec(
     auto_pad = node.attrs.get("auto_pad", b"NOTSET")
     if isinstance(auto_pad, bytes):
         auto_pad = auto_pad.decode("utf-8", errors="ignore")
-    ceil_mode = int(node.attrs.get("ceil_mode", 0))
+    ceil_mode = node.attr_int("ceil_mode", 0)
     if ceil_mode not in (0, 1):
         raise UnsupportedOpError("AveragePool supports ceil_mode=0 or 1 only")
-    count_include_pad = int(node.attrs.get("count_include_pad", 0))
+    count_include_pad = node.attr_int("count_include_pad", 0)
     if count_include_pad not in (0, 1):
         raise UnsupportedOpError("AveragePool supports count_include_pad 0 or 1")
     kernel_shape = node.attrs.get("kernel_shape")
@@ -409,7 +409,7 @@ def lower_qlinear_average_pool(graph: Graph, node: Node) -> QLinearAveragePoolOp
     _ensure_scalar_shape(input_zero_shape, "x_zero_point")
     _ensure_scalar_shape(output_zero_shape, "y_zero_point")
 
-    channels_last = bool(int(node.attrs.get("channels_last", 0)))
+    channels_last = bool(node.attr_int("channels_last", 0))
 
     spec = _resolve_average_pool_spec(
         graph,
@@ -550,7 +550,7 @@ def lower_qlinear_global_average_pool(
     output_zero_name = node.inputs[4]
     output_name = node.outputs[0]
 
-    channels_last = bool(int(node.attrs.get("channels_last", 0)))
+    channels_last = bool(node.attr_int("channels_last", 0))
 
     input_dtype = _value_dtype(graph, input_name, node)
     try:

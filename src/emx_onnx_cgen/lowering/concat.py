@@ -18,7 +18,7 @@ def lower_concat(graph: Graph, node: Node) -> ConcatOp:
     if _value_has_dim_params(graph, node.outputs[0]):
         output_shape = ()
     input_shapes = tuple(_value_shape(graph, name, node) for name in node.inputs)
-    axis = int(node.attrs.get("axis", 0))
+    axis = node.attr_int("axis", 0)
     if output_shape:
         axis = validate_concat_shapes(
             input_shapes,

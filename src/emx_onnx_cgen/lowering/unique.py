@@ -61,7 +61,7 @@ def lower_unique(graph: Graph, node: Node) -> UniqueOp:
     if counts_dtype.onnx_name != "int64":
         raise UnsupportedOpError(f"{node.op_type} counts output dtype must be int64")
 
-    sorted_attr = bool(int(node.attrs.get("sorted", sorted_default)))
+    sorted_attr = bool(node.attr_int("sorted", sorted_default))
     axis_attr = node.attrs.get("axis")
     axis: int | None = None
     if axis_attr is not None:
