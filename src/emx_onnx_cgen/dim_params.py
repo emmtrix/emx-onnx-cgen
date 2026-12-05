@@ -40,6 +40,30 @@ def parse_dim_param(text: str) -> sympy.Expr | None:
     return expression if parser.at_end() else None
 
 
+def expression_symbols(expression: sympy.Basic) -> list[sympy.Symbol]:
+    """The free symbols of a parsed dim expression, sorted by name.
+
+    ``parse_dim_param`` builds every identifier as a ``sympy.Symbol``; sympy
+    types ``free_symbols`` as ``Basic``, so this narrows them.
+    """
+    return sorted(
+        (
+            symbol
+            for symbol in expression.free_symbols
+            if isinstance(symbol, sympy.Symbol)
+        ),
+        key=lambda symbol: symbol.name,
+    )
+
+
+def dim_param_symbols(text: str) -> list[sympy.Symbol]:
+    """The symbols of a dim expression that is known to parse."""
+    expression = parse_dim_param(text)
+    if expression is None:
+        raise ValueError(f"Invalid dim expression {text!r}")
+    return expression_symbols(expression)
+
+
 class _DimParamParser:
     """Recursive-descent parser for ``sum := product (('+'|'-') product)*``."""
 

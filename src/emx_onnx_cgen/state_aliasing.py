@@ -28,7 +28,7 @@ import sympy
 from shared.scalar_types import ScalarType
 
 from .codegen.c_emitter import LoweredModel
-from .dim_params import parse_dim_param
+from .dim_params import expression_symbols, parse_dim_param
 from .errors import CodegenError
 from .ir.model import TensorType, ValueType
 from .ir.ops import ExpandOp, MatMulOp, ReshapeOp, ShapeOp, TransposeOp
@@ -392,7 +392,7 @@ def _max_growth(
 
     if growth.is_Integer:
         return int(growth) if int(growth) >= 1 else None
-    symbols = growth.free_symbols
+    symbols = expression_symbols(growth)
     if length in symbols or not growth.is_polynomial(*symbols):
         return None
     if any(symbol.name not in upper_bounds for symbol in symbols):

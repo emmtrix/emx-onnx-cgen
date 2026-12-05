@@ -229,7 +229,8 @@ class MatMulOp(MatMulLikeOpBase):
         if k < 0:
             # A dynamic reduction length (e.g. attention over a growing KV
             # cache) is the runtime dim of input0's last axis.
-            k = input0_dim_names.get(len(input0_shape) - 1) or ""
+            k_dim = input0_dim_names.get(len(input0_shape) - 1)
+            k = str(k_dim) if k_dim is not None else ""
             if not k:
                 raise CodegenError(
                     f"MatMul {self.output}: dynamic reduction dimension has no name"
@@ -1593,7 +1594,7 @@ class EinsumOp(MatMulLikeOpBase):
             dim_names = emitter.dim_names_for(name)
             for axis, input_label in enumerate(labels):
                 if input_label == label:
-                    return dim_names.get(axis, shape[axis])
+                    return str(dim_names[axis]) if axis in dim_names else shape[axis]
         raise CodegenError(f"Einsum summed label '{label}' has no input axis")
 
     def computed_output_shape(self, emitter: "Emitter") -> tuple[int, ...]:

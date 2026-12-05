@@ -38,10 +38,10 @@ class Emitter(Protocol):
     def accumulation_dtype(self, dtype) -> "ScalarType": ...
     def format_literal(self, dtype, value: float | int | bool) -> str: ...
     def format_floating(self, value: float, dtype) -> str: ...
-    def dim_names_for(self, name: str | None) -> Mapping[int, str]: ...
+    def dim_names_for(self, name: str | None) -> Mapping[int, "CodegenDim"]: ...
     def dim_args_str(self) -> str: ...
     def rnn_activation_function_name(
-        self, kind: str, alpha: float, beta: float, dtype: "ScalarType"
+        self, kind: int, alpha: float, beta: float, dtype: "ScalarType"
     ) -> str: ...
     def scalar_registry(self): ...
     @property
@@ -1048,12 +1048,15 @@ class CEmitterCompat:
     @staticmethod
     def shape_dim_exprs(
         shape: tuple[int, ...],
-        dim_names: Mapping[int, str] | None,
+        dim_names: Mapping[int, "str | CodegenDim"] | None,
     ) -> tuple[str | int, ...]:
         dim_names = dim_names or {}
         if not shape:
             shape = (1,)
-        return tuple(dim_names.get(index, dim) for index, dim in enumerate(shape))
+        return tuple(
+            str(dim_names[index]) if index in dim_names else dim
+            for index, dim in enumerate(shape)
+        )
 
     @staticmethod
     def element_count_expr(shape_exprs: Sequence[str | int]) -> str:

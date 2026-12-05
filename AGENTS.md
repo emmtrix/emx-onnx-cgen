@@ -207,7 +207,7 @@ UPDATE_REFS=1 pytest -q --maxfail=10
 
 ### Python style
 
-* Format: `black`
+* Format: `ruff format` (CI runs it; `black` differs in details)
 * Lint: `ruff`
 * Prefer type hints (`typing`, `dataclasses`)
 * Avoid global mutable state
