@@ -87,12 +87,10 @@ def resolve_attention_spec(
     k_hidden_size = None
     v_hidden_size = None
     if q_rank == 3:
-        q_heads = node.attrs.get("q_num_heads")
-        kv_heads = node.attrs.get("kv_num_heads")
+        q_heads = node.optional_attr_int("q_num_heads")
+        kv_heads = node.optional_attr_int("kv_num_heads")
         if q_heads is None or kv_heads is None:
             raise UnsupportedOpError("Unsupported op Attention")
-        q_heads = int(q_heads)
-        kv_heads = int(kv_heads)
         q_seq = q_shape[1]
         kv_seq = k_shape[1]
         if kv_seq != v_shape[1]:
@@ -131,8 +129,8 @@ def resolve_attention_spec(
         v_head_size = v_shape[3]
         if qk_head_size != k_head_size:
             raise ShapeInferenceError("Attention Q/K head sizes must match")
-        attr_q_heads = node.attrs.get("q_num_heads")
-        attr_kv_heads = node.attrs.get("kv_num_heads")
+        attr_q_heads = node.optional_attr_int("q_num_heads")
+        attr_kv_heads = node.optional_attr_int("kv_num_heads")
         if attr_q_heads is not None and int(attr_q_heads) != q_heads:
             raise ShapeInferenceError(
                 "Attention q_num_heads must match query head dimension"
@@ -331,7 +329,7 @@ def _validate_mask_shape(
 
 
 def _window_size(node: Node, name: str) -> int:
-    value = int(node.attrs.get(name, -1))
+    value = node.attr_int(name, -1)
     if value < -1:
         raise UnsupportedOpError(
             f"Attention {name} must be -1 or nonnegative, got {value}"
@@ -348,7 +346,7 @@ _SOFTMAX_PRECISION_DTYPES = {
 
 
 def _softmax_dtype(node: Node, dtype: ScalarType) -> ScalarType:
-    precision = node.attrs.get("softmax_precision")
+    precision = node.optional_attr_int("softmax_precision")
     if precision is None:
         return dtype
     softmax_dtype = _SOFTMAX_PRECISION_DTYPES.get(int(precision))

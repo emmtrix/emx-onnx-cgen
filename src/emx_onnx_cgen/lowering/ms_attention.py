@@ -66,7 +66,7 @@ def resolve_ms_attention_spec(
         raise UnsupportedOpError("Unsupported op Attention")
     if node.attr_int("do_rotary", 0) != 0:
         raise UnsupportedOpError("Unsupported op Attention")
-    num_heads = node.attrs.get("num_heads")
+    num_heads = node.optional_attr_int("num_heads")
     if num_heads is None:
         raise UnsupportedOpError("Unsupported op Attention")
     num_heads = int(num_heads)
@@ -93,7 +93,7 @@ def resolve_ms_attention_spec(
             "Attention bias size must match weight second dimension"
         )
 
-    qkv_hidden_sizes = node.attrs.get("qkv_hidden_sizes")
+    qkv_hidden_sizes = node.optional_attr_ints("qkv_hidden_sizes")
     if qkv_hidden_sizes is not None:
         qkv_hidden_sizes = [int(x) for x in qkv_hidden_sizes]
         if len(qkv_hidden_sizes) != 3:

@@ -32,10 +32,9 @@ def _num_heads_attr(node: Node) -> int | None:
     from the cache.
     """
 
-    value = node.attrs.get("num_heads")
-    if value is None:
+    num_heads = node.optional_attr_int("num_heads")
+    if num_heads is None:
         return None
-    num_heads = int(value)
     if num_heads == 0 and (node.domain or "") == _MICROSOFT_DOMAIN:
         return None
     return num_heads

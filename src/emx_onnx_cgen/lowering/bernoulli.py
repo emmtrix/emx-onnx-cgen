@@ -10,7 +10,6 @@ from .common import value_dtype as _value_dtype
 from .common import value_shape as _value_shape
 from .registry import register_lowering
 
-
 _SUPPORTED_INPUT_DTYPES = {
     ScalarType.F16,
     ScalarType.BF16,
@@ -50,7 +49,7 @@ def lower_bernoulli(graph: Graph, node: Node) -> BernoulliOp:
             f"Bernoulli input dtype must be float, got {input_dtype.onnx_name}"
         )
     output_dtype = _value_dtype(graph, node.outputs[0], node)
-    dtype_attr = node.attrs.get("dtype")
+    dtype_attr = node.optional_attr_int("dtype")
     if dtype_attr is not None:
         attr_dtype = dtype_info(int(dtype_attr))
         if attr_dtype != output_dtype:
@@ -62,7 +61,7 @@ def lower_bernoulli(graph: Graph, node: Node) -> BernoulliOp:
             "Bernoulli output dtype must be numeric or bool, "
             f"got {output_dtype.onnx_name}"
         )
-    seed_value = node.attrs.get("seed")
+    seed_value = node.optional_attr_int("seed")
     seed = None
     if seed_value is not None:
         seed = int(seed_value)

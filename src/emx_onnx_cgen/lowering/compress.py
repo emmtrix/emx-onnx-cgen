@@ -33,7 +33,7 @@ def lower_compress(graph: Graph, node: Node) -> CompressOp:
             f"Compress condition must be bool, got {condition_dtype.onnx_name}"
         )
 
-    axis_attr = node.attrs.get("axis")
+    axis_attr = node.optional_attr_int("axis")
     if axis_attr is None:
         axis: int | None = None
         data_element_count = 1

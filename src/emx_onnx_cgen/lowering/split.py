@@ -77,7 +77,7 @@ def _output_shape_matches(
 
 
 def _normalize_num_outputs(node: Node, output_count: int) -> int:
-    num_outputs_attr = node.attrs.get("num_outputs")
+    num_outputs_attr = node.optional_attr_int("num_outputs")
     if num_outputs_attr is None:
         return output_count
     num_outputs = int(num_outputs_attr)

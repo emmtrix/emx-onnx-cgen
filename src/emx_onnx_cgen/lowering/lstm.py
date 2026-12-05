@@ -201,7 +201,7 @@ def resolve_lstm_spec(graph: Graph, node: Node) -> LstmSpec:
     if len(w_shape) != 3:
         raise UnsupportedOpError("LSTM input W must be rank 3")
     num_directions = w_shape[0]
-    hidden_size_attr = node.attrs.get("hidden_size")
+    hidden_size_attr = node.optional_attr_int("hidden_size")
     if hidden_size_attr is None:
         if w_shape[1] % 4 != 0:
             raise UnsupportedOpError("LSTM W shape is not divisible by 4")
@@ -269,7 +269,7 @@ def resolve_lstm_spec(graph: Graph, node: Node) -> LstmSpec:
     input_forget = node.attr_int("input_forget", 0)
     if input_forget not in {0, 1}:
         raise UnsupportedOpError("LSTM input_forget must be 0 or 1")
-    clip = node.attrs.get("clip")
+    clip = node.optional_attr_float("clip")
     if clip is not None:
         clip = float(clip)
         if clip < 0:

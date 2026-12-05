@@ -97,7 +97,7 @@ def lower_dropout(graph: Graph, node: Node) -> DropoutOp:
     else:
         mask_name = None
 
-    seed_value = node.attrs.get("seed")
+    seed_value = node.optional_attr_int("seed")
     seed = int(seed_value) if seed_value is not None else None
     return DropoutOp(
         input0=input_name,

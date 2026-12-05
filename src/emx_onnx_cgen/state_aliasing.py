@@ -30,7 +30,7 @@ from shared.scalar_types import ScalarType
 from .codegen.c_emitter import LoweredModel
 from .dim_params import parse_dim_param
 from .errors import CodegenError
-from .ir.model import TensorType
+from .ir.model import TensorType, ValueType
 from .ir.ops import ExpandOp, MatMulOp, ReshapeOp, ShapeOp, TransposeOp
 from .ir.state import StateBinding, StatePair
 
@@ -251,18 +251,12 @@ def _bind_pair(
         )
     input_index = model.input_names.index(pair.input_name)
     output_index = model.output_names.index(pair.output_name)
-    input_type = model.input_types[input_index]
-    output_type = model.output_types[output_index]
-    for role, name, value_type in (
-        ("input", pair.input_name, input_type),
-        ("output", pair.output_name, output_type),
-    ):
-        if not isinstance(value_type, TensorType):
-            raise StateAliasingError(
-                f"{label}: {role} {name!r} must be a tensor, got a sequence"
-            )
-        if value_type.is_optional:
-            raise StateAliasingError(f"{label}: {role} {name!r} must not be optional")
+    input_type = _state_tensor_type(
+        label, "input", pair.input_name, model.input_types[input_index]
+    )
+    _state_tensor_type(
+        label, "output", pair.output_name, model.output_types[output_index]
+    )
     input_shape = model.input_shapes[input_index]
     output_shape = model.output_shapes[output_index]
     input_dtype = model.input_dtypes[input_index]
@@ -609,3 +603,15 @@ def _describe_node(model: LoweredModel, index: int) -> str:
     info = model.node_infos[index]
     name = f" '{info.name}'" if info.name else ""
     return f"node {index} ({info.op_type}{name})"
+
+
+def _state_tensor_type(
+    label: str, role: str, name: str, value_type: ValueType
+) -> TensorType:
+    if not isinstance(value_type, TensorType):
+        raise StateAliasingError(
+            f"{label}: {role} {name!r} must be a tensor, got a sequence"
+        )
+    if value_type.is_optional:
+        raise StateAliasingError(f"{label}: {role} {name!r} must not be optional")
+    return value_type

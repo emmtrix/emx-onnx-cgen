@@ -122,7 +122,7 @@ def _parse_input_names(node: Node) -> _ResizeInputs:
 
 
 def _parse_axes(node: Node, rank: int) -> tuple[int, ...]:
-    axes_attr = node.attrs.get("axes")
+    axes_attr = node.optional_attr_ints("axes")
     if axes_attr is None:
         return tuple(range(rank))
     axes = tuple(int(value) for value in axes_attr)

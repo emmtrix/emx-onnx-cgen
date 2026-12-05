@@ -92,17 +92,17 @@ def _axes_input_info(graph: Graph, node: Node) -> _AxesInputSpec:
             raise UnsupportedOpError(
                 f"{node.op_type} axes input must be constant or inferable from shapes"
             ) from exc
-        if value.type.dtype not in {ScalarType.I64, ScalarType.I32}:
+        if value.tensor_type.dtype not in {ScalarType.I64, ScalarType.I32}:
             raise UnsupportedOpError(
                 f"{node.op_type} axes input must be int64 or int32"
             )
-        if any(dim == 0 for dim in value.type.shape):
+        if any(dim == 0 for dim in value.tensor_type.shape):
             return _AxesInputSpec((), None, None, None, True)
         return _AxesInputSpec(
             None,
             node.inputs[1],
-            value.type.shape,
-            value.type.dtype,
+            value.tensor_type.shape,
+            value.tensor_type.dtype,
             True,
         )
     if initializer.type.dtype not in {ScalarType.I64, ScalarType.I32}:
@@ -152,7 +152,7 @@ def _axes_values_from_shape_ops(
             input_value = resolve_value(producer.inputs[0])
             if input_value is None:
                 return None
-            to_attr = producer.attrs.get("to")
+            to_attr = producer.optional_attr_int("to")
             if to_attr is None:
                 return None
             dtype = scalar_type_from_onnx(int(to_attr))
@@ -369,7 +369,7 @@ def normalize_reduce_axes(
 def resolve_reduce_axes(
     graph: Graph, node: Node, input_shape: tuple[int, ...]
 ) -> tuple[_ReduceSpec | None, bool]:
-    axes_attr = node.attrs.get("axes")
+    axes_attr = node.optional_attr_ints("axes")
     axes_input = _axes_input_info(graph, node)
     if axes_attr is not None and axes_input.present:
         raise UnsupportedOpError(

@@ -45,7 +45,7 @@ def lower_crop_and_resize(graph: Graph, node: Node) -> CropAndResizeOp:
     method = "bilinear"
     for name, val in node.attrs.items():
         if name == "extrapolation_value":
-            extrapolation_value = float(val)
+            extrapolation_value = node.attr_float(name)
         elif name == "mode":
             method = val.decode("utf-8") if isinstance(val, bytes) else str(val)
 

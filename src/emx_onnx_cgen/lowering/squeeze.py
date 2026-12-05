@@ -36,7 +36,7 @@ def _normalize_axes(axes: list[int], input_rank: int, node: Node) -> tuple[int, 
 
 
 def _resolve_axes(graph: Graph, node: Node) -> tuple[int, ...] | None:
-    axes_attr = node.attrs.get("axes")
+    axes_attr = node.optional_attr_ints("axes")
     axes_values: list[int] | None = None
     if len(node.inputs) == 2:
         axes_initializer = _find_initializer(graph, node.inputs[1])
@@ -48,7 +48,7 @@ def _resolve_axes(graph: Graph, node: Node) -> tuple[int, ...] | None:
                 )
             axes_values = [int(value) for value in axes_initializer.data.reshape(-1)]
     elif axes_attr is not None:
-        axes_values = [int(value) for value in axes_attr]
+        axes_values = list(axes_attr)
     if axes_values is None:
         return None
     return tuple(axes_values)

@@ -4322,7 +4322,7 @@ class CEmitter:
     def format_floating(self, value: float, dtype: ScalarType) -> str:
         return CEmitter._format_floating(value, dtype)
 
-    def dim_names_for(self, name: str) -> Mapping[int, str]:
+    def dim_names_for(self, name: str | None) -> Mapping[int, str]:
         if self._emit_state is None:
             return {}
         tensor_dim_names = self._emit_state.tensor_dim_names or {}
@@ -4344,6 +4344,14 @@ class CEmitter:
                 "Scalar function registry is required for RNN activation codegen."
             )
         return self._rnn_activation_function_name(kind, alpha, beta, dtype, sr)
+
+    @property
+    def _active_emit_state(self) -> _EmitState:
+        if self._emit_state is None:
+            raise CodegenError(
+                "Emitter state is only available while a model is emitted"
+            )
+        return self._emit_state
 
     def scalar_registry(self):
         if self._emit_state is None:
@@ -4497,16 +4505,16 @@ class CEmitter:
             init_literal = None
             final_expr = "acc"
             fabs_fn = self._scalar_function_name(
-                ScalarFunction.ABS, acc_dtype, self._emit_state.scalar_registry
+                ScalarFunction.ABS, acc_dtype, self._active_emit_state.scalar_registry
             )
             exp_fn = self._scalar_function_name(
-                ScalarFunction.EXP, acc_dtype, self._emit_state.scalar_registry
+                ScalarFunction.EXP, acc_dtype, self._active_emit_state.scalar_registry
             )
             log_fn = self._scalar_function_name(
-                ScalarFunction.LOG, acc_dtype, self._emit_state.scalar_registry
+                ScalarFunction.LOG, acc_dtype, self._active_emit_state.scalar_registry
             )
             sqrt_fn = self._scalar_function_name(
-                ScalarFunction.SQRT, acc_dtype, self._emit_state.scalar_registry
+                ScalarFunction.SQRT, acc_dtype, self._active_emit_state.scalar_registry
             )
             if op.reduce_kind == "sum":
                 init_literal = CEmitter._format_literal(acc_dtype, 0)
@@ -4619,16 +4627,24 @@ class CEmitter:
             post_expr = None
             reduce_dtype = self._ctx_dtype(op.output)
             fabs_fn = self._scalar_function_name(
-                ScalarFunction.ABS, reduce_dtype, self._emit_state.scalar_registry
+                ScalarFunction.ABS,
+                reduce_dtype,
+                self._active_emit_state.scalar_registry,
             )
             exp_fn = self._scalar_function_name(
-                ScalarFunction.EXP, reduce_dtype, self._emit_state.scalar_registry
+                ScalarFunction.EXP,
+                reduce_dtype,
+                self._active_emit_state.scalar_registry,
             )
             log_fn = self._scalar_function_name(
-                ScalarFunction.LOG, reduce_dtype, self._emit_state.scalar_registry
+                ScalarFunction.LOG,
+                reduce_dtype,
+                self._active_emit_state.scalar_registry,
             )
             sqrt_fn = self._scalar_function_name(
-                ScalarFunction.SQRT, reduce_dtype, self._emit_state.scalar_registry
+                ScalarFunction.SQRT,
+                reduce_dtype,
+                self._active_emit_state.scalar_registry,
             )
             if op.reduce_kind == "sum":
                 init_literal = zero_literal
@@ -5304,7 +5320,7 @@ class CEmitter:
         weight_data_filename: str,
         state_testbench: StateTestbenchData | None = None,
     ) -> str:
-        scalar_registry = self._emit_state.scalar_registry
+        scalar_registry = self._active_emit_state.scalar_registry
         state_inputs: dict[str, StateBinding] = {
             binding.input_name: binding for binding in model.state_bindings
         }

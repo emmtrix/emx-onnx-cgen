@@ -46,7 +46,7 @@ def lower_conv_transpose_with_dynamic_pads(
     weight_in_channels, weight_out_channels = weight_shape[0], weight_shape[1]
     kernel_shape_from_weight = weight_shape[2:]
 
-    kernel_attr = node.attrs.get("kernel_shape")
+    kernel_attr = node.optional_attr_ints("kernel_shape")
     if kernel_attr is not None:
         kernel_shape = tuple(int(v) for v in kernel_attr)
         if kernel_shape != tuple(kernel_shape_from_weight):
@@ -70,11 +70,9 @@ def lower_conv_transpose_with_dynamic_pads(
 
     out_channels = weight_out_channels * group
 
-    strides = tuple(int(v) for v in node.attrs.get("strides", (1,) * spatial_rank))
-    dilations = tuple(int(v) for v in node.attrs.get("dilations", (1,) * spatial_rank))
-    output_padding = tuple(
-        int(v) for v in node.attrs.get("output_padding", (0,) * spatial_rank)
-    )
+    strides = node.attr_ints("strides", (1,) * spatial_rank)
+    dilations = node.attr_ints("dilations", (1,) * spatial_rank)
+    output_padding = node.attr_ints("output_padding", (0,) * spatial_rank)
 
     # Validate pads tensor shape
     pads_shape = _value_shape(graph, node.inputs[2], node)

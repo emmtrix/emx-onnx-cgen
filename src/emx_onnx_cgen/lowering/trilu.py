@@ -57,8 +57,7 @@ def lower_trilu(graph: Graph, node: Node) -> TriluOp:
             "Trilu expects matching input/output dtypes, "
             f"got {input_dtype.onnx_name} and {output_dtype.onnx_name}"
         )
-    upper_attr = node.attrs.get("upper", 1)
-    upper = bool(int(upper_attr))
+    upper = bool(node.attr_int("upper", 1))
     k_input = optional_name(node.inputs, 1)
     k_value = 0
     k_input_name = None
