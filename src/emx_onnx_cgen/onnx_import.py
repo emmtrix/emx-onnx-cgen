@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Callable, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 import onnx
 import numpy as np
@@ -15,7 +15,7 @@ from .contrib_shape_inference import drop_unknown_value_info, infer_contrib_shap
 from .dtypes import scalar_type_from_onnx
 from .errors import ShapeInferenceError, UnsupportedOpError
 from .symbolic_shapes import infer_dim_param_shapes, infer_symbolic_shapes
-from .sparse_inputs import expand_sparse_inputs
+from .sparse_inputs import dense_array, expand_sparse_inputs
 from .ir.model import (
     Graph,
     Initializer,
@@ -30,7 +30,9 @@ _UNKNOWN_DIM = -1
 
 
 def _normalize_initializer_data(dtype: ScalarType, data: object) -> np.ndarray:
-    if isinstance(data, (onnx.TensorProto, onnx.SparseTensorProto)):
+    if isinstance(data, onnx.SparseTensorProto):
+        array = dense_array(data)
+    elif isinstance(data, onnx.TensorProto):
         array = numpy_helper.to_array(data)
     elif isinstance(data, np.ndarray):
         array = data
@@ -232,7 +234,7 @@ def _needs_shape_inference(model: onnx.ModelProto) -> bool:
     output_names = {value_info.name for value_info in graph.output}
     initializer_names = {initializer.name for initializer in graph.initializer}
     initializer_names.update(
-        sparse_init.name for sparse_init in graph.sparse_initializer
+        sparse_init.values.name for sparse_init in graph.sparse_initializer
     )
     for node in graph.node:
         for output in node.output:
@@ -275,7 +277,7 @@ def _initializer(value: onnx.TensorProto) -> Initializer:
     )
 
 
-def _node_attrs(node: onnx.NodeProto) -> dict[str, object]:
+def _node_attrs(node: onnx.NodeProto) -> dict[str, Any]:
     return {attr.name: helper.get_attribute_value(attr) for attr in node.attribute}
 
 
@@ -335,7 +337,7 @@ def _tensor_elem_type_from_value_info(graph: onnx.GraphProto, name: str) -> int:
 
 
 def _scan_attr_ints(
-    attrs: dict[str, object],
+    attrs: dict[str, Any],
     key: str,
     *,
     default: tuple[int, ...],
@@ -2449,7 +2451,7 @@ def import_onnx(model: onnx.ModelProto, *, _prepared: bool = False) -> Graph:
     return Graph(
         inputs=inputs,
         outputs=outputs,
-        nodes=nodes,
+        nodes=tuple(nodes),
         initializers=initializers,
         values=values,
         opset_imports=opset_imports,

@@ -168,7 +168,7 @@ class CompilerOptions:
     image_decoder_libs: tuple[str, ...] = DEFAULT_IMAGE_DECODER_LIBS
     # Move the padding of Conv nodes into Pad nodes (see explicit_padding):
     # off, internal (not for graph inputs) or all
-    explicit_padding: str = DEFAULT_EXPLICIT_PADDING
+    explicit_padding: str | bool = DEFAULT_EXPLICIT_PADDING
     # Graph input/output pairs that share one persistent state buffer.
     # ``None`` takes them from the model metadata key
     # ``emx_onnx_cgen.state_pairs``; ``()`` disables state aliasing.

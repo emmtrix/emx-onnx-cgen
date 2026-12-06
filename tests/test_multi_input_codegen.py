@@ -62,4 +62,5 @@ def test_three_inputs_match_onnxruntime(
         ["verify", str(model_path), "--temp-dir-root", str(tmp_path)]
     )
     assert result.exit_code == 0, result.result
+    assert result.result is not None
     assert result.result.startswith("OK"), result.result

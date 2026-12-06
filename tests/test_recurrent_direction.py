@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from emx_onnx_cgen.errors import UnsupportedOpError
@@ -7,7 +9,7 @@ from emx_onnx_cgen.ir.model import Node
 from emx_onnx_cgen.lowering.recurrent_direction import resolve_direction
 
 
-def _node(op_type: str, **attrs: object) -> Node:
+def _node(op_type: str, **attrs: Any) -> Node:
     return Node(
         op_type=op_type, name=None, inputs=("X", "W", "R"), outputs=("Y",), attrs=attrs
     )

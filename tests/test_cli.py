@@ -759,6 +759,7 @@ def test_compare_numeric_outputs_detects_float8_nan_mismatch() -> None:
     assert worst is not None
     assert worst[0] == (0,)
     assert worst[1] == 240.0
+    assert isinstance(worst[2], float)
     assert np.isnan(worst[2])
 
 
@@ -841,5 +842,5 @@ def test_load_test_data_inputs_still_requires_inputs_for_model_with_inputs(
 ) -> None:
     _write_tensor(tmp_path / "output_0.pb", np.ones(2, np.float32))
 
-    with pytest.raises(cli.CodegenError, match="No input_\*.pb files found"):
+    with pytest.raises(cli.CodegenError, match=r"No input_\*.pb files found"):
         cli._load_test_data_inputs(_constant_model(with_input=True), tmp_path)

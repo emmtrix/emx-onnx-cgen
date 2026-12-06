@@ -4285,7 +4285,7 @@ class CEmitter:
 
     def shared_param_map(
         self,
-        items: list[tuple[str, str | None]],
+        items: Sequence[tuple[str, str | None]],
     ) -> dict[str, str]:
         return self._shared_param_map(items)
 

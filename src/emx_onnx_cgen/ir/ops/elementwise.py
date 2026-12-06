@@ -812,7 +812,7 @@ class ClipOp(ElementwiseOpBase):
                 output_shape_raw,
                 loop_vars,
             )
-            if self.input_min is not None
+            if min_shape is not None
             else (
                 emitter.format_literal(output_dtype, self.min_value)
                 if self.min_value is not None
@@ -826,7 +826,7 @@ class ClipOp(ElementwiseOpBase):
                 output_shape_raw,
                 loop_vars,
             )
-            if self.input_max is not None
+            if max_shape is not None
             else (
                 emitter.format_literal(output_dtype, self.max_value)
                 if self.max_value is not None

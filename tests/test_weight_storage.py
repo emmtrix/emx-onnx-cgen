@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import re
 import subprocess
 from pathlib import Path
@@ -46,7 +48,7 @@ def _weight_model() -> onnx.ModelProto:
     )
 
 
-def _compile(model: onnx.ModelProto, **options: object) -> str:
+def _compile(model: onnx.ModelProto, **options: Any) -> str:
     return Compiler(CompilerOptions(large_weight_threshold=1, **options)).compile(model)
 
 
@@ -120,6 +122,7 @@ def test_weights_match_onnxruntime(tmp_path: Path, storage: str) -> None:
         ]
     )
     assert result.exit_code == 0, result.result
+    assert result.result is not None
     assert result.result.startswith("OK"), result.result
 
 

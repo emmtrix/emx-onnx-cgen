@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import re
 from pathlib import Path
 
@@ -19,7 +21,7 @@ _TREE_ENSEMBLE_MODEL = (
 
 
 def _tfidf_model(mode: str, weights: list[float] | None) -> onnx.ModelProto:
-    attributes = dict(
+    attributes: dict[str, Any] = dict(
         mode=mode,
         min_gram_length=1,
         max_gram_length=2,
@@ -77,6 +79,7 @@ def test_tfidf_writes_every_output_once_and_matches_onnxruntime(
         ["verify", str(model_path), "--temp-dir-root", str(tmp_path)]
     )
     assert result.exit_code == 0, result.result
+    assert result.result is not None
     assert result.result.startswith("OK"), result.result
 
 
@@ -110,6 +113,7 @@ def test_tree_ensemble_writes_every_output_once_and_matches_onnxruntime(
         ]
     )
     assert result.exit_code == 0, result.result
+    assert result.result is not None
     assert result.result.startswith("OK"), result.result
 
 

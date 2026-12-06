@@ -48,10 +48,10 @@ def contrib_shape_rule(*keys: tuple[str, str]) -> Callable[[Rule], Rule]:
     return decorator
 
 
-def _attr(node: onnx.NodeProto, name: str, default: object) -> object:
+def _int_attr(node: onnx.NodeProto, name: str, default: int) -> int:
     for attribute in node.attribute:
         if attribute.name == name:
-            return helper.get_attribute_value(attribute)
+            return int(helper.get_attribute_value(attribute))
     return default
 
 
@@ -89,8 +89,8 @@ def _group_query_attention(node, inputs):
     query, value = inputs[0], inputs[2] if len(inputs) > 2 else None
     if query is None or value is None or len(query.dims) != 3:
         return []
-    num_heads = int(_attr(node, "num_heads", 0))
-    kv_heads = int(_attr(node, "kv_num_heads", 0))
+    num_heads = _int_attr(node, "num_heads", 0)
+    kv_heads = _int_attr(node, "kv_num_heads", 0)
     v_hidden = value.dims[2]
     if num_heads <= 0 or kv_heads <= 0 or not isinstance(v_hidden, int):
         return []
@@ -106,7 +106,7 @@ def _group_query_attention(node, inputs):
 @contrib_shape_rule((MICROSOFT, "MatMulNBits"))
 def _matmul_nbits(node, inputs):
     a = inputs[0]
-    n = int(_attr(node, "N", 0))
+    n = _int_attr(node, "N", 0)
     if a is None or n <= 0:
         return []
     return [TensorInfo(a.elem_type, a.dims[:-1] + (n,))]
@@ -126,10 +126,10 @@ def _gather_block_quantized(node, inputs):
     if data is None or indices is None or scales is None or not data.dims:
         return []
     rank = len(data.dims)
-    bits = int(_attr(node, "bits", 4))
-    gather_axis = int(_attr(node, "gather_axis", 0))
+    bits = _int_attr(node, "bits", 4)
+    gather_axis = _int_attr(node, "gather_axis", 0)
     gather_axis = gather_axis + rank if gather_axis < 0 else gather_axis
-    quantize_axis = int(_attr(node, "quantize_axis", 1))
+    quantize_axis = _int_attr(node, "quantize_axis", 1)
     quantize_axis = quantize_axis + rank if quantize_axis < 0 else quantize_axis
     if not 0 <= gather_axis < rank or not 0 <= quantize_axis < rank:
         return []

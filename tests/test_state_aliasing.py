@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import subprocess
 from pathlib import Path
 
@@ -157,7 +159,7 @@ def _make_cast_state_model() -> onnx.ModelProto:
     )
 
 
-def _compile(model: onnx.ModelProto, *pairs: str, **options: object) -> str:
+def _compile(model: onnx.ModelProto, *pairs: str, **options: Any) -> str:
     compiler = Compiler(
         CompilerOptions(state_pairs=parse_state_pairs(list(pairs)), **options)
     )
@@ -207,11 +209,13 @@ def test_cli_no_state_pairs_ignores_metadata(tmp_path: Path) -> None:
     onnx.save_model(model, model_path)
     compiled = cli.run_cli_command(["compile", str(model_path), str(tmp_path / "a.c")])
     assert compiled.exit_code == 0, compiled.result
+    assert compiled.generated is not None
     assert "float model_state_past_k[2][8][3];" in compiled.generated
     plain = cli.run_cli_command(
         ["compile", str(model_path), str(tmp_path / "b.c"), "--no-state-pairs"]
     )
     assert plain.exit_code == 0, plain.result
+    assert plain.generated is not None
     assert "model_state_past_k" not in plain.generated
 
 
@@ -318,6 +322,7 @@ def test_tensor_scatter_state_matches_reference_over_steps(
         state_storage,
     )
     assert result.exit_code == 0, result.result
+    assert result.result is not None
     assert result.result.startswith("OK"), result.result
 
 
@@ -333,6 +338,7 @@ def test_elementwise_state_update_matches_onnxruntime(
 ) -> None:
     result = _run_verify(model_factory(), tmp_path, "--state-pair", pair)
     assert result.exit_code == 0, result.result
+    assert result.result is not None
     assert result.result.startswith("OK"), result.result
 
 
@@ -502,11 +508,13 @@ def test_cli_reports_illegal_state_pair(tmp_path: Path) -> None:
         ]
     )
     assert result.exit_code == 1
+    assert result.result is not None
     assert "reads 'past' after node 0" in result.result
     result = _run_verify(
         _make_read_after_write_model(), tmp_path, "--state-pair", "past=present"
     )
     assert result.exit_code == 1
+    assert result.result is not None
     assert "reads 'past' after node 0" in result.result
 
 

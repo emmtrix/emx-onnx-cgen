@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import json
 import os
 import shutil
@@ -58,7 +60,7 @@ def _compile_and_run_testbench(
     *,
     compiler_options: CompilerOptions | None = None,
     testbench_inputs: dict[str, np.ndarray] | None = None,
-) -> tuple[dict[str, object], str]:
+) -> tuple[dict[str, Any], str]:
     compiler_cmd = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
     if compiler_cmd is None:
         pytest.skip("C compiler not available (set CC or install gcc/clang)")
@@ -129,9 +131,7 @@ def test_initializer_weights_emitted_as_static_arrays() -> None:
     payload, generated = _compile_and_run_testbench(model)
     assert "extern const float weight" in generated
     assert "const EMX_UNUSED float weight" in generated
-    output_data = decode_testbench_array(
-        payload["outputs"]["out"]["data"], np.dtype(np.float32)
-    )
+    output_data = decode_testbench_array(payload["outputs"]["out"]["data"], np.float32)
     assert output_data.shape == weights.shape
     with tempfile.TemporaryDirectory() as temp_dir:
         model_path = Path(temp_dir) / "add_init.onnx"
@@ -147,7 +147,5 @@ def test_testbench_accepts_constant_inputs() -> None:
         model, compiler_options=options, testbench_inputs={"in0": input_values}
     )
     assert "static const float in0_testbench_data" not in generated
-    output_data = decode_testbench_array(
-        payload["outputs"]["out"]["data"], np.dtype(np.float32)
-    )
+    output_data = decode_testbench_array(payload["outputs"]["out"]["data"], np.float32)
     np.testing.assert_allclose(output_data, input_values + weights)

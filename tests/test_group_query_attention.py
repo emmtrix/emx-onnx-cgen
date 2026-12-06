@@ -16,6 +16,7 @@ import onnxruntime as ort
 import pytest
 from onnx import TensorProto, helper
 
+from ort_utils import run_ort
 from emx_onnx_cgen.compiler import Compiler
 from emx_onnx_cgen.errors import ShapeInferenceError, UnsupportedOpError
 from test_ops import _compile_and_run_testbench, decode_testbench_array
@@ -267,7 +268,7 @@ def test_group_query_attention_matches_onnxruntime(name: str) -> None:
         session = ort.InferenceSession(
             model.SerializeToString(), providers=["CPUExecutionProvider"]
         )
-        expected = session.run(None, inputs)
+        expected = run_ort(session, inputs)
     except Exception as exc:  # noqa: BLE001 - ORT lacks some CPU kernels
         if "NOT_IMPLEMENTED" in str(exc):
             pytest.skip(f"ONNX Runtime has no CPU kernel: {exc}")

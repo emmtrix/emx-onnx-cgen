@@ -140,7 +140,8 @@ class _NodeRunner:
         node: onnx.NodeProto,
         feeds: Mapping[str, np.ndarray],
         initializers: Mapping[str, onnx.TensorProto],
-    ) -> list[np.ndarray]:
+    ) -> list[Any]:
+        """ORT outputs of `node`: arrays, or sequences/maps for such outputs."""
         graph = onnx.helper.make_graph(
             [node],
             "local",
@@ -159,7 +160,7 @@ class _NodeRunner:
             sess_options=self._options,
             providers=["CPUExecutionProvider"],
         )
-        return session.run(None, dict(feeds))
+        return list(session.run(None, dict(feeds)))
 
 
 def verify_locally(
@@ -312,10 +313,10 @@ def _within_accumulation_bound(
     """
     if node.op_type != "MatMul" or node.domain not in ("", "ai.onnx"):
         return False
-    if len(inputs) != 2 or any(value is None for value in inputs):
+    if len(inputs) != 2:
         return False
     a, b = inputs
-    if not supports_ulp(generated.dtype) or a.ndim < 1:
+    if a is None or b is None or not supports_ulp(generated.dtype) or a.ndim < 1:
         return False
     magnitude = np.matmul(np.abs(a.astype(np.float64)), np.abs(b.astype(np.float64)))
     bound = a.shape[-1] * machine_eps(generated.dtype) * magnitude

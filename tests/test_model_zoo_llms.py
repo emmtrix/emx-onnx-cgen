@@ -14,6 +14,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "model-zoo" / "llms" / "llms.py"
 
 def _load_script():
     spec = importlib.util.spec_from_file_location("model_zoo_llms", SCRIPT)
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)

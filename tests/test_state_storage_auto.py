@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import onnx
 import pytest
 from onnx import TensorProto, helper
@@ -38,7 +40,7 @@ def _state_model(width: int) -> onnx.ModelProto:
 _WIDTH = 160 * 1024**2  # floats
 
 
-def _state_line(**options: object) -> str:
+def _state_line(**options: Any) -> str:
     generated = Compiler(CompilerOptions(state_pairs=_PAIR, **options)).compile(
         _state_model(_WIDTH)
     )
@@ -73,7 +75,7 @@ def test_heap_state_from_auto_matches_explicit_malloc() -> None:
     assert auto == malloc.replace(" *   state_storage: malloc\n", "")
 
 
-def _emits(monkeypatch, width: int, **options: object) -> tuple[list[str], str]:
+def _emits(monkeypatch, width: int, **options: Any) -> tuple[list[str], str]:
     """The (temporary/state) storages of each emit, and the state line."""
     calls: list[str] = []
     original = CEmitter._emit_model

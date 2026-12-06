@@ -3145,6 +3145,7 @@ def _verify_model(
                         generated_checksum,
                     )
                 if isinstance(value.type, TensorType):
+                    assert isinstance(values, np.ndarray)
                     inputs[value.name] = values.astype(
                         input_dtypes[value.name].np_dtype, copy=False
                     )
@@ -3182,6 +3183,7 @@ def _verify_model(
                 output = testbench_outputs.get(value.name)
                 if output is None:
                     continue
+                assert isinstance(output, np.ndarray)
                 runtime_outputs[value.name] = output.astype(
                     output_dtypes[value.name].np_dtype, copy=False
                 )
@@ -3447,7 +3449,7 @@ def _verify_model(
                                 index=(sequence_index, *output_worst[0]),
                                 got=float(output_worst[1]),
                                 reference=float(output_worst[2]),
-                                ulp=output_max,
+                                ulp=int(output_max),
                             )
                         else:
                             metrics.has_ulp = True
@@ -3502,7 +3504,7 @@ def _verify_model(
                             index=output_worst[0],
                             got=float(output_worst[1]),
                             reference=float(output_worst[2]),
-                            ulp=output_max,
+                            ulp=int(output_max),
                         )
                     else:
                         metrics.has_ulp = True
@@ -3646,7 +3648,7 @@ def _annotate_unranked_model_inputs(
     """
     initializer_names = {init.name for init in model.graph.initializer}
     initializer_names.update(
-        sparse_init.name for sparse_init in model.graph.sparse_initializer
+        sparse_init.values.name for sparse_init in model.graph.sparse_initializer
     )
     needs_annotation = any(
         inp.name not in initializer_names
@@ -3663,14 +3665,13 @@ def _annotate_unranked_model_inputs(
     annotated.CopyFrom(model)
     new_inputs: list[onnx.ValueInfoProto] = []
     for inp in annotated.graph.input:
+        arr = testbench_inputs.get(inp.name)
         if (
             inp.name not in initializer_names
             and inp.type.WhichOneof("value") == "tensor_type"
             and not inp.type.tensor_type.HasField("shape")
-            and inp.name in testbench_inputs
-            and isinstance(testbench_inputs[inp.name], np.ndarray)
+            and isinstance(arr, np.ndarray)
         ):
-            arr = testbench_inputs[inp.name]
             new_vi = onnx.helper.make_tensor_value_info(
                 inp.name,
                 inp.type.tensor_type.elem_type,
@@ -3706,7 +3707,7 @@ def _load_test_data_inputs(
     )
     initializer_names = {init.name for init in model.graph.initializer}
     initializer_names.update(
-        sparse_init.name for sparse_init in model.graph.sparse_initializer
+        sparse_init.values.name for sparse_init in model.graph.sparse_initializer
     )
     model_inputs = [
         value_info
@@ -4086,7 +4087,7 @@ def _model_sequence_input_requires_shape_hint(
 ) -> bool:
     initializer_names = {initializer.name for initializer in model.graph.initializer}
     initializer_names.update(
-        sparse_init.name for sparse_init in model.graph.sparse_initializer
+        sparse_init.values.name for sparse_init in model.graph.sparse_initializer
     )
     for value_info in model.graph.input:
         if value_info.name in initializer_names or value_info.name != input_name:

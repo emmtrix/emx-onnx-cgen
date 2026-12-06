@@ -7,6 +7,7 @@ from typing import Any
 import hashlib
 
 import numpy as np
+import numpy.typing as npt
 
 # Larger tensor inputs are read from the testbench input file: as C literals,
 # the 5.5M floats of an LLM's SSM state made gcc the slowest step of verify.
@@ -78,17 +79,17 @@ def _convert_hex_floats(value: Any) -> Any:
     return value
 
 
-def _is_float_like_dtype(dtype: np.dtype) -> bool:
+def _is_float_like_dtype(dtype: npt.DTypeLike) -> bool:
     resolved = np.dtype(dtype)
     return np.issubdtype(resolved, np.floating) or resolved.name == "bfloat16"
 
 
-def _is_float8_dtype(dtype: np.dtype) -> bool:
+def _is_float8_dtype(dtype: npt.DTypeLike) -> bool:
     resolved = np.dtype(dtype)
     return resolved.name.startswith("float8_") or resolved.name.startswith("float4_")
 
 
-def decode_testbench_array(data: object, dtype: np.dtype) -> np.ndarray:
+def decode_testbench_array(data: object, dtype: npt.DTypeLike) -> np.ndarray:
     """Decode testbench JSON data into a numpy array.
 
     Floating-point values are expected to be hex strings (C99 %a formatting).

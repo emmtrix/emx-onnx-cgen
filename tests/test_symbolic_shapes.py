@@ -98,5 +98,8 @@ def test_reshape_zero_copies_the_input_dim_or_stays_unknown() -> None:
         helper.make_node("Reshape", ["a", "target"], ["zero_sized"], allowzero=1)
     )
     evaluator = _SymbolicEvaluator(graph)
-    assert tuple(int(dim) for dim in evaluator.eval_shape("zero_sized")) == (0, 3, 1)
-    assert tuple(int(dim) for dim in evaluator.eval_shape("from_input")) == (2, 3, 1)
+    zero_sized = evaluator.eval_shape("zero_sized")
+    from_input = evaluator.eval_shape("from_input")
+    assert zero_sized is not None and from_input is not None
+    assert tuple(int(dim) for dim in zero_sized) == (0, 3, 1)
+    assert tuple(int(dim) for dim in from_input) == (2, 3, 1)

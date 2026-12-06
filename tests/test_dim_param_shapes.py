@@ -16,6 +16,7 @@ import numpy as np
 import onnx
 import pytest
 import sympy
+from sympy.parsing.sympy_parser import parse_expr
 from onnx import TensorProto, helper, numpy_helper, shape_inference
 
 from dynamic_dim_verify import verify_for_dims
@@ -265,7 +266,7 @@ def test_unprovable_slice_length_stays_unknown() -> None:
 )
 def test_decide_min_max(expression: str, bounds: dict, expected: str) -> None:
     n = sympy.Symbol("n", integer=True, nonnegative=True)
-    parsed = sympy.sympify(expression, locals={"n": n})
+    parsed = parse_expr(expression, local_dict={"n": n})
     decided = _decide_min_max(parsed, {n: bound for bound in bounds.values()})
     assert str(decided) == expected
 

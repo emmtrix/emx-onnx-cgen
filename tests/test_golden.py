@@ -23,6 +23,7 @@ from emx_onnx_cgen.compiler import CompilerOptions
 from emx_onnx_cgen.sequence_shape_hints import parse_sequence_element_shape_hints
 from dynamic_dim_verify import verify_for_dims
 from golden_utils import assert_golden
+from ort_utils import run_ort
 
 
 def _run_reference(
@@ -30,6 +31,7 @@ def _run_reference(
 ) -> dict[str, np.ndarray]:
     evaluator = ReferenceEvaluator(model)
     outputs = evaluator.run(None, inputs)
+    assert isinstance(outputs, list)  # a dict only with intermediate=True
     return {output.name: value for output, value in zip(model.graph.output, outputs)}
 
 
@@ -507,7 +509,7 @@ def test_tanh_matches_onnxruntime() -> None:
     sess = ort.InferenceSession(
         model.SerializeToString(), providers=["CPUExecutionProvider"]
     )
-    (ort_out,) = sess.run(None, {"x": input_x})
+    (ort_out,) = run_ort(sess, {"x": input_x})
 
     reference_outputs = _run_reference(model, {"x": input_x})
     np.testing.assert_allclose(reference_outputs["out"], ort_out, rtol=1e-4, atol=1e-5)
@@ -520,7 +522,7 @@ def test_relu_matches_onnxruntime() -> None:
     sess = ort.InferenceSession(
         model.SerializeToString(), providers=["CPUExecutionProvider"]
     )
-    (ort_out,) = sess.run(None, {"x": input_x})
+    (ort_out,) = run_ort(sess, {"x": input_x})
 
     reference_outputs = _run_reference(model, {"x": input_x})
     np.testing.assert_allclose(reference_outputs["out"], ort_out, rtol=1e-4, atol=1e-5)
@@ -572,7 +574,7 @@ def test_add_matches_onnxruntime() -> None:
     sess = ort.InferenceSession(
         model.SerializeToString(), providers=["CPUExecutionProvider"]
     )
-    (ort_out,) = sess.run(None, {"a": input_a, "b": input_b})
+    (ort_out,) = run_ort(sess, {"a": input_a, "b": input_b})
 
     reference_outputs = _run_reference(model, {"a": input_a, "b": input_b})
     np.testing.assert_allclose(reference_outputs["out"], ort_out, rtol=1e-4, atol=1e-5)
@@ -594,7 +596,7 @@ def test_mul_matches_onnxruntime() -> None:
     sess = ort.InferenceSession(
         model.SerializeToString(), providers=["CPUExecutionProvider"]
     )
-    (ort_out,) = sess.run(None, {"a": input_a, "b": input_b})
+    (ort_out,) = run_ort(sess, {"a": input_a, "b": input_b})
 
     reference_outputs = _run_reference(model, {"a": input_a, "b": input_b})
     np.testing.assert_allclose(reference_outputs["out"], ort_out, rtol=1e-4, atol=1e-5)
@@ -783,6 +785,7 @@ def test_large_temp_storage_malloc_matches_onnxruntime(tmp_path: Path) -> None:
     verify = ["verify", str(model_path), "--temp-dir-root", str(tmp_path)]
     result = cli.run_cli_command([*verify, "--large-temp-storage", "malloc"])
     assert result.exit_code == 0, result.result
+    assert result.result is not None
     assert result.result.startswith("OK"), result.result
     # The option reached code generation: the code differs from static storage.
     static = cli.run_cli_command([*verify, "--large-temp-storage", "static"])
@@ -1066,6 +1069,7 @@ def test_malloc_pool_mixed_sizes_match_onnxruntime(tmp_path: Path) -> None:
         ]
     )
     assert result.exit_code == 0, result.result
+    assert result.result is not None
     assert result.result.startswith("OK"), result.result
 
 
@@ -1236,6 +1240,7 @@ def test_static_pool_mixed_sizes_match_onnxruntime(tmp_path: Path) -> None:
         ]
     )
     assert result.exit_code == 0, result.result
+    assert result.result is not None
     assert result.result.startswith("OK"), result.result
 
 
@@ -1377,6 +1382,7 @@ def test_runtime_sized_string_heap_temp_holds_whole_strings(tmp_path: Path) -> N
         ]
     )
     assert result.exit_code == 0, result.result
+    assert result.result is not None
     assert result.result.startswith("OK"), result.result
 
 
@@ -1401,6 +1407,7 @@ def test_large_temp_storage_malloc_scoped_matches_onnxruntime(tmp_path: Path) ->
     for storage in ("malloc-scoped", "malloc", "static", "malloc-pool", "static-pool"):
         result = cli.run_cli_command([*verify, "--large-temp-storage", storage])
         assert result.exit_code == 0, result.result
+        assert result.result is not None
         assert result.result.startswith("OK"), result.result
 
 
@@ -1562,7 +1569,7 @@ def test_mul_add_matches_onnxruntime() -> None:
     sess = ort.InferenceSession(
         model.SerializeToString(), providers=["CPUExecutionProvider"]
     )
-    (ort_out,) = sess.run(None, {"a": input_a, "b": input_b, "c": input_c})
+    (ort_out,) = run_ort(sess, {"a": input_a, "b": input_b, "c": input_c})
 
     reference_outputs = _run_reference(
         model, {"a": input_a, "b": input_b, "c": input_c}
@@ -1579,7 +1586,7 @@ def test_mul_add_relu_matches_onnxruntime() -> None:
     sess = ort.InferenceSession(
         model.SerializeToString(), providers=["CPUExecutionProvider"]
     )
-    (ort_out,) = sess.run(None, {"a": input_a, "b": input_b, "c": input_c})
+    (ort_out,) = run_ort(sess, {"a": input_a, "b": input_b, "c": input_c})
 
     reference_outputs = _run_reference(
         model, {"a": input_a, "b": input_b, "c": input_c}
@@ -1791,7 +1798,7 @@ def test_matmul_matches_onnxruntime() -> None:
     sess = ort.InferenceSession(
         model.SerializeToString(), providers=["CPUExecutionProvider"]
     )
-    (ort_out,) = sess.run(None, {"a": input_a, "b": input_b})
+    (ort_out,) = run_ort(sess, {"a": input_a, "b": input_b})
 
     reference_outputs = _run_reference(model, {"a": input_a, "b": input_b})
     np.testing.assert_allclose(reference_outputs["out"], ort_out, rtol=1e-4, atol=1e-5)

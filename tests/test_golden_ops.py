@@ -761,11 +761,12 @@ def _compile_and_assert_golden(
 
 
 def _make_test_case(
-    model_fn: Callable[[], onnx.ModelProto], filename: str
+    model_fn: Callable[[], onnx.ModelProto], filename: str, test_name: str
 ) -> Callable[[], None]:
     def _test() -> None:
         _compile_and_assert_golden(model_fn(), filename)
 
+    _test.__name__ = test_name
     return _test
 
 
@@ -1097,6 +1098,5 @@ OP_GOLDEN_CASES = [
 for op_class, op_name, model_fn in OP_GOLDEN_CASES:
     test_name = f"test_op_{op_class}_{op_name}"
     filename = f"op_{op_class}_{op_name}.c"
-    test_fn = _make_test_case(model_fn, filename)
-    test_fn.__name__ = test_name
+    test_fn = _make_test_case(model_fn, filename, test_name)
     globals()[test_name] = test_fn

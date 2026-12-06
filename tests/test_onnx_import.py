@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import onnx
 import pytest
@@ -94,8 +96,8 @@ def test_import_bfloat16_value_info_keeps_bfloat16() -> None:
     onnx.checker.check_model(model)
 
     imported = import_onnx(model)
-    assert imported.inputs[0].type.dtype == ScalarType.BF16
-    assert imported.outputs[0].type.dtype == ScalarType.BF16
+    assert imported.inputs[0].tensor_type.dtype == ScalarType.BF16
+    assert imported.outputs[0].tensor_type.dtype == ScalarType.BF16
 
 
 def test_bfloat16_scalar_type_uses___bf16_c_type() -> None:
@@ -487,7 +489,7 @@ def test_import_allows_anonymous_dynamic_dims() -> None:
     model.ir_version = 7
 
     imported = import_onnx(model)
-    output_type = imported.find_value("out").type
+    output_type = imported.find_value("out").tensor_type
 
     assert output_type.shape == (-1,)
     assert output_type.dim_params == ("out_dim_0",)
@@ -512,7 +514,7 @@ def test_import_named_dynamic_dims_use_explicit_unknown_shape() -> None:
     model.ir_version = 7
 
     imported = import_onnx(model)
-    output_type = imported.find_value("y").type
+    output_type = imported.find_value("y").tensor_type
 
     assert output_type.shape == (-1,)
     assert output_type.dim_params == ("N",)
@@ -551,7 +553,7 @@ def _make_flexattention_model(
     k = helper.make_tensor_value_info("K", TensorProto.FLOAT, shape)
     v = helper.make_tensor_value_info("V", TensorProto.FLOAT, shape)
     y = helper.make_tensor_value_info("Y", TensorProto.FLOAT, shape)
-    attrs: dict[str, object] = {}
+    attrs: dict[str, Any] = {}
     if score_mod is not None:
         attrs["score_mod"] = score_mod
     node = helper.make_node(

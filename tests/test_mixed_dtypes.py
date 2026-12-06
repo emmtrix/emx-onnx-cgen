@@ -6,6 +6,7 @@ import onnxruntime as ort
 from onnx import TensorProto, helper
 from onnx.reference import ReferenceEvaluator
 
+from ort_utils import run_ort
 from emx_onnx_cgen.compiler import Compiler
 
 
@@ -105,7 +106,7 @@ def test_mixed_dtype_model_matches_onnxruntime() -> None:
     sess = ort.InferenceSession(
         model.SerializeToString(), providers=["CPUExecutionProvider"]
     )
-    (ort_out,) = sess.run(None, {"float_in": float_input, "int_in": int_input})
+    (ort_out,) = run_ort(sess, {"float_in": float_input, "int_in": int_input})
 
     evaluator = ReferenceEvaluator(model)
     (reference_out,) = evaluator.run(
