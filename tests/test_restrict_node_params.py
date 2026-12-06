@@ -20,7 +20,9 @@ def _node_signatures(generated: str) -> list[str]:
 def test_array_parameters_get_restrict(tmp_path: Path) -> None:
     generated = Compiler().compile(_chain_model(4))
     for signature in _node_signatures(generated):
-        params = re.search(r"\((.*)\)", signature).group(1)
+        match = re.search(r"\((.*)\)", signature)
+        assert match is not None
+        params = match.group(1)
         assert all("[restrict " in param for param in _split_c_params(params))
     verify_for_dims(_chain_model(4), tmp_path, [{}])
 

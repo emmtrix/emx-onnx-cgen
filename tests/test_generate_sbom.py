@@ -17,6 +17,7 @@ def _load_tool(name: str):
     spec = importlib.util.spec_from_file_location(
         name, PROJECT_ROOT / "tools" / f"{name}.py"
     )
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     # dataclasses resolve string annotations through sys.modules, and
     # generate_sbom imports its sibling fetch_release_python by name.
@@ -31,7 +32,7 @@ sbom = _load_tool("generate_sbom")
 
 def _distribution_file(name: str, relative_path: str) -> Path:
     distribution = importlib.metadata.distribution(name)
-    return Path(distribution.locate_file(relative_path)).resolve()
+    return Path(str(distribution.locate_file(relative_path))).resolve()
 
 
 def _write_toc(workpath: Path, entries: list[tuple[str, str, str]]) -> None:

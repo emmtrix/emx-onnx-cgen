@@ -962,12 +962,12 @@ class CompressOp(RenderableOpBase):
         condition_suffix = emitter.param_array_suffix(condition_shape)
         output_suffix = emitter.param_array_suffix(output_shape_raw)
         loop_vars = CEmitterCompat.loop_vars(output_shape_raw)
-        output_strides: list[int] = []
+        reversed_strides: list[int] = []
         stride = 1
         for dim in reversed(output_shape_raw):
-            output_strides.append(stride)
+            reversed_strides.append(stride)
             stride *= dim
-        output_strides = tuple(reversed(output_strides))
+        output_strides = tuple(reversed(reversed_strides))
         param_decls = emitter.build_param_decls(
             [
                 (params["data"], c_type, data_suffix, True),
@@ -1164,8 +1164,8 @@ class GatherBlockQuantizedOp(RenderableOpBase):
             (params["scales"], scales_dtype.c_type, scales_suffix, True),
         ]
 
-        if params["zero_points"]:
-            zp_shape = emitter.ctx_shape(self.zero_points)  # type: ignore[arg-type]
+        if self.zero_points is not None and params["zero_points"]:
+            zp_shape = emitter.ctx_shape(self.zero_points)
             zp_suffix = emitter.param_array_suffix(zp_shape)
             param_entries.append(
                 (params["zero_points"], data_dtype.c_type, zp_suffix, True)
@@ -7292,7 +7292,7 @@ class SplitToSequenceOp(RenderableOpBase):
         param_specs = [
             (params["input0"], c_type, input_suffix, True),
         ]
-        if params["split"] is not None:
+        if self.split is not None and params["split"] is not None:
             split_shape = emitter.ctx_shape(self.split)
             split_dtype = emitter.ctx_dtype(self.split)
             param_specs.append(
@@ -8115,7 +8115,7 @@ class IfOptionalSequenceConstOp(RenderableOpBase):
         param_decls = emitter.build_param_decls(param_specs)
         true_values_name = f"{op_name}_true_values"
         false_values_name = f"{op_name}_false_values"
-        elem_count = CEmitterCompat.element_count(elem_shape)
+        elem_count = CEmitterCompat.element_count(elem_type.shape)
         lines = [f"void {op_name}({dim_args}{', '.join(param_decls)}) {{"]
         if true_has_values:
             true_literals = [

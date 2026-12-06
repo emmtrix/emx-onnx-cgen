@@ -254,4 +254,4 @@ def _run(
         for value in graph.input
         if value.name in inputs or value.name in actual
     }
-    return session.run(list(segments.compared), feeds)
+    return list(session.run(list(segments.compared), feeds))

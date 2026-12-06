@@ -583,11 +583,12 @@ def _run_expected_error_test(
         str(base_dir.relative_to(repo_root)),
         model_argument,
     ]
-    if _should_use_expected_checksum(expectation):
+    checksum = expectation.generated_checksum
+    if checksum is not None and _should_use_expected_checksum(expectation):
         verify_args.extend(
             [
                 "--expected-checksum",
-                expectation.generated_checksum,
+                checksum,
             ]
         )
     if test_data_argument is not None:

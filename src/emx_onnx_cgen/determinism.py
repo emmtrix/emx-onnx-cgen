@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import os
-from typing import Iterator
+from collections.abc import Generator
 
 THREAD_ENV_VARS = (
     "OMP_NUM_THREADS",
@@ -15,7 +15,7 @@ THREAD_ENV_VARS = (
 
 
 @contextmanager
-def deterministic_reference_runtime() -> Iterator[None]:
+def deterministic_reference_runtime() -> Generator[None, None, None]:
     previous = {name: os.environ.get(name) for name in THREAD_ENV_VARS}
     for name in THREAD_ENV_VARS:
         os.environ[name] = "1"

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import Any
+
 import json
 from pathlib import Path
 
@@ -12,6 +15,7 @@ from onnx import TensorProto, helper, numpy_helper
 from emx_onnx_cgen import cli
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
 from emx_onnx_cgen.explicit_padding import make_padding_explicit
+from ort_utils import run_ort
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 NODE_TEST_ROOT = REPO_ROOT / "onnx-backend-test-data" / "node"
@@ -27,10 +31,10 @@ NODE_TEST_PREFIXES = (
 def _model(
     op_type: str,
     input_shape: list[int],
-    attrs: dict[str, object],
+    attrs: dict[str, Any],
     *,
     elem_type: int = TensorProto.FLOAT,
-    extra_inputs: list[onnx.TensorProto] = (),
+    extra_inputs: Sequence[onnx.TensorProto] = (),
     outputs: int = 1,
     opset: int = 19,
     domain: str = "",
@@ -68,7 +72,7 @@ def _run_ort(model: onnx.ModelProto, inputs: dict[str, np.ndarray]) -> list[np.n
     session = ort.InferenceSession(
         model.SerializeToString(), providers=["CPUExecutionProvider"]
     )
-    return session.run(None, inputs)
+    return run_ort(session, inputs)
 
 
 def _assert_equivalent(
@@ -86,9 +90,9 @@ def _assert_equivalent(
             assert all(value == 0 for attr in pads for value in attr.ints)
 
 
-def _random_input(shape: list[int], dtype=np.float32) -> np.ndarray:
+def _random_input(shape: list[int], dtype: type[np.number] = np.float32) -> np.ndarray:
     rng = np.random.default_rng(0)
-    if np.issubdtype(dtype, np.integer):
+    if issubclass(dtype, np.integer):
         info = np.iinfo(dtype)
         return rng.integers(info.min, info.max, size=shape, endpoint=True).astype(dtype)
     return rng.normal(size=shape).astype(dtype)
@@ -105,7 +109,7 @@ def _random_input(shape: list[int], dtype=np.float32) -> np.ndarray:
     ],
     ids=["symmetric", "asymmetric_strided", "dilated", "same_upper", "same_lower"],
 )
-def test_conv_padding_becomes_pad_node(attrs: dict[str, object]) -> None:
+def test_conv_padding_becomes_pad_node(attrs: dict[str, Any]) -> None:
     model = _model(
         "Conv",
         [1, 2, 7, 6],
@@ -148,7 +152,7 @@ def test_conv_opset_10_uses_pad_attributes() -> None:
     ],
     ids=["maxpool", "averagepool", "lppool"],
 )
-def test_pooling_padding_is_kept(op_type: str, attrs: dict[str, object]) -> None:
+def test_pooling_padding_is_kept(op_type: str, attrs: dict[str, Any]) -> None:
     model = _model(
         op_type,
         [1, 1, 6, 6],

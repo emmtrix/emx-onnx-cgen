@@ -18,6 +18,7 @@ def _load_backend_test_data_generator():
     spec = importlib.util.spec_from_file_location(
         "onnx_backend_test_data_generate", BACKEND_TEST_DATA_GENERATOR
     )
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

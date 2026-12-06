@@ -10,6 +10,8 @@ and every step is compared with ONNX Runtime fed the previous ``present``.
 
 from __future__ import annotations
 
+from typing import Any
+
 import json
 import os
 import shutil
@@ -25,6 +27,7 @@ from onnx import TensorProto, helper, numpy_helper
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
 from emx_onnx_cgen.ir.state import StatePair
 from emx_onnx_cgen.state_aliasing import StateAliasingError
+from ort_utils import run_ort
 
 _CAPACITY_BOUND = 7
 _STEPS = 5
@@ -80,8 +83,8 @@ def _kv_cache_model(*, writer: str = "Concat") -> onnx.ModelProto:
     return model
 
 
-def _options(**overrides) -> CompilerOptions:
-    values = {
+def _options(**overrides: Any) -> CompilerOptions:
+    values: dict[str, Any] = {
         "state_pairs": (StatePair("past", "present"),),
         "dim_param_upper_bounds": {"p": _CAPACITY_BOUND},
     }
@@ -206,8 +209,8 @@ def test_growing_state_matches_onnxruntime_over_steps(tmp_path: Path) -> None:
     )
     past = np.zeros((2, 0, 3), dtype=np.float32)
     for step, (x, q, probs) in enumerate(steps):
-        present, *expected = session.run(
-            None, {"past": past, "x": x, "q": q, "probs": probs}
+        present, *expected = run_ort(
+            session, {"past": past, "x": x, "q": q, "probs": probs}
         )
         for got_values, want in zip(got[step], expected):
             np.testing.assert_allclose(
@@ -403,8 +406,8 @@ def test_group_query_attention_growing_state_matches_onnxruntime(
     past_v = np.zeros((1, 2, 0, 8), dtype=np.float32)
     for step, (q, k, v) in enumerate(steps):
         mask = np.ones((1, step + 1), dtype=np.int64)
-        out, past_k, past_v = session.run(
-            None,
+        out, past_k, past_v = run_ort(
+            session,
             {"q": q, "k": k, "v": v, "past_k": past_k, "past_v": past_v, "mask": mask},
         )
         np.testing.assert_allclose(
@@ -532,6 +535,7 @@ def test_cli_alias_makes_a_genai_cache_a_growing_state(tmp_path: Path) -> None:
     )
     assert result.exit_code == 0, result.result
     generated = result.generated
+    assert generated is not None
     assert "float model_state_past_k[1][2][8][8];" in generated
     assert "const int64_t mask[restrict 1][(p_dim + 1)]" in generated
 
@@ -651,8 +655,8 @@ def test_group_query_attention_prefill_grows_state_by_sequence_length(
     past_v = np.zeros((1, 2, 0, 8), dtype=np.float32)
     for step, (q, k, v) in enumerate(steps):
         mask = np.ones((1, past_k.shape[2] + q.shape[1]), dtype=np.int64)
-        out, past_k, past_v = session.run(
-            None,
+        out, past_k, past_v = run_ort(
+            session,
             {"q": q, "k": k, "v": v, "past_k": past_k, "past_v": past_v, "mask": mask},
         )
         np.testing.assert_allclose(

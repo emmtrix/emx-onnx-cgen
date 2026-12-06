@@ -27,6 +27,7 @@ The pass is deliberately conservative:
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Any
 
 import numpy as np
 import onnx
@@ -106,7 +107,7 @@ class _SymbolicEvaluator:
 
     # -- helpers ---------------------------------------------------------
     @staticmethod
-    def _attrs(node: onnx.NodeProto) -> dict[str, object]:
+    def _attrs(node: onnx.NodeProto) -> dict[str, Any]:
         return {attr.name: helper.get_attribute_value(attr) for attr in node.attribute}
 
     def _fresh_symbol(self, tag: str):
@@ -745,8 +746,11 @@ class _SymbolicEvaluator:
         return tuple(dims)
 
     def _eval_concat_shape(self, node, attrs, depth) -> tuple | None:
-        shapes = [self.eval_shape(input_name, depth + 1) for input_name in node.input]
-        if any(shape is None for shape in shapes):
+        evaluated = [
+            self.eval_shape(input_name, depth + 1) for input_name in node.input
+        ]
+        shapes = [shape for shape in evaluated if shape is not None]
+        if len(shapes) != len(evaluated):
             return None
         rank = len(shapes[0])
         axis = int(attrs.get("axis", 0))
@@ -944,6 +948,7 @@ def infer_dim_param_shapes(
         symbol
         for expression in dim_params.values()
         for symbol in expression.free_symbols
+        if isinstance(symbol, sympy.Symbol)
     }
     named = dict(dim_params)
     bounds = {

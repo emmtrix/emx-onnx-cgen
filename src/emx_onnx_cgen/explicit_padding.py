@@ -138,9 +138,10 @@ def _kernel_shape(node: onnx.NodeProto, info: _GraphInfo) -> list[int]:
         if len(node.input) > weights_index
         else None
     )
-    if weights_shape is None or any(dim is None for dim in weights_shape[2:]):
+    if weights_shape is None:
         return []
-    return list(weights_shape[2:])
+    kernel_shape = [dim for dim in weights_shape[2:] if dim is not None]
+    return kernel_shape if len(kernel_shape) == len(weights_shape) - 2 else []
 
 
 def _explicit_pads(
@@ -159,8 +160,8 @@ def _explicit_pads(
         return [0] * (2 * spatial_rank)
     if auto_pad not in ("SAME_UPPER", "SAME_LOWER"):
         return None
-    spatial = input_shape[2:]
-    if len(kernel_shape) != spatial_rank or any(dim is None for dim in spatial):
+    spatial = [dim for dim in input_shape[2:] if dim is not None]
+    if len(kernel_shape) != spatial_rank or len(spatial) != spatial_rank:
         return None
     strides = list(_attribute(node, "strides", [1] * spatial_rank))
     dilations = list(_attribute(node, "dilations", [1] * spatial_rank))
@@ -313,7 +314,10 @@ class ExplicitPaddingPass:
         if pad_node is None:
             return None
 
-        new_value_infos.append(_padded_value_info(input_info, pad_node.output[0], pads))
+        padded_info = _padded_value_info(input_info, pad_node.output[0], pads)
+        # The probe above checked the same shape and pads.
+        assert padded_info is not None
+        new_value_infos.append(padded_info)
         node.input[0] = pad_node.output[0]
         _set_attribute(node, "pads", [0] * len(pads))
         _set_attribute(node, "auto_pad", "NOTSET")

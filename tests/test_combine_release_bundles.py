@@ -16,6 +16,7 @@ def _load_tool():
     spec = importlib.util.spec_from_file_location(
         "combine_release_bundles", PROJECT_ROOT / "tools" / "combine_release_bundles.py"
     )
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
@@ -127,4 +128,5 @@ def test_combined_archive_carries_the_sbom(tmp_path: Path) -> None:
 
     with tarfile.open(output) as tar:
         member = tar.extractfile("emx-onnx-cgen/emx-onnx-cgen.cdx.json")
+        assert member is not None
         assert member.read() == sbom.read_bytes()

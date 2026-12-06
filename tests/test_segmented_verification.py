@@ -146,6 +146,7 @@ def test_verify_segmented_passes_on_a_correct_model(tmp_path: Path) -> None:
         ]
     )
     assert result.exit_code == 0, result.result
+    assert result.result is not None
     assert result.result.startswith("OK (segmented: 2 cut nodes, 2 tensors"), (
         result.result
     )

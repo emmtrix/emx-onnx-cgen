@@ -353,7 +353,8 @@ def _render_support_histogram_markdown(
             *_render_onnx_file_support_table(
                 merged_expectations,
                 include_expectation=lambda expectation: (
-                    expectation.error and not _is_success_message(expectation.error)
+                    bool(expectation.error)
+                    and not _is_success_message(expectation.error)
                 ),
             ),
         ]

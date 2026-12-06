@@ -28,6 +28,7 @@ def test_multi_output_graph_compile_and_run() -> None:
     inputs = {"in0": np.ones((2, 2), dtype=np.float32)}
     evaluator = ReferenceEvaluator(model)
     reference_outputs = evaluator.run(None, inputs)
+    assert isinstance(reference_outputs, list)  # a dict only with intermediate=True
     output_names = [output.name for output in model.graph.output]
     output_map = dict(zip(output_names, reference_outputs))
     np.testing.assert_allclose(output_map["out_add"], 2.0, rtol=1e-6, atol=1e-6)

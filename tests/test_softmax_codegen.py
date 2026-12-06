@@ -57,4 +57,5 @@ def test_softmax_over_a_long_axis_matches_onnxruntime(tmp_path: Path) -> None:
         ["verify", str(model_path), "--temp-dir-root", str(tmp_path)]
     )
     assert result.exit_code == 0, result.result
+    assert result.result is not None
     assert result.result.startswith("OK"), result.result

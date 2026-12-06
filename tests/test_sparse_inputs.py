@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import json
 import os
 import shutil
@@ -26,7 +28,7 @@ def _sparse_matmul_model(
     b_shape: tuple[int, int],
     out_shape: tuple[int, int],
     elem_type: int = TensorProto.FLOAT,
-    **attrs: object,
+    **attrs: Any,
 ) -> onnx.ModelProto:
     node = helper.make_node(
         "SparseToDenseMatMul", ["A", "B"], ["Y"], domain="com.microsoft", **attrs
@@ -54,7 +56,7 @@ def _sparse_matmul_model(
 def test_sparse_graph_input_expands_to_coo_values_and_indices() -> None:
     model = _sparse_matmul_model(a_shape=(3, 4), b_shape=(4, 5), out_shape=(3, 5))
     graph = import_onnx(model)
-    inputs = {value.name: value.type for value in graph.inputs}
+    inputs = {value.name: value.tensor_type for value in graph.inputs}
     assert list(inputs) == ["A_values", "A_indices", "B"]
     assert inputs["A_values"].dim_params == ("A_nnz",)
     assert inputs["A_indices"].dim_params == ("A_nnz", None)
@@ -91,7 +93,10 @@ def _run_ort(
         model.SerializeToString(), providers=["CPUExecutionProvider"]
     )
     sparse = ort.SparseTensor.sparse_coo_from_numpy(
-        list(dense_shape), values, indices, ort.OrtDevice.make("cpu", 0)
+        np.array(dense_shape, dtype=np.int64),
+        values,
+        indices,
+        ort.OrtDevice.make("cpu", 0),
     )
     outputs = session.run_with_ort_values(
         ["Y"],
@@ -105,7 +110,7 @@ def _run_ort(
 
 def _run_testbench(
     model: onnx.ModelProto, testbench_inputs: dict[str, np.ndarray]
-) -> dict[str, object]:
+) -> dict[str, Any]:
     compiler_cmd = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
     if compiler_cmd is None:
         pytest.skip("C compiler not available (set CC or install gcc/clang)")

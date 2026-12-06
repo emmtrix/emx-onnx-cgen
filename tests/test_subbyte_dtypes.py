@@ -18,6 +18,8 @@ exercise all three roles simultaneously.
 
 from __future__ import annotations
 
+from typing import Any
+
 import json
 import os
 import shutil
@@ -66,7 +68,7 @@ def _compile_and_run_bitint_testbench(
     model: onnx.ModelProto,
     *,
     testbench_inputs: dict[str, np.ndarray] | None = None,
-) -> tuple[dict[str, object], str]:
+) -> tuple[dict[str, Any], str]:
     """Compile and run a testbench for a model that uses _BitInt types."""
     if _BITINT_CC is None:
         pytest.skip("No C compiler with _BitInt support available")
@@ -156,11 +158,11 @@ def test_int4_backend() -> None:
     )
     assert "_BitInt(4)" in generated
     out_from_input = decode_testbench_array(
-        payload["outputs"]["y_from_input"]["data"], np.dtype(np.int32)
+        payload["outputs"]["y_from_input"]["data"], np.int32
     )
     np.testing.assert_array_equal(out_from_input, input_data.astype(np.int32))
     out_from_weight = decode_testbench_array(
-        payload["outputs"]["y_from_weight"]["data"], np.dtype(np.int32)
+        payload["outputs"]["y_from_weight"]["data"], np.int32
     )
     np.testing.assert_array_equal(
         out_from_weight,
@@ -182,11 +184,11 @@ def test_uint4_backend() -> None:
     )
     assert "unsigned _BitInt(4)" in generated
     out_from_input = decode_testbench_array(
-        payload["outputs"]["y_from_input"]["data"], np.dtype(np.int32)
+        payload["outputs"]["y_from_input"]["data"], np.int32
     )
     np.testing.assert_array_equal(out_from_input, input_data.astype(np.int32))
     out_from_weight = decode_testbench_array(
-        payload["outputs"]["y_from_weight"]["data"], np.dtype(np.int32)
+        payload["outputs"]["y_from_weight"]["data"], np.int32
     )
     np.testing.assert_array_equal(
         out_from_weight,
@@ -208,11 +210,11 @@ def test_int2_backend() -> None:
     )
     assert "_BitInt(2)" in generated
     out_from_input = decode_testbench_array(
-        payload["outputs"]["y_from_input"]["data"], np.dtype(np.int32)
+        payload["outputs"]["y_from_input"]["data"], np.int32
     )
     np.testing.assert_array_equal(out_from_input, input_data.astype(np.int32))
     out_from_weight = decode_testbench_array(
-        payload["outputs"]["y_from_weight"]["data"], np.dtype(np.int32)
+        payload["outputs"]["y_from_weight"]["data"], np.int32
     )
     np.testing.assert_array_equal(
         out_from_weight,
@@ -234,11 +236,11 @@ def test_uint2_backend() -> None:
     )
     assert "unsigned _BitInt(2)" in generated
     out_from_input = decode_testbench_array(
-        payload["outputs"]["y_from_input"]["data"], np.dtype(np.int32)
+        payload["outputs"]["y_from_input"]["data"], np.int32
     )
     np.testing.assert_array_equal(out_from_input, input_data.astype(np.int32))
     out_from_weight = decode_testbench_array(
-        payload["outputs"]["y_from_weight"]["data"], np.dtype(np.int32)
+        payload["outputs"]["y_from_weight"]["data"], np.int32
     )
     np.testing.assert_array_equal(
         out_from_weight,

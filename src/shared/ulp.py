@@ -42,7 +42,8 @@ def _ulp_intdiff_same_sign(f1: np.ndarray, f2: np.ndarray, uint_dtype: np.dtype)
     return int(i1 - i2) if i1 > i2 else int(i2 - i1)
 
 
-def ulp_intdiff_float(f1: object, f2: object) -> int:
+def ulp_intdiff_float(f1: np.generic | np.ndarray, f2: np.generic | np.ndarray) -> int:
+    """ULP distance of two float scalars (0-d arrays or numpy scalars)."""
     dtype = np.result_type(f1, f2)
     try:
         uint_dtype = _FLOAT_TO_UINT[dtype]

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import onnx
@@ -14,7 +15,7 @@ from emx_onnx_cgen.compiler import Compiler
 
 
 def _make_matmul_relu_model(
-    *, input_dims: list[object], output_dims: list[object] | None
+    *, input_dims: list[str | int], output_dims: list[str | int] | None
 ) -> onnx.ModelProto:
     weight = numpy_helper.from_array(np.ones((4, 3), dtype=np.float32), name="w")
     x = helper.make_tensor_value_info("x", TensorProto.FLOAT, input_dims)
@@ -29,7 +30,8 @@ def _make_matmul_relu_model(
 
 def test_shape_inference_report_contains_model_and_inferred_shapes() -> None:
     model = _make_matmul_relu_model(input_dims=[1, 4], output_dims=None)
-    report = Compiler().shape_inference_report(model)
+    # The report is untyped JSON-like data (``dict[str, object]``).
+    report: dict[str, Any] = Compiler().shape_inference_report(model)
 
     assert report["format"] == "emx-onnx-cgen-shape-inference"
     tensors = report["tensors"]
@@ -53,7 +55,8 @@ def test_shape_inference_report_contains_model_and_inferred_shapes() -> None:
 
 def test_shape_inference_report_keeps_model_dim_params() -> None:
     model = _make_matmul_relu_model(input_dims=["N", 4], output_dims=["N", 3])
-    report = Compiler().shape_inference_report(model)
+    # The report is untyped JSON-like data (``dict[str, object]``).
+    report: dict[str, Any] = Compiler().shape_inference_report(model)
 
     tensors = report["tensors"]
     assert tensors["x"]["model"]["dims"] == ["N", 4]

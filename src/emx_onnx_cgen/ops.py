@@ -12,9 +12,9 @@ from shared.scalar_types import ScalarType
 
 from .errors import UnsupportedOpError
 
-_NP_ERF = getattr(np, "erf", None)
-if _NP_ERF is None:
-    _NP_ERF = np.vectorize(math.erf, otypes=[float])
+_NP_ERF: Callable[..., np.ndarray] = getattr(np, "erf", None) or np.vectorize(
+    math.erf, otypes=[float]
+)
 
 
 class OperatorKind(str, Enum):
@@ -434,7 +434,7 @@ COMPARE_FUNCTIONS = {
     ScalarFunction.LE,
 }
 
-UNARY_ATTR_DEFAULTS: Mapping[str, Mapping[str, object]] = {
+UNARY_ATTR_DEFAULTS: Mapping[str, Mapping[str, float | str]] = {
     "Elu": {"alpha": 1.0},
     "Gelu": {"approximate": "none"},
     "HardSigmoid": {"alpha": 0.2, "beta": 0.5},
@@ -458,13 +458,9 @@ def validate_unary_attrs(op_type: str, attrs: Mapping[str, object]) -> None:
             if str(value) != default:
                 raise UnsupportedOpError(f"{op_type} only supports {key}={default}")
             continue
-        try:
-            numeric_value = float(value)
-        except (TypeError, ValueError) as exc:
-            raise UnsupportedOpError(
-                f"{op_type} only supports {key}={default}"
-            ) from exc
-        if not math.isclose(numeric_value, float(default), abs_tol=1e-6):
+        if not isinstance(value, (int, float, np.number)) or not math.isclose(
+            float(value), default, abs_tol=1e-6
+        ):
             raise UnsupportedOpError(f"{op_type} only supports {key}={default}")
 
 
@@ -486,7 +482,7 @@ def binary_op_symbol(
     if not dtype.is_float:
         return None
     if function == ScalarFunction.FMOD:
-        fmod = int(attrs.get("fmod", 0)) if attrs else 0
+        fmod = attrs.get("fmod", 0) if attrs else 0
         if validate_attrs and fmod != 1:
             raise UnsupportedOpError(
                 "Mod only supports fmod=1 for floating point types"

@@ -118,10 +118,12 @@ def test_verify_with_a_pinned_value_matches_onnxruntime(tmp_path: Path) -> None:
     )
     assert compiled.exit_code == 0, compiled.result
     # The pinned input is no parameter; the output has its static size.
+    assert compiled.generated is not None
     assert "void model(const float x[restrict 2][6], float y[restrict 2][2])" in (
         compiled.generated
     )
     # Test data for the pinned input must hold the same value.
     mismatch = _verify(tmp_path, "data", "--input-value", "keep=3")
     assert mismatch.exit_code != 0
+    assert mismatch.result is not None
     assert "constant value 3" in mismatch.result

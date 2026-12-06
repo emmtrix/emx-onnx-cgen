@@ -20,6 +20,8 @@ DequantizeLinear and QuantizeLinear ops.
 
 from __future__ import annotations
 
+from typing import Any
+
 import json
 import os
 import shutil
@@ -42,7 +44,7 @@ def _compile_and_run_testbench(
     model: onnx.ModelProto,
     *,
     testbench_inputs: dict[str, np.ndarray] | None = None,
-) -> tuple[dict[str, object], str]:
+) -> tuple[dict[str, Any], str]:
     """Compile and run a testbench for a model that uses float8 types."""
     compiler_cmd = _resolve_compiler(os.environ.get("CC"), prefer_ccache=False)
     if compiler_cmd is None:
@@ -106,7 +108,7 @@ def _make_cast_model(
     """
     x_info = helper.make_tensor_value_info("x", from_dtype, shape)
     y_info = helper.make_tensor_value_info("y", to_dtype, shape)
-    cast_attrs: dict[str, int] = {"to": to_dtype}
+    cast_attrs: dict[str, Any] = {"to": to_dtype}
     if saturate is not None:
         cast_attrs["saturate"] = saturate
     nodes = [helper.make_node("Cast", ["x"], ["y"], **cast_attrs)]
@@ -447,9 +449,7 @@ def test_float4e2m1_dequantize_backend() -> None:
     assert "ref_scalar_f4e2m1_to_f32" in generated
 
     # Decode output and compare with reference computation
-    out_data = decode_testbench_array(
-        payload["outputs"]["y"]["data"], np.dtype(np.float32)
-    )
+    out_data = decode_testbench_array(payload["outputs"]["y"]["data"], np.float32)
     zp_f4 = (
         np.float32(zero_point_f32).astype(ml_dtypes.float4_e2m1fn).astype(np.float32)
     )

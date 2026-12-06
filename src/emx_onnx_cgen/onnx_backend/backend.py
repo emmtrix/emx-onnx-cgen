@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from onnx import ModelProto
@@ -155,7 +156,7 @@ def _build_backend_metadata(
             if name in explicit_hints
             else tuple(
                 (
-                    int(input_dim_names.get(index, {}).get(axis, dim).expected_size)
+                    int(input_dim_names[index][axis].expected_size)
                     if axis in input_dim_names.get(index, {})
                     else int(dim)
                 )
@@ -483,7 +484,7 @@ def _serialize_runtime_input(
 
 def _decode_runtime_output(
     value: Value,
-    payload: dict[str, object],
+    payload: dict[str, Any],
     *,
     sequence_item_shapes: list[tuple[int, ...]] | None = None,
 ) -> object:

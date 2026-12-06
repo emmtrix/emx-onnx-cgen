@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 from pathlib import Path
 
 import numpy as np
@@ -79,6 +80,7 @@ def test_verify_local_passes_on_a_correct_model(tmp_path: Path) -> None:
         ]
     )
     assert result.exit_code == 0, result.result
+    assert result.result is not None
     assert result.result.startswith("OK (local: "), result.result
 
 
@@ -261,25 +263,26 @@ def test_a_failing_global_output_names_the_sensitive_nodes_before_it() -> None:
     )
 
 
-class _Recorder:
+class _Recorder(cli._VerifyReporter):
     def __init__(self) -> None:
+        super().__init__(stream=io.StringIO(), color_mode="never")
         self.lines: list[str] = []
 
-    def info(self, text: str) -> None:
-        self.lines.append(text)
+    def info(self, message: str) -> None:
+        self.lines.append(message)
 
-    def note(self, text: str) -> None:
-        self.lines.append(text)
+    def note(self, message: str) -> None:
+        self.lines.append(message)
 
-    def start_step(self, text: str) -> float:
-        self.lines.append(text)
+    def start_step(self, label: str) -> float:
+        self.lines.append(label)
         return 0.0
 
-    def step_fail(self, text: str) -> None:
-        self.lines.append(text)
+    def step_fail(self, reason: str) -> None:
+        self.lines.append(reason)
 
-    def step_ok_detail(self, text: str) -> None:
-        self.lines.append(text)
+    def step_ok_detail(self, detail: str) -> None:
+        self.lines.append(detail)
 
 
 def test_bfloat16_gets_the_float_tolerances() -> None:
