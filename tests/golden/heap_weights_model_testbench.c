@@ -201,21 +201,15 @@ void heap_weights_model_unload(void) {
 
 static _Bool heap_weights_model_load_file(FILE *file) {
     for (idx_t i0 = 0; i0 < 4; ++i0) {
-        for (idx_t i1 = 0; i1 < 3; ++i1) {
-            if (fread(&weight1_w[i0][i1], sizeof(weight1_w[0][0]), 1, file) != 1) {
-                return 0;
-            }
-        }
-    }
-    for (idx_t i0 = 0; i0 < 3; ++i0) {
-        if (fread(&weight2_b[i0], sizeof(weight2_b[0]), 1, file) != 1) {
+        if (fread(&weight1_w[i0][0], sizeof(weight1_w[0][0]), 3, file) != 3) {
             return 0;
         }
     }
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        if (fread(&weight3_s[i0], sizeof(weight3_s[0]), 1, file) != 1) {
-            return 0;
-        }
+    if (fread(&weight2_b[0], sizeof(weight2_b[0]), 3, file) != 3) {
+        return 0;
+    }
+    if (fread(&weight3_s[0], sizeof(weight3_s[0]), 1, file) != 1) {
+        return 0;
     }
     return 1;
 }
