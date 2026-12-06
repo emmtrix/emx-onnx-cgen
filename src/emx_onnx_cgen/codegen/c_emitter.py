@@ -6042,17 +6042,20 @@ class CEmitter:
         lines.append("")
         lines.append(f"static _Bool {model.name}_load_file(FILE *file) {{")
         for const in large_constants:
+            # One call per row of the last axis: a call per element made
+            # loading 617 MiB of weights take 27 s.
             shape = self._codegen_shape(const.shape)
-            loop_vars = self._loop_vars(shape)
+            loop_vars = self._loop_vars(shape)[:-1]
             for depth, var in enumerate(loop_vars):
                 lines.append(
                     f"    for (idx_t {var} = 0; {var} < {shape[depth]}; ++{var}) {{"
                 )
-            index_expr = "".join(f"[{var}]" for var in loop_vars)
+            row_expr = "".join(f"[{var}]" for var in loop_vars) + "[0]"
             zero_index = "[0]" * len(shape)
+            count = shape[-1]
             lines.append(
-                f"        if (fread(&{const.name}{index_expr}, "
-                f"sizeof({const.name}{zero_index}), 1, file) != 1) {{"
+                f"        if (fread(&{const.name}{row_expr}, "
+                f"sizeof({const.name}{zero_index}), {count}, file) != {count}) {{"
             )
             lines.append("            return 0;")
             lines.append("        }")
