@@ -83,6 +83,10 @@ Keys with the prefix `com.emmtrix.spec.`:
   `range_rationale`, `layout`, and on outputs `invariant`; the value's
   `doc_string` is its description.
 
+Units of tensors without the key: `weight` for initializers, `logit` for an
+input of Softmax or LogSoftmax, `activation` for other intermediate
+tensors; a graph input without `units` gets none.
+
 Values are already in the constraint notation and are passed through
 unchanged after a syntax check (`[lo..hi]`, classes ordered, disjoint and
 inside the range; a malformed value raises an error naming the key and the
@@ -108,14 +112,18 @@ emitted:
   attributes (schema defaults filled in, values the kernel was generated
   with), and all nodes that share the function
   (`--share-node-functions identical`);
-- the memory report (heap peak, static, stack) per function where known.
+- whether the function may allocate: the model function when it holds
+  heap temporaries (`--large-temp-storage`), a kernel whose template calls
+  `malloc` (e.g. ImageDecoder). Kernels declare this, like
+  `in_place_input_fields`, so the spec never infers it from the model's
+  memory report.
 
 The manifest is data, not text: the spec module never parses C. This also
 gives the header generation (below) and later tools one source.
 
 ### Output: `--spec-out <base>`
 
-New package `emx_onnx_cgen.spec`, independent of `codegen`:
+New package `emx_onnx_cgen.unit_spec`, independent of `codegen`:
 
 1. `SpecMetadata`: reads and checks the keys above.
 2. `RangeAnalysis`: ranges per tensor (next section).
@@ -123,8 +131,9 @@ New package `emx_onnx_cgen.spec`, independent of `codegen`:
    template and class registries.
 4. `NeedsJsonWriter` and `RstWriter`: write `<base>.json` and `<base>.rst`.
 
-`compile` and `verify` accept `--spec-out`; `--spec-id-prefix` overrides
-`id_prefix` (default: the model name in upper case). The files are
+`compile` and `verify` accept `--spec-out`. The ID prefix is, in this
+order: `--spec-id-prefix`, `com.emmtrix.spec.id_prefix`, the model name in
+upper case. The files are
 deterministic: no timestamps, needs sorted by ID, stable float formatting.
 `creator.version` is the emx-onnx-cgen version; golden tests normalize it.
 
@@ -138,6 +147,9 @@ for traceability, so two specs can be compared by node name.
 not per node, because the test tool tests functions. The subject is the
 node the function is named after. The `req` lists every node that calls the
 function, and an input's range is the union of the ranges of all callers.
+Its `range_source` is the weakest of theirs (`specified` > `initializer` >
+`calibrated` > `derived`), and if one caller has no range, the parameter
+gets no `constraint`.
 `onnx_attributes` is the same for all callers (functions are only shared
 when their code is), apart from attributes that do not reach the code; the
 `req` then states the named node's values.
@@ -145,7 +157,9 @@ when their code is), apart from attributes that do not reach the code; the
 **Fields** (declared in `needs_schema`): `function`, `element`,
 `constraint`, `onnx_node`, `onnx_op`, `onnx_attributes` (JSON object),
 `onnx_inputs`, `onnx_outputs`, `onnx_tensor`, `source_model`
-(`<file> sha256:<hash>`, the hash of the C header comment), `range_source`,
+(`<file> sha256:<hash>`: the SHA-256 of the `.onnx` file bytes, as in the
+C header comment; external data files are hashed too and listed after it),
+`range_source`,
 `range_sound`, `class_names`, `postcondition`, the link field `satisfies`,
 and `tags: generated, emx-onnx-cgen`. Free text from the model is escaped
 for RST.
@@ -164,8 +178,9 @@ postcondition. Rules:
 - The text describes the semantics for the concrete shapes and attributes,
   "for every element" rather than an index pattern that only fits one rank.
 - Codegen decisions that emx guarantees go in: accumulation type and order
-  (`--fp32-accumulation-strategy`), no dynamic memory when the function's
-  heap peak is 0, outputs written once.
+  (`--fp32-accumulation-strategy`), no dynamic memory when the manifest
+  says the function does not allocate, outputs written once (except the
+  documented exceptions such as ScatterND).
 - Accidental behavior does not: where the generated code differs from ONNX
   on special values, the requirement states a precondition instead.
 - Ops without a template get a generic requirement (op type, attributes,
@@ -190,9 +205,10 @@ rest is added by need.
   all callers.
 
 Rounding: all numbers of one constraint get the same number of decimals,
-the smallest that gives at least 100 steps over the span (at least one for
-activations, two for weights), because a test tool steps by the last
-printed digit. Integer tensors use integer bounds (`[-128..127]`); scales
+because a test tool steps by the last printed digit: one for activations,
+two for weights. Only a span that would have fewer than 10 steps gets more
+decimals, until it has 10 (a bias in `[0.001..0.004]` becomes
+`[0.0010..0.0040]`, while `[0.00..0.40]` keeps two). Integer tensors use integer bounds (`[-128..127]`); scales
 and zero points of quantized ops are fixed values, not ranges.
 
 `range_sound` (interval arithmetic from the specified inputs) is added
@@ -200,8 +216,10 @@ where every op on the path supports it; it is never used as `Range`.
 Without calibration data, intermediate tensors get no `constraint` and the
 need says so in its text, instead of falling back to type limits silently.
 
-**Calibration data:** `--calibration-data <dir>`, a directory of
-`test_data_set_*/input_*.pb` (the format `--test-data-dir` reads). The model
+**Calibration data:** `--calibration-data <dir>`. The directory holds
+`test_data_set_*` subdirectories, each with `input_*.pb` files like a
+`--test-data-dir` directory; a directory with `input_*.pb` files directly is
+one set. The loader of `--test-data-dir` is reused per set. The model
 is run with every intermediate tensor as an output, through the same
 runtime selection as `verify --per-node-accuracy`. Calibration data only
 changes the spec, never the C code (Key Invariants in `AGENTS.md`).
@@ -238,7 +256,7 @@ mismatch between prototype and definition is a compile error.
 
 - No change to the C code of any model; `--spec-out` is opt-in. The emitter
   gains the function manifest, which is internal.
-- New package `emx_onnx_cgen.spec` with its own tests: golden `.json` and
+- New package `emx_onnx_cgen.unit_spec` with its own tests: golden `.json` and
   `.rst` for small hand-built models (an MLP with Gemm, Relu and Softmax,
   a model with shared node functions, one with a dim parameter), checks that
   every `function` and `element` exists in the generated C and is an input,
