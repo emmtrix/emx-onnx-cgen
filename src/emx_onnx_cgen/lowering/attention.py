@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from shared.scalar_types import ScalarType
 
-from ..ir.ops import AttentionOp
+from ..ir.ops import AttentionOp, MsAttentionOp
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from .common import node_dtype as _node_dtype
@@ -152,7 +152,7 @@ def resolve_attention_spec(
             "Attention expects both past_key and past_value if either is provided"
         )
     past_seq = 0
-    if has_past:
+    if past_key_name is not None and past_value_name is not None:
         past_key_shape = _value_shape(graph, past_key_name, node)
         past_value_shape = _value_shape(graph, past_value_name, node)
         if len(past_key_shape) != 4 or len(past_value_shape) != 4:
@@ -202,7 +202,7 @@ def resolve_attention_spec(
         raise UnsupportedOpError(
             "Attention present outputs require past key/value inputs"
         )
-    if has_present:
+    if present_key_name is not None and present_value_name is not None:
         present_key_shape = _value_shape(graph, present_key_name, node)
         present_value_shape = _value_shape(graph, present_value_name, node)
         expected_present_key = (batch, kv_heads, total_seq, qk_head_size)
@@ -370,7 +370,7 @@ def _is_ms_attention(node: Node) -> bool:
         MICROSOFT_DOMAIN,
     ),
 )
-def lower_attention(graph: Graph, node: Node) -> AttentionOp:
+def lower_attention(graph: Graph, node: Node) -> AttentionOp | MsAttentionOp:
     if _is_ms_attention(node):
         from .ms_attention import lower_ms_attention
 

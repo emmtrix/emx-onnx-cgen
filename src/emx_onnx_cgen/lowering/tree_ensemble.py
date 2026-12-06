@@ -10,23 +10,25 @@ from shared.scalar_types import ScalarType
 from ..errors import UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import TreeEnsembleOp
-from ..lowering.common import value_dtype, value_shape
+from ..lowering.common import optional_tensor_attr, value_dtype, value_shape
 from .registry import ONNX_ML_DOMAIN, register_lowering
 
 _SUPPORTED_MODES = {0, 1, 2, 3, 4, 5, 6}
 
 
-def _as_float_tensor(values: object, *, name: str, node: Node) -> tuple[float, ...]:
-    if not isinstance(values, onnx.TensorProto):
-        raise UnsupportedOpError(f"{node.op_type} {name} must be a tensor")
-    array = numpy_helper.to_array(values)
-    return tuple(float(value) for value in array.reshape(-1))
+def _required_tensor_attr(node: Node, name: str) -> onnx.TensorProto:
+    tensor = optional_tensor_attr(node, name)
+    if tensor is None:
+        raise UnsupportedOpError(f"{node.op_type} requires {name} attribute")
+    return tensor
 
 
-def _as_mode_tensor(values: object, *, node: Node) -> tuple[int, ...]:
-    if not isinstance(values, onnx.TensorProto):
-        raise UnsupportedOpError(f"{node.op_type} nodes_modes must be a tensor")
-    array = numpy_helper.to_array(values)
+def _float_values(tensor: onnx.TensorProto) -> tuple[float, ...]:
+    return tuple(float(value) for value in numpy_helper.to_array(tensor).reshape(-1))
+
+
+def _node_modes(node: Node) -> tuple[int, ...]:
+    array = numpy_helper.to_array(_required_tensor_attr(node, "nodes_modes"))
     modes = tuple(int(value) for value in array.reshape(-1))
     unsupported = sorted(set(modes).difference(_SUPPORTED_MODES))
     if unsupported:
@@ -101,14 +103,6 @@ def lower_tree_ensemble(graph: Graph, node: Node) -> TreeEnsembleOp:
             f"{node.op_type} output dtype must match input dtype ({input_dtype.name.lower()})"
         )
 
-    # The list attributes are read through Node.attr_ints; these are tensors.
-    attrs: dict[str, object] = {}
-    for name in ("leaf_weights", "nodes_modes", "nodes_splits"):
-        value = node.attrs.get(name)
-        if value is None:
-            raise UnsupportedOpError(f"{node.op_type} requires {name} attribute")
-        attrs[name] = value
-
     aggregate_function = node.attr_int("aggregate_function", 1)
     if aggregate_function != 1:
         raise UnsupportedOpError(
@@ -126,11 +120,9 @@ def lower_tree_ensemble(graph: Graph, node: Node) -> TreeEnsembleOp:
             f"{node.op_type} n_targets must match output shape second dim"
         )
 
-    node_modes = _as_mode_tensor(attrs["nodes_modes"], node=node)
+    node_modes = _node_modes(node)
     node_feature_ids = node.attr_ints("nodes_featureids")
-    node_splits_raw = _as_float_tensor(
-        attrs["nodes_splits"], name="nodes_splits", node=node
-    )
+    node_splits_raw = _float_values(_required_tensor_attr(node, "nodes_splits"))
     node_true_leafs = node.attr_ints("nodes_trueleafs")
     node_true_ids = node.attr_ints("nodes_truenodeids")
     node_false_leafs = node.attr_ints("nodes_falseleafs")
@@ -155,9 +147,7 @@ def lower_tree_ensemble(graph: Graph, node: Node) -> TreeEnsembleOp:
     )
 
     leaf_target_ids = node.attr_ints("leaf_targetids")
-    leaf_weights = _as_float_tensor(
-        attrs["leaf_weights"], name="leaf_weights", node=node
-    )
+    leaf_weights = _float_values(_required_tensor_attr(node, "leaf_weights"))
     if len(leaf_target_ids) != len(leaf_weights):
         raise UnsupportedOpError(
             f"{node.op_type} leaf_targetids and leaf_weights must have same length"
@@ -165,9 +155,9 @@ def lower_tree_ensemble(graph: Graph, node: Node) -> TreeEnsembleOp:
 
     tree_roots = node.attr_ints("tree_roots")
 
-    membership_values_attr = node.attrs.get("membership_values")
+    membership_values_attr = optional_tensor_attr(node, "membership_values")
     membership_values_raw = (
-        _as_float_tensor(membership_values_attr, name="membership_values", node=node)
+        _float_values(membership_values_attr)
         if membership_values_attr is not None
         else None
     )

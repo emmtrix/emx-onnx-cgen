@@ -106,9 +106,8 @@ def lower_gather_block_quantized(graph: Graph, node: Node) -> GatherBlockQuantiz
     # Determine whether data is packed: only UINT8 storing sub-byte values is
     # packed (2 nibbles per byte for bits=4).  All other integer types store
     # one quantized value per element regardless of bits.
-    data_bits = data_dtype.bits
-    packed = data_dtype == ScalarType.U8 and bits < data_bits
-    values_per_element = data_bits // bits if packed else 1
+    packed = data_dtype == ScalarType.U8 and bits < 8
+    values_per_element = 8 // bits if packed else 1
 
     # For packed UINT8 data, ORT always gathers on axis 0 regardless of the
     # model's gather_axis attribute.

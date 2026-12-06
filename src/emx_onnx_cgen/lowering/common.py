@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
+from typing import Protocol
+
+import onnx
 
 from shared.scalar_types import ScalarType
 
@@ -10,6 +13,29 @@ from ..ir.context import GraphContext
 from ..ir.model import Graph, Initializer, Node, TensorType
 
 LiteralValue = float | int | bool
+
+
+class _LiteralResolver(Protocol):
+    def __call__(
+        self,
+        graph: Graph | GraphContext,
+        name: str,
+        node: Node | None,
+        *,
+        _visited: set[str] | None = None,
+    ) -> Sequence[LiteralValue] | None: ...
+
+
+def optional_tensor_attr(node: Node, name: str) -> onnx.TensorProto | None:
+    """Tensor attribute ``name`` of ``node``, or None if the node does not set it."""
+    value = node.attrs.get(name)
+    if value is None or isinstance(value, onnx.TensorProto):
+        return value
+    raise UnsupportedOpError(
+        f"{node.op_type} node {node.name or '<unnamed>'}: attribute '{name}' "
+        f"must be a tensor, got {type(value).__name__}. "
+        "Hint: check the model with onnx.checker.check_model."
+    )
 
 
 def ensure_supported_dtype(dtype: ScalarType) -> ScalarType:
@@ -184,10 +210,7 @@ def _gather_literal_values(
     source_node: Node,
     node: Node | None,
     *,
-    value_resolver: Callable[
-        [Graph | GraphContext, str, Node | None],
-        list[LiteralValue] | None,
-    ],
+    value_resolver: _LiteralResolver,
     _visited: set[str],
 ) -> list[LiteralValue] | None:
     if len(source_node.inputs) != 2 or len(source_node.outputs) != 1:
@@ -576,7 +599,8 @@ def _numeric_values_from_input(
         if source_node is None:
             return None
         if source_node.op_type == "Shape":
-            return _shape_values_from_shape_node(graph, source_node, node)
+            shape_values = _shape_values_from_shape_node(graph, source_node, node)
+            return None if shape_values is None else [*shape_values]
         if source_node.op_type == "Size":
             if len(source_node.inputs) != 1 or len(source_node.outputs) != 1:
                 raise UnsupportedOpError("Size must have 1 input and 1 output")

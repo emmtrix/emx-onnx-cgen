@@ -214,12 +214,12 @@ def resolve_conv_transpose_spec(graph: Graph, node: Node) -> ConvTransposeSpec:
                     "ConvTranspose output shape must be non-negative"
                 )
             out_spatial.append(out_dim)
-    output_shape = _value_shape(graph, node.outputs[0], node)
+    actual_output_shape = _value_shape(graph, node.outputs[0], node)
     expected_output_shape = (batch, out_channels, *out_spatial)
-    if output_shape != expected_output_shape:
+    if actual_output_shape != expected_output_shape:
         raise ShapeInferenceError(
             "ConvTranspose output shape must be "
-            f"{expected_output_shape}, got {output_shape}"
+            f"{expected_output_shape}, got {actual_output_shape}"
         )
     return ConvTransposeSpec(
         batch=batch,

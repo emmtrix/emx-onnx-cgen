@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import numpy as np
 from onnx import GraphProto, NodeProto, numpy_helper
 
 from ..errors import UnsupportedOpError
@@ -103,8 +104,8 @@ def _lower_loop_range(graph: Graph, node: Node, body: GraphProto) -> LoopRangeOp
     )
 
 
-def _const_value_map(body: GraphProto) -> dict[str, object]:
-    constants: dict[str, object] = {}
+def _const_value_map(body: GraphProto) -> dict[str, np.ndarray]:
+    constants: dict[str, np.ndarray] = {}
     for body_node in body.node:
         if body_node.op_type != "Constant" or len(body_node.output) != 1:
             continue

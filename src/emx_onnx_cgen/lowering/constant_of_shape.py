@@ -10,6 +10,7 @@ from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.context import GraphContext
 from ..ir.model import Graph, Node
 from ..lowering.common import (
+    optional_tensor_attr,
     resolve_int_list_from_value,
     value_dtype as _value_dtype,
     value_shape as _value_shape,
@@ -18,7 +19,7 @@ from .registry import register_lowering
 
 
 def _parse_value_attr(node: Node) -> tuple[ScalarType, float | int | bool]:
-    value_attr = node.attrs.get("value")
+    value_attr = optional_tensor_attr(node, "value")
     if value_attr is None:
         return ScalarType.F32, 0.0
     dtype = scalar_type_from_onnx(value_attr.data_type)

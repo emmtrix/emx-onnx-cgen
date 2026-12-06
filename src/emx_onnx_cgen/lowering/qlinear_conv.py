@@ -87,13 +87,17 @@ def _requant_scale_table(
     out_channels: int,
 ) -> tuple[float, ...] | None:
     """float32 x_scale * w_scale[oc] / y_scale, evaluated like the runtime expression."""
-    inits = [
+    x_scale_init, w_scale_init, y_scale_init = (
         _find_initializer(graph, name)
         for name in (input_scale_name, weight_scale_name, output_scale_name)
-    ]
-    if any(init is None for init in inits):
+    )
+    if x_scale_init is None or w_scale_init is None or y_scale_init is None:
         return None
-    x_scale, w_scale, y_scale = (init.data for init in inits)  # type: ignore[union-attr]
+    x_scale, w_scale, y_scale = (
+        x_scale_init.data,
+        w_scale_init.data,
+        y_scale_init.data,
+    )
     if np.float64 in {x_scale.dtype, w_scale.dtype, y_scale.dtype}:
         return None
     w_scale = np.broadcast_to(w_scale.astype(np.float32).reshape(-1), (out_channels,))

@@ -8,7 +8,7 @@ from shared.scalar_types import ScalarType
 from ..errors import UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import LabelEncoderOp
-from .common import value_dtype, value_shape
+from .common import optional_tensor_attr, value_dtype, value_shape
 from .registry import ONNX_ML_DOMAIN, register_lowering
 
 _SUPPORTED_KEY_DTYPES = {
@@ -31,7 +31,7 @@ _SUPPORTED_VALUE_DTYPES = {
 
 
 def _decode_tensor_attr(node: Node, attr_name: str) -> np.ndarray | None:
-    attr_val = node.attrs.get(attr_name)
+    attr_val = optional_tensor_attr(node, attr_name)
     if attr_val is None:
         return None
     return numpy_helper.to_array(attr_val)

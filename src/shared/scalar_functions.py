@@ -112,6 +112,13 @@ def _conversion_spec(
 
 
 class ScalarFunction(str, Enum):
+    supports_float: bool
+    supports_signed_int: bool
+    supports_unsigned_int: bool
+    supports_bool: bool
+    int_from_f32_arity: int | None
+    bool_from_f32_arity: int | None
+
     def __new__(
         cls,
         value: str,

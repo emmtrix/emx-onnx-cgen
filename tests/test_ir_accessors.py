@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import numpy as np
+import onnx
 import pytest
 
 from emx_onnx_cgen.errors import UnsupportedOpError
 from emx_onnx_cgen.ir.model import Node, SequenceType, TensorType, Value
+from emx_onnx_cgen.lowering.common import optional_tensor_attr
 from shared.scalar_types import ScalarType
 
 
@@ -123,3 +125,11 @@ def test_non_string_attribute_names_op_node_and_attribute() -> None:
 
 def test_string_list_attribute_accepts_numpy_arrays() -> None:
     assert _node(acts=np.array(["Tanh", "Relu"])).attr_strs("acts") == ("Tanh", "Relu")
+
+
+def test_tensor_attribute_is_checked() -> None:
+    tensor = onnx.helper.make_tensor("value", onnx.TensorProto.FLOAT, (1,), [2.0])
+    assert optional_tensor_attr(_node(value=tensor), "value") is tensor
+    assert optional_tensor_attr(_node(), "value") is None
+    with pytest.raises(UnsupportedOpError, match="'value' must be a tensor, got float"):
+        optional_tensor_attr(_node(value=2.0), "value")

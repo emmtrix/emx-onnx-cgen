@@ -19,7 +19,7 @@ def _flatten_output_shape(
     input_shape: tuple[int, ...],
     axis: int,
     expected_shape: tuple[int, ...] | None = None,
-) -> tuple[int, int]:
+) -> tuple[int, ...]:
     rank = len(input_shape)
     axis = _normalize_axis(axis, rank)
     if rank == 0:
