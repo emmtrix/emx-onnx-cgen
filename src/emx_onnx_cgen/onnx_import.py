@@ -14,6 +14,7 @@ from shared.scalar_types import ScalarType
 from .contrib_shape_inference import drop_unknown_value_info, infer_contrib_shapes
 from .dtypes import scalar_type_from_onnx
 from .errors import ShapeInferenceError, UnsupportedOpError
+from .matmul_transpose_fusion import fuse_constant_transposes_into_matmul
 from .symbolic_shapes import infer_dim_param_shapes, infer_symbolic_shapes
 from .sparse_inputs import dense_array, expand_sparse_inputs
 from .ir.model import (
@@ -2402,6 +2403,8 @@ def prepare_onnx_model(
     prepared, back_filled = _propagate_shapes_backward(prepared)
     if back_filled:
         prepared = _maybe_infer_shapes(prepared)
+    # Last: ONNX shape inference has no schema for the FusedMatMul it creates.
+    prepared, _ = fuse_constant_transposes_into_matmul(prepared)
     return prepared
 
 
