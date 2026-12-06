@@ -174,66 +174,132 @@ from shared.fft_kernel_registry import FFTKernelRegistry
 from shared.scalar_types import ScalarFunctionError, ScalarType
 
 
-def _format_c_indentation(source: str, *, indent: str = "    ") -> str:
-    def strip_string_literals(line: str) -> str:
-        sanitized: list[str] = []
-        in_string = False
-        in_char = False
-        escape = False
-        for char in line:
-            if escape:
-                escape = False
-                if not (in_string or in_char):
-                    sanitized.append(char)
-                continue
-            if in_string:
-                if char == "\\":
-                    escape = True
-                elif char == '"':
-                    in_string = False
-                continue
-            if in_char:
-                if char == "\\":
-                    escape = True
-                elif char == "'":
-                    in_char = False
-                continue
-            if char == '"':
-                in_string = True
-                continue
-            if char == "'":
-                in_char = True
-                continue
-            sanitized.append(char)
-        return "".join(sanitized)
+def _strip_c_string_literals(line: str) -> str:
+    sanitized: list[str] = []
+    in_string = False
+    in_char = False
+    escape = False
+    for char in line:
+        if escape:
+            escape = False
+            if not (in_string or in_char):
+                sanitized.append(char)
+            continue
+        if in_string:
+            if char == "\\":
+                escape = True
+            elif char == '"':
+                in_string = False
+            continue
+        if in_char:
+            if char == "\\":
+                escape = True
+            elif char == "'":
+                in_char = False
+            continue
+        if char == '"':
+            in_string = True
+            continue
+        if char == "'":
+            in_char = True
+            continue
+        sanitized.append(char)
+    return "".join(sanitized)
 
-    formatted_lines: list[str] = []
-    indent_level = 0
-    paren_depth = 0
-    for line in source.splitlines():
+
+_C_CONTROL_HEADER_RE = re.compile(r"^(?:\}\s*)?(?:else\s+)?(?:if|for|while)\b")
+_C_ELSE_RE = re.compile(r"^(?:\}\s*)?else$")
+
+
+class _CIndentFormatter:
+    """Re-indents C source by its block structure.
+
+    The level of a line is the depth of the enclosing ``{}`` blocks, plus one
+    for each pending body of an ``if`` / ``for`` / ``while`` / ``else`` written
+    without braces, plus one for a line continuing an open parenthesis.
+    Continuation lines of a block comment keep the leading space before ``*``.
+    """
+
+    def __init__(self, indent: str) -> None:
+        self._indent = indent
+        self._brace_level = 0
+        self._paren_depth = 0
+        self._in_comment = False
+        self._in_control_header = False
+        # Brace level of each control statement whose body (one statement,
+        # no braces) has not ended yet.
+        self._braceless_bodies: list[int] = []
+
+    def format(self, source: str) -> str:
+        return "\n".join(self._format_line(line) for line in source.splitlines())
+
+    def _format_line(self, line: str) -> str:
         stripped = line.lstrip()
         if not stripped:
-            formatted_lines.append("")
-            continue
+            return ""
+        if self._in_comment:
+            return self._format_comment_line(stripped)
         if stripped.startswith("#"):
-            formatted_lines.append(stripped)
-            continue
+            return stripped
         if stripped.startswith("}"):
-            indent_level = max(indent_level - 1, 0)
-        # A line inside an open parenthesis continues the previous one (a
-        # parameter list over several lines): one level deeper.
-        continuation = paren_depth > 0 and not stripped.startswith(")")
-        level = indent_level + (1 if continuation else 0)
-        formatted_lines.append(f"{indent * level}{stripped}")
-        sanitized = strip_string_literals(stripped)
-        paren_depth = max(paren_depth + sanitized.count("(") - sanitized.count(")"), 0)
-        open_count = sanitized.count("{")
-        close_count = sanitized.count("}")
+            self._brace_level = max(self._brace_level - 1, 0)
+        if stripped.startswith("{") and self._body_pending_at_level():
+            # A brace on its own line opens the pending body itself.
+            self._braceless_bodies.pop()
+        continuation = self._paren_depth > 0 and not stripped.startswith(")")
+        level = (
+            self._brace_level + len(self._braceless_bodies) + (1 if continuation else 0)
+        )
+        self._track(stripped)
+        return f"{self._indent * level}{stripped}"
+
+    def _format_comment_line(self, stripped: str) -> str:
+        if "*/" in stripped:
+            self._in_comment = False
+        level = self._brace_level + len(self._braceless_bodies)
+        prefix = " " if stripped.startswith("*") else ""
+        return f"{self._indent * level}{prefix}{stripped}"
+
+    def _body_pending_at_level(self) -> bool:
+        return (
+            bool(self._braceless_bodies)
+            and self._braceless_bodies[-1] == self._brace_level
+        )
+
+    def _track(self, stripped: str) -> None:
+        code = _strip_c_string_literals(stripped)
+        comment_start = code.find("/*")
+        if comment_start >= 0 and "*/" not in code[comment_start + 2 :]:
+            self._in_comment = True
+            code = code[:comment_start]
+        code = code.split("//", 1)[0].rstrip()
+        if _C_CONTROL_HEADER_RE.match(code):
+            self._in_control_header = True
+        self._paren_depth = max(
+            self._paren_depth + code.count("(") - code.count(")"), 0
+        )
+        open_count = code.count("{")
+        close_count = code.count("}")
         if stripped.startswith("}"):
             close_count = max(close_count - 1, 0)
-        indent_level += open_count - close_count
-        indent_level = max(indent_level, 0)
-    return "\n".join(formatted_lines)
+        self._brace_level = max(self._brace_level + open_count - close_count, 0)
+        if self._paren_depth > 0:
+            return
+        if (self._in_control_header and code.endswith(")")) or _C_ELSE_RE.match(code):
+            self._braceless_bodies.append(self._brace_level)
+        elif code.endswith((";", "}")):
+            self._end_braceless_bodies()
+        self._in_control_header = False
+
+    def _end_braceless_bodies(self) -> None:
+        while (
+            self._braceless_bodies and self._braceless_bodies[-1] >= self._brace_level
+        ):
+            self._braceless_bodies.pop()
+
+
+def _format_c_indentation(source: str, *, indent: str = "    ") -> str:
+    return _CIndentFormatter(indent).format(source)
 
 
 _SCALAR_TYPE_BY_DTYPE: dict[str, ScalarType] = {
