@@ -354,7 +354,7 @@ def resolve_group_query_attention_spec(
             )
     present_seq_len = _cache_seq_len(graph, node, present_key, present_value)
     past_seq_len = 0
-    if past_key is not None:
+    if past_key is not None and past_value is not None:
         for name, head in ((past_key, cache_head), (past_value, cache_v_head)):
             _check_cache_shape(graph, node, name, batch, kv_num_heads, head)
             if _value_dtype(graph, name, node) != cache_dtype:

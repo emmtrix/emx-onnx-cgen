@@ -35,12 +35,12 @@ def _fold_zero_points(
 
     sum((a - a_zp) * b) = sum(a * b) - a_zp * sum(b); the second term is a per-column constant.
     """
-    inits = [
+    a_zero_init, b_init, b_zero_init = (
         _find_initializer(graph, name) for name in (a_zero_name, b_name, b_zero_name)
-    ]
-    if any(init is None for init in inits):
+    )
+    if a_zero_init is None or b_init is None or b_zero_init is None:
         return None
-    a_zero, b, b_zero = (init.data for init in inits)  # type: ignore[union-attr]
+    a_zero, b, b_zero = a_zero_init.data, b_init.data, b_zero_init.data
     if b_zero.any():
         return None
     b_kj = b.T if trans_b else b

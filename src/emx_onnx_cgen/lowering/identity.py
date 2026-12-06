@@ -15,7 +15,7 @@ from .registry import register_lowering
 
 
 @register_lowering("Identity")
-def lower_identity(graph: Graph, node: Node) -> IdentityOp:
+def lower_identity(graph: Graph, node: Node) -> IdentityOp | SequenceIdentityOp:
     if len(node.inputs) != 1 or len(node.outputs) != 1:
         raise UnsupportedOpError("Identity must have 1 input and 1 output")
     input_value_type = graph.find_value(node.inputs[0]).type

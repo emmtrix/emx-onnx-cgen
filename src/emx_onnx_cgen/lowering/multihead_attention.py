@@ -201,7 +201,7 @@ def resolve_multihead_attention_spec(
         )
 
     past_seq = 0
-    if has_past:
+    if past_key_name is not None and past_value_name is not None:
         if not kv_3d:
             raise UnsupportedOpError(
                 "MultiHeadAttention past is only supported with 3D key/value"
