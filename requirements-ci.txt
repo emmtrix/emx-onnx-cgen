@@ -16,7 +16,7 @@ sympy==1.14.0
 
 # Code generation
 Jinja2==3.1.6
-emx-regex-cgen==0.2.0
+emx-regex-cgen==0.4.0
 
 # Image decoding (ImageDecoder operator verification)
 Pillow>=10.0.0
