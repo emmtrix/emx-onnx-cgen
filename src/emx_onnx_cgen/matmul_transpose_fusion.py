@@ -9,7 +9,12 @@ swapped axes (``com.microsoft.FusedMatMul`` with ``transA``/``transB``), the
 same rewrite as ONNX Runtime's MatMul-Transpose fusion.
 
 Only constant operands are rewritten: for them the copy is pure overhead on
-data that never changes. A DequantizeLinear between Transpose and MatMul is
+data that never changes. And only when the other operand has few rows (a
+decode step, a single vector): the transposed read ``W[j][k]`` turns the
+MatMul into dot products that compilers do not vectorize without reordering
+the sum, a cost per row, whereas the copy costs the same for any number of
+rows. For Qwen2.5-0.5B (151936 x 896) the copy took ~390 ms, the slower
+kernel ~26 ms per row. A DequantizeLinear between Transpose and MatMul is
 kept but moved before the transpose; per-tensor and per-axis quantization
 commute with it (the axis is mapped through ``perm``), blocked quantization
 would need transposed scales and is left alone.
@@ -31,6 +36,9 @@ _FLOAT_TYPES = (
     onnx.TensorProto.BFLOAT16,
 )
 _TRANSPOSE_ATTRIBUTES = ("transA", "transB")
+# Rows (all dims but K) of the other operand up to which reading in place beats
+# the copy; see the module docstring.
+_MAX_OTHER_ROWS = 8
 
 
 def _attribute(node: onnx.NodeProto, name: str) -> object | None:
@@ -133,8 +141,35 @@ class _Rewriter:
         self._names.add(name)
         return name
 
+    def _few_rows(self, name: str, k_axis: int) -> bool:
+        """Whether the static non-K extent of ``name`` is at most _MAX_OTHER_ROWS."""
+        value = self._value_infos.get(name)
+        initializer = self._initializers.get(name)
+        if initializer is not None:
+            dims = list(initializer.dims)
+        elif value is not None and value.type.tensor_type.HasField("shape"):
+            shape_dims = value.type.tensor_type.shape.dim
+            if not all(dim.HasField("dim_value") for dim in shape_dims):
+                return False
+            dims = [dim.dim_value for dim in shape_dims]
+        else:
+            return False
+        if len(dims) > 1:
+            del dims[k_axis]
+        else:
+            dims = []
+        rows = 1
+        for dim in dims:
+            rows *= dim
+        return rows <= _MAX_OTHER_ROWS
+
     def _fuse_operand(self, matmul: onnx.NodeProto, index: int) -> bool:
         operand = matmul.input[index]
+        # K is the last axis of A and the second to last of B (the only axis of
+        # a vector).
+        other = matmul.input[1 - index]
+        if not self._few_rows(other, -1 if index == 1 else -2):
+            return False
         dequantize = self._single_use_producer(operand, "DequantizeLinear")
         transposed = dequantize.input[0] if dequantize is not None else operand
         transpose = self._single_use_producer(transposed, "Transpose")

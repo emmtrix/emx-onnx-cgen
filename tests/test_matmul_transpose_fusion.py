@@ -264,35 +264,61 @@ def test_integer_matmul_is_kept() -> None:
     assert not changed
 
 
-def test_runtime_dims_reach_the_kernel(tmp_path: Path) -> None:
-    """FusedMatMul kernels take the runtime dims like every other kernel."""
-    compiler_cmd = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
-    if not compiler_cmd:
-        pytest.skip("C compiler not available (set CC or install gcc/clang)")
+@pytest.mark.parametrize("rows", [["n", 5], [9, 5], [3, 3, 5]])
+def test_many_or_unknown_rows_keep_the_transpose(rows) -> None:
+    # Above a few rows the slower transposed read costs more than the copy.
     model = _model(
         [
             helper.make_node("Transpose", ["w"], ["w_t"]),
             helper.make_node("MatMul", ["x", "w_t"], ["y"]),
         ],
-        [_x(["n", 5])],
+        [_x(rows)],
         ["y"],
         [_float("w", (4, 5))],
     )
+    _, changed = fuse_constant_transposes_into_matmul(model)
+    assert not changed
+
+
+def test_vector_operand_is_one_row(tmp_path: Path) -> None:
+    model = _model(
+        [
+            helper.make_node("Transpose", ["w"], ["w_t"]),
+            helper.make_node("MatMul", ["w_t", "x"], ["y"]),
+        ],
+        [_x([4])],
+        ["y"],
+        [_float("w", (4, 5))],
+    )
+    (node,) = _fused(model).graph.node
+    assert _attrs(node) == {"transA": 1}
+    _verify_c(model, tmp_path)
+
+
+def test_runtime_dims_reach_the_fused_matmul_kernel(tmp_path: Path) -> None:
+    """FusedMatMul kernels take the runtime dims like every other kernel."""
+    compiler_cmd = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
+    if not compiler_cmd:
+        pytest.skip("C compiler not available (set CC or install gcc/clang)")
+    graph = helper.make_graph(
+        [
+            helper.make_node(
+                "FusedMatMul", ["x", "w"], ["y"], domain="com.microsoft", transB=1
+            )
+        ],
+        "fused_matmul_runtime_dims",
+        [_x(["n", 5])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, ["n", 4])],
+        initializer=[_float("w", (4, 5))],
+    )
+    opsets = [helper.make_opsetid("", 21), helper.make_opsetid("com.microsoft", 1)]
+    model = helper.make_model(graph, opset_imports=opsets, ir_version=10)
     source = Compiler(CompilerOptions(dim_param_upper_bounds={"n": 4})).compile(model)
-    assert "FusedMatMul" in source
     c_path = tmp_path / "model.c"
     c_path.write_text(source, encoding="utf-8")
     subprocess.run(
-        [
-            compiler_cmd,
-            "-std=c99",
-            "-Wall",
-            "-Werror",
-            "-c",
-            str(c_path),
-            "-o",
-            str(tmp_path / "model.o"),
-        ],
+        [compiler_cmd, "-std=c99", "-Wall", "-Werror", "-c", str(c_path)]
+        + ["-o", str(tmp_path / "model.o")],
         check=True,
         capture_output=True,
     )
