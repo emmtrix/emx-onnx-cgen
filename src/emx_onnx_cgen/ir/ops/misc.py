@@ -6686,6 +6686,7 @@ def _normalize_regex_fullmatch_pattern(pattern: str) -> str:
 
 def _compile_regex_fullmatch_codegen(pattern: str, *, prefix: str) -> tuple[str, str]:
     try:
+        from emx_regex_cgen import PatternError
         from emx_regex_cgen import generate as generate_regex_c
     except ImportError as exc:  # pragma: no cover - dependency failure
         raise CodegenError(
@@ -6701,7 +6702,9 @@ def _compile_regex_fullmatch_codegen(pattern: str, *, prefix: str) -> tuple[str,
     for candidate in attempts:
         try:
             generated = generate_regex_c(candidate, prefix=prefix)
-        except ValueError as exc:
+        # PatternError (syntax not supported) derives from re.error, not
+        # ValueError (size/DFA limits), since emx-regex-cgen 0.4.0.
+        except (PatternError, ValueError) as exc:
             errors.append(f"{candidate!r}: {exc}")
             continue
         match_function = generated.match_function.replace(

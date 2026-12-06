@@ -170,7 +170,7 @@ EMX_NODE_FN void node0_imagedecoder(const uint8_t input0[restrict 3126], uint8_t
         }
     } else {
         /* Undecodable input (unknown format, no configured decoder, or size
-            * mismatch with the declared static output shape): zero the output. */
+         * mismatch with the declared static output shape): zero the output. */
         for (idx_t i0 = 0; i0 < 32; ++i0) {
             for (idx_t i1 = 0; i1 < 32; ++i1) {
                 for (idx_t i2 = 0; i2 < 3; ++i2) {
