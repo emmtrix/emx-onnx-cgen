@@ -14,27 +14,23 @@ def _expected(source: str) -> str:
 
 
 def test_reindents_by_braces() -> None:
-    assert (
-        _format("""
+    assert _format("""
         void f(void) {
         for (int i = 0; i < 2; i++) {
         x += i;
         }
         }
-        """)
-        == _expected("""
+        """) == _expected("""
         void f(void) {
             for (int i = 0; i < 2; i++) {
                 x += i;
             }
         }
         """)
-    )
 
 
 def test_braceless_bodies_are_indented_one_level() -> None:
-    assert (
-        _format("""
+    assert _format("""
         bool f(int a, int b) {
         if (a < 0)
         return false;
@@ -45,8 +41,7 @@ def test_braceless_bodies_are_indented_one_level() -> None:
         a--;
         return a == b;
         }
-        """)
-        == _expected("""
+        """) == _expected("""
         bool f(int a, int b) {
             if (a < 0)
                 return false;
@@ -58,12 +53,10 @@ def test_braceless_bodies_are_indented_one_level() -> None:
             return a == b;
         }
         """)
-    )
 
 
 def test_braceless_else_and_else_if() -> None:
-    assert (
-        _format("""
+    assert _format("""
         if (a)
         x = 1;
         else if (b)
@@ -71,8 +64,7 @@ def test_braceless_else_and_else_if() -> None:
         else
         x = 3;
         y = x;
-        """)
-        == _expected("""
+        """) == _expected("""
         if (a)
             x = 1;
         else if (b)
@@ -81,12 +73,10 @@ def test_braceless_else_and_else_if() -> None:
             x = 3;
         y = x;
         """)
-    )
 
 
 def test_braceless_body_with_block_and_multiline_condition() -> None:
-    assert (
-        _format("""
+    assert _format("""
         if (a)
         for (int i = 0; i < n; i++) {
         x += i;
@@ -95,8 +85,7 @@ def test_braceless_body_with_block_and_multiline_condition() -> None:
         || cp > 0x10FFFF))
         return false;
         done();
-        """)
-        == _expected("""
+        """) == _expected("""
         if (a)
             for (int i = 0; i < n; i++) {
                 x += i;
@@ -106,56 +95,47 @@ def test_braceless_body_with_block_and_multiline_condition() -> None:
             return false;
         done();
         """)
-    )
 
 
 def test_brace_on_own_line_opens_the_pending_body() -> None:
-    assert (
-        _format("""
+    assert _format("""
         if (a)
         {
         x = 1;
         }
         y = 2;
-        """)
-        == _expected("""
+        """) == _expected("""
         if (a)
         {
             x = 1;
         }
         y = 2;
         """)
-    )
 
 
 def test_bare_block_keeps_its_level() -> None:
-    assert (
-        _format("""
+    assert _format("""
         x = 1;
         {
         int t = x;
         }
-        """)
-        == _expected("""
+        """) == _expected("""
         x = 1;
         {
             int t = x;
         }
         """)
-    )
 
 
 def test_block_comment_continuation_lines_keep_the_star_aligned() -> None:
-    assert (
-        _format("""
+    assert _format("""
         void f(void) {
         /* first line (with an open paren {
         * second: don't count ( or {
         */
         x = 1;
         }
-        """)
-        == _expected("""
+        """) == _expected("""
         void f(void) {
             /* first line (with an open paren {
              * second: don't count ( or {
@@ -163,20 +143,17 @@ def test_block_comment_continuation_lines_keep_the_star_aligned() -> None:
             x = 1;
         }
         """)
-    )
 
 
 def test_preprocessor_lines_and_blank_lines() -> None:
-    assert (
-        _format("""
+    assert _format("""
         void f(void) {
         #if A
         x = 1;
 
         #endif
         }
-        """)
-        == _expected("""
+        """) == _expected("""
         void f(void) {
         #if A
             x = 1;
@@ -184,4 +161,3 @@ def test_preprocessor_lines_and_blank_lines() -> None:
         #endif
         }
         """)
-    )
