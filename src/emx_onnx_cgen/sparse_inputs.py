@@ -157,7 +157,17 @@ def coo_arrays(
 
 def dense_array(sparse: onnx.SparseTensorProto) -> np.ndarray:
     """The dense tensor of a sparse tensor proto; elements it does not store are 0."""
-    values, indices = coo_arrays(sparse)
-    dense = np.zeros(tuple(int(dim) for dim in sparse.dims), dtype=values.dtype)
+    dims = tuple(int(dim) for dim in sparse.dims)
+    error = UnsupportedOpError(
+        f"Sparse tensor '{sparse.values.name}' has indices that do not fit its "
+        f"dims {dims}. Hint: check the model with onnx.checker.check_model."
+    )
+    try:
+        values, indices = coo_arrays(sparse)
+    except ValueError as exc:
+        raise error from exc
+    if ((indices < 0) | (indices >= np.array(dims, dtype=np.int64))).any():
+        raise error
+    dense = np.zeros(dims, dtype=values.dtype)
     dense[tuple(indices.T)] = values
     return dense

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import numpy as np
 import onnx
+import pytest
 from onnx import TensorProto, helper
 
+from emx_onnx_cgen.errors import UnsupportedOpError
 from emx_onnx_cgen.onnx_import import import_onnx
 from emx_onnx_cgen.sparse_inputs import dense_array
 
@@ -20,6 +22,16 @@ def test_dense_array_accepts_linear_and_coordinate_indices() -> None:
     expected = np.array([[1.5, 0.0, 0.0], [0.0, 0.0, -2.0]], dtype=np.float32)
     np.testing.assert_array_equal(dense_array(_sparse([0, 5], [2])), expected)
     np.testing.assert_array_equal(dense_array(_sparse([0, 0, 1, 2], [2, 2])), expected)
+
+
+@pytest.mark.parametrize(
+    ("indices", "index_dims"), [([0, 6], [2]), ([0, 0, 2, 0], [2, 2])]
+)
+def test_dense_array_rejects_indices_outside_the_dims(
+    indices: list[int], index_dims: list[int]
+) -> None:
+    with pytest.raises(UnsupportedOpError, match="'w' has indices that do not fit"):
+        dense_array(_sparse(indices, index_dims))
 
 
 def _model(
