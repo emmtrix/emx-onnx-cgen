@@ -116,8 +116,9 @@ directory in a pseudo terminal, types a scenario (`wait`, `type`, `key`,
 - `demo/record.py` (Python standard library, POSIX pty; on Windows Cygwin's
   `python3`) writes an asciicast v2 file, playable with `asciinema play`.
 - `demo/render_gif.py` (Pillow) emulates the terminal and draws the frames
-  in a window, with pauses capped at 1.5 s. It needs the DejaVu fonts
-  (`--font-dir`).
+  in a window, with pauses capped at 1.5 s and the spinner phases (reading
+  the prompt) at 8× speed (`--status-speed`); the speed lines show the real
+  numbers. It needs the DejaVu fonts (`--font-dir`).
 
 ```sh
 model-zoo/llms/chat/demo/make_gif.sh model-zoo/llms/out/qwen2.5-0.5b

@@ -20,6 +20,9 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
+# A spinner line of con_status() ("⠙ Reading 12/104 tokens") that replaces
+# the previous one: the recording plays these waits faster (--status-speed).
+STATUS_LINE = re.compile(r"(\x1b\[\?25l)?\r\x1b\[K  \x1b\[[0-9;]*m[⠀-⣿]")
 BACKGROUND = (17, 17, 27)
 WINDOW = (30, 30, 46)
 TITLE_BAR = (24, 24, 37)
@@ -353,6 +356,13 @@ def main() -> None:
         "--speed", type=float, default=1.0, help="playback speed factor"
     )
     parser.add_argument(
+        "--status-speed",
+        type=float,
+        default=8.0,
+        help="playback speed while only the spinner line changes, e.g. while the "
+        "chat reads the prompt (default 8)",
+    )
+    parser.add_argument(
         "--hold", type=float, default=3.0, help="seconds on the last frame"
     )
     args = parser.parse_args()
@@ -368,7 +378,10 @@ def main() -> None:
     times: list[float] = []
     clock, last_time, last_snapshot = 0.0, 0.0, None
     for index, (time, kind, data) in enumerate(events):
-        clock += min(time - last_time, args.idle) / args.speed
+        speed = args.speed
+        if kind == "o" and STATUS_LINE.match(data):
+            speed *= args.status_speed
+        clock += min(time - last_time, args.idle) / speed
         last_time = time
         if kind == "o":
             screen.feed(data)
