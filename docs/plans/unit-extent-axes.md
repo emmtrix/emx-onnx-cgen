@@ -1,6 +1,10 @@
-# Scalars and axes of extent 1 in the generated code
+# Scalars, axes of extent 1 and dead constants in the generated code
 
 **Status**: idea; nothing is decided or implemented yet.
+
+Two topics with their own steps and PRs: scalars and axes of extent 1
+(below), and the dead constants found while counting them
+([Dead constant elimination](#dead-constant-elimination)).
 
 ## Problem
 
@@ -49,7 +53,6 @@ Numbers for `qwen2.5-0.5b` from the model zoo (`llms.py run`, context 2048):
 | Kernels with at least one loop over extent 1 | 96 of 111 |
 | `for` loops with bound `1` | 275 (MatMul 54, Concat 33, Add 30, Mul 21, Unsqueeze 20, Expand 16, …) |
 | Weights of one element (`[1]`) | 2030 of 2197 (the ONNX file has 719 rank-0 and 1316 shape-`[1]` initializers) |
-| … of them never read by a kernel | 947 |
 
 ## Options
 
@@ -93,34 +96,24 @@ Numbers for `qwen2.5-0.5b` from the model zoo (`llms.py run`, context 2048):
    and kernels that differ in an axis of extent 1 already differ in their
    signature.)
 
-### Unused weights
-
-947 of the one-element weights are declared and defined but no kernel reads
-them, probably shape inputs of Reshape, Unsqueeze, Slice, … whose use was
-folded at compile time (`weight30_onnx__unsqueeze_361`, for example). Not
-emitting them is independent of the two points above.
-
 ## Recommendation
 
-Loops: option 1. Scalars: option 1, option 3 later. Unused weights: drop
-them.
+Loops: option 1. Scalars: option 1, option 3 later.
 
 ## Steps
 
-1. Find out why folded shape constants are still emitted as weights, and stop
-   emitting weights that no kernel reads (`model.bin` gets smaller too).
-2. A loop nest helper for elementwise kernels (templates `binary_op`,
+1. A loop nest helper for elementwise kernels (templates `binary_op`,
    `unary_op`, `where_op`, `clip_op`, `cast_op`, `broadcast_copy_op` for
    Expand) with output subscripts through the helper; golden references
    updated.
-3. The same for the ops with the most loops over extent 1 in the LLMs:
+2. The same for the ops with the most loops over extent 1 in the LLMs:
    MatMul family, Concat, Unsqueeze/Reshape (copy), Slice, Transpose,
    DynamicQuantizeLinear. One PR per group, like the conversion of flat
    pointers (AGENTS.md, "Generated kernels: index arrays directly").
-4. Rank-0 parameters and buffers as C scalars: one place that maps a rank-0
+3. Rank-0 parameters and buffers as C scalars: one place that maps a rank-0
    tensor to its declaration, parameter and access (replacing the copies of
    `_codegen_shape`), then the templates that index rank-0 tensors.
-5. Add a rule to AGENTS.md: no loops over static axes of extent 1, rank 0 is
+4. Add a rule to AGENTS.md: no loops over static axes of extent 1, rank 0 is
    a scalar.
 
 ## Open questions
@@ -132,6 +125,38 @@ them.
 - Does a rank-0 output parameter as a pointer change the public API in
   `model.h` (graph outputs of rank 0)? Possibly keep `[1]` for graph inputs
   and outputs and use scalars only inside.
+
+## Dead constant elimination
+
+### Problem
+
+947 of the 2030 one-element weights of `qwen2.5-0.5b` are declared and
+defined, but no kernel reads them. `weight30_onnx__unsqueeze_361`, for
+example, is the `axes` input of the live Unsqueeze node 58: the lowering
+reads `axes` at compile time, and the kernel has no parameter for it. Other
+such inputs are probably the `shape` of Reshape and `starts`/`ends`/`axes`
+of Slice.
+
+The existing dead code passes do not see this. `_prune_unused_nodes`
+(`onnx_import.py`) and `_prune_dead_ops` (`compiler.py`) remove nodes whose
+outputs nobody needs, and the consumer of these constants is live. Only the
+constant is dead, and only after lowering.
+
+### Proposal
+
+A dead constant elimination on the lowered model: keep the constants that a
+kernel call passes, drop the rest. Independent of the topic above.
+
+### Steps
+
+1. One PR: the pass, with a test for a constant that only the lowering reads
+   (Unsqueeze `axes`). Smaller C file, and smaller `model.bin` where weights
+   are loaded from it.
+
+### Open questions
+
+- Do the testbench, the weight loader or `model.bin` offsets expect the
+  dropped names?
 
 ## References
 
