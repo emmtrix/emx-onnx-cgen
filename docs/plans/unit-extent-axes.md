@@ -31,10 +31,11 @@ EMX_NODE_FN void node191__model_layers_0_self_attn_add_3(int past_sequence_lengt
 ```
 
 The inputs already use `[0]` for these axes (`broadcast_index_expr`); the
-loops and the output subscripts do not. The loops are rendered by each
-template with its own `for (idx_t {{ var }} = 0; …)` lines: 148 such lines in
-about 140 templates. Only the reductions of Softmax and its relatives share
-`AxisLoopNest` (`ir/axis_loops.py`).
+loops and the output subscripts do not. Each template writes its own loops:
+85 templates have a per-axis loop in a Jinja loop
+(`for (idx_t {{ var }} = 0; …)`, 148 lines), and 141 templates have
+`for (idx_t` lines at all (599). Only the reductions of Softmax and its
+relatives share `AxisLoopNest` (`ir/axis_loops.py`).
 
 C compilers remove these loops, so the gain is not speed. It is readability,
 and it matters to the tools that read the source: source-level optimizers
@@ -48,7 +49,7 @@ Numbers for `qwen2.5-0.5b` from the model zoo (`llms.py run`, context 2048):
 | Kernels with at least one loop over extent 1 | 96 of 111 |
 | `for` loops with bound `1` | 275 (MatMul 54, Concat 33, Add 30, Mul 21, Unsqueeze 20, Expand 16, …) |
 | Weights of one element (`[1]`) | 2030 of 2197 (the ONNX file has 719 rank-0 and 1316 shape-`[1]` initializers) |
-| … of them never read by a kernel | 947 (declared `EMX_UNUSED`) |
+| … of them never read by a kernel | 947 |
 
 ## Options
 
@@ -87,7 +88,10 @@ Numbers for `qwen2.5-0.5b` from the model zoo (`llms.py run`, context 2048):
    reads (`ref_scalar_f32_pow(x, weight28[0])` with an exponent of 2) could
    become a literal in the kernel. That changes kernel sharing: nodes that
    differ only in such a constant would get separate kernels, or the literal
-   stays a parameter. Separate decision, after 1.
+   stays a parameter. Separate decision, after 1. (Options 1 and 2 do not
+   change the sharing: `_share_node_functions` compares the rendered code,
+   and kernels that differ in an axis of extent 1 already differ in their
+   signature.)
 
 ### Unused weights
 
@@ -105,9 +109,10 @@ them.
 
 1. Find out why folded shape constants are still emitted as weights, and stop
    emitting weights that no kernel reads (`model.bin` gets smaller too).
-2. A loop nest helper for elementwise kernels (`binary_op`, `unary_op`,
-   `Where`, `Clip`, `Cast`, `Expand`) with output subscripts through the
-   helper; golden references updated.
+2. A loop nest helper for elementwise kernels (templates `binary_op`,
+   `unary_op`, `where_op`, `clip_op`, `cast_op`, `broadcast_copy_op` for
+   Expand) with output subscripts through the helper; golden references
+   updated.
 3. The same for the ops with the most loops over extent 1 in the LLMs:
    MatMul family, Concat, Unsqueeze/Reshape (copy), Slice, Transpose,
    DynamicQuantizeLinear. One PR per group, like the conversion of flat
@@ -120,14 +125,13 @@ them.
 
 ## Open questions
 
-- Weight storage on the heap (`--weight-storage auto`) loads weights from
-  `model.bin` into allocated arrays. How is a rank-0 weight declared there,
-  and is a scalar variable worth a special case next to the array?
+- How is a rank-0 weight declared in each weight storage mode (static
+  initializer, loaded from `model.bin`, on the heap), and is a scalar
+  variable worth a special case next to the array there? In `qwen2.5-0.5b`
+  all one-element weights are static initializers.
 - Does a rank-0 output parameter as a pointer change the public API in
   `model.h` (graph outputs of rank 0)? Possibly keep `[1]` for graph inputs
   and outputs and use scalars only inside.
-- Kernel sharing (`Shared by nodes …`) compares the rendered kernels; check
-  that dropping loops does not split or merge kernels unexpectedly.
 
 ## References
 
