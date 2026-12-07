@@ -1,6 +1,6 @@
 # Unit specification for the generated functions
 
-Status: design note, nothing of it is implemented yet.
+**Status**: planned; nothing is implemented yet.
 
 ## Problem
 
@@ -337,15 +337,19 @@ mismatch between prototype and definition is a compile error.
 - A new op needs a requirement template to get more than the generic
   requirement; the operator checklist in `AGENTS.md` gets that step once the
   registry exists.
-- Planned PRs, each usable on its own:
-  1. stage 1 (metadata, attributes with defaults, shapes), node origin
-     through import and lowering, the binding manifest, `--spec-out` with
-     the API, LOAD, UNLOAD and generic node requirements, specified and
-     initializer ranges;
-  2. requirement templates for the first ops and the scalar helpers;
-  3. calibration (`--calibration-data`), derived ranges and `range_sound`;
-  4. equivalence classes;
-  5. header file.
+
+## Steps
+
+Each step is one PR and usable on its own:
+
+1. Stage 1 (metadata, attributes with defaults, shapes), node origin
+   through import and lowering, the binding manifest, `--spec-out` with
+   the API, LOAD, UNLOAD and generic node requirements, specified and
+   initializer ranges.
+2. Requirement templates for the first ops and the scalar helpers.
+3. Calibration (`--calibration-data`), derived ranges and `range_sound`.
+4. Equivalence classes.
+5. Header file.
 
 ## Open questions
 
@@ -358,3 +362,9 @@ mismatch between prototype and definition is a compile error.
 - Branches whose condition is fixed at generation time (e.g. padding checks
   in pooling kernels) leave uncovered code in unit tests. Should the
   emitter drop them? That changes the C code and is a separate topic.
+
+## References
+
+- Design discussion: emmtrix/emx-onnx-cgen#871.
+- Related: `docs/node-functions.md` (shared node functions),
+  `docs/verification.md` (per-node accuracy).

@@ -53,6 +53,8 @@ When making architectural decisions, prefer clean and maintainable design even i
   Developer scripts (benchmarking, model zoo fetch, etc.).
 - `docs/`  
   Design notes, decisions, and architecture docs.
+- `docs/plans/`  
+  Plans for larger changes that are not done yet (see "Plans").
 - `examples/`  
   Example models and compilation pipelines.
 - `model-zoo/`  
@@ -366,6 +368,22 @@ writes `output[i0][i1] = exp_values[i1] / sum`.
   * decision
   * consequences
 * Public-facing usage should be documented in `README.md`.
+
+### Plans
+
+Plans for larger changes that are worked on later live in `docs/plans/`, one
+Markdown file per plan (format in `docs/plans/README.md`). A design note for
+work that is not implemented yet is such a plan.
+
+* Before starting larger work, check `docs/plans/` for an existing plan and
+  follow it.
+* Record a new larger plan or a deferred follow-up there instead of only in a
+  chat or a PR description. Open points of a PR are only what that PR still
+  lacks before it can be merged.
+* A plan lists only the work still to do: delete a finished step instead of
+  marking it done, and delete the plan when it is done. What stays valid (the
+  design, the usage) moves to `docs/`, `README.md` or code comments in the PR
+  that implements it.
 
 ## Contribution Workflow
 
