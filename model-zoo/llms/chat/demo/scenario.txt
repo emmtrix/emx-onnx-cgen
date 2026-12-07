@@ -1,0 +1,16 @@
+# The demo: a short question, a code question (Markdown), /info, quit.
+wait
+sleep 0.8
+type Was ist die Hauptstadt von Frankreich? Antworte in einem Satz.
+key enter
+wait
+sleep 1.0
+type Schreibe eine C-Funktion, die das Maximum zweier Zahlen liefert.
+key enter
+wait
+sleep 1.0
+type /info
+key enter
+wait
+sleep 2.0
+key ctrl-d

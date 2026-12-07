@@ -13,6 +13,23 @@
         }
       ],
       "onnx_file": "onnx/model_int8.onnx",
+      "chat_files": [
+        {
+          "path": "tokenizer.json",
+          "size": 7031673,
+          "sha256": "a8506e7111b80c6d8635951a02eab0f4e1a8e4e5772da83846579e97b16f61bf"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 7849,
+          "sha256": "6a14243f0ae04884e597b3f032c05e15de9f417318fdcac24ab4e2680e691430"
+        },
+        {
+          "path": "generation_config.json",
+          "size": 242,
+          "sha256": "f7e7ce458658b2d40d9eb213b91b77a8bf698845ab89360976722d7ac46928a3"
+        }
+      ],
       "params": "0.5B",
       "architecture": "Qwen2",
       "license": "Apache-2.0",
@@ -44,6 +61,23 @@
         }
       ],
       "onnx_file": "onnx/model_int8.onnx",
+      "chat_files": [
+        {
+          "path": "tokenizer.json",
+          "size": 9117040,
+          "sha256": "e7a95fce95bf5b0946d0ddb3f9d7caa030b7e850bbe92b0edb26bcf563e9f3d5"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 10369,
+          "sha256": "7c5194eecfd95a4dcbd6b4b502af785d2541fd65a388d1cae7ad43693c67b802"
+        },
+        {
+          "path": "generation_config.json",
+          "size": 219,
+          "sha256": "9e9e031ae8bca36eefcdcdd0b35d83c61baa01e31d68d5f5a961c9ca1a4b95bf"
+        }
+      ],
       "params": "0.6B",
       "architecture": "Qwen3 (QK norm, GroupQueryAttention)",
       "license": "Apache-2.0",
@@ -77,6 +111,23 @@
         }
       ],
       "onnx_file": "onnx/model_int8.onnx",
+      "chat_files": [
+        {
+          "path": "tokenizer.json",
+          "size": 3522656,
+          "sha256": "7d27c493c729a66ecefc837280b05d948b1ed50d130eebdbf911b1b36cf38ed7"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 3794,
+          "sha256": "7b85619980209ca801effcd87e5df7084a21abc3d8b8d27003a6b4ffcce170ef"
+        },
+        {
+          "path": "generation_config.json",
+          "size": 132,
+          "sha256": "3a6555a034b32bf2fc6d35cc16207dc95c8af520b2d45febe48a1ad6cb46ff63"
+        }
+      ],
       "params": "360M",
       "architecture": "Llama",
       "license": "Apache-2.0",
@@ -113,6 +164,23 @@
         }
       ],
       "onnx_file": "onnx/model_quantized.onnx",
+      "chat_files": [
+        {
+          "path": "tokenizer.json",
+          "size": 20323013,
+          "sha256": "55da1312bdf1d7d8fe8d9d1b3eed04086261149e6034e0ac3f8c633b67f5aac8"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 2313,
+          "sha256": "8ae5c9297e0ca85077c0f4952f85251b4773af7abc4673b62b54bc0b609a9667"
+        },
+        {
+          "path": "generation_config.json",
+          "size": 202,
+          "sha256": "94ef2242d98a6d0fd8bf6c71206b459f2fef81729f773ee37015d64b7cc11632"
+        }
+      ],
       "params": "270M",
       "architecture": "Gemma 3 (sliding window 512)",
       "license": "Gemma Terms of Use",
@@ -151,6 +219,23 @@
         }
       ],
       "onnx_file": "onnx/model_int8.onnx",
+      "chat_files": [
+        {
+          "path": "tokenizer.json",
+          "size": 5902152,
+          "sha256": "62591218cac47828261edfd24e36eb137f15ff17115b16b92ea168b2ccdb3903"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 201100,
+          "sha256": "d17367c8838436c17355d555f930e6d9f1ba6d1fb181140e28c18c462941d0ef"
+        },
+        {
+          "path": "generation_config.json",
+          "size": 221,
+          "sha256": "45f942a35ef1ee432ba5b366b1327ce6f7344e029d2cfa0e9cd07ace7a9ff3b4"
+        }
+      ],
       "params": "0.36B",
       "architecture": "ERNIE 4.5 (GroupQueryAttention)",
       "license": "Apache-2.0",
@@ -189,6 +274,23 @@
         }
       ],
       "onnx_file": "onnx/model_quantized.onnx",
+      "chat_files": [
+        {
+          "path": "tokenizer.json",
+          "size": 3296940,
+          "sha256": "bec04fe03d27dbcb6276b46e7d2325433323a8132a2f0404ea6bbf98250a9211"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 93557,
+          "sha256": "1635881015705807ba0fb6510d77a42e53fc041f4de12bb801f1685a62b7220d"
+        },
+        {
+          "path": "generation_config.json",
+          "size": 136,
+          "sha256": "1be9f5bf1f044d6ce4ec91376c2bc14337078e1260a0ba56ff507c0c25ef1902"
+        }
+      ],
       "params": "350M",
       "architecture": "LFM2 (short convolutions + GroupQueryAttention)",
       "license": "LFM Open License v1.0",
@@ -229,6 +331,23 @@
         }
       ],
       "onnx_file": "onnx/model_quantized.onnx",
+      "chat_files": [
+        {
+          "path": "tokenizer.json",
+          "size": 4131134,
+          "sha256": "7fb9ae9d95bdfc384ca52a54c918f78975c4082684fd510f54dcc9718ad1d026"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 7471,
+          "sha256": "f395459029b54b0e623898c7b0817c7224d1e483b6a163a2cd2b2ac75a03015e"
+        },
+        {
+          "path": "generation_config.json",
+          "size": 146,
+          "sha256": "5b2e6464e8e8765cee1a5e00dba0577b6e26eb1f424173e2c83d5ecb126e6446"
+        }
+      ],
       "params": "350M",
       "architecture": "Granite 4.0 H (Mamba2 + attention)",
       "license": "Apache-2.0",
@@ -269,6 +388,23 @@
         }
       ],
       "onnx_file": "onnx/model_quantized.onnx",
+      "chat_files": [
+        {
+          "path": "tokenizer.json",
+          "size": 3296940,
+          "sha256": "bec04fe03d27dbcb6276b46e7d2325433323a8132a2f0404ea6bbf98250a9211"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 93557,
+          "sha256": "1635881015705807ba0fb6510d77a42e53fc041f4de12bb801f1685a62b7220d"
+        },
+        {
+          "path": "generation_config.json",
+          "size": 136,
+          "sha256": "1be9f5bf1f044d6ce4ec91376c2bc14337078e1260a0ba56ff507c0c25ef1902"
+        }
+      ],
       "params": "700M",
       "architecture": "LFM2 (short convolutions + GroupQueryAttention)",
       "license": "LFM Open License v1.0",
@@ -304,6 +440,23 @@
         }
       ],
       "onnx_file": "onnx/model_int8.onnx",
+      "chat_files": [
+        {
+          "path": "tokenizer.json",
+          "size": 1842795,
+          "sha256": "bf467c9e0f536bda271283c6ef85eb1a943e3196b621c8a912d64953b205df83"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 1368,
+          "sha256": "c1cda9389292eb526c0064edc3b68287fb1096ac161871375dd07df1f904c337"
+        },
+        {
+          "path": "generation_config.json",
+          "size": 124,
+          "sha256": "dd9d32a49827eb62cf58dafa577c6efb66a1c7b2ad10dea3d8ee7ba9fdb8e06f"
+        }
+      ],
       "params": "1.1B",
       "architecture": "Llama",
       "license": "Apache-2.0",
@@ -335,6 +488,23 @@
         }
       ],
       "onnx_file": "onnx/model_int8.onnx",
+      "chat_files": [
+        {
+          "path": "tokenizer.json",
+          "size": 11574638,
+          "sha256": "3a223ade375cc1d13b04e897ce1d36a04f50140e1ba3d107021ea68d4b5e614c"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 55306,
+          "sha256": "715e011c0f07dc42141db9f1c13a7ca401c7727ed95555199dbfffbf7d0f1937"
+        },
+        {
+          "path": "generation_config.json",
+          "size": 188,
+          "sha256": "cc5b5a4024436a2188736eafbe1651f7e758f5478e0200eb0aeb3c2abf445660"
+        }
+      ],
       "params": "1.2B",
       "architecture": "Llama 3.2",
       "license": "Llama 3.2 Community License",
