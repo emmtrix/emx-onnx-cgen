@@ -1,6 +1,6 @@
 # Permuted input views: reading a Transpose in place
 
-Status: proposal.
+**Status**: planned; nothing is implemented yet.
 
 ## Problem
 
@@ -172,12 +172,13 @@ bake in "the view source is the stored layout".
   its own right. It is the same refactoring the "index arrays directly"
   rule already asks for.
 
-## Rollout
+## Steps
+
+Each step is one PR:
 
 1. Pass, `view_input_fields` hook and permuted index helpers; opt in the
    elementwise ops and `MatMul` (with its row threshold); let views pass
-   through unary elementwise ops and `DequantizeLinear`. Close PR #867, and
-   keep its `dim_args` fix for `fused_matmul_op.c.j2` as a separate PR.
+   through unary elementwise ops and `DequantizeLinear`.
 2. Layout choice for constants. Benchmark with the Qwen chatbot against the
    `pretranspose.py` workaround (9.9 tok/s, 617 MiB).
 3. `Squeeze`/`Unsqueeze`, and further consumers as their templates move to
@@ -189,3 +190,10 @@ bake in "the view source is the stored layout".
   it compare estimated copy and read costs, e.g. from the extents?
 - Does any downstream tool (TESSY, source-level optimizers) mind a parameter
   that is read in a different axis order than it is declared?
+
+## References
+
+- Design discussion: emmtrix/emx-onnx-cgen#868.
+- Superseded ONNX-level rewrite: emmtrix/emx-onnx-cgen#867 (closed); its
+  `dim_args` fix for `fused_matmul_op.c.j2` landed in
+  emmtrix/emx-onnx-cgen#870.
