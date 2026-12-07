@@ -10,12 +10,6 @@ key left
 type  wonderful
 key enter
 wait
-type first line
-key alt-enter
-type second line\
-key enter
-type third line
-key ctrl-c
 type /he
 key enter
 wait
@@ -25,10 +19,14 @@ wait
 key up
 key up
 key up
-key up
 key enter
 wait
 type /undo
+key enter
+wait
+type Translate into French:
+key alt-enter
+type Good morning, how are you?
 key enter
 wait
 type /retry
