@@ -30,9 +30,10 @@ Cygwin (gcc 14) and Linux (gcc 13, clang 18). gcc 13 miscompiles the
 generated `model.c` of `qwen2.5-0.5b` at `-O2` and above (ipa-modref with
 an ipa-cp clone), so gcc builds get `-fno-ipa-modref`.
 
-`model_api.h` is read from the model: the name, the sampling defaults and
-stop tokens of `generation_config.json` (greedy unless it sets
-`do_sample`), and the arguments of the generated `model()` function.
+`model_api.h` is read from the model: the name and a system prompt from
+`models.json`, the sampling defaults and stop tokens of
+`generation_config.json` (greedy unless it sets `do_sample`), and the
+arguments of the generated `model()` function.
 Exports whose state is only a KV cache reuse it across turns; with
 recurrent states (conv, SSM) the chat feeds the conversation again after
 `/undo`, `/retry` or a dropped turn.
@@ -51,6 +52,15 @@ decoder).
 ./chat --help                   # all options
 ```
 
+The default system prompt (`MODEL_SYSTEM_PROMPT` in `model_api.h`) tells
+the model what it is and how it runs, from `models.json`: "You are
+Qwen2.5-0.5B-Instruct (Qwen2, 0.5B parameters, 8-bit weights), running
+locally as plain C code: emx-onnx-cgen by emmtrix generated the model,
+emx-tokenizer-cgen the tokenizer. Context: 2048 tokens. Answer helpfully
+and concisely." It is short because the chat feeds the prompt one token
+per decode step. `/system` shows it; `-s ""` leaves the system prompt to
+the chat template (Qwen2.5: "You are Qwen, created by Alibaba Cloud. …").
+
 - **Answers stream as rendered Markdown**: headings, **bold**, `code`, code
   blocks, bullet and numbered lists with hanging indent, quotes; word wrap at
   the terminal width (at most 100 columns), CJK breaks per character. Piped
@@ -66,7 +76,9 @@ decoder).
   characters; multi-line input with Alt+Enter or `\` at the end of the line;
   pasted text keeps its lines (bracketed paste).
 - **History** with Up/Down (Ctrl+P/N), kept across sessions in
-  `~/.emx_chat_history`.
+  `.emx_chat_history` in the working directory; `EMX_CHAT_HISTORY=FILE`
+  moves it, `EMX_CHAT_HISTORY=` turns it off. Apart from `/save`, the
+  chat writes no other files.
 - Colors only on a terminal; `--no-color` or `NO_COLOR=1` turns them off.
   The window title names the model.
 

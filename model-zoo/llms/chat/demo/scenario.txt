@@ -1,11 +1,11 @@
 # The demo: a short question, a code question (Markdown), /info, quit.
 wait
 sleep 0.8
-type Was ist die Hauptstadt von Frankreich? Antworte in einem Satz.
+type What is the capital of France? Answer in one sentence.
 key enter
 wait
 sleep 1.0
-type Schreibe eine C-Funktion, die das Maximum zweier Zahlen liefert.
+type Write a C function that returns the larger of two integers.
 key enter
 wait
 sleep 1.0

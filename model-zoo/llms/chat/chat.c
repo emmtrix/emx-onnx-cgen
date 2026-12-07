@@ -172,7 +172,7 @@ struct conversation {
 static void conversation_reset(struct conversation *c, const char *system)
 {
     tok_chat_init(&c->chat, c->msgs, MAX_MSGS, c->text, CHAT_TEXT_CAP);
-    if (system)
+    if (*system) /* "" leaves the system prompt to the chat template */
         tok_chat_add(&c->chat, "system", 6, system, strlen(system), NULL, 0);
 }
 
@@ -426,8 +426,8 @@ static void cmd_undo(struct chat *ch, const char *arg)
 static void cmd_system(struct chat *ch, const char *arg)
 {
     if (!*arg) {
-        con_note(ST_DIM, "System prompt: %s", ch->o.system ? ch->o.system
-                                                            : "(the chat template's default)");
+        con_note(ST_DIM, "System prompt: %s",
+                 *ch->o.system ? ch->o.system : "(the chat template's default)");
         return;
     }
     ch->o.system = strdup(arg);
@@ -586,7 +586,7 @@ static void usage(const char *argv0)
     fprintf(stderr,
             "usage: %s [options]\n"
             "  -w, --weights FILE      weight file (default: model.bin)\n"
-            "  -s, --system TEXT       system prompt (default: the template's)\n"
+            "  -s, --system TEXT       system prompt (\"\": the chat template's)\n"
             "  -p, --prompt TEXT       answer TEXT and exit\n"
             "  -t, --temperature T     0 = greedy (default %g)\n"
             "  --top-k K               (default %d)\n"
@@ -596,13 +596,16 @@ static void usage(const char *argv0)
             "  --seed N                random seed (default: time)\n"
             "  --no-stats              no speed line after the answers\n"
             "  --no-color              no colors (also NO_COLOR=1)\n"
-            "Sampling defaults come from the model's generation_config.json.\n",
+            "Sampling defaults come from the model's generation_config.json.\n"
+            "The input history is kept in ./.emx_chat_history; EMX_CHAT_HISTORY=FILE\n"
+            "moves it, EMX_CHAT_HISTORY= turns it off.\n",
             argv0, MODEL_TEMPERATURE, MODEL_TOP_K, MODEL_TOP_P, MODEL_REPETITION_PENALTY);
 }
 
 static bool parse_options(int argc, char **argv, struct options *o)
 {
-    *o = (struct options){.weights = "model.bin", .temperature = MODEL_TEMPERATURE,
+    *o = (struct options){.weights = "model.bin", .system = MODEL_SYSTEM_PROMPT,
+                          .temperature = MODEL_TEMPERATURE,
                           .top_p = MODEL_TOP_P, .repetition_penalty = MODEL_REPETITION_PENALTY,
                           .top_k = MODEL_TOP_K, .max_new_tokens = 512,
                           .seed = (uint64_t)time(NULL), .stats = true};
@@ -674,7 +677,7 @@ static bool load_model(struct chat *ch)
 int main(int argc, char **argv)
 {
     static struct chat ch;
-    static char line[LINE_CAP], history_path[1024];
+    static char line[LINE_CAP];
 
     if (!parse_options(argc, argv, &ch.o)) {
         usage(argv[0]);
@@ -698,9 +701,11 @@ int main(int argc, char **argv)
         return ok ? 0 : 1;
     }
 
-    const char *home = getenv("HOME");
-    if (home)
-        snprintf(history_path, sizeof history_path, "%s/.emx_chat_history", home);
+    /* The input history stays in the working directory unless
+       EMX_CHAT_HISTORY names another file; an empty value turns it off. */
+    const char *history_path = getenv("EMX_CHAT_HISTORY");
+    if (!history_path)
+        history_path = ".emx_chat_history";
     if (*history_path)
         con_history_load(history_path);
     con_title(MODEL_NAME " · chat");

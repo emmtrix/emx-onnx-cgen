@@ -25,7 +25,6 @@ import random
 import select
 import struct
 import sys
-import tempfile
 import termios
 import time
 
@@ -52,7 +51,7 @@ class Session:
         if pid == 0:
             fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
             os.environ["TERM"] = "xterm-256color"
-            os.environ["HOME"] = tempfile.mkdtemp()  # keep the user's input history out
+            os.environ["EMX_CHAT_HISTORY"] = ""  # no input history of earlier sessions
             os.environ.pop("NO_COLOR", None)
             os.execvp(command[0], command)
         self.pid, self.fd = pid, fd

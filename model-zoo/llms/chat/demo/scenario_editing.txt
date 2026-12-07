@@ -1,19 +1,20 @@
 # Line editor and commands (short answers: CHAT_ARGS="--seed 7 -n 12").
 wait
-type Hallo Welt
+type Hello world
 key left
 key left
 key left
 key left
 key left
-type  schöne
+key left
+type  wonderful
 key enter
 wait
-type erste Zeile
+type first line
 key alt-enter
-type zweite Zeile\
+type second line\
 key enter
-type dritte Zeile
+type third line
 key ctrl-c
 type /he
 key enter

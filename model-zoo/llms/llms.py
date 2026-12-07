@@ -288,15 +288,23 @@ def write_chat_sources(
     generation_config = json.loads(
         (model_dir / "generation_config.json").read_text(encoding="utf-8")
     )
+    # one token per call: the past may be full
+    capacity = model.past_bound(model.resolve_context(context)) + 1
     try:
         model_api = chatgen.render_model_api(
             title=model.title,
             source=source_path.read_text(encoding="utf-8"),
-            # one token per call: the past may be full
-            context=model.past_bound(model.resolve_context(context)) + 1,
+            context=capacity,
             state_truncates=model.state_truncates,
             sampling=chatgen.Sampling.from_generation_config(generation_config),
             stop_ids=chatgen.stop_token_ids(generation_config),
+            system=chatgen.system_prompt(
+                title=model.title,
+                architecture=model.architecture,
+                params=model.params,
+                onnx_file=model.onnx_file,
+                context=capacity,
+            ),
         )
         tokenizer = chatgen.render_tokenizer(model_dir)
     except chatgen.ChatGenError as error:
