@@ -36,6 +36,8 @@ since static data above 2 GB does not link on Windows.
 
 ## Chat
 
+![A conversation with Qwen2.5-0.5B-Instruct in plain C](chat/demo/demo.gif)
+
 ```bash
 python model-zoo/llms/llms.py chat qwen2.5-0.5b
 cd model-zoo/llms/out/qwen2.5-0.5b && ./chat

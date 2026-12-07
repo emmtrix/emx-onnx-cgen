@@ -11,6 +11,8 @@ libraries:
 | Chat loop, sampling, KV cache reuse across turns, commands | hand-written | `chat.c` |
 | Terminal: line editor, Markdown, spinner (termios) | hand-written | `console.c`, `console.h` |
 
+![The line editor and commands](demo/editing.gif)
+
 ## Build
 
 ```sh
