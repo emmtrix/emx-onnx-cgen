@@ -17,3 +17,4 @@ src/emx_onnx_cgen/_version.py
 /local/
 /model-zoo/llms/downloads/
 /model-zoo/llms/out/
+.emx_chat_history

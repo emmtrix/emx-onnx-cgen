@@ -332,6 +332,13 @@ def palette_image() -> Image.Image:
     return image
 
 
+def positive_float(text: str) -> float:
+    value = float(text)
+    if value <= 0:
+        raise argparse.ArgumentTypeError(f"must be greater than 0: {text}")
+    return value
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -345,7 +352,7 @@ def main() -> None:
         default=SYSTEM_FONT_DIR if SYSTEM_FONT_DIR.is_dir() else HERE / "fonts",
         help="directory with the DejaVu fonts",
     )
-    parser.add_argument("--fps", type=float, default=12.0)
+    parser.add_argument("--fps", type=positive_float, default=12.0)
     parser.add_argument(
         "--idle",
         type=float,
@@ -353,11 +360,11 @@ def main() -> None:
         help="longest pause in the GIF in seconds (default 1.5)",
     )
     parser.add_argument(
-        "--speed", type=float, default=1.0, help="playback speed factor"
+        "--speed", type=positive_float, default=1.0, help="playback speed factor"
     )
     parser.add_argument(
         "--status-speed",
-        type=float,
+        type=positive_float,
         default=8.0,
         help="playback speed while only the spinner line changes, e.g. while the "
         "chat reads the prompt (default 8)",

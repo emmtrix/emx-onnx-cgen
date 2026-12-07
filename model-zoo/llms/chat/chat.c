@@ -433,7 +433,14 @@ static void cmd_system(struct chat *ch, const char *arg)
                  *ch->o.system ? ch->o.system : "(the chat template's default)");
         return;
     }
-    ch->o.system = strdup(arg);
+    static char *owned; /* the prompt of the previous /system */
+    char *system = strdup(strcmp(arg, "\"\"") ? arg : ""); /* "" as with -s "" */
+    if (!system) {
+        con_note(ST_ERROR, "Out of memory: the system prompt is unchanged.");
+        return;
+    }
+    free(owned);
+    ch->o.system = owned = system;
     conversation_reset(&ch->conv, ch->o.system);
     con_note(ST_DIM, "System prompt set; new conversation.");
 }
@@ -541,7 +548,8 @@ static const struct command commands[] = {
     {"new", "", "start a new conversation (also /reset)", cmd_new},
     {"retry", "", "answer the last message again", cmd_retry},
     {"undo", "", "remove the last exchange", cmd_undo},
-    {"system", "[TEXT]", "show or set the system prompt (starts over)", cmd_system},
+    {"system", "[TEXT]", "show or set the system prompt (starts over; \"\": the template's)",
+     cmd_system},
     {"temp", "[T]", "show or set the temperature, 0 = greedy", cmd_temp},
     {"max", "[N]", "show or set the tokens per answer", cmd_max},
     {"stats", "", "speed line after each answer on/off", cmd_stats},
@@ -589,7 +597,7 @@ static void usage(const char *argv0)
     fprintf(stderr,
             "usage: %s [options]\n"
             "  -w, --weights FILE      weight file (default: model.bin)\n"
-            "  -s, --system TEXT       system prompt (\"\": the chat template's)\n"
+            "  -s, --system TEXT       system prompt (default below; \"\": the chat template's)\n"
             "  -p, --prompt TEXT       answer TEXT and exit\n"
             "  -t, --temperature T     0 = greedy (default %g)\n"
             "  --top-k K               (default %d)\n"
@@ -599,6 +607,7 @@ static void usage(const char *argv0)
             "  --seed N                random seed (default: time)\n"
             "  --no-stats              no speed line after the answers\n"
             "  --no-color              no colors (also NO_COLOR=1)\n"
+            "Default system prompt:\n  " DEFAULT_SYSTEM "\n"
             "Sampling defaults come from the model's generation_config.json.\n"
             "The input history is kept in ./.emx_chat_history; EMX_CHAT_HISTORY=FILE\n"
             "moves it, EMX_CHAT_HISTORY= turns it off.\n",
