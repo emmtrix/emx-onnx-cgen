@@ -7,10 +7,10 @@ from ..ir.model import Graph, Node
 from ..ir.ops import WordConvEmbeddingOp
 from .common import value_dtype as _value_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("WordConvEmbedding")
+@register_lowering("WordConvEmbedding", domains=(MICROSOFT_DOMAIN,))
 def lower_word_conv_embedding(graph: Graph, node: Node) -> WordConvEmbeddingOp:
     if len(node.inputs) != 4 or len(node.outputs) != 1:
         raise UnsupportedOpError(
@@ -71,21 +71,21 @@ def lower_word_conv_embedding(graph: Graph, node: Node) -> WordConvEmbeddingOp:
 
     # Validate optional attributes against shapes
     if "char_embedding_size" in node.attrs:
-        attr_char_emb = int(node.attrs["char_embedding_size"])
+        attr_char_emb = node.attr_int("char_embedding_size")
         if attr_char_emb != char_emb_size:
             raise ShapeInferenceError(
                 f"WordConvEmbedding char_embedding_size attr ({attr_char_emb}) "
                 f"does not match W shape ({char_emb_size})"
             )
     if "conv_window_size" in node.attrs:
-        attr_conv_window = int(node.attrs["conv_window_size"])
+        attr_conv_window = node.attr_int("conv_window_size")
         if attr_conv_window != conv_window:
             raise ShapeInferenceError(
                 f"WordConvEmbedding conv_window_size attr ({attr_conv_window}) "
                 f"does not match W shape ({conv_window})"
             )
     if "embedding_size" in node.attrs:
-        attr_emb_size = int(node.attrs["embedding_size"])
+        attr_emb_size = node.attr_int("embedding_size")
         if attr_emb_size != num_filters:
             raise ShapeInferenceError(
                 f"WordConvEmbedding embedding_size attr ({attr_emb_size}) "

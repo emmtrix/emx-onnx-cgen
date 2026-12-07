@@ -28,10 +28,12 @@ inline for each output element. Grouped convolution divides the output channels
 by the group count. The kernel checks whether a tap falls into the padding only
 for spatial dimensions where an input index can leave the input (begin padding,
 an index past the end due to end padding, or a dynamic dimension).
-With `--explicit-padding`, the padding of Conv, FusedConv, ConvInteger and
+With `--explicit-padding all`, the padding of Conv, FusedConv, ConvInteger and
 QLinearConv moves into a `Pad` node in front of them (pad value 0, or the input
 zero point for the quantized variants), so that their kernel has no bounds check
-at all. Pooling keeps its padding: its pad value depends on the operator,
+at all. `--explicit-padding internal` leaves Conv nodes on graph inputs as
+they are, whose padded copy would be an extra buffer. Pooling keeps its
+padding: its pad value depends on the operator,
 `ceil_mode` drops windows that start in the end padding, and its windows are
 small. A constant `Pad` with static, non-negative pads fills the output and
 copies the input into it with plain loop nests.
@@ -85,12 +87,38 @@ Softmax uses the max-subtraction trick for numerical stability (see
 `past_value`) are supported for incremental autoregressive decoding, and causal
 masking can suppress upper-triangular attention scores.
 
+**com.microsoft.GroupQueryAttention** follows the ONNX Runtime CPU kernel
+(checked against ORT 1.27, `tests/test_group_query_attention.py`). For batch
+entry `b`, `total = seqlens_k[b] + 1`; the past tokens are the first
+`total - new_tokens` rows of past (all `total` rows when key/value are empty),
+present holds them followed by the new tokens and zeros, and query `i` sits at
+position `total - query_length + i` and attends causally. Past and present
+may have the same length (ORT's shared buffer) or present may be longer
+(past + new tokens, e.g. `total_sequence_length` of ORT GenAI exports); both
+are the same computation, with static or named runtime sequence axes.
+Supported: `do_rotary` (interleaved or not, with or without `position_ids`;
+a position beyond the cos/sin cache uses its last row, where ORT reports an
+error),
+`softcap`, `local_window_size` (the last `w` keys up to the query's
+position), `smooth_softmax`, `scale` and int8/int4 caches (`k_quant_type`
+per tensor or per channel, values rounded to nearest even and saturated,
+int4 packed two per byte with an offset of 8, attention on the dequantized
+values) and `attention_bias` (added to the scaled and soft-capped scores
+before the softmax, `[1 or batch, 1 or num_heads, query length, present
+length]`; ORT GenAI exports pass the padding mask as `(1 - mask) * -FLT_MAX`
+this way, e.g. Gemma 3). Not supported: packed QKV, `head_sink` and
+`qk_output`. present can be a growing state of its past (`--state-pair`, see
+[state aliasing](state-aliasing.md)); the kernel then only writes the new rows.
+
 **RotaryEmbedding** applies
 [Rotary Position Embeddings (RoPE)](https://arxiv.org/abs/2104.09864) by
 rotating consecutive pairs of dimensions in the head representation using
 precomputed cos/sin tables. Only the first `rotary_dim` elements are rotated;
 the remainder is passed through unchanged. Interleaved and non-interleaved
-layouts for element pairs are both supported.
+layouts for element pairs are both supported. For a 3D input,
+`com.microsoft.RotaryEmbedding` with `num_heads` 0 or missing takes the head
+size from the cos/sin cache (2 × its width), as ONNX Runtime does; with
+`rotary_embedding_dim` set, `num_heads` is then required.
 
 ## Spatial Sampling (Resize, GridSample, RoiAlign)
 
@@ -128,7 +156,13 @@ but differ in which dimensions statistics are computed over:
   num_channels` (each channel is its own group).
 - **RMSNormalization**: uses root-mean-square instead of variance
   (`RMS = sqrt(mean(x²) + ε)`), omitting mean centering. Popular in LLM
-  architectures.
+  architectures. ONNX Runtime's `SimplifiedLayerNormalization` (default
+  domain) computes the same and is lowered to the same kernel.
+- **com.microsoft.SkipLayerNormalization**: LayerNormalization over the last
+  axis of `input + skip (+ bias)`, optionally also returning that sum.
+  `com.microsoft.SkipSimplifiedLayerNormalization` is its RMS variant without
+  `beta`. The training outputs `mean` and `inv_std_var` are rejected, as is
+  `inv_std_var` of `SimplifiedLayerNormalization`.
 
 ## Softmax and LogSoftmax
 
@@ -198,22 +232,22 @@ fractional digits of π) if not provided.
 **Bernoulli** samples from a Bernoulli distribution using the same PRNG
 infrastructure with a per-element probability threshold.
 
-## Einsum (Limited Patterns)
+## Einsum
 
-Einsum is *not* implemented as a general-purpose tensor contraction engine.
-Instead, only a fixed set of patterns is recognized and lowered to specialized
-loop nests:
+One contraction kernel serves every equation: a loop per output label, then
+one per summed label (in the order they first appear in the inputs), and
+`acc += input0[...] * input1[...] * ...`. A label repeated within one input
+indexes the same loop variable (a diagonal, e.g. `ii->i`), so it needs no
+special case; without summed labels the product is assigned directly.
 
-| Pattern | Semantics |
-| --- | --- |
-| `->` | Scalar reduction of a single tensor |
-| `ij->i` | Row-wise sum (contract j) |
-| `ij->ji` | Matrix transpose |
-| `i,i->` | Vector dot product |
-| `bij,bjk->bik` | Batched matrix multiplication |
-| `...ii->...i` | Batched diagonal extraction |
-
-Unrecognized patterns raise an error at lowering time.
+- Implicit mode (no `->`): the output is the ellipsis dims followed by the
+  labels used exactly once, in ASCII order.
+- Ellipsis: ONNX requires the same number of dims in every term. A dim of
+  size 1 broadcasts (it is indexed with 0); other dims of one label must
+  agree.
+- Runtime dims: every occurrence of a label must have the same dim name (or
+  the same static size); different names are rejected, because the kernel
+  loops to one of them. Summed runtime dims loop to their dim names.
 
 ## Mel-Frequency Filter Banks (MelWeightMatrix)
 

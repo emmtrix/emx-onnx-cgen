@@ -5,12 +5,12 @@ from ..ir.model import Graph, Node
 from ..ir.ops import EmbedLayerNormOp
 from shared.scalar_types import ScalarType
 from .common import optional_name, value_dtype, value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 _SUPPORTED_IDS_DTYPES = {ScalarType.I32, ScalarType.I64}
 
 
-@register_lowering("EmbedLayerNormalization")
+@register_lowering("EmbedLayerNormalization", domains=(MICROSOFT_DOMAIN,))
 def lower_embed_layer_normalization(graph: Graph, node: Node) -> EmbedLayerNormOp:
     if len(node.inputs) < 7:
         raise UnsupportedOpError(
@@ -94,7 +94,7 @@ def lower_embed_layer_normalization(graph: Graph, node: Node) -> EmbedLayerNormO
             )
         pos_ids_batch = pos_ids_shape[0]
 
-    epsilon = float(node.attrs.get("epsilon", 1e-12))
+    epsilon = node.attr_float("epsilon", 1e-12)
 
     return EmbedLayerNormOp(
         input_ids=input_ids_name,

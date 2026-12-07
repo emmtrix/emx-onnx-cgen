@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 24 bytes
+ *   total: 24 bytes
  * Model checksum (sha256): 45b6005e6e5a14fbad0f81d5fc949287f042bb03dd16f48424a1201d8bb4a93b
  * Model name: model
  * Graph name: mul_add_graph
@@ -32,6 +37,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -39,12 +45,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -65,7 +74,7 @@ static inline float ref_scalar_f32_add(float a, float b) {
  * Outputs: mul_out
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_mul(const float input0[2][3], const float input1[2][3], float output[2][3]) {
+EMX_NODE_FN void node0_mul(const float input0[restrict 2][3], const float input1[restrict 2][3], float output[restrict 2][3]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             output[i0][i1] = ref_scalar_f32_mul(input0[i0][i1], input1[i0][i1]);
@@ -81,7 +90,7 @@ EMX_NODE_FN void node0_mul(const float input0[2][3], const float input1[2][3], f
  * Outputs: out
  * Attrs: n/a
  */
-EMX_NODE_FN void node1_add(const float input0[2][3], const float input1[2][3], float output[2][3]) {
+EMX_NODE_FN void node1_add(const float input0[restrict 2][3], const float input1[restrict 2][3], float output[restrict 2][3]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             output[i0][i1] = ref_scalar_f32_add(input0[i0][i1], input1[i0][i1]);
@@ -94,8 +103,12 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float a[restrict 2][3], const float b[restrict 2][3], const float c[restrict 2][3], float out[restrict 2][3]) {
     float tmp0_mul_out[2][3];
+
     node0_mul(a, b, tmp0_mul_out);
     node1_add(tmp0_mul_out, c, out);
 }

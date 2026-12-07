@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): d57c0037542e48306e2315bc47a967f26d126238fa600f3a8b95ffe70b963b59
  * Model name: model
  * Graph name: test_mean_one_input
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -55,16 +64,20 @@
  * Outputs: result
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_mean(const float input0[3], float output[3]) {
+EMX_NODE_FN void node0_mean(const float input0[restrict 3], float output[restrict 3]) {
     for (idx_t i0 = 0; i0 < 3; ++i0) {
-        output[i0] = input0[i0];
-        output[i0] = output[i0] / 1;
+        float acc = input0[i0];
+        acc = acc / 1;
+        output[i0] = acc;
     }
 }
 
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float data_0[restrict 3], float result[restrict 3]) {

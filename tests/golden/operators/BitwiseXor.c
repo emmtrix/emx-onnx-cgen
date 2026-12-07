@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): d102ce3fb748c507555993301f7880e3514c8379d22601ff2a5a5d179d1da92d
  * Model name: model
  * Graph name: test_bitwise_xor_i32_2d
@@ -31,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -38,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -60,11 +69,12 @@ static inline int32_t ref_scalar_i32_bitwise_xor(int32_t a, int32_t b) {
  * Outputs: bitwisexor
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_bitwisexor(const int32_t input0[3][4], const int32_t input1[3][4], int32_t output[3][4]) {
+EMX_NODE_FN void node0_bitwisexor(const int32_t input0[restrict 3][4], const int32_t input1[restrict 3][4], int32_t output[restrict 3][4]) {
     for (idx_t i0 = 0; i0 < 3; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
-            output[i0][i1] = input0[i0][i1];
-            output[i0][i1] = ref_scalar_i32_bitwise_xor(output[i0][i1], input1[i0][i1]);
+            int32_t acc = input0[i0][i1];
+            acc = ref_scalar_i32_bitwise_xor(acc, input1[i0][i1]);
+            output[i0][i1] = acc;
         }
     }
 }
@@ -72,6 +82,9 @@ EMX_NODE_FN void node0_bitwisexor(const int32_t input0[3][4], const int32_t inpu
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const int32_t x[restrict 3][4], const int32_t y[restrict 3][4], int32_t bitwisexor[restrict 3][4]) {

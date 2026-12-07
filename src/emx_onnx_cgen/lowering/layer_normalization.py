@@ -44,7 +44,7 @@ def lower_layer_normalization(graph: Graph, node: Node) -> LayerNormalizationOp:
     input_shape = value_shape(graph, node.inputs[0], node)
     output_shape = value_shape(graph, node.outputs[0], node)
     ensure_output_shape_matches_input(node, input_shape, output_shape)
-    axis = normalize_axis(int(node.attrs.get("axis", -1)), input_shape, node)
+    axis = normalize_axis(node.attr_int("axis", -1), input_shape, node)
     normalized_shape = input_shape[axis:]
     scale_shape = value_shape(graph, node.inputs[1], node)
     _ensure_broadcastable("scale", scale_shape, input_shape)
@@ -53,8 +53,8 @@ def lower_layer_normalization(graph: Graph, node: Node) -> LayerNormalizationOp:
     if bias_input is not None:
         bias_shape = value_shape(graph, bias_input, node)
         _ensure_broadcastable("bias", bias_shape, input_shape)
-    epsilon = float(node.attrs.get("epsilon", 1e-5))
-    stash_type = int(node.attrs.get("stash_type", 1))
+    epsilon = node.attr_float("epsilon", 1e-5)
+    stash_type = node.attr_int("stash_type", 1)
     if stash_type != 1:
         raise UnsupportedOpError("LayerNormalization supports stash_type=1 only")
     mean_output = node.outputs[1] if len(node.outputs) > 1 else None

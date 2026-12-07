@@ -27,14 +27,12 @@ def lower_crop(graph: Graph, node: Node) -> SliceOp:
             f"got {input_dtype.onnx_name} and {output_dtype.onnx_name}"
         )
     N, C, H, W = input_shape
-    border_raw = node.attrs.get("border", [0, 0, 0, 0])
-    border = [int(v) for v in border_raw]
+    border = node.attr_ints("border", (0, 0, 0, 0))
     if len(border) != 4:
         raise UnsupportedOpError("Crop border attribute must have exactly 4 values")
     # ONNX Crop border order is [leftBorder, topBorder, rightBorder, bottomBorder]
     left, top, right, bottom = border[0], border[1], border[2], border[3]
-    scale_raw = node.attrs.get("scale", [])
-    scale = [int(v) for v in scale_raw]
+    scale = node.attr_ints("scale", ())
     if scale:
         if len(scale) != 2:
             raise UnsupportedOpError("Crop scale attribute must have exactly 2 values")

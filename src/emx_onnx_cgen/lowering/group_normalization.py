@@ -23,7 +23,7 @@ def lower_group_normalization(graph: Graph, node: Node) -> GroupNormalizationOp:
     if len(input_shape) < 3:
         raise ShapeInferenceError("GroupNormalization expects input rank of at least 3")
     channels = input_shape[1]
-    num_groups_attr = node.attrs.get("num_groups")
+    num_groups_attr = node.optional_attr_int("num_groups")
     if num_groups_attr is None:
         raise UnsupportedOpError("GroupNormalization requires num_groups")
     num_groups = int(num_groups_attr)
@@ -41,8 +41,8 @@ def lower_group_normalization(graph: Graph, node: Node) -> GroupNormalizationOp:
         )
     spatial_size = shape_product(input_shape[2:])
     group_size = channels // num_groups
-    epsilon = float(node.attrs.get("epsilon", 1e-5))
-    stash_type = int(node.attrs.get("stash_type", 1))
+    epsilon = node.attr_float("epsilon", 1e-5)
+    stash_type = node.attr_int("stash_type", 1)
     if stash_type != 1:
         raise UnsupportedOpError("GroupNormalization supports stash_type=1 only")
     return GroupNormalizationOp(

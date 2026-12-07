@@ -391,7 +391,6 @@ class MultiInputBinaryOp(VariadicOp):
         output_expr = f"{params['output']}" + "".join(f"[{var}]" for var in loop_vars)
         operator = op_spec.operator
         operator_kind = self.operator_kind
-        operator_expr = None
         mean_scale = None
         if self.function == ScalarFunction.MEAN:
             operator = "+"
@@ -414,7 +413,6 @@ class MultiInputBinaryOp(VariadicOp):
                 output_expr=output_expr,
                 operator=operator,
                 operator_kind=operator_kind.value,
-                operator_expr=operator_expr,
                 mean_scale=mean_scale,
                 is_mean=self.function == ScalarFunction.MEAN,
             )
@@ -814,7 +812,7 @@ class ClipOp(ElementwiseOpBase):
                 output_shape_raw,
                 loop_vars,
             )
-            if self.input_min is not None
+            if min_shape is not None
             else (
                 emitter.format_literal(output_dtype, self.min_value)
                 if self.min_value is not None
@@ -828,7 +826,7 @@ class ClipOp(ElementwiseOpBase):
                 output_shape_raw,
                 loop_vars,
             )
-            if self.input_max is not None
+            if max_shape is not None
             else (
                 emitter.format_literal(output_dtype, self.max_value)
                 if self.max_value is not None
@@ -924,6 +922,12 @@ class IdentityOp(ElementwiseOpBase):
 
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <string.h>"}
+
+    def value_source_inputs(self) -> tuple[str, ...]:
+        return (self.input0,)
+
+    def elides_in_place(self) -> bool:
+        return self.input0 == self.output
 
     def _elementwise_inputs(self) -> tuple[str, ...]:
         return (self.input0,)

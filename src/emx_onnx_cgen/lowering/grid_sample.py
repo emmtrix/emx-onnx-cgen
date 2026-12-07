@@ -8,7 +8,7 @@ from ..ir.ops import GridSampleOp
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from .common import value_dtype, value_shape
-from .registry import register_lowering
+from .registry import DEFAULT_DOMAIN, MICROSOFT_DOMAIN, register_lowering
 
 _SUPPORTED_MODES = {"linear", "nearest", "cubic"}
 _SUPPORTED_PADDING_MODES = {"zeros", "border", "reflection"}
@@ -23,16 +23,6 @@ class _GridSampleShapes:
     grid_shape: tuple[int, ...]
     output_shape: tuple[int, ...]
     spatial_rank: int
-
-
-def _decode_attr(value: object, default: str) -> str:
-    if value is None:
-        return default
-    if isinstance(value, bytes):
-        return value.decode("utf-8", errors="ignore")
-    if isinstance(value, str):
-        return value
-    return str(value)
 
 
 def _resolve_shapes(graph: Graph, node: Node) -> _GridSampleShapes:
@@ -100,16 +90,22 @@ def _validate_dtypes(graph: Graph, node: Node) -> tuple[ScalarType, ScalarType]:
     return input_dtype, grid_dtype
 
 
-@register_lowering("GridSample")
+@register_lowering(
+    "GridSample",
+    domains=(
+        DEFAULT_DOMAIN,
+        MICROSOFT_DOMAIN,
+    ),
+)
 def lower_grid_sample(graph: Graph, node: Node) -> GridSampleOp:
     if len(node.inputs) != 2 or len(node.outputs) != 1:
         raise UnsupportedOpError("GridSample expects 2 inputs (X, grid) and 1 output")
     shapes = _resolve_shapes(graph, node)
     _validate_shapes(shapes)
-    mode = _decode_attr(node.attrs.get("mode"), "linear")
+    mode = node.attr_str("mode", "linear")
     mode = _MODE_ALIASES.get(mode, mode)
-    padding_mode = _decode_attr(node.attrs.get("padding_mode"), "zeros")
-    align_corners = int(node.attrs.get("align_corners", 0))
+    padding_mode = node.attr_str("padding_mode", "zeros")
+    align_corners = node.attr_int("align_corners", 0)
     if mode not in _SUPPORTED_MODES:
         raise UnsupportedOpError(f"GridSample mode {mode!r} is not supported")
     if padding_mode not in _SUPPORTED_PADDING_MODES:

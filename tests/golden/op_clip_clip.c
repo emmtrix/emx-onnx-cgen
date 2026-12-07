@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 8 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 8 bytes
  * Model checksum (sha256): c9b78b6a12a4d74d14f8562d4e2e5e9b2269b5832df7666018329c7638b05470
  * Model name: model
  * Graph name: clip_graph
@@ -32,6 +37,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -39,12 +45,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -90,7 +99,7 @@ static inline float ref_scalar_f32_minimum(float a, float b) {
  * Outputs: output
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_clip(const float input0[2][3], const float input_min[1], const float input_max[1], float output[2][3]) {
+EMX_NODE_FN void node0_clip(const float input0[restrict 2][3], const float input_min[restrict 1], const float input_max[restrict 1], float output[restrict 2][3]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             float value = input0[i0][i1];
@@ -106,6 +115,9 @@ EMX_NODE_FN void node0_clip(const float input0[2][3], const float input_min[1], 
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float input[restrict 2][3], float output[restrict 2][3]) {

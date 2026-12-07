@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import importlib.util
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "model-zoo" / "llms" / "llms.py"
+
+
+def _load_script():
+    spec = importlib.util.spec_from_file_location("model_zoo_llms", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+llms = _load_script()
+
+
+def _model(name: str):
+    return next(model for model in llms.load_models() if model.name == name)
+
+
+def test_readme_is_up_to_date() -> None:
+    text = llms.render_markdown(llms.load_models())
+    if os.getenv("UPDATE_REFS"):
+        llms.README_PATH.write_text(text, encoding="utf-8")
+    assert llms.README_PATH.read_text(encoding="utf-8") == text, (
+        "Run `python model-zoo/llms/llms.py markdown` after changing "
+        "models.json or README.md.in"
+    )
+
+
+def test_table_lists_the_arguments_at_full_context() -> None:
+    cell = llms._arguments_cell(_model("qwen3-0.6b"))
+    assert cell.split("<br>")[:3] == [
+        "`--input-dim batch_size=1`",
+        '`--input-dim "sequence_length<=64"`',
+        '`--input-dim "past_sequence_length<=40896"`',
+    ]
+
+
+def test_template_dollar_signs(tmp_path: Path) -> None:
+    template = tmp_path / "README.md.in"
+    template.write_text("cost $$5, context ${default_context}\n", encoding="utf-8")
+    text = llms.render_markdown(llms.load_models(), template)
+    assert text.endswith(f"cost $5, context {llms.DEFAULT_CONTEXT}\n")
+    template.write_text("export PATH=$HOME/bin\n", encoding="utf-8")
+    with pytest.raises(llms.ModelZooError, match=r"README.md.in: .*\$\$"):
+        llms.render_markdown(llms.load_models(), template)
+
+
+def test_models_are_consistent() -> None:
+    models = llms.load_models()
+    assert len({model.name for model in models}) == len(models)
+    for model in models:
+        assert model.onnx_file in {file.path for file in model.files}
+        assert all(len(file.sha256) == 64 for file in model.files)
+        assert len(model.revision) == 40
+        assert model.checked
+        args = model.compile_arguments(llms.DEFAULT_CONTEXT)
+        assert not any("{" in arg for arg in args)
+        assert "--state-pair" in args
+
+
+def test_decode_model_bounds_the_past_by_context_minus_one() -> None:
+    args = _model("smollm2-360m").compile_arguments(4096)
+    assert "past_sequence_length<=4095" in args
+    assert "sequence_length=1" in args
+
+
+def test_prefill_model_leaves_room_for_a_full_chunk() -> None:
+    args = _model("qwen3-0.6b").compile_arguments(2048)
+    assert "past_sequence_length<=1984" in args
+    assert "sequence_length<=64" in args
+
+
+def test_context_above_the_model_maximum_is_rejected() -> None:
+    with pytest.raises(llms.ModelZooError, match="context 4096"):
+        _model("tinyllama-1.1b").compile_arguments(4096)
+
+
+def test_max_context_is_the_model_context() -> None:
+    args = _model("smollm2-360m").compile_arguments("max")
+    assert "past_sequence_length<=8191" in args
+
+
+def test_state_storage_is_left_to_the_compiler() -> None:
+    # --state-storage auto (the default) moves large KV caches to the heap
+    for model in llms.load_models():
+        args = model.compile_arguments("max")
+        assert not any(arg.startswith("--state-storage") for arg in args)
+
+
+def test_kv_cache_size_matches_the_layer_shapes() -> None:
+    # 28 layers x (K, V) x 8 KV heads x head_dim 128 x 4 bytes
+    assert _model("qwen3-0.6b").kv_cache_bytes(2048) == 448 * 2**20
+
+
+def test_unknown_model_is_rejected() -> None:
+    with pytest.raises(llms.ModelZooError, match="Unknown model"):
+        llms.select_models(llms.load_models(), ["gpt-5"])
+
+
+def test_all_cannot_be_combined_with_names() -> None:
+    with pytest.raises(llms.ModelZooError, match="'all' cannot be combined"):
+        llms.select_models(llms.load_models(), ["all", "smollm2-360m"])
+
+
+def test_compile_command_passes_extra_arguments(tmp_path: Path) -> None:
+    command = llms.compile_command(
+        _model("smollm2-360m"),
+        tmp_path / "model.onnx",
+        tmp_path / "out",
+        2048,
+        ["--state-storage", "malloc"],
+    )
+    assert command[1:4] == ["-m", "emx_onnx_cgen", "compile"]
+    expected = tmp_path / "out" / "smollm2-360m" / "model.c"
+    assert command[5] == str(expected.resolve())
+    assert command[-2:] == ["--state-storage", "malloc"]
+
+
+def _fake_model(source: Path, content: bytes):
+    file = llms.ModelFile(
+        path="onnx/model.onnx",
+        size=len(content),
+        sha256=hashlib.sha256(content).hexdigest(),
+    )
+    source.joinpath("onnx").mkdir(parents=True)
+    source.joinpath(file.path).write_bytes(content)
+    model = dataclasses.replace(
+        _model("smollm2-360m"), name="fake", files=(file,), onnx_file=file.path
+    )
+    return model, source.as_uri() + "/{path}"
+
+
+def test_missing_files_are_downloaded_and_present_ones_reused(tmp_path: Path) -> None:
+    model, url = _fake_model(tmp_path / "hub", b"onnx bytes")
+    downloads = tmp_path / "downloads"
+    logged: list[str] = []
+    path = llms.ensure_files(model, downloads, url_template=url, log=logged.append)
+    assert path == downloads / "fake" / "onnx" / "model.onnx"
+    assert path.read_bytes() == b"onnx bytes"
+    assert len(logged) == 1
+    llms.ensure_files(model, downloads, url_template=url, log=logged.append)
+    assert len(logged) == 1
+
+
+def test_verify_downloads_a_present_file_with_another_hash(tmp_path: Path) -> None:
+    model, url = _fake_model(tmp_path / "hub", b"onnx bytes")
+    downloads = tmp_path / "downloads"
+    present = downloads / "fake" / "onnx" / "model.onnx"
+    present.parent.mkdir(parents=True)
+    present.write_bytes(b"ONNX BYTES")
+    llms.ensure_files(model, downloads, url_template=url, log=print)
+    assert present.read_bytes() == b"ONNX BYTES"
+    llms.ensure_files(model, downloads, url_template=url, log=print, verify=True)
+    assert present.read_bytes() == b"onnx bytes"
+
+
+def test_failed_connection_is_reported_as_error(tmp_path: Path) -> None:
+    model, _ = _fake_model(tmp_path / "hub", b"onnx bytes")
+    missing = (tmp_path / "nowhere").as_uri() + "/{path}"
+    with pytest.raises(llms.ModelZooError, match="download failed"):
+        llms.ensure_files(
+            model, tmp_path / "downloads", url_template=missing, log=print
+        )
+
+
+def test_download_with_a_wrong_hash_leaves_no_file(tmp_path: Path) -> None:
+    model, url = _fake_model(tmp_path / "hub", b"onnx bytes")
+    file = dataclasses.replace(model.files[0], sha256="0" * 64)
+    model = dataclasses.replace(model, files=(file,))
+    downloads = tmp_path / "downloads"
+    with pytest.raises(llms.ModelZooError, match="SHA-256"):
+        llms.ensure_files(model, downloads, url_template=url, log=lambda _: None)
+    assert not any(path.is_file() for path in downloads.rglob("*"))

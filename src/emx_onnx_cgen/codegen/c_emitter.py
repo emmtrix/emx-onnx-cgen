@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 import math
 from math import prod
 from pathlib import Path
+import functools
 import re
 import struct
-from typing import Mapping, Sequence
+from typing import Callable, Iterable, Mapping, Sequence, TypeVar, cast, overload
 
 from jinja2 import (
     Environment,
@@ -16,9 +18,13 @@ from jinja2 import (
     select_autoescape,
 )
 import numpy as np
+import sympy
 from onnx import GraphProto
 
+from ..dim_params import expression_symbols, parse_dim_param
 from ..errors import CodegenError, CompilerError
+from .memory_report import MEMORY_TITLE, MemoryReport, TemporaryMemory
+from .temp_pool import PoolPlan, PoolRequest, live_ranges, plan_temp_pool
 from .image_decoder_libs import (
     DEFAULT_IMAGE_DECODER_LIBS,
     IMAGE_DECODER_LIBRARIES,
@@ -28,6 +34,12 @@ from .image_decoder_libs import (
 )
 from ..testbench_output_format import parse_testbench_output_format
 from ..sequence_shape_hints import SequenceElementShapeHint
+from .dim_spelling import (
+    DimSpelling,
+    derived_dim_size,
+    is_derived_dim_text,
+    spell_dim_params,
+)
 from ..ir.op_base import (
     OpBase,
     CodegenDim,
@@ -36,120 +48,22 @@ from ..ir.op_base import (
 )
 from ..ir.op_context import OpContext
 from ..ir.model import SequenceType, TensorType, ValueType
+from ..ir.state import StateBinding, index_input_bounds
+from ..testbench import FileTestbenchInput, StateTestbenchData
 from ..ir.ops import (
-    ArgReduceOp,
     ImageDecoderOp,
-    AttentionOp,
-    GroupQueryAttentionOp,
-    AveragePoolOp,
-    BatchNormOp,
-    BinaryOp,
-    BlackmanWindowOp,
-    CastOp,
-    ClipOp,
-    CompressOp,
-    ConcatOp,
-    ConcatFromSequenceOp,
-    ConstantOfShapeOp,
-    Col2ImOp,
-    ConvOp,
-    FusedConvOp,
-    ConvIntegerOp,
-    ConvTransposeOp,
-    DeformConvOp,
-    DetOp,
-    CumProdOp,
-    CumSumOp,
-    DFTOp,
-    DepthToSpaceOp,
-    DequantizeLinearOp,
-    DynamicTimeWarpingOp,
-    EinsumOp,
-    ExpandOp,
-    EyeLikeOp,
-    GatherElementsOp,
-    GatherNDOp,
-    GatherOp,
-    GemmOp,
-    GruOp,
-    AffineGridOp,
-    GridSampleOp,
-    GroupNormalizationOp,
-    HammingWindowOp,
-    HannWindowOp,
-    FastGeluOp,
-    BiasGeluOp,
-    ImageScalerOp,
     IfOptionalSequenceConstOp,
-    HardmaxOp,
-    IdentityOp,
-    InstanceNormalizationOp,
-    LayerNormalizationOp,
-    LinearAttentionOp,
-    LogSoftmaxOp,
-    LpNormalizationOp,
-    LpPoolOp,
-    LrnOp,
-    MsAttentionOp,
-    MultiHeadAttentionOp,
-    QAttentionOp,
-    RnnOp,
-    LstmOp,
-    MatMulOp,
-    MaxPoolOp,
-    MeanVarianceNormalizationOp,
-    NegativeLogLikelihoodLossOp,
-    NonMaxSuppressionOp,
-    NonZeroOp,
-    OneHotOp,
-    QuantizeLinearOp,
-    QLinearAddOp,
-    QLinearMulOp,
-    QLinearMatMulOp,
-    QLinearSoftmaxOp,
-    QLinearUnaryOp,
-    QLinearWhereOp,
     LoopSequenceInsertOp,
     LoopSequenceMapOp,
-    RangeOp,
-    SequenceAtOp,
     SequenceConstructOp,
     SequenceEmptyOp,
     SequenceEraseOp,
     SequenceIdentityOp,
     SequenceInsertOp,
-    SequenceLengthOp,
     ReduceOp,
-    ReshapeOp,
-    ResizeOp,
-    RMSNormalizationOp,
-    CropAndResizeOp,
-    QEmbedLayerNormOp,
-    RoiAlignOp,
-    ShapeOp,
-    SizeOp,
-    EmbedLayerNormOp,
-    SkipLayerNormalizationOp,
-    SliceOp,
-    SoftmaxCrossEntropyLossOp,
-    SoftmaxOp,
-    SpaceToDepthOp,
-    SplitOp,
     SplitToSequenceOp,
     TreeEnsembleClassifierOp,
-    TileOp,
-    CenterCropPadOp,
-    TopKOp,
     TransposeOp,
-    TriluOp,
-    UniqueOp,
-    UnaryOp,
-    WhereOp,
-    NGramRepeatBlockOp,
-    SampleOp,
-    UnfoldTensorOp,
-    MaxpoolWithMaskOp,
-    ConvTransposeWithDynamicPadsOp,
 )
 from shared.scalar_functions import (
     ScalarFunction,
@@ -160,60 +74,132 @@ from shared.fft_kernel_registry import FFTKernelRegistry
 from shared.scalar_types import ScalarFunctionError, ScalarType
 
 
-def _format_c_indentation(source: str, *, indent: str = "    ") -> str:
-    def strip_string_literals(line: str) -> str:
-        sanitized: list[str] = []
-        in_string = False
-        in_char = False
-        escape = False
-        for char in line:
-            if escape:
-                escape = False
-                if not (in_string or in_char):
-                    sanitized.append(char)
-                continue
-            if in_string:
-                if char == "\\":
-                    escape = True
-                elif char == '"':
-                    in_string = False
-                continue
-            if in_char:
-                if char == "\\":
-                    escape = True
-                elif char == "'":
-                    in_char = False
-                continue
-            if char == '"':
-                in_string = True
-                continue
-            if char == "'":
-                in_char = True
-                continue
-            sanitized.append(char)
-        return "".join(sanitized)
+def _strip_c_string_literals(line: str) -> str:
+    sanitized: list[str] = []
+    in_string = False
+    in_char = False
+    escape = False
+    for char in line:
+        if escape:
+            escape = False
+            if not (in_string or in_char):
+                sanitized.append(char)
+            continue
+        if in_string:
+            if char == "\\":
+                escape = True
+            elif char == '"':
+                in_string = False
+            continue
+        if in_char:
+            if char == "\\":
+                escape = True
+            elif char == "'":
+                in_char = False
+            continue
+        if char == '"':
+            in_string = True
+            continue
+        if char == "'":
+            in_char = True
+            continue
+        sanitized.append(char)
+    return "".join(sanitized)
 
-    formatted_lines: list[str] = []
-    indent_level = 0
-    for line in source.splitlines():
+
+_C_CONTROL_HEADER_RE = re.compile(r"^(?:\}\s*)?(?:else\s+)?(?:if|for|while)\b")
+_C_ELSE_RE = re.compile(r"^(?:\}\s*)?else$")
+
+
+class _CIndentFormatter:
+    """Re-indents C source by its block structure.
+
+    The level of a line is the depth of the enclosing ``{}`` blocks, plus one
+    for each pending body of an ``if`` / ``for`` / ``while`` / ``else`` written
+    without braces, plus one for a line continuing an open parenthesis.
+    Continuation lines of a block comment keep the leading space before ``*``.
+    """
+
+    def __init__(self, indent: str) -> None:
+        self._indent = indent
+        self._brace_level = 0
+        self._paren_depth = 0
+        self._in_comment = False
+        self._in_control_header = False
+        # Brace level of each control statement whose body (one statement,
+        # no braces) has not ended yet.
+        self._braceless_bodies: list[int] = []
+
+    def format(self, source: str) -> str:
+        return "\n".join(self._format_line(line) for line in source.splitlines())
+
+    def _format_line(self, line: str) -> str:
         stripped = line.lstrip()
         if not stripped:
-            formatted_lines.append("")
-            continue
+            return ""
+        if self._in_comment:
+            return self._format_comment_line(stripped)
         if stripped.startswith("#"):
-            formatted_lines.append(stripped)
-            continue
+            return stripped
         if stripped.startswith("}"):
-            indent_level = max(indent_level - 1, 0)
-        formatted_lines.append(f"{indent * indent_level}{stripped}")
-        sanitized = strip_string_literals(stripped)
-        open_count = sanitized.count("{")
-        close_count = sanitized.count("}")
+            self._brace_level = max(self._brace_level - 1, 0)
+        if stripped.startswith("{") and self._body_pending_at_level():
+            # A brace on its own line opens the pending body itself.
+            self._braceless_bodies.pop()
+        continuation = self._paren_depth > 0 and not stripped.startswith(")")
+        level = (
+            self._brace_level + len(self._braceless_bodies) + (1 if continuation else 0)
+        )
+        self._track(stripped)
+        return f"{self._indent * level}{stripped}"
+
+    def _format_comment_line(self, stripped: str) -> str:
+        if "*/" in stripped:
+            self._in_comment = False
+        level = self._brace_level + len(self._braceless_bodies)
+        prefix = " " if stripped.startswith("*") else ""
+        return f"{self._indent * level}{prefix}{stripped}"
+
+    def _body_pending_at_level(self) -> bool:
+        return (
+            bool(self._braceless_bodies)
+            and self._braceless_bodies[-1] == self._brace_level
+        )
+
+    def _track(self, stripped: str) -> None:
+        code = _strip_c_string_literals(stripped)
+        comment_start = code.find("/*")
+        if comment_start >= 0 and "*/" not in code[comment_start + 2 :]:
+            self._in_comment = True
+            code = code[:comment_start]
+        code = code.split("//", 1)[0].rstrip()
+        if _C_CONTROL_HEADER_RE.match(code):
+            self._in_control_header = True
+        self._paren_depth = max(
+            self._paren_depth + code.count("(") - code.count(")"), 0
+        )
+        open_count = code.count("{")
+        close_count = code.count("}")
         if stripped.startswith("}"):
             close_count = max(close_count - 1, 0)
-        indent_level += open_count - close_count
-        indent_level = max(indent_level, 0)
-    return "\n".join(formatted_lines)
+        self._brace_level = max(self._brace_level + open_count - close_count, 0)
+        if self._paren_depth > 0:
+            return
+        if (self._in_control_header and code.endswith(")")) or _C_ELSE_RE.match(code):
+            self._braceless_bodies.append(self._brace_level)
+        elif code.endswith((";", "}")):
+            self._end_braceless_bodies()
+        self._in_control_header = False
+
+    def _end_braceless_bodies(self) -> None:
+        while (
+            self._braceless_bodies and self._braceless_bodies[-1] >= self._brace_level
+        ):
+            self._braceless_bodies.pop()
+
+
+def _format_c_indentation(source: str, *, indent: str = "    ") -> str:
+    return _CIndentFormatter(indent).format(source)
 
 
 _SCALAR_TYPE_BY_DTYPE: dict[str, ScalarType] = {
@@ -247,6 +233,63 @@ _LSTM_ACTIVATION_SPECS: dict[int, tuple[ScalarFunction, int]] = {
 # Defining this macro when compiling the generated code puts every buffer that
 # --large-temp-threshold moves to the heap or to static storage back on the stack.
 LARGE_TEMPS_ON_STACK_MACRO = "EMX_LARGE_TEMPS_ON_STACK"
+
+# Alignment specifier of the static-pool array. Users may define it themselves
+# for compilers the generated fallback chain does not know.
+POOL_ALIGN_MACRO = "EMX_POOL_ALIGN"
+POOL_ALIGNMENT_BYTES = 64
+
+# Where fixed-size tensor temporaries above --large-temp-threshold live.
+# Runtime-sized ones are always heap-allocated. "malloc-scoped" also places
+# every heap allocation right before the buffer's first use and its free right
+# after the last one, instead of holding all of them for the whole call.
+# "malloc-pool" places the fixed-size ones at planned offsets in one heap pool
+# per call (see temp_pool.py); runtime-sized ones are scoped as above.
+# "static-pool" uses the same layout in a static array inside the model
+# function, so fixed-size temporaries need no allocator.
+_T = TypeVar("_T")
+
+LARGE_TEMP_STORAGE_CHOICES = (
+    "auto-pool",
+    "static",
+    "static-pool",
+    "malloc",
+    "malloc-scoped",
+    "malloc-pool",
+)
+# --share-node-functions: off, or identical (nodes whose kernel code is the
+# same, apart from the node comment and the name, call one function).
+SHARE_NODE_FUNCTIONS_CHOICES = ("off", "identical")
+DEFAULT_SHARE_NODE_FUNCTIONS = "identical"
+# --inline-node-functions: always (static inline), none (static, the
+# compiler decides), noinline (static, inlining forbidden), or auto: always
+# below AUTO_INLINE_MAX_NODES nodes, noinline from there on. Inlined into the
+# model function, the kernels of a large model make one huge function that gcc
+# optimizes for minutes; with plain static gcc -O2 still inlines most of them
+# (Granite 4.0 H prefill, 4398 nodes: gcc -O2 255 s static, 18.5 s noinline).
+INLINE_NODE_FUNCTIONS_CHOICES = ("auto", "always", "none", "noinline")
+DEFAULT_INLINE_NODE_FUNCTIONS = "auto"
+AUTO_INLINE_MAX_NODES = 1000
+DEFAULT_LARGE_TEMP_STORAGE = "auto-pool"
+# auto-pool: the static-pool pool, moved to the heap (malloc-pool) from this
+# size on, so that large models do not need gigabytes of static data.
+AUTO_POOL_HEAP_BYTES = 1024**3
+# Storage of the state arrays (--state-pair): "static" globals, or "malloc":
+# global pointers that <model>_load() points at zeroed heap buffers and
+# <model>_unload() frees, e.g. for a KV cache above the 2 GB of static data a
+# Windows executable can hold. "auto" is static, or malloc once the static data
+# (weights, static temporaries and state) reaches AUTO_HEAP_BYTES.
+STATE_STORAGE_CHOICES = ("auto", "static", "malloc")
+DEFAULT_STATE_STORAGE = "auto"
+# Storage of the weights in the weight file (--large-weight-threshold): "static"
+# global arrays, or "malloc": global pointers to heap buffers that
+# <model>_load() allocates and fills from the file and <model>_unload() frees.
+# "auto" is static, or malloc once the static data reaches AUTO_HEAP_BYTES.
+# Weights written into the C source stay initialized const arrays.
+WEIGHT_STORAGE_CHOICES = ("auto", "static", "malloc")
+DEFAULT_WEIGHT_STORAGE = "auto"
+AUTO_HEAP_BYTES = 1024**3
+_FIRST_EXTENT_RE = re.compile(r"^\[([^\[\]]*)\](.*)$")
 
 _C_IDENTIFIER_RE = re.compile(r"[^a-zA-Z0-9_]")
 _C_KEYWORDS = {
@@ -355,6 +398,8 @@ class LoweredModel:
     node_infos: tuple[NodeInfo, ...]
     header: ModelHeader
     op_context: OpContext
+    # Input/output pairs sharing one persistent buffer (see state_aliasing).
+    state_bindings: tuple[StateBinding, ...] = ()
 
 
 @dataclass
@@ -364,11 +409,87 @@ class _EmitState:
     scalar_registry: ScalarFunctionRegistry
     fft_kernel_registry: FFTKernelRegistry
     dim_args: str
+    # Names of the dim parameters every kernel takes first.
+    dim_names: frozenset[str]
     tensor_dim_names: Mapping[str, Mapping[int, CodegenDim]]
     sequence_shape_hints: Mapping[str, SequenceElementShapeHint]
     sequence_dim_max_sizes: Mapping[str, int]
     op_context: OpContext
     value_name_map: Mapping[str, str]
+
+
+_TEMPLATE_LOCAL_DECLARATION = re.compile(
+    r"\b(?:idx_t|int|float|double|size_t|unsigned|_Bool|bool|char|\w+_t)\s+\**\s*"
+    r"([A-Za-z_][A-Za-z0-9_]*)\s*(?:=|;|\[|,)"
+)
+_TEMPLATE_TAG = re.compile(r"\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\}", re.S)
+# A type rendered from a template variable ({{ c_type }}, {{ acc_type }}, ...);
+# it stands in for a C type so that the declaration after it is found too.
+_TEMPLATE_TYPE_TAG = re.compile(r"\{\{\s*\w*type\s*\}\}")
+
+
+@functools.lru_cache(maxsize=1)
+def kernel_local_names() -> frozenset[str]:
+    """C identifiers that the kernel templates declare as locals.
+
+    Dim parameters must not use these names (see ``_build_variable_dim_names``).
+    """
+
+    names: set[str] = set()
+    for template in (Path(__file__).resolve().parent.parent / "templates").glob("*.j2"):
+        text = _TEMPLATE_TYPE_TAG.sub(" float ", template.read_text(encoding="utf-8"))
+        text = _TEMPLATE_TAG.sub(" ", text)
+        names.update(_TEMPLATE_LOCAL_DECLARATION.findall(text))
+    return frozenset(names)
+
+
+_LEADING_COMMENT = re.compile(r"\A/\*.*?\*/\n", re.DOTALL)
+
+
+def _share_node_functions(
+    rendered: Sequence[str], names: Sequence[str]
+) -> tuple[list[list[int]], tuple[str, ...]]:
+    """Group the nodes whose node functions are the same.
+
+    Two functions are the same when their code is, apart from the node comment
+    and their own name (also the prefix of their helpers and tables): the 28
+    Mamba layers of Granite 4.0 H need 338 functions instead of 4398. Returns
+    the groups in the order of their first node, which keeps its function,
+    and per node the name of the function it calls.
+    """
+
+    position_of: dict[str, int] = {}
+    groups: list[list[int]] = []
+    call_names: list[str] = []
+    for index, (text, name) in enumerate(zip(rendered, names)):
+        body = _LEADING_COMMENT.sub("", text, count=1)
+        canonical = re.sub(rf"\b{re.escape(name)}", "\0", body)
+        position = position_of.setdefault(canonical, len(groups))
+        if position == len(groups):
+            groups.append([])
+        groups[position].append(index)
+        call_names.append(names[groups[position][0]])
+    return groups, tuple(call_names)
+
+
+def _split_c_params(params: str) -> list[str]:
+    """Split a C parameter list at its top-level commas."""
+    parts: list[str] = []
+    depth = 0
+    current: list[str] = []
+    for char in params:
+        if char in "([":
+            depth += 1
+        elif char in ")]":
+            depth -= 1
+        if char == "," and depth == 0:
+            parts.append("".join(current).strip())
+            current = []
+            continue
+        current.append(char)
+    if current:
+        parts.append("".join(current).strip())
+    return parts
 
 
 class CEmitter:
@@ -377,14 +498,21 @@ class CEmitter:
         template_dir: Path | None,
         *,
         restrict_arrays: bool = True,
+        share_node_functions: str = DEFAULT_SHARE_NODE_FUNCTIONS,
+        inline_node_functions: str = DEFAULT_INLINE_NODE_FUNCTIONS,
         fp32_accumulation_strategy: str = "simple",
         fp16_accumulation_strategy: str = "fp32",
         truncate_weights_after: int | None = None,
         large_temp_threshold_bytes: int = 1024,
+        large_temp_storage: str = DEFAULT_LARGE_TEMP_STORAGE,
+        state_storage: str = DEFAULT_STATE_STORAGE,
+        weight_storage: str = DEFAULT_WEIGHT_STORAGE,
         large_weight_threshold: int = 1024,
         replicate_ort_bugs: bool = False,
         sequence_element_shapes: Mapping[str, SequenceElementShapeHint] | None = None,
         image_decoder_libs: tuple[str, ...] = DEFAULT_IMAGE_DECODER_LIBS,
+        dim_param_upper_bounds: Mapping[str, int] | None = None,
+        dim_param_lower_bounds: Mapping[str, int] | None = None,
     ) -> None:
         loader = (
             FileSystemLoader(str(template_dir))
@@ -398,6 +526,18 @@ class CEmitter:
             lstrip_blocks=True,
         )
         self._restrict_arrays = restrict_arrays
+        if inline_node_functions not in INLINE_NODE_FUNCTIONS_CHOICES:
+            raise CodegenError(
+                "inline_node_functions must be one of "
+                f"{', '.join(INLINE_NODE_FUNCTIONS_CHOICES)}"
+            )
+        self._inline_node_functions = inline_node_functions
+        if share_node_functions not in SHARE_NODE_FUNCTIONS_CHOICES:
+            raise CodegenError(
+                "share_node_functions must be one of "
+                f"{', '.join(SHARE_NODE_FUNCTIONS_CHOICES)}"
+            )
+        self._share_node_functions = share_node_functions
         if fp32_accumulation_strategy not in {"simple", "fp64"}:
             raise CodegenError("fp32_accumulation_strategy must be 'simple' or 'fp64'")
         self._fp32_accumulation_strategy = fp32_accumulation_strategy
@@ -410,12 +550,49 @@ class CEmitter:
         if large_temp_threshold_bytes < 0:
             raise CodegenError("large_temp_threshold_bytes must be >= 0")
         self._large_temp_threshold_bytes = large_temp_threshold_bytes
+        if large_temp_storage not in LARGE_TEMP_STORAGE_CHOICES:
+            raise CodegenError(
+                "large_temp_storage must be one of "
+                f"{', '.join(LARGE_TEMP_STORAGE_CHOICES)}, got {large_temp_storage!r}"
+            )
+        self._configured_large_temp_storage = large_temp_storage
+        # The storage the code is emitted for: auto-pool emits as static-pool,
+        # or as malloc-pool when its pool is too large (_resolve_auto_pool).
+        self._large_temp_storage = (
+            "static-pool" if large_temp_storage == "auto-pool" else large_temp_storage
+        )
+        self._last_pool_size = 0
+        if state_storage not in STATE_STORAGE_CHOICES:
+            raise CodegenError(
+                "state_storage must be one of "
+                f"{', '.join(STATE_STORAGE_CHOICES)}, got {state_storage!r}"
+            )
+        self._configured_state_storage = state_storage
+        # The storage the code is emitted for: auto emits as static, or as
+        # malloc when the static data is too large (_resolve_auto_storage).
+        self._state_storage = "static" if state_storage == "auto" else state_storage
+        if weight_storage not in WEIGHT_STORAGE_CHOICES:
+            raise CodegenError(
+                "weight_storage must be one of "
+                f"{', '.join(WEIGHT_STORAGE_CHOICES)}, got {weight_storage!r}"
+            )
+        self._configured_weight_storage = weight_storage
+        # Like the state storage: auto emits as static, or as malloc when the
+        # static data is too large (_resolve_auto_storage).
+        self._weight_storage = "static" if weight_storage == "auto" else weight_storage
+        self._last_memory: MemoryReport | None = None
+        self._resolved_pool_storage: str | None = None
         if large_weight_threshold < 0:
             raise CodegenError("large_weight_threshold must be >= 0")
         self._large_weight_threshold = large_weight_threshold
         self._replicate_ort_bugs = replicate_ort_bugs
         self._sequence_element_shapes = dict(sequence_element_shapes or {})
         self._image_decoder_libs = tuple(image_decoder_libs)
+        self._dim_param_upper_bounds = dict(dim_param_upper_bounds or {})
+        self._dim_param_lower_bounds = dict(dim_param_lower_bounds or {})
+        self._dim_lower_bounds_by_c_name: dict[str, int] = {}
+        # C parameter name -> upper bound, set by _build_variable_dim_names.
+        self._dim_upper_bounds_by_c_name: dict[str, int] = {}
         self._emit_state: _EmitState | None = None
 
     def _setup_template_resolvers(
@@ -435,10 +612,12 @@ class CEmitter:
         def fft_kernel(dtype: ScalarType, fft_length: int) -> str:
             return fft_kernel_registry.request(dtype=dtype, fft_length=fft_length)
 
-        self._env.globals["scalar_fn"] = scalar_fn
-        self._env.globals["fft_kernel"] = fft_kernel
-        self._env.globals["SF"] = ScalarFunction
-        self._env.globals["ST"] = ScalarType
+        self._template_globals.update(
+            scalar_fn=scalar_fn,
+            fft_kernel=fft_kernel,
+            SF=ScalarFunction,
+            ST=ScalarType,
+        )
 
     @staticmethod
     def _sanitize_identifier(name: str) -> str:
@@ -484,7 +663,11 @@ class CEmitter:
     def _shared_param_map(
         self, params: Sequence[tuple[str, str | None]]
     ) -> dict[str, str | None]:
-        used: set[str] = set()
+        # Kernels take the dim parameters first; a tensor parameter must not
+        # shadow one (GQA's total_sequence_length input vs. the dim of that name).
+        used: set[str] = (
+            set(self._emit_state.dim_names) if self._emit_state is not None else set()
+        )
         mapped: dict[str, str | None] = {}
         name_map: dict[str, str] = {}
         for key, name in params:
@@ -950,6 +1133,14 @@ class CEmitter:
     def _build_name_map(self, model: LoweredModel) -> dict[str, str]:
         used: set[str] = set()
         name_map: dict[str, str] = {}
+        state_inputs = {binding.input_name for binding in model.state_bindings}
+        if model.name in state_inputs:
+            raise CodegenError(
+                f"State input {model.name!r} has the name of the model; its "
+                "global state buffer would clash with the model function. "
+                "Hint: pick another name with --model-name"
+            )
+        model_c_name = model.name
         constant_names = {const.name for const in model.constants}
         names = [model.name]
         names.extend(model.input_names)
@@ -964,9 +1155,20 @@ class CEmitter:
             if name in name_map:
                 continue
             sanitized = self._sanitize_identifier(name)
+            if name in state_inputs:
+                # State buffers are globals named like the state API
+                # (<model>_state_reset); the model prefix keeps the buffers
+                # of several models in one program apart.
+                sanitized = f"{model_c_name}_state_{sanitized}"
             unique = self._ensure_unique_identifier(sanitized, used)
             name_map[name] = unique
             used.add(unique)
+            if name == model.name:
+                # The model name comes first; the state API derives from it.
+                model_c_name = unique
+                if model.state_bindings:
+                    used.add(self._state_reset_name_for(unique))
+                used.update(self._model_global_names(unique))
         for index, const in enumerate(model.constants, start=1):
             if const.name in name_map:
                 continue
@@ -1024,6 +1226,14 @@ class CEmitter:
             node_infos=model.node_infos,
             header=model.header,
             op_context=model.op_context,
+            state_bindings=tuple(
+                dataclasses.replace(
+                    binding,
+                    input_name=name_map.get(binding.input_name, binding.input_name),
+                    output_name=name_map.get(binding.output_name, binding.output_name),
+                )
+                for binding in model.state_bindings
+            ),
         )
         return sanitized, name_map
 
@@ -1076,6 +1286,48 @@ class CEmitter:
             name_map.get(name, name): value
             for name, value in testbench_optional_inputs.items()
         }
+
+    def _sanitized_index_input_bounds(self, model: LoweredModel) -> dict[str, int]:
+        """:func:`index_input_bounds` of a model with sanitized names.
+
+        The op context knows the original names only, so the ops are mapped
+        back for the analysis and the result forward to the C names.
+        """
+        if self._emit_state is None:
+            raise CodegenError("Emitter state not initialized")
+        to_original = dict(self._emit_state.value_name_map)
+        original_inputs = {
+            to_original.get(name, name): name for name in model.input_names
+        }
+        bounds = index_input_bounds(
+            [op.remap_names(to_original) for op in model.ops],
+            model.op_context,
+            tuple(original_inputs),
+        )
+        return {
+            original_inputs[name]: bound
+            for name, bound in bounds.items()
+            if name in original_inputs
+        }
+
+    @staticmethod
+    def _sanitize_state_testbench(
+        state_testbench: StateTestbenchData | None,
+        name_map: Mapping[str, str],
+    ) -> StateTestbenchData | None:
+        if state_testbench is None:
+            return None
+        return dataclasses.replace(
+            state_testbench,
+            initial_state={
+                name_map.get(name, name): values
+                for name, values in state_testbench.initial_state.items()
+            },
+            step_inputs={
+                name_map.get(name, name): values
+                for name, values in state_testbench.step_inputs.items()
+            },
+        )
 
     @staticmethod
     def _sanitize_testbench_outputs(
@@ -1226,6 +1478,9 @@ class CEmitter:
                 "tensor_scatter": self._env.get_template("tensor_scatter_op.c.j2"),
                 "transpose": self._env.get_template("transpose_op.c.j2"),
                 "reshape": self._env.get_template("reshape_op.c.j2"),
+                "reshape_unit_axes": self._env.get_template(
+                    "reshape_unit_axes_op.c.j2"
+                ),
                 "identity": self._env.get_template("identity_op.c.j2"),
                 "bernoulli": self._env.get_template("bernoulli_op.c.j2"),
                 "random_uniform": self._env.get_template("random_uniform_op.c.j2"),
@@ -1343,6 +1598,70 @@ class CEmitter:
             raise CodegenError("Failed to load C template") from exc
         return templates
 
+    def _resolve_auto_storage(self, emit: Callable[[], _T]) -> _T:
+        """Run ``emit`` for the storages the auto options stand for.
+
+        auto state and auto weights emit as static; if the static data
+        (weights, static temporaries and state) is then at least
+        ``AUTO_HEAP_BYTES``, it emits again with the state and the weight-file
+        weights of the auto options on the heap. That pass keeps the pool
+        storage auto-pool chose, since the pool does not depend on them: at
+        most three emits.
+        """
+        auto_state = self._configured_state_storage == "auto"
+        auto_weights = self._configured_weight_storage == "auto"
+        if not (auto_state or auto_weights):
+            return self._resolve_auto_pool(emit)
+        self._last_memory = None
+        try:
+            result = self._resolve_auto_pool(emit)
+            memory = self._last_memory
+            if memory is None or memory.static_data < AUTO_HEAP_BYTES:
+                return result
+            move_state = auto_state and memory.state_arrays > 0
+            move_weights = auto_weights and memory.weights_file > 0
+            if move_state:
+                self._state_storage = "malloc"
+            if move_weights:
+                self._weight_storage = "malloc"
+            if move_state or move_weights:
+                result = self._resolve_auto_pool(
+                    emit, storage=self._resolved_pool_storage
+                )
+            return result
+        finally:
+            if auto_state:
+                self._state_storage = "static"
+            if auto_weights:
+                self._weight_storage = "static"
+
+    def _resolve_auto_pool(
+        self, emit: Callable[[], _T], *, storage: str | None = None
+    ) -> _T:
+        """Run ``emit`` for the storage auto-pool stands for.
+
+        auto-pool emits as static-pool; if that pool is at least
+        ``AUTO_POOL_HEAP_BYTES``, it emits again as malloc-pool (same layout,
+        the pool on the heap from ``<model>_load()``). A given `storage`
+        (an earlier decision) is used without deciding again.
+        """
+        if self._configured_large_temp_storage != "auto-pool":
+            return emit()
+        try:
+            if storage is not None:
+                self._large_temp_storage = storage
+                return emit()
+            self._large_temp_storage = "static-pool"
+            self._last_pool_size = 0
+            result = emit()
+            if self._last_pool_size >= AUTO_POOL_HEAP_BYTES:
+                self._large_temp_storage = "malloc-pool"
+                result = emit()
+            self._resolved_pool_storage = self._large_temp_storage
+            return result
+        finally:
+            self._large_temp_storage = "static-pool"
+
     def emit_model(
         self,
         model: LoweredModel,
@@ -1354,6 +1673,34 @@ class CEmitter:
         testbench_optional_inputs: Mapping[str, bool] | None = None,
         variable_dim_inputs: Mapping[int, Mapping[int, str]] | None = None,
         variable_dim_outputs: Mapping[int, Mapping[int, str]] | None = None,
+        state_testbench: StateTestbenchData | None = None,
+    ) -> str:
+        return self._resolve_auto_storage(
+            lambda: self._emit_model(
+                model,
+                emit_testbench=emit_testbench,
+                testbench_output_format=testbench_output_format,
+                testbench_inputs=testbench_inputs,
+                testbench_outputs=testbench_outputs,
+                testbench_optional_inputs=testbench_optional_inputs,
+                variable_dim_inputs=variable_dim_inputs,
+                variable_dim_outputs=variable_dim_outputs,
+                state_testbench=state_testbench,
+            )
+        )
+
+    def _emit_model(
+        self,
+        model: LoweredModel,
+        *,
+        emit_testbench: bool = False,
+        testbench_output_format: str = "json",
+        testbench_inputs: Mapping[str, tuple[float | int | bool, ...]] | None = None,
+        testbench_outputs: Mapping[str, np.ndarray | list[np.ndarray]] | None = None,
+        testbench_optional_inputs: Mapping[str, bool] | None = None,
+        variable_dim_inputs: Mapping[int, Mapping[int, str]] | None = None,
+        variable_dim_outputs: Mapping[int, Mapping[int, str]] | None = None,
+        state_testbench: StateTestbenchData | None = None,
     ) -> str:
         original_model = model
         model, name_map = self._sanitize_model_names_with_map(model)
@@ -1365,6 +1712,7 @@ class CEmitter:
         testbench_optional_inputs = self._sanitize_testbench_optional_inputs(
             testbench_optional_inputs, name_map
         )
+        state_testbench = self._sanitize_state_testbench(state_testbench, name_map)
         inline_constants, large_constants = self._partition_constants(model.constants)
         (
             dim_order,
@@ -1383,7 +1731,7 @@ class CEmitter:
             name_map,
         )
         dim_args = self._format_dim_args_prefix(dim_order)
-        self._env.globals["dim_args"] = dim_args
+        self._template_globals["dim_args"] = dim_args
         templates = self._load_templates(emit_testbench)
         scalar_registry = ScalarFunctionRegistry()
         fft_kernel_registry = FFTKernelRegistry(
@@ -1405,6 +1753,7 @@ class CEmitter:
             scalar_registry=scalar_registry,
             fft_kernel_registry=fft_kernel_registry,
             dim_args=dim_args,
+            dim_names=frozenset(dim_order),
             tensor_dim_names=tensor_dim_names,
             sequence_shape_hints=sequence_shape_hints,
             sequence_dim_max_sizes=sequence_dim_max_sizes,
@@ -1418,12 +1767,19 @@ class CEmitter:
             *(name for name in model.input_optional_names if name is not None),
             *(name for name in model.output_optional_names if name is not None),
             *(const.name for const in model.constants),
+            *self._model_global_names(model.name),
         }
         temp_buffers = self._temp_buffers(model, reserved_names=reserved_names)
         temp_name_map = {
             original: buffer.name for original, buffer in temp_buffers.items()
         }
         self._copy_temp_buffer_dim_names(tensor_dim_names, temp_name_map)
+        resolved_ops = [self._resolve_op(op, temp_name_map) for op in model.ops]
+        self._copy_derived(model.op_context, model.ops, resolved_ops)
+        value_name_map = self._build_value_name_map(name_map, temp_name_map)
+        self._emit_state.value_name_map = value_name_map
+        self._propagate_tensor_dim_names(resolved_ops, tensor_dim_names)
+        # After propagation: the wrapper decides heap vs static from these names.
         heap_temp_include = {
             "#include <stdlib.h>"
             for temp in temp_buffers.values()
@@ -1432,20 +1788,29 @@ class CEmitter:
                 tensor_dim_names.get(temp.name),
             )
         }
-        resolved_ops = [self._resolve_op(op, temp_name_map) for op in model.ops]
-        self._copy_derived(model.op_context, model.ops, resolved_ops)
-        value_name_map = self._build_value_name_map(name_map, temp_name_map)
-        self._emit_state.value_name_map = value_name_map
-        self._propagate_tensor_dim_names(resolved_ops, tensor_dim_names)
-        operator_fns = self._emit_operator_functions(model, resolved_ops)
-        wrapper_fn = self._emit_model_wrapper(
+        if self._state_on_heap(model) or self._heap_weights(model):
+            heap_temp_include.add("#include <stdlib.h>")
+        pool_align_define = self._pool_align_defines(
+            temp_buffers.values(), tensor_dim_names
+        )
+        call_args = self._call_arg_lists(
+            model, resolved_ops, tuple(temp_buffers.values()), dim_order
+        )
+        operator_fns, call_names, call_comments = self._emit_operator_functions(
+            model, resolved_ops, call_args
+        )
+        wrapper_fn, pool_plan, temp_memory = self._emit_model_wrapper(
             model,
             resolved_ops,
             tuple(temp_buffers.values()),
+            call_args=call_args,
+            call_names=call_names,
+            call_comments=call_comments,
             dim_order=dim_order,
             input_dim_names=input_dim_names,
             output_dim_names=output_dim_names,
         )
+        self._last_pool_size = pool_plan.size if pool_plan.offsets else 0
         emitted_testbench = None
         if emit_testbench and testbench_template is not None:
             emitted_testbench = self._emit_testbench(
@@ -1460,6 +1825,7 @@ class CEmitter:
                 dim_order=dim_order,
                 dim_values=dim_values,
                 weight_data_filename=self._weight_data_filename(model),
+                state_testbench=state_testbench,
             )
         scalar_functions = scalar_registry.render()
         scalar_include_lines = (
@@ -1485,7 +1851,9 @@ class CEmitter:
             if not line.startswith("#include ")
         ]
         testbench_math_include = set()
-        if emit_testbench and self._testbench_requires_math(model, testbench_inputs):
+        if emit_testbench and self._testbench_requires_math(
+            model, self._testbench_value_arrays(testbench_inputs, state_testbench)
+        ):
             testbench_math_include.add("#include <math.h>")
         includes = self._collect_includes(
             original_model,
@@ -1499,16 +1867,25 @@ class CEmitter:
             ),
             needs_weight_loader=bool(large_constants),
         )
+        memory = self._memory_report(
+            model, inline_constants, large_constants, temp_memory
+        )
         sections = [
-            self._emit_header_comment(model.header),
+            self._emit_header_comment(model.header, memory=memory),
             "",
             *includes,
             "",
-            self._emit_index_type_define(),
-            self._emit_unused_define(),
-            self._emit_node_function_define(),
-            self._emit_string_max_len_define(),
-            self._emit_sequence_max_len_define(),
+            # One blank line between the #ifndef blocks of the macros.
+            "\n\n".join(
+                (
+                    self._emit_index_type_define(),
+                    self._emit_unused_define(),
+                    self._emit_node_function_define(model),
+                    self._emit_string_max_len_define(),
+                    self._emit_sequence_max_len_define(),
+                    *pool_align_define,
+                )
+            ),
         ]
         float8_typedefs = CEmitter._emit_float8_typedefs(
             {
@@ -1518,7 +1895,7 @@ class CEmitter:
             }
         )
         if float8_typedefs:
-            sections.append(float8_typedefs)
+            sections.extend(("", float8_typedefs))
         if scalar_preamble:
             sections.extend(("", *scalar_preamble))
         if fft_kernel_preamble:
@@ -1527,7 +1904,9 @@ class CEmitter:
         constants_section = self._emit_constant_declarations(inline_constants)
         if constants_section:
             sections.extend((constants_section.rstrip(), ""))
-        storage_declarations = self._emit_constant_storage_declarations(large_constants)
+        storage_declarations = self._emit_constant_storage_declarations(
+            large_constants, heap=self._weight_storage == "malloc"
+        )
         if storage_declarations:
             sections.extend((storage_declarations.rstrip(), ""))
         constants_section = self._emit_constant_definitions(
@@ -1536,7 +1915,7 @@ class CEmitter:
         if constants_section:
             sections.extend((constants_section.rstrip(), ""))
         large_constants_section = self._emit_constant_storage_definitions(
-            large_constants, storage_prefix=""
+            large_constants, storage_prefix="", heap=self._weight_storage == "malloc"
         )
         if large_constants_section:
             sections.extend((large_constants_section.rstrip(), ""))
@@ -1546,16 +1925,20 @@ class CEmitter:
             sections.extend(("\n".join(fft_kernel_functions), ""))
         if image_decoder_support:
             sections.extend((image_decoder_support.rstrip(), ""))
-        weight_loader = self._emit_weight_loader(model, large_constants)
+        weight_loader = self._emit_weight_loader(model, large_constants, pool_plan)
+        if model.state_bindings:
+            sections.extend((self._emit_state_buffers(model, name_map), ""))
         sections.extend(
             (
                 operator_fns.rstrip(),
                 "",
                 weight_loader.rstrip(),
                 "",
-                wrapper_fn,
             )
         )
+        if model.state_bindings:
+            sections.extend((self._emit_state_reset(model), ""))
+        sections.append(wrapper_fn)
         if emitted_testbench is not None:
             sections.extend(
                 (
@@ -1580,6 +1963,34 @@ class CEmitter:
         testbench_optional_inputs: Mapping[str, bool] | None = None,
         variable_dim_inputs: Mapping[int, Mapping[int, str]] | None = None,
         variable_dim_outputs: Mapping[int, Mapping[int, str]] | None = None,
+        state_testbench: StateTestbenchData | None = None,
+    ) -> tuple[str, str]:
+        return self._resolve_auto_storage(
+            lambda: self._emit_model_with_data_file(
+                model,
+                emit_testbench=emit_testbench,
+                testbench_output_format=testbench_output_format,
+                testbench_inputs=testbench_inputs,
+                testbench_outputs=testbench_outputs,
+                testbench_optional_inputs=testbench_optional_inputs,
+                variable_dim_inputs=variable_dim_inputs,
+                variable_dim_outputs=variable_dim_outputs,
+                state_testbench=state_testbench,
+            )
+        )
+
+    def _emit_model_with_data_file(
+        self,
+        model: LoweredModel,
+        *,
+        emit_testbench: bool = False,
+        testbench_output_format: str = "json",
+        testbench_inputs: Mapping[str, tuple[float | int | bool, ...]] | None = None,
+        testbench_outputs: Mapping[str, np.ndarray | list[np.ndarray]] | None = None,
+        testbench_optional_inputs: Mapping[str, bool] | None = None,
+        variable_dim_inputs: Mapping[int, Mapping[int, str]] | None = None,
+        variable_dim_outputs: Mapping[int, Mapping[int, str]] | None = None,
+        state_testbench: StateTestbenchData | None = None,
     ) -> tuple[str, str]:
         original_model = model
         model, name_map = self._sanitize_model_names_with_map(model)
@@ -1591,6 +2002,7 @@ class CEmitter:
         testbench_optional_inputs = self._sanitize_testbench_optional_inputs(
             testbench_optional_inputs, name_map
         )
+        state_testbench = self._sanitize_state_testbench(state_testbench, name_map)
         inline_constants, large_constants = self._partition_constants(model.constants)
         (
             dim_order,
@@ -1609,7 +2021,7 @@ class CEmitter:
             name_map,
         )
         dim_args = self._format_dim_args_prefix(dim_order)
-        self._env.globals["dim_args"] = dim_args
+        self._template_globals["dim_args"] = dim_args
         templates = self._load_templates(emit_testbench)
         scalar_registry = ScalarFunctionRegistry()
         fft_kernel_registry = FFTKernelRegistry(
@@ -1631,6 +2043,7 @@ class CEmitter:
             scalar_registry=scalar_registry,
             fft_kernel_registry=fft_kernel_registry,
             dim_args=dim_args,
+            dim_names=frozenset(dim_order),
             tensor_dim_names=tensor_dim_names,
             sequence_shape_hints=sequence_shape_hints,
             sequence_dim_max_sizes=sequence_dim_max_sizes,
@@ -1644,12 +2057,19 @@ class CEmitter:
             *(name for name in model.input_optional_names if name is not None),
             *(name for name in model.output_optional_names if name is not None),
             *(const.name for const in model.constants),
+            *self._model_global_names(model.name),
         }
         temp_buffers = self._temp_buffers(model, reserved_names=reserved_names)
         temp_name_map = {
             original: buffer.name for original, buffer in temp_buffers.items()
         }
         self._copy_temp_buffer_dim_names(tensor_dim_names, temp_name_map)
+        resolved_ops = [self._resolve_op(op, temp_name_map) for op in model.ops]
+        self._copy_derived(model.op_context, model.ops, resolved_ops)
+        value_name_map = self._build_value_name_map(name_map, temp_name_map)
+        self._emit_state.value_name_map = value_name_map
+        self._propagate_tensor_dim_names(resolved_ops, tensor_dim_names)
+        # After propagation: the wrapper decides heap vs static from these names.
         heap_temp_include = {
             "#include <stdlib.h>"
             for temp in temp_buffers.values()
@@ -1658,20 +2078,29 @@ class CEmitter:
                 tensor_dim_names.get(temp.name),
             )
         }
-        resolved_ops = [self._resolve_op(op, temp_name_map) for op in model.ops]
-        self._copy_derived(model.op_context, model.ops, resolved_ops)
-        value_name_map = self._build_value_name_map(name_map, temp_name_map)
-        self._emit_state.value_name_map = value_name_map
-        self._propagate_tensor_dim_names(resolved_ops, tensor_dim_names)
-        operator_fns = self._emit_operator_functions(model, resolved_ops)
-        wrapper_fn = self._emit_model_wrapper(
+        if self._state_on_heap(model) or self._heap_weights(model):
+            heap_temp_include.add("#include <stdlib.h>")
+        pool_align_define = self._pool_align_defines(
+            temp_buffers.values(), tensor_dim_names
+        )
+        call_args = self._call_arg_lists(
+            model, resolved_ops, tuple(temp_buffers.values()), dim_order
+        )
+        operator_fns, call_names, call_comments = self._emit_operator_functions(
+            model, resolved_ops, call_args
+        )
+        wrapper_fn, pool_plan, temp_memory = self._emit_model_wrapper(
             model,
             resolved_ops,
             tuple(temp_buffers.values()),
+            call_args=call_args,
+            call_names=call_names,
+            call_comments=call_comments,
             dim_order=dim_order,
             input_dim_names=input_dim_names,
             output_dim_names=output_dim_names,
         )
+        self._last_pool_size = pool_plan.size if pool_plan.offsets else 0
         emitted_testbench = None
         if emit_testbench and testbench_template is not None:
             emitted_testbench = self._emit_testbench(
@@ -1686,6 +2115,7 @@ class CEmitter:
                 dim_order=dim_order,
                 dim_values=dim_values,
                 weight_data_filename=self._weight_data_filename(model),
+                state_testbench=state_testbench,
             )
         scalar_functions = scalar_registry.render()
         scalar_include_lines = (
@@ -1711,7 +2141,9 @@ class CEmitter:
             if not line.startswith("#include ")
         ]
         testbench_math_include = set()
-        if emit_testbench and self._testbench_requires_math(model, testbench_inputs):
+        if emit_testbench and self._testbench_requires_math(
+            model, self._testbench_value_arrays(testbench_inputs, state_testbench)
+        ):
             testbench_math_include.add("#include <math.h>")
         includes = self._collect_includes(
             original_model,
@@ -1725,16 +2157,25 @@ class CEmitter:
             ),
             needs_weight_loader=bool(large_constants),
         )
+        memory = self._memory_report(
+            model, inline_constants, large_constants, temp_memory
+        )
         sections = [
-            self._emit_header_comment(model.header),
+            self._emit_header_comment(model.header, memory=memory),
             "",
             *includes,
             "",
-            self._emit_index_type_define(),
-            self._emit_unused_define(),
-            self._emit_node_function_define(),
-            self._emit_string_max_len_define(),
-            self._emit_sequence_max_len_define(),
+            # One blank line between the #ifndef blocks of the macros.
+            "\n\n".join(
+                (
+                    self._emit_index_type_define(),
+                    self._emit_unused_define(),
+                    self._emit_node_function_define(model),
+                    self._emit_string_max_len_define(),
+                    self._emit_sequence_max_len_define(),
+                    *pool_align_define,
+                )
+            ),
         ]
         float8_typedefs = CEmitter._emit_float8_typedefs(
             {
@@ -1744,7 +2185,7 @@ class CEmitter:
             }
         )
         if float8_typedefs:
-            sections.append(float8_typedefs)
+            sections.extend(("", float8_typedefs))
         if scalar_preamble:
             sections.extend(("", *scalar_preamble))
         if fft_kernel_preamble:
@@ -1753,11 +2194,13 @@ class CEmitter:
         constants_section = self._emit_constant_declarations(inline_constants)
         if constants_section:
             sections.extend((constants_section.rstrip(), ""))
-        storage_declarations = self._emit_constant_storage_declarations(large_constants)
+        storage_declarations = self._emit_constant_storage_declarations(
+            large_constants, heap=self._weight_storage == "malloc"
+        )
         if storage_declarations:
             sections.extend((storage_declarations.rstrip(), ""))
         large_constants_section = self._emit_constant_storage_definitions(
-            large_constants, storage_prefix=""
+            large_constants, storage_prefix="", heap=self._weight_storage == "malloc"
         )
         if large_constants_section:
             sections.extend((large_constants_section.rstrip(), ""))
@@ -1767,16 +2210,20 @@ class CEmitter:
             sections.extend(("\n".join(fft_kernel_functions), ""))
         if image_decoder_support:
             sections.extend((image_decoder_support.rstrip(), ""))
-        weight_loader = self._emit_weight_loader(model, large_constants)
+        weight_loader = self._emit_weight_loader(model, large_constants, pool_plan)
+        if model.state_bindings:
+            sections.extend((self._emit_state_buffers(model, name_map), ""))
         sections.extend(
             (
                 operator_fns.rstrip(),
                 "",
                 weight_loader.rstrip(),
                 "",
-                wrapper_fn,
             )
         )
+        if model.state_bindings:
+            sections.extend((self._emit_state_reset(model), ""))
+        sections.append(wrapper_fn)
         if emitted_testbench is not None:
             sections.extend(
                 (
@@ -1816,6 +2263,7 @@ class CEmitter:
         testbench_optional_inputs: Mapping[str, bool] | None = None,
         variable_dim_inputs: Mapping[int, Mapping[int, str]] | None = None,
         variable_dim_outputs: Mapping[int, Mapping[int, str]] | None = None,
+        state_testbench: StateTestbenchData | None = None,
     ) -> str:
         original_model = model
         model, name_map = self._sanitize_model_names_with_map(model)
@@ -1827,13 +2275,14 @@ class CEmitter:
         testbench_optional_inputs = self._sanitize_testbench_optional_inputs(
             testbench_optional_inputs, name_map
         )
+        state_testbench = self._sanitize_state_testbench(state_testbench, name_map)
         dim_order, _in_dims, _out_dims, dim_values = self._build_variable_dim_names(
             model,
             variable_dim_inputs,
             variable_dim_outputs,
         )
         dim_args = self._format_dim_args_prefix(dim_order)
-        self._env.globals["dim_args"] = dim_args
+        self._template_globals["dim_args"] = dim_args
         templates = self._load_templates(True)
         testbench_template = templates.get("testbench")
         if testbench_template is None:
@@ -1858,6 +2307,7 @@ class CEmitter:
             scalar_registry=scalar_registry,
             fft_kernel_registry=fft_kernel_registry,
             dim_args=dim_args,
+            dim_names=frozenset(dim_order),
             tensor_dim_names=tensor_dim_names,
             sequence_shape_hints=sequence_shape_hints,
             sequence_dim_max_sizes=sequence_dim_max_sizes,
@@ -1876,13 +2326,16 @@ class CEmitter:
             dim_order=dim_order,
             dim_values=dim_values,
             weight_data_filename=self._weight_data_filename(model),
+            state_testbench=state_testbench,
         )
         if not rendered.endswith("\n"):
             rendered += "\n"
         return rendered
 
     @staticmethod
-    def _emit_header_comment(header: ModelHeader) -> str:
+    def _emit_header_comment(
+        header: ModelHeader, *, memory: MemoryReport | None = None
+    ) -> str:
         lines: list[str] = [header.generator, ""]
         lines.append("Codegen settings:")
         if header.codegen_settings:
@@ -1890,6 +2343,9 @@ class CEmitter:
                 lines.append(f"  {key}: {value}")
         else:
             lines.append("  n/a")
+        if memory is not None:
+            lines.append(MEMORY_TITLE)
+            lines.extend(f"  {line}" for line in memory.lines())
         lines.append(f"Model checksum (sha256): {header.model_checksum or 'n/a'}")
         lines.append(f"Model name: {header.model_name or 'n/a'}")
         lines.append(f"Graph name: {header.graph_name or 'n/a'}")
@@ -2273,15 +2729,37 @@ class CEmitter:
             )
         )
 
-    @staticmethod
-    def _emit_node_function_define() -> str:
-        return "\n".join(
-            (
-                "#ifndef EMX_NODE_FN",
-                "#define EMX_NODE_FN static inline",
+    def _node_function_inlining(self, model: LoweredModel) -> str:
+        """always, none or noinline: what auto stands for with this model."""
+        if self._inline_node_functions != "auto":
+            return self._inline_node_functions
+        return "always" if len(model.ops) < AUTO_INLINE_MAX_NODES else "noinline"
+
+    def _emit_node_function_define(self, model: LoweredModel) -> str:
+        inlining = self._node_function_inlining(model)
+        if inlining == "noinline":
+            # noinline is no standard C: EMX_NOINLINE holds the compiler's
+            # spelling; define it before the file for other compilers.
+            noinline: tuple[str, ...] = (
+                "#ifndef EMX_NOINLINE",
+                "#if defined(__GNUC__) || defined(__clang__)",
+                "#define EMX_NOINLINE __attribute__((noinline))",
+                "#elif defined(_MSC_VER)",
+                "#define EMX_NOINLINE __declspec(noinline)",
+                "#else",
+                "#define EMX_NOINLINE",
+                "#endif",
                 "#endif",
             )
+            specifier = "static EMX_NOINLINE"
+        else:
+            noinline = ()
+            specifier = "static inline" if inlining == "always" else "static"
+        node_fn = "\n".join(
+            ("#ifndef EMX_NODE_FN", f"#define EMX_NODE_FN {specifier}", "#endif")
         )
+        # A blank line between the two #ifndef blocks, as between the others.
+        return "\n\n".join(("\n".join(noinline), node_fn)) if noinline else node_fn
 
     @staticmethod
     def _emit_string_max_len_define() -> str:
@@ -2289,6 +2767,47 @@ class CEmitter:
             (
                 "#ifndef EMX_STRING_MAX_LEN",
                 "#define EMX_STRING_MAX_LEN 256",
+                "#endif",
+            )
+        )
+
+    def _pool_align_defines(
+        self,
+        temp_buffers: Iterable[TempBuffer],
+        tensor_dim_names: Mapping[str, Mapping[int, CodegenDim]],
+    ) -> list[str]:
+        """The ``EMX_POOL_ALIGN`` definition, if a static pool is emitted.
+
+        Every temporary is the output of an op call, so each one that belongs
+        in the static pool gets a place in it.
+        """
+        if any(
+            self._temp_buffer_in_static_pool(temp, tensor_dim_names.get(temp.name))
+            for temp in temp_buffers
+        ):
+            return [self._emit_pool_align_define()]
+        return []
+
+    @staticmethod
+    def _emit_pool_align_define() -> str:
+        # C99 has no alignment specifier; take C11's or a compiler extension.
+        # Without one the pool could start at any address, so fail loudly.
+        alignment = POOL_ALIGNMENT_BYTES
+        return "\n".join(
+            (
+                f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}",
+                f"#ifndef {POOL_ALIGN_MACRO}",
+                "#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L",
+                f"#define {POOL_ALIGN_MACRO} _Alignas({alignment})",
+                "#elif defined(__GNUC__) || defined(__clang__)",
+                f"#define {POOL_ALIGN_MACRO} __attribute__((aligned({alignment})))",
+                "#elif defined(_MSC_VER)",
+                f"#define {POOL_ALIGN_MACRO} __declspec(align({alignment}))",
+                "#else",
+                f'#error "define {POOL_ALIGN_MACRO} to align a static array'
+                f' to {alignment} bytes"',
+                "#endif",
+                "#endif",
                 "#endif",
             )
         )
@@ -2333,119 +2852,16 @@ class CEmitter:
     def _emit_model_wrapper(
         self,
         model: LoweredModel,
-        resolved_ops: list[
-            BinaryOp
-            | WhereOp
-            | UnaryOp
-            | ClipOp
-            | CastOp
-            | QuantizeLinearOp
-            | DequantizeLinearOp
-            | QLinearAddOp
-            | QLinearMulOp
-            | QLinearMatMulOp
-            | QLinearSoftmaxOp
-            | MatMulOp
-            | EinsumOp
-            | GemmOp
-            | AttentionOp
-            | GroupQueryAttentionOp
-            | LinearAttentionOp
-            | MsAttentionOp
-            | MultiHeadAttentionOp
-            | QAttentionOp
-            | ConvOp
-            | FusedConvOp
-            | ConvIntegerOp
-            | ConvTransposeOp
-            | Col2ImOp
-            | DeformConvOp
-            | AveragePoolOp
-            | LpPoolOp
-            | BatchNormOp
-            | LpNormalizationOp
-            | InstanceNormalizationOp
-            | GroupNormalizationOp
-            | LayerNormalizationOp
-            | SkipLayerNormalizationOp
-            | EmbedLayerNormOp
-            | MeanVarianceNormalizationOp
-            | RMSNormalizationOp
-            | LrnOp
-            | GruOp
-            | RnnOp
-            | LstmOp
-            | SoftmaxOp
-            | LogSoftmaxOp
-            | HardmaxOp
-            | NegativeLogLikelihoodLossOp
-            | SoftmaxCrossEntropyLossOp
-            | MaxPoolOp
-            | RoiAlignOp
-            | CropAndResizeOp
-            | QEmbedLayerNormOp
-            | ConcatOp
-            | ConcatFromSequenceOp
-            | CompressOp
-            | GatherElementsOp
-            | GatherOp
-            | GatherNDOp
-            | TransposeOp
-            | ReshapeOp
-            | IdentityOp
-            | EyeLikeOp
-            | TriluOp
-            | TileOp
-            | CenterCropPadOp
-            | DepthToSpaceOp
-            | SpaceToDepthOp
-            | SliceOp
-            | ResizeOp
-            | GridSampleOp
-            | AffineGridOp
-            | ReduceOp
-            | DetOp
-            | DynamicTimeWarpingOp
-            | ArgReduceOp
-            | TopKOp
-            | ConstantOfShapeOp
-            | ShapeOp
-            | SizeOp
-            | NonZeroOp
-            | UniqueOp
-            | NonMaxSuppressionOp
-            | ExpandOp
-            | CumProdOp
-            | CumSumOp
-            | DFTOp
-            | RangeOp
-            | BlackmanWindowOp
-            | HammingWindowOp
-            | HannWindowOp
-            | ImageScalerOp
-            | FastGeluOp
-            | BiasGeluOp
-            | QLinearUnaryOp
-            | OneHotOp
-            | SplitOp
-            | SequenceAtOp
-            | SequenceConstructOp
-            | SequenceEraseOp
-            | SequenceInsertOp
-            | SequenceLengthOp
-            | QLinearWhereOp
-            | NGramRepeatBlockOp
-            | SampleOp
-            | UnfoldTensorOp
-            | MaxpoolWithMaskOp
-            | ConvTransposeWithDynamicPadsOp
-        ],
+        resolved_ops: Sequence[OpBase],
         temp_buffers: tuple[TempBuffer, ...],
         *,
+        call_args: Sequence[Sequence[str]],
+        call_names: Sequence[str],
+        call_comments: Mapping[int, str],
         dim_order: Sequence[str],
         input_dim_names: Mapping[int, Mapping[int, CodegenDim]],
         output_dim_names: Mapping[int, Mapping[int, CodegenDim]],
-    ) -> str:
+    ) -> tuple[str, PoolPlan, TemporaryMemory]:
         signature = self._entrypoint_signature(
             model,
             dim_order=dim_order,
@@ -2453,7 +2869,43 @@ class CEmitter:
             output_dim_names=output_dim_names,
         )
         lines = [f"void {model.name}({signature}) {{"]
+        if dim_order:
+            # Runtime dims are array extents. Rejecting negative values also
+            # keeps compilers from diagnosing negative VLA bounds on paths
+            # they cannot rule out (gcc -Wstringop-overflow). A declared upper
+            # bound (--input-dim NAME<=N) was relied on by shape inference, so
+            # a larger value would index past fixed-size tables; likewise a
+            # value below a declared lower bound (--input-dim NAME>=N).
+            checks = []
+            for dim in dim_order:
+                checks.append(f"{dim} < {self._dim_lower_bounds_by_c_name.get(dim, 0)}")
+                bound = self._dim_upper_bounds_by_c_name.get(dim)
+                if bound is not None:
+                    checks.append(f"{dim} > {bound}")
+            lines.extend(
+                [f"    if ({' || '.join(checks)}) {{", "        return;", "    }"]
+            )
+        if self._state_on_heap(model):
+            # Without a successful <model>_load() there is no state.
+            first = model.state_bindings[0].input_name
+            lines.extend([f"    if ({first} == NULL) {{", "        return;", "    }"])
+        heap_weights = self._heap_weights(model)
+        if heap_weights:
+            # Nor weights: _load allocates them all, or none.
+            first = heap_weights[0].name
+            lines.extend([f"    if ({first} == NULL) {{", "        return;", "    }"])
         heap_temp_names: list[str] = []
+        scoped_heap = self._large_temp_storage in (
+            "malloc-scoped",
+            "malloc-pool",
+            "static-pool",
+        )
+        deferred_heap_temps: dict[str, tuple[TempBuffer, str]] = {}
+        calls: list[tuple[str, list[str]]] = []
+        # Bytes by storage, for the memory report (None: unbounded).
+        stack_sizes: list[int | None] = []
+        static_bytes = 0
+        whole_call_heap: list[int | None] = []
         for temp in temp_buffers:
             c_type = temp.dtype.c_type
             dim_names = self.dim_names_for(temp.name)
@@ -2464,21 +2916,22 @@ class CEmitter:
                     dtype=temp.dtype,
                 )
                 declaration = f"{c_type} {temp.name}[EMX_SEQUENCE_MAX_LEN]{suffix};"
-                if not dim_names and self._exceeds_temp_threshold(
-                    self._buffer_size_bytes(
-                        temp.shape,
-                        temp.dtype,
-                        dim_names=dim_names,
-                        is_sequence=temp.is_sequence,
-                    )
-                ):
+                sequence_bytes = self._buffer_size_bytes(
+                    temp.shape,
+                    temp.dtype,
+                    dim_names=dim_names,
+                    is_sequence=temp.is_sequence,
+                )
+                if not dim_names and self._exceeds_temp_threshold(sequence_bytes):
                     lines.extend(
                         self._large_temp_alternatives(
                             [declaration], [f"static {declaration}"]
                         )
                     )
+                    static_bytes += self._report_bytes(temp.shape, temp.dtype) * 32
                 else:
                     lines.append(f"    {declaration}")
+                    stack_sizes.append(self._worst_case_bytes(temp))
                 lines.append(f"    idx_t {temp.name}__count = 0;")
                 for axis in self._sequence_dynamic_axes(temp.name):
                     lines.append(
@@ -2488,146 +2941,213 @@ class CEmitter:
                     )
             else:
                 declaration = f"{c_type} {temp.name}{self._param_array_suffix(temp.shape, dim_names, dtype=temp.dtype)};"
-                if self._temp_buffer_uses_heap(temp, dim_names):
+                if self._temp_buffer_uses_heap(
+                    temp, dim_names
+                ) or self._temp_buffer_in_static_pool(temp, dim_names):
+                    if scoped_heap:
+                        deferred_heap_temps[temp.name] = (temp, declaration)
+                        continue
                     lines.extend(
                         self._large_temp_alternatives(
                             [declaration],
-                            self._heap_temp_buffer_lines(temp, dim_names),
+                            self._heap_temp_buffer_lines(
+                                temp, dim_names, release=heap_temp_names
+                            ),
                         )
                     )
                     heap_temp_names.append(temp.name)
+                    whole_call_heap.append(self._worst_case_bytes(temp))
+                elif self._temp_buffer_is_static(temp, dim_names):
+                    lines.extend(
+                        self._large_temp_alternatives(
+                            [declaration], [f"static {declaration}"]
+                        )
+                    )
+                    static_bytes += self._report_bytes(temp.shape, temp.dtype)
                 else:
                     lines.append(f"    {declaration}")
-        sequence_temp_count_names = {
-            f"{temp.name}__count" for temp in temp_buffers if temp.is_sequence
-        }
-        temp_runtime_dim_names = {
-            runtime_dim_name(name, axis)
-            for name, axes in self._runtime_output_dims(resolved_ops).items()
-            if name not in model.output_names
-            for axis in axes
-        }
+                    # A VLA if runtime-sized (no heap below the threshold).
+                    stack_sizes.append(self._worst_case_bytes(temp))
         lines.extend(
-            f"    idx_t {dim_name} = 0;" for dim_name in sorted(temp_runtime_dim_names)
+            f"    idx_t {dim_name} = 0;"
+            for dim_name in sorted(self._temp_runtime_dim_names(model, resolved_ops))
         )
-        for index, op in enumerate(resolved_ops):
-            op_name = self._op_function_name(model, index)
-            op_args = list(op.call_args())
-            if isinstance(op, SequenceIdentityOp):
-                op_args = [
-                    op.input_sequence,
-                    f"{op.input_sequence}__count",
-                    op.output_sequence,
-                    f"{op.output_sequence}__count",
-                    *self._sequence_dim_arg_names(op.input_sequence),
-                    *self._sequence_dim_arg_names(op.output_sequence),
-                    *(
-                        [op.input_present, op.output_present]
-                        if op.input_present is not None
-                        and op.output_present is not None
-                        else []
-                    ),
-                ]
-            elif isinstance(op, SequenceInsertOp):
-                op_args = [
-                    op.input_sequence,
-                    f"{op.input_sequence}__count",
-                    *self._sequence_dim_arg_names(op.input_sequence),
-                    op.tensor,
-                    *([op.position] if op.position is not None else []),
-                    op.output_sequence,
-                    f"{op.output_sequence}__count",
-                    *self._sequence_dim_arg_names(op.output_sequence),
-                ]
-            elif isinstance(op, SequenceEraseOp):
-                op_args = [
-                    op.input_sequence,
-                    f"{op.input_sequence}__count",
-                    *self._sequence_dim_arg_names(op.input_sequence),
-                    *([op.position] if op.position is not None else []),
-                    op.output_sequence,
-                    f"{op.output_sequence}__count",
-                    *self._sequence_dim_arg_names(op.output_sequence),
-                ]
-            elif isinstance(op, LoopSequenceMapOp):
-                op_args = [op.trip_count, op.cond]
-                for name in op.input_sequences:
-                    op_args.extend(
-                        [name, f"{name}__count", *self._sequence_dim_arg_names(name)]
-                    )
-                for name in op.input_tensors:
-                    op_args.append(name)
-                for name in op.output_sequences:
-                    op_args.extend(
-                        [
-                            name,
-                            f"{name}__count",
-                            *self._sequence_dim_arg_names(name),
-                        ]
-                    )
-            elif isinstance(op, SplitToSequenceOp):
-                op_args = [op.input0]
-                if op.split is not None:
-                    op_args.append(op.split)
-                op_args.extend(
-                    [
-                        op.output_sequence,
-                        f"{op.output_sequence}__count",
-                        *self._sequence_dim_arg_names(op.output_sequence),
-                    ]
-                )
-            elif isinstance(op, LoopSequenceInsertOp):
-                op_args = [
-                    op.trip_count,
-                    op.cond,
-                    op.input_sequence,
-                    f"{op.input_sequence}__count",
-                ]
-                if op.input_sequence_present is not None:
-                    op_args.append(op.input_sequence_present)
-                op_args.extend(
-                    [
-                        op.output_sequence,
-                        f"{op.output_sequence}__count",
-                        *self._sequence_dim_arg_names(op.output_sequence),
-                    ]
-                )
-            output_count_names: set[str] = set()
-            if isinstance(op, SequenceIdentityOp):
-                output_count_names.add(f"{op.output_sequence}__count")
-            elif isinstance(op, LoopSequenceMapOp):
-                output_count_names.update(
-                    f"{name}__count" for name in op.output_sequences
-                )
-            elif isinstance(
-                op,
-                (
-                    SequenceConstructOp,
-                    SequenceEmptyOp,
-                    SequenceEraseOp,
-                    SequenceInsertOp,
-                    IfOptionalSequenceConstOp,
-                    SplitToSequenceOp,
-                    LoopSequenceInsertOp,
-                ),
-            ):
-                output_count_names.add(f"{op.output_sequence}__count")
-            if output_count_names:
-                for arg_index, arg in enumerate(op_args):
-                    if arg in output_count_names and arg in sequence_temp_count_names:
-                        op_args[arg_index] = f"&{arg}"
-            op_args = [
-                f"&{arg}" if arg in temp_runtime_dim_names else arg for arg in op_args
-            ]
-            args = [*dim_order, *op_args]
-            call = ", ".join(args)
-            lines.append(f"    {op_name}({call});")
+        for index, args in enumerate(call_args):
+            op_args = list(args[len(dim_order) :])
+            call = f"    {call_names[index]}({', '.join(args)});"
+            if index in call_comments:
+                call = f"    {call_comments[index]}\n{call}"
+            calls.append((call, op_args))
+        if self._large_temp_storage == "static-pool":
+            taken = {
+                *model.input_names,
+                *model.output_names,
+                *dim_order,
+                *(temp.name for temp in temp_buffers),
+                *(const.name for const in model.constants),
+            }
+            pool_name = self._unique_local_name("tmp_pool", taken)
+        else:
+            pool_name = self._temp_pool_name(model)
+        call_lines, pool_plan = self._scoped_heap_call_lines(
+            calls, deferred_heap_temps, pool_name
+        )
+        if len(lines) > 1:
+            # A blank line between the declarations (and checks) and the calls.
+            lines.append("")
+        lines.extend(call_lines)
         if heap_temp_names:
             lines.append(f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}")
             lines.extend(f"    free({name});" for name in reversed(heap_temp_names))
             lines.append("#endif")
         lines.append("}")
-        return "\n".join(lines)
+        temp_memory = self._temporary_memory(
+            calls,
+            deferred_heap_temps,
+            pool_plan,
+            stack_sizes=stack_sizes,
+            static_bytes=static_bytes,
+            whole_call_heap=whole_call_heap,
+            runtime_sized=any(self.dim_names_for(temp.name) for temp in temp_buffers),
+        )
+        return "\n".join(lines), pool_plan, temp_memory
+
+    def _temporary_memory(
+        self,
+        calls: Sequence[tuple[str, Sequence[str]]],
+        scoped_temps: Mapping[str, tuple[TempBuffer, str]],
+        pool_plan: PoolPlan,
+        *,
+        stack_sizes: Sequence[int | None],
+        static_bytes: int,
+        whole_call_heap: Sequence[int | None],
+        runtime_sized: bool,
+    ) -> TemporaryMemory:
+        """The model function's temporaries by storage (memory report).
+
+        Whole-call heap temporaries are all held at once; a scoped one only
+        from its first to its last use, so the peak is the largest sum of the
+        ones alive during one op call. Pool temporaries count as their pool.
+        """
+
+        heap_peak: int | None = None
+        if all(size is not None for size in whole_call_heap):
+            whole = sum(size for size in whole_call_heap if size is not None)
+            ranges = live_ranges((args for _, args in calls), scoped_temps)
+            alive: dict[int, int] = {}
+            unbounded = False
+            for name, live in ranges.items():
+                if name in pool_plan.offsets:
+                    continue
+                size = self._worst_case_bytes(scoped_temps[name][0])
+                if size is None:
+                    unbounded = True
+                    break
+                for index in range(live.first, live.last + 1):
+                    alive[index] = alive.get(index, 0) + size
+            if not unbounded:
+                heap_peak = whole + max(alive.values(), default=0)
+        pool = pool_plan.size if pool_plan.offsets else 0
+        stack = (
+            None
+            if any(size is None for size in stack_sizes)
+            else sum(size for size in stack_sizes if size is not None)
+        )
+        return TemporaryMemory(
+            stack=stack,
+            static=static_bytes
+            + (pool if self._large_temp_storage == "static-pool" else 0),
+            heap_peak=heap_peak,
+            heap_pool=pool if self._large_temp_storage == "malloc-pool" else 0,
+            runtime_sized=runtime_sized,
+        )
+
+    def _worst_case_bytes(
+        self,
+        temp: TempBuffer,
+        dim_names: Mapping[int, CodegenDim] | None = None,
+    ) -> int | None:
+        """Size of a temporary with its runtime dims at their upper bounds.
+
+        ``None`` if a runtime dim has no bound (``--input-dim NAME<=N``).
+        """
+
+        if dim_names is None:
+            dim_names = self.dim_names_for(temp.name)
+        bounds = self._dim_upper_bounds_by_c_name
+        count = 1
+        for index, dim in enumerate(temp.shape):
+            codegen_dim = dim_names.get(index) if dim_names else None
+            if codegen_dim is None:
+                if dim < 0:
+                    return None
+                count *= int(dim)
+                continue
+            expression = parse_dim_param(codegen_dim.name)
+            if expression is None:
+                return None
+            size = expression.subs(
+                {
+                    symbol: bounds[symbol.name]
+                    for symbol in expression_symbols(expression)
+                    if symbol.name in bounds
+                }
+            )
+            if not size.is_Integer:
+                return None
+            count *= max(int(size), 0)
+        if temp.is_sequence:
+            count *= 32
+        return count * self._c_element_bytes(temp.dtype)
+
+    @staticmethod
+    def _c_element_bytes(dtype: ScalarType) -> int:
+        """Bytes of one element in C (a string is char[EMX_STRING_MAX_LEN]).
+
+        The report assumes the default EMX_STRING_MAX_LEN (256) and, for
+        sequences, EMX_SEQUENCE_MAX_LEN (32).
+        """
+
+        if dtype == ScalarType.STRING:
+            return 256
+        return dtype.np_dtype.itemsize
+
+    @classmethod
+    def _report_bytes(cls, shape: tuple[int, ...], dtype: ScalarType) -> int:
+        """Bytes of a fixed-size buffer in C, for the memory report."""
+
+        return math.prod(max(int(dim), 0) for dim in shape) * cls._c_element_bytes(
+            dtype
+        )
+
+    def _memory_report(
+        self,
+        model: LoweredModel,
+        inline_constants: Sequence[ConstTensor],
+        large_constants: Sequence[ConstTensor],
+        temporaries: TemporaryMemory,
+    ) -> MemoryReport:
+        report = MemoryReport(
+            weights_file=sum(
+                self._report_bytes(const.shape, const.dtype)
+                for const in large_constants
+            ),
+            weights_source=sum(
+                self._report_bytes(const.shape, const.dtype)
+                for const in inline_constants
+            ),
+            state=sum(
+                self._report_bytes(binding.shape, binding.dtype)
+                for binding in model.state_bindings
+            ),
+            state_arrays=len(model.state_bindings),
+            state_on_heap=self._state_on_heap(model),
+            weights_on_heap=self._weight_storage == "malloc" and bool(large_constants),
+            temporaries=temporaries,
+            weight_file_name=self._weight_data_filename(model),
+        )
+        self._last_memory = report
+        return report
 
     def _entrypoint_signature(
         self,
@@ -2643,6 +3163,11 @@ class CEmitter:
         runtime_dims = self._runtime_output_dims(model.ops)
         if dim_order:
             params.extend(self._format_dim_args(dim_order))
+        state_names = {
+            name
+            for binding in model.state_bindings
+            for name in (binding.input_name, binding.output_name)
+        }
         for index, (name, shape, dtype, value_type) in enumerate(
             zip(
                 model.input_names,
@@ -2651,6 +3176,8 @@ class CEmitter:
                 model.input_types,
             )
         ):
+            if name in state_names:
+                continue
             if isinstance(value_type, SequenceType):
                 sequence_shape = self._sequence_storage_shape(name)
                 elem_suffix = self._param_array_suffix(
@@ -2685,6 +3212,8 @@ class CEmitter:
                 model.output_types,
             )
         ):
+            if name in state_names:
+                continue
             if isinstance(value_type, SequenceType):
                 sequence_shape = self._sequence_storage_shape(name)
                 elem_suffix = self._param_array_suffix(
@@ -2734,11 +3263,161 @@ class CEmitter:
             input_dim_names=input_dim_names,
             output_dim_names=output_dim_names,
         )
-        return "\n".join(
-            [
-                f"_Bool {model.name}_load(const char *path);",
-                f"void {model.name}({signature});",
-            ]
+        lines = []
+        if model.state_bindings:
+            lines.extend(
+                (
+                    self._emit_state_buffers(model, name_map, storage="extern "),
+                    f"void {self._state_reset_name(model)}(void);",
+                )
+            )
+        lines.append(f"_Bool {model.name}_load(const char *path);")
+        lines.append(f"void {self._unload_name(model)}(void);")
+        lines.append(f"void {model.name}({signature});")
+        return "\n".join(lines)
+
+    def _heap_weights(self, model: LoweredModel) -> tuple[ConstTensor, ...]:
+        """The weight-file weights that are heap buffers (--weight-storage malloc)."""
+        if self._weight_storage != "malloc":
+            return ()
+        return self._partition_constants(model.constants)[1]
+
+    @staticmethod
+    def _weights_free_name_for(model_name: str) -> str:
+        return f"{model_name}_weights_free"
+
+    def _state_on_heap(self, model: LoweredModel | None = None) -> bool:
+        """State arrays are heap buffers (``--state-storage malloc``).
+
+        Without a model this only tells the option, so that the API names
+        (``_unload``) do not depend on whether a model has state.
+        """
+        if self._state_storage != "malloc":
+            return False
+        return model is None or bool(model.state_bindings)
+
+    @staticmethod
+    def _state_free_name_for(model_name: str) -> str:
+        return f"{model_name}_state_free"
+
+    @staticmethod
+    def _unload_name(model: LoweredModel) -> str:
+        return CEmitter._unload_name_for(model.name)
+
+    @staticmethod
+    def _unload_name_for(model_name: str) -> str:
+        return f"{model_name}_unload"
+
+    @staticmethod
+    def _temp_pool_name(model: LoweredModel) -> str:
+        return CEmitter._temp_pool_name_for(model.name)
+
+    @staticmethod
+    def _temp_pool_name_for(model_name: str) -> str:
+        """Global holding the ``malloc-pool`` pool, allocated by ``_load``."""
+        return f"{model_name}_tmp_pool"
+
+    def _model_global_names(self, model_name: str) -> set[str]:
+        """Globals derived from the model name that no model value may use.
+
+        The model function uses the pool and the testbench calls the load and
+        unload functions; a parameter or local of the same name would shadow
+        them.
+        """
+        names = {f"{model_name}_load", self._unload_name_for(model_name)}
+        # By the configured storage, not the resolved one: the names stay the
+        # same in every variant auto may emit, also in a testbench emitted on
+        # its own.
+        heap_state = self._configured_state_storage in ("auto", "malloc")
+        if (
+            self._configured_large_temp_storage in ("malloc-pool", "auto-pool")
+            or heap_state
+        ):
+            names.add(self._temp_pool_name_for(model_name))
+        if heap_state:
+            names.add(self._state_free_name_for(model_name))
+        if self._configured_weight_storage in ("auto", "malloc"):
+            names.add(self._weights_free_name_for(model_name))
+        return names
+
+    @staticmethod
+    def _state_reset_name(model: LoweredModel) -> str:
+        return CEmitter._state_reset_name_for(model.name)
+
+    @staticmethod
+    def _state_reset_name_for(model_name: str) -> str:
+        """Identifier of the state reset function; no model value may use it."""
+        return f"{model_name}_state_reset"
+
+    def _render_state_template(
+        self,
+        template_name: str,
+        model: LoweredModel,
+        *,
+        storage: str = "",
+        name_map: Mapping[str, str] | None = None,
+    ) -> str:
+        # Comments name the pair as given to --state-pair (ONNX names).
+        onnx_names = {c_name: name for name, c_name in (name_map or {}).items()}
+
+        def label(c_name: str) -> str:
+            return onnx_names.get(c_name, c_name).replace("*/", "* /")
+
+        members = [
+            {
+                "name": binding.input_name,
+                "input_label": label(binding.input_name),
+                "output_label": label(binding.output_name),
+                "c_type": binding.dtype.c_type,
+                "suffix": self._array_suffix(binding.shape, binding.dtype),
+                **self._heap_state_parts(binding),
+                "shape": self._codegen_shape(binding.shape),
+                "loop_vars": self._loop_vars(self._codegen_shape(binding.shape)),
+                "zero": binding.dtype.zero_literal,
+            }
+            for binding in model.state_bindings
+        ]
+        rendered = (
+            self._env.get_template(template_name)
+            .render(
+                model_name=model.name,
+                reset_name=self._state_reset_name(model),
+                storage=storage,
+                members=members,
+                heap=self._state_on_heap(model),
+                restrict=self._restrict_arrays,
+            )
+            .rstrip()
+        )
+        return rendered
+
+    def _heap_state_parts(self, binding: StateBinding) -> dict[str, str]:
+        """The rows (first extent) and the row type of a heap state array.
+
+        ``float x[1][8][N][128]`` becomes ``float (*x)[8][N][128]``, indexed
+        the same way and passed to the kernels like the array.
+        """
+        return self._first_extent_parts(
+            self._array_suffix(binding.shape, binding.dtype)
+        )
+
+    @staticmethod
+    def _first_extent_parts(suffix: str) -> dict[str, str]:
+        """``[R][A][B]`` split into the rows ``R`` and the row suffix ``[A][B]``."""
+        match = _FIRST_EXTENT_RE.match(suffix)
+        assert match is not None
+        return {"rows": match.group(1), "row_suffix": match.group(2)}
+
+    def _emit_state_buffers(
+        self, model: LoweredModel, name_map: Mapping[str, str], *, storage: str = ""
+    ) -> str:
+        return self._render_state_template(
+            "state_buffers.c.j2", model, storage=storage, name_map=name_map
+        )
+
+    def _emit_state_reset(self, model: LoweredModel) -> str:
+        return _format_c_indentation(
+            self._render_state_template("state_reset.c.j2", model)
         )
 
     @staticmethod
@@ -2791,6 +3470,16 @@ class CEmitter:
             "#endif",
         ]
 
+    def fits_on_stack(self, size_bytes: int | None) -> bool:
+        """Whether a kernel-local array of ``size_bytes`` may live on the stack.
+
+        ``None`` is a runtime-sized array of unknown size; it stays on the
+        stack only with ``--large-temp-threshold 0``.
+        """
+        if size_bytes is None:
+            return self._large_temp_threshold_bytes == 0
+        return not self._exceeds_temp_threshold(size_bytes)
+
     def _exceeds_temp_threshold(self, size_bytes: int) -> bool:
         """Return whether a buffer of ``size_bytes`` counts as "large".
 
@@ -2806,8 +3495,26 @@ class CEmitter:
         temp: TempBuffer,
         dim_names: Mapping[int, CodegenDim] | None = None,
     ) -> bool:
+        """Large tensor temporaries allocated with ``malloc`` on every call.
+
+        Runtime-sized ones above the threshold always are; fixed-size ones
+        only with ``--large-temp-storage malloc[-scoped]``, otherwise they get
+        static storage (:meth:`_temp_buffer_is_static`,
+        :meth:`_temp_buffer_in_static_pool`) and need no allocator. A
+        runtime-sized one is measured at its ``--input-dim`` bounds, so a
+        prefill buffer that is small for one token but large for the longest
+        chunk leaves the stack; without a bound its size is unknown and it
+        goes to the heap (unless the threshold is 0: all on the stack).
+        """
         if temp.is_sequence:
             return False
+        if not dim_names and self._large_temp_storage in ("static", "static-pool"):
+            return False
+        if dim_names:
+            worst = self._worst_case_bytes(temp, dim_names)
+            if worst is None:
+                return self._large_temp_threshold_bytes != 0
+            return self._exceeds_temp_threshold(worst)
         return self._exceeds_temp_threshold(
             self._buffer_size_bytes(
                 temp.shape,
@@ -2817,33 +3524,218 @@ class CEmitter:
             )
         )
 
-    def _heap_temp_buffer_lines(
+    def _is_large_fixed_temp(
+        self, temp: TempBuffer, dim_names: Mapping[int, CodegenDim] | None
+    ) -> bool:
+        if temp.is_sequence or dim_names:
+            return False
+        return self._exceeds_temp_threshold(
+            self._buffer_size_bytes(temp.shape, temp.dtype)
+        )
+
+    def _temp_buffer_is_static(
         self,
         temp: TempBuffer,
         dim_names: Mapping[int, CodegenDim] | None = None,
+    ) -> bool:
+        """Large fixed-size tensor temporaries with their own ``static`` array.
+
+        All of them with ``static``; with ``static-pool`` only strings, which
+        stay out of the pool. They make the model non-reentrant.
+        """
+        storage = self._large_temp_storage
+        if storage != "static" and not (
+            storage == "static-pool" and temp.dtype == ScalarType.STRING
+        ):
+            return False
+        return self._is_large_fixed_temp(temp, dim_names)
+
+    def _temp_buffer_in_static_pool(
+        self,
+        temp: TempBuffer,
+        dim_names: Mapping[int, CodegenDim] | None = None,
+    ) -> bool:
+        """Large fixed-size temporaries in the ``static-pool`` pool."""
+        return (
+            self._large_temp_storage == "static-pool"
+            and temp.dtype != ScalarType.STRING
+            and self._is_large_fixed_temp(temp, dim_names)
+        )
+
+    def _temp_buffer_in_pool(self, temp: TempBuffer) -> bool:
+        """Temporaries placed in the ``malloc-pool`` or ``static-pool`` pool.
+
+        Fixed-size ones, and runtime-sized ones whose dims all have an
+        ``--input-dim`` bound: they get the room of their largest size, so the
+        offsets are planned at generation time. Strings are left out because
+        their element size is a C macro.
+        """
+        if self._large_temp_storage not in ("malloc-pool", "static-pool"):
+            return False
+        if temp.dtype == ScalarType.STRING:
+            return False
+        return (
+            not self.dim_names_for(temp.name)
+            or self._worst_case_bytes(temp) is not None
+        )
+
+    def _pool_bytes(self, temp: TempBuffer) -> int:
+        """Room of a pool temporary: its size, at the bounds if runtime-sized."""
+        if not self.dim_names_for(temp.name):
+            return self._buffer_size_bytes(temp.shape, temp.dtype)
+        worst = self._worst_case_bytes(temp)
+        if worst is None:
+            raise CodegenError(f"Pool temporary {temp.name} has an unbounded size")
+        return worst
+
+    @staticmethod
+    def _unique_local_name(base: str, taken: set[str]) -> str:
+        name = base
+        index = 0
+        while name in taken:
+            index += 1
+            name = f"{base}{index}"
+        return name
+
+    def _scoped_heap_call_lines(
+        self,
+        calls: Sequence[tuple[str, Sequence[str]]],
+        heap_temps: Mapping[str, tuple[TempBuffer, str]],
+        pool_name: str,
+    ) -> tuple[list[str], PoolPlan]:
+        """The op calls, with each heap temporary live only across its uses.
+
+        A temporary is allocated right before the first call that passes it and
+        freed right after the last one. The model function only hands buffers
+        to op functions, which keep no pointer beyond the call, so the calls
+        that name a buffer are all of its uses. Pool temporaries
+        (:meth:`_temp_buffer_in_pool`) are pointers into one pool instead,
+        declared at the same place: the global pool ``pool_name`` that
+        ``<model>_load()`` allocates with ``malloc-pool`` (the returned plan
+        sizes it), a ``static`` array with ``static-pool``.
+        """
+        ranges = live_ranges((args for _, args in calls), heap_temps)
+        pool_sizes = {
+            name: self._pool_bytes(temp)
+            for name, (temp, _) in heap_temps.items()
+            if name in ranges and self._temp_buffer_in_pool(temp)
+        }
+        plan = plan_temp_pool(
+            [PoolRequest(name, size, ranges[name]) for name, size in pool_sizes.items()]
+        )
+        allocate_at: dict[int, list[str]] = {}
+        free_at: dict[int, list[str]] = {}
+        # Temporary order keeps the output deterministic within one call.
+        for name in heap_temps:
+            if name in ranges:
+                allocate_at.setdefault(ranges[name].first, []).append(name)
+                if name not in plan.offsets:
+                    free_at.setdefault(ranges[name].last, []).append(name)
+        lines: list[str] = []
+        live: list[str] = []
+        static_pool = self._large_temp_storage == "static-pool"
+        if pool_sizes:
+            # malloc-pool: without a successful <model>_load() there is no pool.
+            lines.extend(
+                [
+                    f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}",
+                    *(
+                        [
+                            f"    /* pool: {plan.size} bytes for {len(pool_sizes)}"
+                            f" {'temporary' if len(pool_sizes) == 1 else 'temporaries'},"
+                            f" {plan.unshared_size} without sharing */",
+                            *self._static_pool_lines(pool_name, plan.size),
+                        ]
+                        if static_pool
+                        else [
+                            f"    if ({pool_name} == NULL) {{",
+                            "        return;",
+                            "    }",
+                        ]
+                    ),
+                    "#endif",
+                ]
+            )
+        for index, (call, _) in enumerate(calls):
+            if allocate_at.get(index) and lines and lines[-1] != "":
+                # Each group of allocations and the call that needs them.
+                lines.append("")
+            for name in allocate_at.get(index, ()):
+                temp, declaration = heap_temps[name]
+                if name in plan.offsets:
+                    large_lines = self._pool_temp_buffer_lines(
+                        temp, pool_name, plan.offsets[name]
+                    )
+                else:
+                    large_lines = self._heap_temp_buffer_lines(
+                        temp, self.dim_names_for(name), release=live
+                    )
+                    live.append(name)
+                lines.extend(self._large_temp_alternatives([declaration], large_lines))
+            lines.append(call)
+            freed = free_at.get(index, ())
+            if freed:
+                lines.append(f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}")
+                lines.extend(f"    free({name});" for name in reversed(freed))
+                lines.append("#endif")
+                live = [name for name in live if name not in freed]
+        return lines, plan
+
+    @staticmethod
+    def _static_pool_lines(pool_name: str, size: int) -> list[str]:
+        return [f"    static {POOL_ALIGN_MACRO} unsigned char {pool_name}[{size}];"]
+
+    def _pool_temp_buffer_lines(
+        self, temp: TempBuffer, pool_name: str, offset: int
     ) -> list[str]:
-        dim_names = dim_names or {}
+        # A runtime-sized one is a pointer to rows of its runtime shape; its
+        # room holds the rows at the bounds, which the model entry checks.
+        decl, _ = self._heap_pointer_parts(temp, self.dim_names_for(temp.name) or {})
+        # Through void *: the offsets are aligned for every element type, and
+        # a direct cast from unsigned char * trips -Wcast-align=strict.
+        return [f"{decl} = (void *)({pool_name} + {offset});"]
+
+    def _heap_pointer_parts(
+        self, temp: TempBuffer, dim_names: Mapping[int, CodegenDim]
+    ) -> tuple[str, str]:
+        """Declarator and row count of a heap temporary.
+
+        The pointer addresses rows of the first axis, so the buffer is indexed
+        like the array it replaces.
+        """
         shape = self._codegen_shape(temp.shape)
         shape_exprs = [
             self._dim_expr(dim_names.get(index, dim)) for index, dim in enumerate(shape)
         ]
-        suffix = ""
-        if len(shape_exprs) > 1:
-            suffix = "".join(f"[{expr}]" for expr in shape_exprs[1:])
+        suffix = "".join(f"[{expr}]" for expr in shape_exprs[1:])
         if temp.dtype == ScalarType.STRING:
             suffix += "[EMX_STRING_MAX_LEN]"
         c_type = temp.dtype.c_type
-        if len(shape_exprs) <= 1:
-            decl = f"{c_type} *{temp.name}"
-            alloc = (
-                f"malloc(sizeof(*{temp.name}) * {shape_exprs[0] if shape_exprs else 1})"
-            )
-        else:
-            decl = f"{c_type} (*{temp.name}){suffix}"
-            alloc = f"malloc(sizeof(*{temp.name}) * {shape_exprs[0]})"
+        rows = shape_exprs[0] if shape_exprs else "1"
+        if not suffix:
+            return f"{c_type} *{temp.name}", rows
+        return f"{c_type} (*{temp.name}){suffix}", rows
+
+    def _heap_temp_buffer_lines(
+        self,
+        temp: TempBuffer,
+        dim_names: Mapping[int, CodegenDim] | None = None,
+        *,
+        release: Sequence[str] = (),
+    ) -> list[str]:
+        """Allocate ``temp``; on failure free ``release`` (already allocated)."""
+        dim_names = dim_names or {}
+        decl, rows = self._heap_pointer_parts(temp, dim_names)
+        size = f"sizeof(*{temp.name}) * {rows}"
+        failed = f"{temp.name} == NULL"
+        if dim_names:
+            # A runtime dim of 0 gives malloc(0), which may return NULL; the
+            # empty buffer is never accessed, so that is no failure.
+            failed += f" && {size} != 0"
         return [
-            f"{decl} = {alloc};",
-            f"if ({temp.name} == NULL) {{",
+            f"{decl} = malloc({size});",
+            f"if ({failed}) {{",
+            *(f"    free({name});" for name in reversed(release)),
             "    return;",
             "}",
         ]
@@ -2851,7 +3743,11 @@ class CEmitter:
     def _temp_buffers(
         self, model: LoweredModel, *, reserved_names: set[str] | None = None
     ) -> dict[str, TempBuffer]:
-        output_names = set(model.output_names)
+        # A state buffer is written under its input name and lives in the
+        # global state buffer, so it never needs a temporary.
+        output_names = set(model.output_names) | {
+            binding.input_name for binding in model.state_bindings
+        }
         used_names = set(reserved_names or ())
 
         def allocate_temp_name(base: str) -> str:
@@ -2934,11 +3830,229 @@ class CEmitter:
             f"inputs={list(node_info.inputs)}, outputs={list(node_info.outputs)}"
         )
 
+    def _op_call_args(
+        self,
+        op: OpBase,
+        *,
+        sequence_temp_count_names: set[str],
+        temp_runtime_dim_names: set[str],
+        growing_state_args: Mapping[str, str],
+    ) -> list[str]:
+        """The arguments of an op's call after the dims, as the wrapper passes them."""
+        op_args = list(op.call_args())
+        if isinstance(op, SequenceIdentityOp):
+            op_args = [
+                op.input_sequence,
+                f"{op.input_sequence}__count",
+                op.output_sequence,
+                f"{op.output_sequence}__count",
+                *self._sequence_dim_arg_names(op.input_sequence),
+                *self._sequence_dim_arg_names(op.output_sequence),
+                *(
+                    [op.input_present, op.output_present]
+                    if op.input_present is not None and op.output_present is not None
+                    else []
+                ),
+            ]
+        elif isinstance(op, SequenceInsertOp):
+            op_args = [
+                op.input_sequence,
+                f"{op.input_sequence}__count",
+                *self._sequence_dim_arg_names(op.input_sequence),
+                op.tensor,
+                *([op.position] if op.position is not None else []),
+                op.output_sequence,
+                f"{op.output_sequence}__count",
+                *self._sequence_dim_arg_names(op.output_sequence),
+            ]
+        elif isinstance(op, SequenceEraseOp):
+            op_args = [
+                op.input_sequence,
+                f"{op.input_sequence}__count",
+                *self._sequence_dim_arg_names(op.input_sequence),
+                *([op.position] if op.position is not None else []),
+                op.output_sequence,
+                f"{op.output_sequence}__count",
+                *self._sequence_dim_arg_names(op.output_sequence),
+            ]
+        elif isinstance(op, LoopSequenceMapOp):
+            op_args = [op.trip_count, op.cond]
+            for name in op.input_sequences:
+                op_args.extend(
+                    [name, f"{name}__count", *self._sequence_dim_arg_names(name)]
+                )
+            for name in op.input_tensors:
+                op_args.append(name)
+            for name in op.output_sequences:
+                op_args.extend(
+                    [
+                        name,
+                        f"{name}__count",
+                        *self._sequence_dim_arg_names(name),
+                    ]
+                )
+        elif isinstance(op, SplitToSequenceOp):
+            op_args = [op.input0]
+            if op.split is not None:
+                op_args.append(op.split)
+            op_args.extend(
+                [
+                    op.output_sequence,
+                    f"{op.output_sequence}__count",
+                    *self._sequence_dim_arg_names(op.output_sequence),
+                ]
+            )
+        elif isinstance(op, LoopSequenceInsertOp):
+            op_args = [
+                op.trip_count,
+                op.cond,
+                op.input_sequence,
+                f"{op.input_sequence}__count",
+            ]
+            if op.input_sequence_present is not None:
+                op_args.append(op.input_sequence_present)
+            op_args.extend(
+                [
+                    op.output_sequence,
+                    f"{op.output_sequence}__count",
+                    *self._sequence_dim_arg_names(op.output_sequence),
+                ]
+            )
+        output_count_names: set[str] = set()
+        if isinstance(op, SequenceIdentityOp):
+            output_count_names.add(f"{op.output_sequence}__count")
+        elif isinstance(op, LoopSequenceMapOp):
+            output_count_names.update(f"{name}__count" for name in op.output_sequences)
+        elif isinstance(
+            op,
+            (
+                SequenceConstructOp,
+                SequenceEmptyOp,
+                SequenceEraseOp,
+                SequenceInsertOp,
+                IfOptionalSequenceConstOp,
+                SplitToSequenceOp,
+                LoopSequenceInsertOp,
+            ),
+        ):
+            output_count_names.add(f"{op.output_sequence}__count")
+        if output_count_names:
+            for arg_index, arg in enumerate(op_args):
+                if arg in output_count_names and arg in sequence_temp_count_names:
+                    op_args[arg_index] = f"&{arg}"
+        op_args = [
+            f"&{arg}" if arg in temp_runtime_dim_names else arg for arg in op_args
+        ]
+        op_args = [growing_state_args.get(arg, arg) for arg in op_args]
+        return op_args
+
+    def _temp_runtime_dim_names(
+        self, model: LoweredModel, resolved_ops: Sequence[OpBase]
+    ) -> set[str]:
+        """Runtime dims of temporaries, locals of the model function."""
+        return {
+            runtime_dim_name(name, axis)
+            for name, axes in self._runtime_output_dims(resolved_ops).items()
+            if name not in model.output_names
+            for axis in axes
+        }
+
+    def _call_arg_lists(
+        self,
+        model: LoweredModel,
+        resolved_ops: Sequence[OpBase],
+        temp_buffers: Sequence[TempBuffer],
+        dim_order: Sequence[str],
+    ) -> list[list[str]]:
+        """Per op, all arguments of its call (dims first), before emitting."""
+        # A growing state's output is the same buffer (more valid rows).
+        growing_state_args = {
+            binding.output_name: binding.input_name
+            for binding in model.state_bindings
+            if binding.is_growing
+        }
+        sequence_temp_count_names = {
+            f"{temp.name}__count" for temp in temp_buffers if temp.is_sequence
+        }
+        temp_runtime_dim_names = self._temp_runtime_dim_names(model, resolved_ops)
+        return [
+            [
+                *dim_order,
+                *self._op_call_args(
+                    op,
+                    sequence_temp_count_names=sequence_temp_count_names,
+                    temp_runtime_dim_names=temp_runtime_dim_names,
+                    growing_state_args=growing_state_args,
+                ),
+            ]
+            for op in resolved_ops
+        ]
+
+    def _with_restrict_params(self, text: str, name: str, args: Sequence[str]) -> str:
+        """``restrict`` on the array parameters of node function ``name``.
+
+        Only for parameters whose buffer this call passes no second time (C
+        would allow it for parameters that are only read, but gcc -Wrestrict
+        warns). Such parameters keep their plain declaration, so
+        two nodes with the same kernel but different aliasing get different
+        functions (variants) when node functions are shared.
+        """
+        if not self._restrict_arrays:
+            return text
+        match = re.search(
+            rf"^(?P<head>[^\n]*\bvoid {re.escape(name)}\()(?P<params>[^\n]*)\) \{{$",
+            text,
+            re.MULTILINE,
+        )
+        if match is None:
+            return text
+        params = _split_c_params(match["params"])
+        if len(params) != len(args):
+            return text
+        # Array parameters only; restrict may not go into a pointer to array.
+        arrays = [
+            index
+            for index, param in enumerate(params)
+            if "[" in param and "(*" not in param
+        ]
+        if any(not re.fullmatch(r"[A-Za-z_]\w*", args[index]) for index in arrays):
+            # An argument that is no plain buffer name may overlap another one.
+            return text
+        # An array parameter whose buffer the call passes to another parameter
+        # (array or pointer) keeps its plain declaration, also when both are
+        # only read: C allows that, but gcc -Wrestrict warns.
+        aliased = {
+            index
+            for index in arrays
+            for other in range(len(args))
+            if other != index and args[other] == args[index]
+        }
+        declared = [
+            (
+                param.replace("[", "[restrict ", 1)
+                if index in arrays and index not in aliased and "[restrict" not in param
+                else param
+            )
+            for index, param in enumerate(params)
+        ]
+        return (
+            text[: match.start("params")]
+            + ", ".join(declared)
+            + text[match.end("params") :]
+        )
+
     def _emit_operator_functions(
         self,
         model: LoweredModel,
         resolved_ops: Sequence[OpBase],
-    ) -> str:
+        call_args: Sequence[Sequence[str]],
+    ) -> tuple[str, tuple[str, ...], dict[int, str]]:
+        """The node functions and, per op, the function it calls.
+
+        Also the comments in front of the calls of shared functions: such a
+        function's comment describes the kernel, each call names its node.
+        """
+
         rendered_ops: list[str] = []
         for index, op in enumerate(resolved_ops):
             try:
@@ -2950,7 +4064,68 @@ class CEmitter:
                     op_index=index,
                 )
                 raise type(exc)(f"{exc} ({summary})") from exc
-        return "\n\n".join(rendered_ops)
+        indices = range(len(rendered_ops))
+        names = tuple(self._op_function_name(model, index) for index in indices)
+        # Before sharing: nodes with other aliasing get other (variant) code.
+        rendered_ops = [
+            self._with_restrict_params(text, names[index], call_args[index])
+            for index, text in enumerate(rendered_ops)
+        ]
+        if self._share_node_functions == "off":
+            return "\n\n".join(rendered_ops), names, {}
+        groups, call_names = _share_node_functions(rendered_ops, names)
+        functions: list[str] = []
+        call_comments: dict[int, str] = {}
+        for group in groups:
+            text = rendered_ops[group[0]]
+            if len(group) > 1:
+                comment = self._shared_function_comment(model, group)
+                text = _LEADING_COMMENT.sub(lambda _: comment, text, count=1)
+                for index in group:
+                    call_comments[index] = self._node_call_comment(model, index)
+            functions.append(text)
+        return "\n\n".join(functions), call_names, call_comments
+
+    @staticmethod
+    def _shared_function_comment(model: LoweredModel, group: Sequence[int]) -> str:
+        """The comment of a shared node function: the kernel, not one node.
+
+        The function keeps the name of the first node of the group; the calls
+        in the model function name their own nodes.
+        """
+        infos = [model.node_infos[index] for index in group]
+        indices = [str(index) for index in group]
+        lines = [
+            "Shared by nodes "
+            + ", ".join(indices[start : start + 16])
+            + ("," if start + 16 < len(indices) else "")
+            for start in range(0, len(indices), 16)
+        ]
+        lines[1:] = ["  " + line.removeprefix("Shared by nodes ") for line in lines[1:]]
+        lines.append(f"Named after node {group[0]}, the first of them")
+        lines.append(f"OpType: {infos[0].op_type}")
+        attrs = infos[0].attrs
+        same_attrs = all(info.attrs == attrs for info in infos[1:])
+        if attrs:
+            lines.append("Attrs:" if same_attrs else f"Attrs of node {group[0]}:")
+            for key, value in sorted(attrs.items()):
+                rendered = CEmitter._format_node_attr_value(value)
+                lines.append(f"  {key}: {rendered}")
+        else:
+            lines.append(
+                "Attrs: n/a" if same_attrs else f"Attrs of node {group[0]}: n/a"
+            )
+        return "/*\n" + "".join(f" * {line}\n" for line in lines) + " */\n"
+
+    @staticmethod
+    def _node_call_comment(model: LoweredModel, index: int) -> str:
+        """``/* Node 2: Mul name (in -> out) */`` in front of a shared call."""
+        node_info = model.node_infos[index]
+        name = f" {node_info.name}" if node_info.name else ""
+        inputs = ", ".join(node_info.inputs) or "n/a"
+        outputs = ", ".join(node_info.outputs) or "n/a"
+        text = f"Node {index}: {node_info.op_type}{name} ({inputs} -> {outputs})"
+        return "/* " + text.replace("*/", "* /") + " */"
 
     def require_emit_state(self) -> _EmitState:
         if self._emit_state is None:
@@ -2972,7 +4147,7 @@ class CEmitter:
 
     def shared_param_map(
         self,
-        items: list[tuple[str, str | None]],
+        items: Sequence[tuple[str, str | None]],
     ) -> dict[str, str]:
         return self._shared_param_map(items)
 
@@ -2987,8 +4162,8 @@ class CEmitter:
 
     def param_array_suffix(
         self,
-        shape: tuple[int, ...],
-        dim_names: Mapping[int, str] | None = None,
+        shape: tuple[int | str, ...],
+        dim_names: Mapping[int, str | CodegenDim] | None = None,
         *,
         dtype: ScalarType | None = None,
     ) -> str:
@@ -2997,7 +4172,7 @@ class CEmitter:
     def build_param_decls(
         self,
         params: list[tuple[str | None, str, str, bool]],
-    ) -> tuple[str, ...]:
+    ) -> list[str]:
         return self._build_param_decls(params)
 
     def accumulation_dtype(self, dtype: ScalarType) -> ScalarType:
@@ -3009,7 +4184,7 @@ class CEmitter:
     def format_floating(self, value: float, dtype: ScalarType) -> str:
         return CEmitter._format_floating(value, dtype)
 
-    def dim_names_for(self, name: str) -> Mapping[int, str]:
+    def dim_names_for(self, name: str | None) -> Mapping[int, CodegenDim]:
         if self._emit_state is None:
             return {}
         tensor_dim_names = self._emit_state.tensor_dim_names or {}
@@ -3021,7 +4196,7 @@ class CEmitter:
         return self._emit_state.dim_args
 
     def rnn_activation_function_name(
-        self, kind: str, alpha: float, beta: float, dtype: ScalarType
+        self, kind: int, alpha: float, beta: float, dtype: ScalarType
     ) -> str:
         if self._emit_state is None:
             raise CodegenError("Emitter state not initialized")
@@ -3031,6 +4206,19 @@ class CEmitter:
                 "Scalar function registry is required for RNN activation codegen."
             )
         return self._rnn_activation_function_name(kind, alpha, beta, dtype, sr)
+
+    @property
+    def _template_globals(self) -> dict[str, object]:
+        # jinja2's stubs narrow Environment.globals to its default entries.
+        return cast(dict[str, object], self._env.globals)
+
+    @property
+    def _active_emit_state(self) -> _EmitState:
+        if self._emit_state is None:
+            raise CodegenError(
+                "Emitter state is only available while a model is emitted"
+            )
+        return self._emit_state
 
     def scalar_registry(self):
         if self._emit_state is None:
@@ -3082,7 +4270,9 @@ class CEmitter:
     def emit_initializer_lines(self, values, shape: tuple[int, ...]) -> list[str]:
         return self._emit_initializer_lines(values, shape)
 
-    def index_expr(self, shape: tuple[int, ...], loop_vars: tuple[str, ...]) -> str:
+    def index_expr(
+        self, shape: tuple[int | str, ...], loop_vars: tuple[str, ...]
+    ) -> str:
         return self._index_expr(shape, loop_vars)
 
     def format_c_indentation(self, text: str) -> str:
@@ -3134,14 +4324,24 @@ class CEmitter:
             params = self._shared_param_map(
                 [("input0", op.input0), ("output", op.output)]
             )
-            output_shape = CEmitter._codegen_shape(output_shape_raw)
+            input_dim_names = self.dim_names_for(op.input0)
+            output_dim_names = self.dim_names_for(op.output)
+            output_shape = tuple(
+                str(dim)
+                for dim in CEmitter._codegen_shape(
+                    CEmitter._shape_dim_exprs(output_shape_raw, output_dim_names)
+                )
+            )
             output_loop_vars = CEmitter._loop_vars(output_shape)
             if not input_shape:
                 reduce_loop_vars = ("r0",)
                 reduce_dims = (1,)
             else:
                 reduce_loop_vars = tuple(f"r{idx}" for idx in range(len(axes)))
-                reduce_dims = tuple(input_shape[axis] for axis in axes)
+                reduce_dims = tuple(
+                    CEmitter._dim_expr(input_dim_names.get(axis, input_shape[axis]))
+                    for axis in axes
+                )
             if not input_shape:
                 input_indices = [reduce_loop_vars[0]]
             elif op.keepdims:
@@ -3172,22 +4372,26 @@ class CEmitter:
             init_literal = None
             final_expr = "acc"
             fabs_fn = self._scalar_function_name(
-                ScalarFunction.ABS, acc_dtype, self._emit_state.scalar_registry
+                ScalarFunction.ABS, acc_dtype, self._active_emit_state.scalar_registry
             )
             exp_fn = self._scalar_function_name(
-                ScalarFunction.EXP, acc_dtype, self._emit_state.scalar_registry
+                ScalarFunction.EXP, acc_dtype, self._active_emit_state.scalar_registry
             )
             log_fn = self._scalar_function_name(
-                ScalarFunction.LOG, acc_dtype, self._emit_state.scalar_registry
+                ScalarFunction.LOG, acc_dtype, self._active_emit_state.scalar_registry
             )
             sqrt_fn = self._scalar_function_name(
-                ScalarFunction.SQRT, acc_dtype, self._emit_state.scalar_registry
+                ScalarFunction.SQRT, acc_dtype, self._active_emit_state.scalar_registry
             )
             if op.reduce_kind == "sum":
                 init_literal = CEmitter._format_literal(acc_dtype, 0)
                 update_expr = f"acc += {value_expr};"
             elif op.reduce_kind == "mean":
-                count_literal = CEmitter._format_literal(acc_dtype, op.reduce_count)
+                count_literal = (
+                    CEmitter._format_literal(acc_dtype, op.reduce_count)
+                    if op.reduce_count is not None
+                    else f"({acc_dtype.c_type})({' * '.join(reduce_dims)})"
+                )
                 init_literal = CEmitter._format_literal(acc_dtype, 0)
                 update_expr = f"acc += {value_expr};"
                 final_expr = f"acc / {count_literal}"
@@ -3220,8 +4424,8 @@ class CEmitter:
                 update_expr = f"acc += {value_expr} * {value_expr};"
             else:
                 raise CodegenError(f"Unsupported reduce kind {op.reduce_kind}")
-            input_suffix = self._param_array_suffix(input_shape)
-            output_suffix = self._param_array_suffix(output_shape_raw)
+            input_suffix = self._param_array_suffix(input_shape, input_dim_names)
+            output_suffix = self._param_array_suffix(output_shape_raw, output_dim_names)
             param_decls = self._build_param_decls(
                 [
                     (params["input0"], c_type, input_suffix, True),
@@ -3283,9 +4487,6 @@ class CEmitter:
                 else ScalarType.I64.c_type
             )
             input_indices = "".join(f"[{var}]" for var in input_loop_vars)
-            output_indices = "".join(
-                f"[out_indices[{idx}]]" for idx in range(len(output_shape))
-            )
             output_loop_index_expr = "".join(f"[{var}]" for var in output_loop_vars)
             value_expr = f"{name_params['input0']}{input_indices}"
             update_expr = None
@@ -3293,51 +4494,59 @@ class CEmitter:
             post_expr = None
             reduce_dtype = self._ctx_dtype(op.output)
             fabs_fn = self._scalar_function_name(
-                ScalarFunction.ABS, reduce_dtype, self._emit_state.scalar_registry
+                ScalarFunction.ABS,
+                reduce_dtype,
+                self._active_emit_state.scalar_registry,
             )
             exp_fn = self._scalar_function_name(
-                ScalarFunction.EXP, reduce_dtype, self._emit_state.scalar_registry
+                ScalarFunction.EXP,
+                reduce_dtype,
+                self._active_emit_state.scalar_registry,
             )
             log_fn = self._scalar_function_name(
-                ScalarFunction.LOG, reduce_dtype, self._emit_state.scalar_registry
+                ScalarFunction.LOG,
+                reduce_dtype,
+                self._active_emit_state.scalar_registry,
             )
             sqrt_fn = self._scalar_function_name(
-                ScalarFunction.SQRT, reduce_dtype, self._emit_state.scalar_registry
+                ScalarFunction.SQRT,
+                reduce_dtype,
+                self._active_emit_state.scalar_registry,
             )
             if op.reduce_kind == "sum":
                 init_literal = zero_literal
-                update_expr = f"*out_ptr += {value_expr};"
+                update_expr = f"acc += {value_expr};"
             elif op.reduce_kind == "mean":
                 init_literal = zero_literal
-                update_expr = f"*out_ptr += {value_expr};"
-                post_expr = "*out_ptr = *out_ptr / reduce_count;"
+                update_expr = f"acc += {value_expr};"
+                post_expr = "acc = acc / reduce_count;"
             elif op.reduce_kind == "max":
                 init_literal = min_literal
-                update_expr = f"if ({value_expr} > *out_ptr) *out_ptr = {value_expr};"
+                update_expr = f"if ({value_expr} > acc) acc = {value_expr};"
             elif op.reduce_kind == "min":
                 init_literal = max_literal
-                update_expr = f"if ({value_expr} < *out_ptr) *out_ptr = {value_expr};"
+                update_expr = f"if ({value_expr} < acc) acc = {value_expr};"
             elif op.reduce_kind == "prod":
                 init_literal = CEmitter._format_literal(reduce_dtype, 1)
-                update_expr = f"*out_ptr *= {value_expr};"
+                update_expr = f"acc *= {value_expr};"
             elif op.reduce_kind == "l1":
                 init_literal = zero_literal
-                update_expr = f"*out_ptr += {fabs_fn}({value_expr});"
+                update_expr = f"acc += {fabs_fn}({value_expr});"
             elif op.reduce_kind == "l2":
                 init_literal = zero_literal
-                update_expr = f"*out_ptr += {value_expr} * {value_expr};"
-                post_expr = f"*out_ptr = {sqrt_fn}(*out_ptr);"
+                update_expr = f"acc += {value_expr} * {value_expr};"
+                post_expr = f"acc = {sqrt_fn}(acc);"
             elif op.reduce_kind == "logsum":
                 init_literal = zero_literal
-                update_expr = f"*out_ptr += {value_expr};"
-                post_expr = f"*out_ptr = {log_fn}(*out_ptr);"
+                update_expr = f"acc += {value_expr};"
+                post_expr = f"acc = {log_fn}(acc);"
             elif op.reduce_kind == "logsumexp":
                 init_literal = zero_literal
-                update_expr = f"*out_ptr += {exp_fn}({value_expr});"
-                post_expr = f"*out_ptr = {log_fn}(*out_ptr);"
+                update_expr = f"acc += {exp_fn}({value_expr});"
+                post_expr = f"acc = {log_fn}(acc);"
             elif op.reduce_kind == "sumsquare":
                 init_literal = zero_literal
-                update_expr = f"*out_ptr += {value_expr} * {value_expr};"
+                update_expr = f"acc += {value_expr} * {value_expr};"
             else:
                 raise CodegenError(f"Unsupported reduce kind {op.reduce_kind}")
             input_suffix = self._param_array_suffix(input_shape_raw)
@@ -3374,7 +4583,6 @@ class CEmitter:
                     output_shape=output_shape,
                     input_loop_vars=input_loop_vars,
                     output_loop_vars=output_loop_vars,
-                    output_index_expr=output_indices,
                     output_loop_index_expr=output_loop_index_expr,
                     input_index_expr=input_indices,
                     init_literal=init_literal,
@@ -3409,7 +4617,7 @@ class CEmitter:
         op_name = self._op_function_name(model, index)
         tensor_dim_names = state.tensor_dim_names or {}
 
-        def _dim_names_for(name: str) -> Mapping[int, str]:
+        def _dim_names_for(name: str) -> Mapping[int, CodegenDim]:
             return tensor_dim_names.get(name, {})
 
         def with_node_comment(rendered: str) -> str:
@@ -3438,7 +4646,7 @@ class CEmitter:
     def _propagate_tensor_dim_names(
         self,
         resolved_ops: Sequence[OpBase],
-        tensor_dim_names: dict[str, dict[int, str]],
+        tensor_dim_names: dict[str, dict[int, CodegenDim]],
     ) -> None:
         for op in resolved_ops:
             for output_name, output_shape, _ in self._op_outputs(op):
@@ -3479,8 +4687,16 @@ class CEmitter:
     def _op_output_dtype(self, op: OpBase) -> ScalarType:
         return op.computed_output_dtype(self)
 
+    @overload
     @staticmethod
-    def _codegen_shape(shape: tuple[int, ...]) -> tuple[int, ...]:
+    def _codegen_shape(shape: tuple[int, ...]) -> tuple[int, ...]: ...
+
+    @overload
+    @staticmethod
+    def _codegen_shape(shape: tuple[int | str, ...]) -> tuple[int | str, ...]: ...
+
+    @staticmethod
+    def _codegen_shape(shape: tuple[int | str, ...]) -> tuple[int | str, ...]:
         if not shape:
             return (1,)
         return tuple(max(1, dim) if isinstance(dim, int) else dim for dim in shape)
@@ -3494,7 +4710,9 @@ class CEmitter:
         return suffix
 
     @staticmethod
-    def _dim_expr(dim: int | CodegenDim) -> str:
+    def _dim_expr(dim: int | str | CodegenDim) -> str:
+        if isinstance(dim, CodegenDim) and dim.storage is not None:
+            return dim.storage
         return str(dim)
 
     @staticmethod
@@ -3510,14 +4728,14 @@ class CEmitter:
     ) -> tuple[int, ...]:
         dim_names = dim_names or {}
         return tuple(
-            dim_names.get(index, dim).expected_size if index in dim_names else dim
+            dim_names[index].expected_size if index in dim_names else dim
             for index, dim in enumerate(shape)
         )
 
     def _param_array_suffix(
         self,
-        shape: tuple[int, ...],
-        dim_names: Mapping[int, CodegenDim] | None = None,
+        shape: tuple[int | str, ...],
+        dim_names: Mapping[int, str | CodegenDim] | None = None,
         *,
         use_restrict: bool = False,
         dtype: ScalarType | None = None,
@@ -3592,15 +4810,40 @@ class CEmitter:
         reserved_names.update(
             name for name in model.output_optional_names if name is not None
         )
-        used_names = set(reserved_names)
+        # Dim parameters must not shadow the globals the model function uses,
+        # and every kernel takes them: a kernel local of the same name (a loop
+        # variable s against a dim s) would shadow it too.
+        reserved_names.update(self._model_global_names(model.name))
+        used_names = set(reserved_names) | kernel_local_names()
         dim_aliases: dict[str, str] = {}
+        spellings = spell_dim_params(
+            dim_name
+            for dims in (*variable_dim_inputs.values(), *variable_dim_outputs.values())
+            for dim_name in dims.values()
+        )
+        # C text of each derived dim -> its spelling over the final names.
+        derived_names: dict[str, DimSpelling] = {}
 
         def _unique_dim_name(dim_name: str) -> str:
             if dim_name in dim_aliases:
                 return dim_aliases[dim_name]
-            base_name = dim_name
+            spelling = spellings.get(dim_name)
+            if spelling is not None and spelling.expression is not None:
+                # Derived dims are C expressions of parameters, not parameters;
+                # spell them with the parameters' final (de-duplicated) names.
+                renamed = spelling.expression.subs(
+                    {
+                        symbol: sympy.Symbol(_unique_dim_name(symbol.name))
+                        for symbol in expression_symbols(spelling.expression)
+                    }
+                )
+                derived = DimSpelling(f"({sympy.ccode(renamed)})", renamed)
+                derived_names[derived.text] = derived
+                dim_aliases[dim_name] = derived.text
+                return derived.text
+            base_name = spelling.text if spelling is not None else dim_name
             if base_name in used_names:
-                base_name = f"{dim_name}_dim"
+                base_name = f"{base_name}_dim"
             candidate = base_name
             counter = 1
             while candidate in used_names:
@@ -3625,7 +4868,7 @@ class CEmitter:
             if key not in dim_vars:
                 dim_ref = CodegenDim(dim_name, expected_size)
                 dim_vars[key] = dim_ref
-                if dim_name not in dim_order:
+                if dim_name not in dim_order and dim_name not in derived_names:
                     dim_order.append(dim_name)
                 dim_values.setdefault(dim_name, expected_size)
             else:
@@ -3675,17 +4918,49 @@ class CEmitter:
             if dim_names:
                 output_dim_names[index] = dim_names
 
+        self._dim_upper_bounds_by_c_name = {
+            dim_aliases[name]: bound
+            for name, bound in self._dim_param_upper_bounds.items()
+            if name in dim_aliases and dim_aliases[name] in dim_order
+        }
+        self._dim_lower_bounds_by_c_name = {
+            dim_aliases[name]: bound
+            for name, bound in self._dim_param_lower_bounds.items()
+            if name in dim_aliases and dim_aliases[name] in dim_order
+        }
+        if derived_names:
+            # Size derived dims from the parameter sizes they are computed from.
+            parameter_sizes = {
+                name: size for name, size in dim_values.items() if name in dim_order
+            }
+
+            def _sized(dim_ref: CodegenDim) -> CodegenDim:
+                spelling = derived_names.get(dim_ref.name)
+                if spelling is None:
+                    return dim_ref
+                size = spelling.expected_size(parameter_sizes, dim_ref.expected_size)
+                dim_values[dim_ref.name] = size
+                return CodegenDim(dim_ref.name, size)
+
+            for per_tensor in (input_dim_names, output_dim_names):
+                for tensor_dims in per_tensor.values():
+                    for axis, dim_ref in tensor_dims.items():
+                        tensor_dims[axis] = _sized(dim_ref)
+
         return dim_order, input_dim_names, output_dim_names, dim_values
 
     @staticmethod
     def _shape_dim_exprs(
         shape: tuple[int, ...],
-        dim_names: Mapping[int, str] | None,
+        dim_names: Mapping[int, str | CodegenDim] | None,
     ) -> tuple[str | int, ...]:
         dim_names = dim_names or {}
         if not shape:
             shape = (1,)
-        return tuple(dim_names.get(index, dim) for index, dim in enumerate(shape))
+        return tuple(
+            str(dim_names[index]) if index in dim_names else dim
+            for index, dim in enumerate(shape)
+        )
 
     @staticmethod
     def _element_count_expr(shape_exprs: Sequence[str | int]) -> str:
@@ -3727,6 +5002,29 @@ class CEmitter:
         _remember_symbol_dims(model.input_types, input_dim_names)
         _remember_symbol_dims(model.output_types, output_dim_names)
 
+        def _derived_dim(dim_param: str) -> CodegenDim | None:
+            # An internal dim named by an expression of interface dims
+            # (16*sequence_length behind a Reshape), spelled like derived dims.
+            expression = parse_dim_param(dim_param)
+            if expression is None or not expression_symbols(expression):
+                return None
+            sizes = {}
+            c_names = {}
+            for symbol in expression_symbols(expression):
+                dim_ref = symbol_dims.get(symbol.name)
+                if dim_ref is None or not dim_ref.name.isidentifier():
+                    return None
+                sizes[symbol] = dim_ref.expected_size
+                # The parameter may be renamed in C (s -> s_dim).
+                c_names[symbol] = sympy.Symbol(dim_ref.name)
+            size = expression.subs(sizes)
+            dim_ref = CodegenDim(
+                f"({sympy.ccode(expression.subs(c_names))})",
+                max(int(size), 0) if size.is_Integer else 10,
+            )
+            symbol_dims[dim_param] = dim_ref
+            return dim_ref
+
         for index, name in enumerate(model.input_names):
             if index in input_dim_names:
                 dim_names[name] = dict(input_dim_names[index])
@@ -3741,17 +5039,38 @@ class CEmitter:
             tensor_type = _tensor_type(value.type)
             if tensor_type is None:
                 continue
-            tensor_dim_names = {
-                axis: symbol_dims[dim_param]
-                for axis, dim_param in enumerate(tensor_type.dim_params)
-                if dim_param and dim_param in symbol_dims
-            }
+            tensor_dim_names = {}
+            for axis, dim_param in enumerate(tensor_type.dim_params):
+                if not dim_param:
+                    continue
+                dim_ref = symbol_dims.get(dim_param) or _derived_dim(dim_param)
+                if dim_ref is not None:
+                    tensor_dim_names[axis] = dim_ref
             if not tensor_dim_names:
                 continue
             mapped_name = (
                 name_map.get(value.name, value.name) if name_map else value.name
             )
             dim_names.setdefault(mapped_name, {}).update(tensor_dim_names)
+        for binding in model.state_bindings:
+            if not binding.is_growing:
+                continue
+            # Both ends of a growing state are the one buffer: declare its
+            # capacity, keep the logical length as loop bound.
+            axis = binding.growth_axis
+            capacity = str(binding.shape[axis])
+            for name in (binding.input_name, binding.output_name):
+                tensor_dims = dim_names.get(name, {})
+                if axis not in tensor_dims:
+                    # Without it the kernels would use dense strides.
+                    raise CodegenError(
+                        f"Growing state {binding.input_name}="
+                        f"{binding.output_name}: {name!r} has no runtime "
+                        f"dimension on its growing axis {axis}"
+                    )
+                tensor_dims[axis] = dataclasses.replace(
+                    tensor_dims[axis], storage=capacity
+                )
         return dim_names
 
     @staticmethod
@@ -3765,7 +5084,7 @@ class CEmitter:
                 tensor_dim_names[temp_name] = dict(dim_names)
 
     @staticmethod
-    def _loop_vars(shape: tuple[int, ...]) -> tuple[str, ...]:
+    def _loop_vars(shape: tuple[int | str, ...]) -> tuple[str, ...]:
         shape = CEmitter._codegen_shape(shape)
         return tuple(f"i{index}" for index in range(len(shape)))
 
@@ -3869,8 +5188,39 @@ class CEmitter:
         dim_order: Sequence[str],
         dim_values: Mapping[str, int],
         weight_data_filename: str,
+        state_testbench: StateTestbenchData | None = None,
     ) -> str:
-        scalar_registry = self._emit_state.scalar_registry
+        scalar_registry = self._active_emit_state.scalar_registry
+        state_inputs: dict[str, StateBinding] = {
+            binding.input_name: binding for binding in model.state_bindings
+        }
+        state_outputs: dict[str, StateBinding] = {
+            binding.output_name: binding for binding in model.state_bindings
+        }
+        step_input_values: dict[str, np.ndarray] = {}
+        initial_state_values: dict[str, np.ndarray] = {}
+        index_bounds: dict[str, int] = {}
+        state_steps = 0
+        if model.state_bindings:
+            state_testbench = state_testbench or StateTestbenchData(steps=1)
+            state_steps = state_testbench.steps
+            self._check_state_testbench_model(
+                model, dim_order, state_testbench, testbench_inputs
+            )
+            step_input_values = {
+                name: np.asarray(values)
+                for name, values in state_testbench.step_inputs.items()
+            }
+            initial_state_values = {
+                name: np.asarray(values)
+                for name, values in state_testbench.initial_state.items()
+            }
+            # The first step drives the shape handling shared with the
+            # single-call testbench; all steps are emitted further below.
+            testbench_inputs = {
+                name: values[0] for name, values in step_input_values.items()
+            }
+            index_bounds = self._sanitized_index_input_bounds(model)
 
         def concrete_shape_for_testbench(
             shape: tuple[int, ...],
@@ -3887,7 +5237,13 @@ class CEmitter:
                         resolved.append(actual_dim)
                         continue
                 dim_ref = dim_names.get(axis)
-                if dim_ref is not None:
+                if dim_ref is not None and is_derived_dim_text(dim_ref.name):
+                    resolved.append(
+                        derived_dim_size(
+                            dim_ref.name, dim_values, dim_ref.expected_size
+                        )
+                    )
+                elif dim_ref is not None:
                     resolved.append(dim_values.get(dim_ref.name, dim_ref.expected_size))
                 elif dim < 0:
                     resolved.append(CodegenDim(f"dim_{axis}").expected_size)
@@ -3912,10 +5268,21 @@ class CEmitter:
                 model.input_types,
             )
         ):
+            if name in state_inputs:
+                continue
             json_name = self._ctx_name(name)
             dim_names = input_dim_names.get(index) or self.dim_names_for(name)
             is_sequence_input = isinstance(value_type, SequenceType)
             constant_values = testbench_inputs.get(name)
+            # Its values size the input like a literal, but the binary reads
+            # them from the input file.
+            file_input = (
+                constant_values
+                if isinstance(constant_values, FileTestbenchInput)
+                else None
+            )
+            if file_input is not None:
+                constant_values = file_input.values
             sequence_dim_axes = (
                 self._sequence_dynamic_axes(name) if is_sequence_input else ()
             )
@@ -3961,7 +5328,11 @@ class CEmitter:
             )
             input_file_shape = tuple(
                 (
-                    f"*{dim_names[axis].name}__ptr"
+                    (
+                        _derived_dim_read_local(name, axis)
+                        if is_derived_dim_text(dim_names[axis].name)
+                        else f"*{dim_names[axis].name}__ptr"
+                    )
                     if dim_names is not None and axis in dim_names
                     else concrete_codegen_shape[axis]
                 )
@@ -3997,6 +5368,10 @@ class CEmitter:
                 runtime_shape = (1,)
                 input_file_shape = (1,)
             loop_vars = self._loop_vars(loop_shape)
+            if file_input is not None:
+                constant_values = None
+                # The dims are known from the values: no runtime dims in the file.
+                input_file_shape = loop_shape
             if constant_values is None:
                 if dtype in {ScalarType.F16, ScalarType.BF16, ScalarType.F32}:
                     rng_requires_u64 = True
@@ -4014,7 +5389,8 @@ class CEmitter:
                     rng_requires_i64 = True
                 else:
                     rng_requires_u64 = True
-                    rng_requires_i64 = True
+                    # The multi-step testbench draws bounded integers from u64.
+                    rng_requires_i64 = not model.state_bindings
             if dtype in {ScalarType.F16, ScalarType.BF16, ScalarType.F32}:
                 random_expr = "rng_next_float()"
             elif dtype == ScalarType.F64:
@@ -4026,6 +5402,11 @@ class CEmitter:
             elif dtype.is_typedef_float:
                 mask = "0x0F" if dtype.is_float4 else "0xFF"
                 random_expr = f"({dtype.c_type})(rng_next_i64() & {mask})"
+            elif model.state_bindings:
+                # Keep index-like inputs (e.g. TensorScatter write positions)
+                # inside the buffers they address.
+                random_bound = index_bounds.get(name, 4)
+                random_expr = f"({dtype.c_type})(rng_next_u64() % {random_bound}ull)"
             else:
                 random_expr = f"({dtype.c_type})rng_next_i64()"
             constant_name = None
@@ -4069,6 +5450,15 @@ class CEmitter:
                         ],
                         initializer_shape,
                     )
+            if name in step_input_values:
+                # One block of values per testbench step.
+                constant_lines = self._emit_initializer_lines(
+                    [
+                        self._format_value(value, dtype)
+                        for value in step_input_values[name].reshape(-1).tolist()
+                    ],
+                    (int(step_input_values[name].size),),
+                )
             optional_present = (
                 testbench_optional_inputs.get(name, True)
                 if optional_flag is not None
@@ -4113,12 +5503,20 @@ class CEmitter:
                     "optional_flag_name": optional_flag,
                     "optional_present": optional_present,
                     "is_sequence": is_sequence_input,
+                    "file_digest": (
+                        file_input.digest() if file_input is not None else None
+                    ),
                     "runtime_dim_reads": (
                         tuple(
-                            {"axis": axis, "name": dim_ref.name}
+                            {
+                                "axis": axis,
+                                "name": dim_ref.name,
+                                "derived": is_derived_dim_text(dim_ref.name),
+                                "local": _derived_dim_read_local(name, axis),
+                            }
                             for axis, dim_ref in sorted((dim_names or {}).items())
                         )
-                        if not is_sequence_input
+                        if not is_sequence_input and file_input is None
                         else ()
                     ),
                     "count_name": f"{name}__count",
@@ -4264,7 +5662,73 @@ class CEmitter:
             )
         except ValueError as exc:
             raise CodegenError(str(exc)) from exc
+        step_outputs: list[dict[str, object]] = []
+        state_testbench_inputs: list[dict[str, object]] = []
+        # Testbench-local identifiers must not shadow the model's values.
+        used_names = {
+            model.name,
+            *model.input_names,
+            *model.output_names,
+            *(str(entry["name"]) for entry in (*inputs, *outputs)),
+        }
+
+        def unique_name(base: str) -> str:
+            name = self._ensure_unique_identifier(base, used_names)
+            used_names.add(name)
+            return name
+
+        loop_var_names: list[str] = []
+
+        def loop_vars_for(rank: int) -> tuple[str, ...]:
+            while len(loop_var_names) < rank:
+                loop_var_names.append(unique_name(f"i{len(loop_var_names)}"))
+            return tuple(loop_var_names[:rank])
+
+        step_var = "step"
+        if model.state_bindings:
+            step_var = unique_name(step_var)
+            steps = state_steps
+            inputs = [
+                self._with_testbench_loop_vars(
+                    entry, loop_vars_for(len(entry["shape"]))
+                )
+                for entry in inputs
+            ]
+            step_outputs = [
+                output for output in outputs if output["name"] not in state_outputs
+            ]
+            outputs = [
+                self._stacked_testbench_output(
+                    output,
+                    steps,
+                    name=unique_name(f"{output['name']}_steps"),
+                    loop_vars=loop_vars_for(len(output["shape"]) + 1),
+                    source=(
+                        state_outputs[output["name"]].input_name
+                        if output["name"] in state_outputs
+                        else str(output["name"])
+                    ),
+                )
+                for output in outputs
+            ]
+            state_testbench_inputs = [
+                self._state_testbench_input(
+                    binding,
+                    initial_state_values.get(binding.input_name),
+                    constant_name=unique_name(
+                        f"{binding.input_name}_testbench_initial_state"
+                    ),
+                    loop_vars=loop_vars_for(len(self._codegen_shape(binding.shape))),
+                )
+                for binding in model.state_bindings
+            ]
         rendered = testbench_template.render(
+            state_steps=state_steps,
+            step_var=step_var,
+            state_reset=self._state_reset_name(model),
+            unload_name=self._unload_name(model),
+            state_inputs=state_testbench_inputs,
+            step_outputs=step_outputs,
             model_name=model.name,
             testbench_output_format=parsed_output_format.kind,
             testbench_emmtrix_ulp_tag=(
@@ -4284,7 +5748,171 @@ class CEmitter:
             outputs=outputs,
             weight_data_filename=weight_data_filename,
         ).rstrip()
+        # Optional template blocks leave runs of blank lines behind.
+        rendered = re.sub(r"\n{3,}", "\n\n", rendered)
         return _format_c_indentation(rendered)
+
+    def _check_state_testbench_model(
+        self,
+        model: LoweredModel,
+        dim_order: Sequence[str],
+        state_testbench: StateTestbenchData,
+        testbench_inputs: Mapping[str, object] | None,
+    ) -> None:
+        # Report the ONNX names, not the C names.
+        original = self._ctx_name
+        growing = [binding for binding in model.state_bindings if binding.is_growing]
+        if growing:
+            raise CodegenError(
+                "The testbench does not support growing state pairs yet "
+                f"({', '.join(f'{original(b.input_name)}={original(b.output_name)}' for b in growing)}): "
+                "the inputs change their shape from step to step. Compile without "
+                "--emit-testbench and drive the model from your own loop, or "
+                "verify with --no-state-pairs."
+            )
+        steps = state_testbench.steps
+        if steps < 1:
+            raise CodegenError(f"Testbench step count must be >= 1, got {steps}")
+        if testbench_inputs:
+            raise CodegenError(
+                "A model with state pairs takes its testbench values from "
+                "state_testbench (initial_state and step_inputs), not from "
+                "testbench_inputs"
+            )
+        state_names = {binding.input_name for binding in model.state_bindings}
+        for name in state_testbench.initial_state:
+            if name not in state_names:
+                raise CodegenError(
+                    f"Initial state {original(name)!r} is not the input of a state pair"
+                )
+        state_shapes = {
+            binding.input_name: binding.shape for binding in model.state_bindings
+        }
+        for name, values in state_testbench.initial_state.items():
+            if tuple(np.shape(values)) != state_shapes[name]:
+                raise CodegenError(
+                    f"Initial state {original(name)!r} needs shape "
+                    f"{list(state_shapes[name])}, got {list(np.shape(values))}"
+                )
+        input_shapes = dict(zip(model.input_names, model.input_shapes))
+        for name, values in state_testbench.step_inputs.items():
+            if name in state_names or name not in input_shapes:
+                raise CodegenError(
+                    f"Step input {original(name)!r} is not a non-state graph input"
+                )
+            expected = (steps, *input_shapes[name])
+            if tuple(np.shape(values)) != expected:
+                raise CodegenError(
+                    f"Step input {original(name)!r} needs shape {list(expected)} (steps "
+                    f"first), got {list(np.shape(values))}"
+                )
+        reason = None
+        if dim_order:
+            reason = f"dynamic dimensions {', '.join(dim_order)}"
+        elif any(
+            not isinstance(value_type, TensorType) or value_type.is_optional
+            for value_type in (*model.input_types, *model.output_types)
+        ):
+            reason = "sequence or optional inputs/outputs"
+        elif ScalarType.STRING in (*model.input_dtypes, *model.output_dtypes):
+            reason = "string inputs/outputs"
+        elif self._runtime_output_dims(model.ops):
+            reason = "outputs with data-dependent extents"
+        if reason is not None:
+            raise CodegenError(
+                f"The testbench of a model with state pairs does not support {reason}"
+            )
+
+    def _with_testbench_loop_vars(
+        self, entry: Mapping[str, object], loop_vars: tuple[str, ...]
+    ) -> dict[str, object]:
+        """Rename the loop variables of a testbench input description."""
+        shape = tuple(entry["shape"])
+        return {
+            **entry,
+            "loop_vars": loop_vars,
+            "array_index_expr": "".join(f"[{var}]" for var in loop_vars),
+            "index_expr": self._index_expr(shape, loop_vars),
+        }
+
+    @staticmethod
+    def _testbench_value_arrays(
+        testbench_inputs: Mapping[str, object] | None,
+        state_testbench: StateTestbenchData | None,
+    ) -> Mapping[str, object] | None:
+        """All input values the testbench embeds (single-call or multi-step)."""
+        if state_testbench is None:
+            return testbench_inputs
+        return {
+            **(testbench_inputs or {}),
+            **state_testbench.step_inputs,
+            **state_testbench.initial_state,
+        }
+
+    def _stacked_testbench_output(
+        self,
+        output: Mapping[str, object],
+        steps: int,
+        *,
+        name: str,
+        loop_vars: tuple[str, ...],
+        source: str,
+    ) -> dict[str, object]:
+        """Describe a ``[steps, ...]`` array collecting ``output`` of every step."""
+        shape = (steps, *output["shape"])
+        array_suffix = f"[{steps}]{output['array_suffix']}"
+        shape_literal = ",".join(
+            part for part in (str(steps), str(output["shape_literal"])) if part
+        )
+        return {
+            **output,
+            "name": name,
+            "shape": shape,
+            "shape_literal": shape_literal,
+            "shape_format": shape_literal,
+            "shape_args": "",
+            "runtime_dims": (),
+            "loop_bounds": tuple(str(dim) for dim in shape),
+            "array_suffix": array_suffix,
+            "array_index_expr": "".join(f"[{var}]" for var in loop_vars),
+            "loop_vars": loop_vars,
+            "rank": len(shape),
+            "index_expr": self._index_expr(shape, loop_vars),
+            "declaration": f"    static {output['c_type']} {name}{array_suffix};",
+            "source": source,
+            "source_index_expr": "".join(f"[{var}]" for var in loop_vars[1:]),
+        }
+
+    def _state_testbench_input(
+        self,
+        binding: StateBinding,
+        initial_values: np.ndarray | None,
+        *,
+        constant_name: str,
+        loop_vars: tuple[str, ...],
+    ) -> dict[str, object]:
+        shape = self._codegen_shape(binding.shape)
+        constant_lines = None
+        initial_constant: str | None = constant_name
+        if initial_values is None:
+            initial_constant = None
+        else:
+            flat_values = initial_values.reshape(-1).tolist()
+            constant_lines = self._emit_initializer_lines(
+                [self._format_value(value, binding.dtype) for value in flat_values],
+                (len(flat_values),),
+            )
+        return {
+            "member": binding.input_name,
+            "c_type": binding.dtype.c_type,
+            "shape": shape,
+            "rank": len(shape),
+            "loop_vars": loop_vars,
+            "array_index_expr": "".join(f"[{var}]" for var in loop_vars),
+            "index_expr": self._index_expr(shape, loop_vars),
+            "constant_name": initial_constant,
+            "constant_lines": constant_lines,
+        }
 
     @staticmethod
     def _testbench_requires_math(
@@ -4300,6 +5928,8 @@ class CEmitter:
         for name, values in testbench_inputs.items():
             if dtype_map.get(name) not in float_dtypes:
                 continue
+            if isinstance(values, FileTestbenchInput):
+                continue  # read from the file, no literal
             if isinstance(values, np.ndarray):
                 flat_values = values.reshape(-1).tolist()
             elif isinstance(values, list):
@@ -4358,43 +5988,74 @@ class CEmitter:
         return f"{model.name}.bin"
 
     def _emit_weight_loader(
-        self, model: LoweredModel, large_constants: tuple[ConstTensor, ...]
+        self,
+        model: LoweredModel,
+        large_constants: tuple[ConstTensor, ...],
+        pool_plan: PoolPlan,
     ) -> str:
-        lines = []
+        heap = self._weight_storage == "malloc"
+        lines = [
+            *self._temp_pool_definition_lines(model, pool_plan),
+            *self._state_free_lines(model),
+            *(self._weights_free_lines(model, large_constants) if heap else ()),
+        ]
+        pool_lines = [
+            *self._temp_pool_allocation_lines(model, pool_plan),
+            *self._state_allocation_lines(model),
+        ]
         if not large_constants:
             lines.append(f"_Bool {model.name}_load(const char *path) {{")
             lines.append("    (void)path;")
+            lines.extend(pool_lines)
             lines.append("    return 1;")
             lines.append("}")
+            lines.extend(self._unload_lines(model, pool_plan))
             return _format_c_indentation("\n".join(lines))
         lines.append(f"static _Bool {model.name}_load_file(FILE *file);")
         lines.append("")
         lines.append(f"_Bool {model.name}_load(const char *path) {{")
+        lines.extend(pool_lines)
+        # A failed load frees the heap weights, so that the model function,
+        # which checks the first one, does not run on unfilled buffers.
+        free_weights = (
+            [f"        {self._weights_free_name_for(model.name)}();"] if heap else []
+        )
+        if heap:
+            lines.extend(self._weight_allocation_lines(model, large_constants))
         lines.append('    FILE *file = fopen(path, "rb");')
         lines.append("    if (!file) {")
         lines.append(
             '        fprintf(stderr, "Failed to open weight file: %s\\n", path);'
         )
+        lines.extend(free_weights)
         lines.append("        return 0;")
         lines.append("    }")
         lines.append(f"    _Bool ok = {model.name}_load_file(file);")
         lines.append("    fclose(file);")
+        if heap:
+            lines.append("    if (!ok) {")
+            lines.extend(free_weights)
+            lines.append("    }")
         lines.append("    return ok;")
         lines.append("}")
+        lines.extend(self._unload_lines(model, pool_plan))
         lines.append("")
         lines.append(f"static _Bool {model.name}_load_file(FILE *file) {{")
         for const in large_constants:
+            # One call per row of the last axis: a call per element made
+            # loading 617 MiB of weights take 27 s.
             shape = self._codegen_shape(const.shape)
-            loop_vars = self._loop_vars(shape)
+            loop_vars = self._loop_vars(shape)[:-1]
             for depth, var in enumerate(loop_vars):
                 lines.append(
                     f"    for (idx_t {var} = 0; {var} < {shape[depth]}; ++{var}) {{"
                 )
-            index_expr = "".join(f"[{var}]" for var in loop_vars)
+            row_expr = "".join(f"[{var}]" for var in loop_vars) + "[0]"
             zero_index = "[0]" * len(shape)
+            count = shape[-1]
             lines.append(
-                f"        if (fread(&{const.name}{index_expr}, "
-                f"sizeof({const.name}{zero_index}), 1, file) != 1) {{"
+                f"        if (fread(&{const.name}{row_expr}, "
+                f"sizeof({const.name}{zero_index}), {count}, file) != {count}) {{"
             )
             lines.append("            return 0;")
             lines.append("        }")
@@ -4403,6 +6064,143 @@ class CEmitter:
         lines.append("    return 1;")
         lines.append("}")
         return _format_c_indentation("\n".join(lines))
+
+    def _temp_pool_definition_lines(
+        self, model: LoweredModel, pool_plan: PoolPlan
+    ) -> list[str]:
+        if self._large_temp_storage != "malloc-pool" or not pool_plan.offsets:
+            return []
+        count = len(pool_plan.offsets)
+        return [
+            f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}",
+            f"/* pool: {pool_plan.size} bytes for {count}"
+            f" {'temporary' if count == 1 else 'temporaries'},"
+            f" {pool_plan.unshared_size} without sharing */",
+            f"static unsigned char *{self._temp_pool_name(model)};",
+            "#endif",
+            "",
+        ]
+
+    def _temp_pool_allocation_lines(
+        self, model: LoweredModel, pool_plan: PoolPlan
+    ) -> list[str]:
+        if self._large_temp_storage != "malloc-pool" or not pool_plan.offsets:
+            return []
+        pool = self._temp_pool_name(model)
+        # A repeated _load keeps the pool it already has.
+        return [
+            f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}",
+            f"    if ({pool} == NULL) {{",
+            f"        {pool} = malloc({pool_plan.size});",
+            f"        if ({pool} == NULL) {{",
+            "            return 0;",
+            "        }",
+            "    }",
+            "#endif",
+        ]
+
+    def _unload_lines(self, model: LoweredModel, pool_plan: PoolPlan) -> list[str]:
+        """``<model>_unload()``, the counterpart of ``_load()``.
+
+        It always exists, so that the API does not depend on the storage
+        options: it frees the ``malloc-pool`` pool and the heap state, and is
+        empty without them.
+        """
+        lines = ["", f"void {self._unload_name(model)}(void) {{"]
+        if self._large_temp_storage == "malloc-pool" and pool_plan.offsets:
+            pool = self._temp_pool_name(model)
+            lines.extend(
+                [
+                    f"#ifndef {LARGE_TEMPS_ON_STACK_MACRO}",
+                    f"    free({pool});",
+                    f"    {pool} = NULL;",
+                    "#endif",
+                ]
+            )
+        if self._state_on_heap(model):
+            lines.append(f"    {self._state_free_name_for(model.name)}();")
+        if self._heap_weights(model):
+            lines.append(f"    {self._weights_free_name_for(model.name)}();")
+        lines.append("}")
+        return lines
+
+    def _weights_free_lines(
+        self, model: LoweredModel, large_constants: Sequence[ConstTensor]
+    ) -> list[str]:
+        """``<model>_weights_free()``: frees the heap weights, all or nothing."""
+        if not large_constants:
+            return []
+        lines = [f"static void {self._weights_free_name_for(model.name)}(void) {{"]
+        for const in large_constants:
+            lines.extend([f"    free({const.name});", f"    {const.name} = NULL;"])
+        lines.extend(["}", ""])
+        return lines
+
+    def _weight_allocation_lines(
+        self, model: LoweredModel, large_constants: Sequence[ConstTensor]
+    ) -> list[str]:
+        """Heap weights, allocated by the first ``_load``, together or not
+        at all; a repeated ``_load`` reads the file into the same buffers."""
+        first = large_constants[0].name
+        free_name = self._weights_free_name_for(model.name)
+        lines = [f"    if ({first} == NULL) {{"]
+        for const in large_constants:
+            rows = self._first_extent_parts(
+                self._array_suffix(self._codegen_shape(const.shape), const.dtype)
+            )["rows"]
+            lines.extend(
+                [
+                    f"        {const.name} = malloc({rows} * sizeof(*{const.name}));",
+                    f"        if ({const.name} == NULL) {{",
+                    f"            {free_name}();",
+                    "            return 0;",
+                    "        }",
+                ]
+            )
+        lines.append("    }")
+        return lines
+
+    def _state_free_lines(self, model: LoweredModel) -> list[str]:
+        """``<model>_state_free()``: frees the heap state, all or nothing."""
+        if not self._state_on_heap(model):
+            return []
+        lines = [f"static void {self._state_free_name_for(model.name)}(void) {{"]
+        for binding in model.state_bindings:
+            lines.extend(
+                [
+                    f"    free({binding.input_name});",
+                    f"    {binding.input_name} = NULL;",
+                ]
+            )
+        lines.extend(["}", ""])
+        return lines
+
+    def _state_allocation_lines(self, model: LoweredModel) -> list[str]:
+        """Zeroed heap state, allocated by the first successful ``_load``.
+
+        The buffers are allocated together or not at all, so the model
+        function and the reset only check the first one. A repeated ``_load``
+        keeps the state it has.
+        """
+        if not self._state_on_heap(model):
+            return []
+        first = model.state_bindings[0].input_name
+        free_name = self._state_free_name_for(model.name)
+        lines = [f"    if ({first} == NULL) {{"]
+        for binding in model.state_bindings:
+            rows = self._heap_state_parts(binding)["rows"]
+            name = binding.input_name
+            lines.extend(
+                [
+                    f"        {name} = calloc({rows}, sizeof(*{name}));",
+                    f"        if ({name} == NULL) {{",
+                    f"            {free_name}();",
+                    "            return 0;",
+                    "        }",
+                ]
+            )
+        lines.append("    }")
+        return lines
 
     def _emit_constant_definitions(
         self,
@@ -4452,22 +6250,37 @@ class CEmitter:
         return "\n".join(lines)
 
     def _emit_constant_storage_declarations(
-        self, constants: tuple[ConstTensor, ...]
+        self, constants: tuple[ConstTensor, ...], *, heap: bool = False
     ) -> str:
         if not constants:
             return ""
         lines = []
-        for index, const in enumerate(constants, start=1):
-            c_type = const.dtype.c_type
-            array_suffix = self._array_suffix(const.shape, const.dtype)
-            lines.append(f"extern {c_type} {const.name}{array_suffix};")
+        for const in constants:
+            lines.append(f"extern {self._weight_storage_declarator(const, heap)};")
         return "\n".join(lines)
+
+    def _weight_storage_declarator(self, const: ConstTensor, heap: bool) -> str:
+        """``float w[4][8]``, or with ``heap`` the pointer to its rows
+        ``float (*restrict w)[8]``, indexed the same way and passed to the
+        kernels like the array. Each heap weight is a buffer of its own, only
+        reached through its pointer, hence ``restrict``."""
+        suffix = self._array_suffix(const.shape, const.dtype)
+        if not heap:
+            return f"{const.dtype.c_type} {const.name}{suffix}"
+        pointer = (
+            f"*restrict {const.name}" if self._restrict_arrays else (f"*{const.name}")
+        )
+        row_suffix = self._first_extent_parts(suffix)["row_suffix"]
+        if not row_suffix:
+            return f"{const.dtype.c_type} {pointer}"
+        return f"{const.dtype.c_type} ({pointer}){row_suffix}"
 
     def _emit_constant_storage_definitions(
         self,
         constants: tuple[ConstTensor, ...],
         *,
         storage_prefix: str = "static",
+        heap: bool = False,
     ) -> str:
         if not constants:
             return ""
@@ -4475,9 +6288,7 @@ class CEmitter:
         prefix = f"{storage_prefix} " if storage_prefix else ""
         for index, const in enumerate(constants, start=1):
             lines.append(self._emit_constant_comment(const, index))
-            c_type = const.dtype.c_type
-            array_suffix = self._array_suffix(const.shape, const.dtype)
-            lines.append(f"{prefix}{c_type} {const.name}{array_suffix};")
+            lines.append(f"{prefix}{self._weight_storage_declarator(const, heap)};")
             lines.append("")
         if lines and not lines[-1]:
             lines.pop()
@@ -4494,7 +6305,7 @@ class CEmitter:
         return b"".join(chunks)
 
     @staticmethod
-    def _index_expr(shape: tuple[int, ...], loop_vars: tuple[str, ...]) -> str:
+    def _index_expr(shape: tuple[int | str, ...], loop_vars: tuple[str, ...]) -> str:
         shape = CEmitter._codegen_shape(shape)
         if len(shape) != len(loop_vars):
             raise CodegenError("Loop variables must match shape rank")
@@ -4980,3 +6791,10 @@ def _format_multiline_value(value: str | None) -> list[str]:
         return ["  n/a"]
     lines = value.splitlines() or [""]
     return [f"  {line}" if line else "  " for line in lines]
+
+
+def _derived_dim_read_local(input_name: str, axis: int) -> str:
+    # A derived dim (e.g. `(n + 1)`) may depend on a parameter that a later
+    # input provides, so the testbench reads such an input with the extent
+    # stored in its own file header.
+    return f"{input_name}__rt{axis}"

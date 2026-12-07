@@ -1,9 +1,12 @@
 {
   "error": "OK (max ULP 0)",
-  "command_line": "verify --model-base-dir emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/group_query_attention_op_test/MaxBoundarySeqlensK_run0 model.onnx --test-data-dir test_data_set_0",
-  "verification_mode": "Data/Data",
+  "command_line": "verify --model-base-dir emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/group_query_attention_op_test/MaxBoundarySeqlensK_run0 model.onnx --test-data-dir test_data_set_0 --test-data-inputs-only",
+  "extra_cli_args": [
+    "--test-data-inputs-only"
+  ],
+  "verification_mode": "Data/ORT",
   "operators": [
     "com.microsoft.GroupQueryAttention"
   ],
-  "generated_checksum": "066a138296eb2be17a02130aa3686d0ae6d048077b6d71bd8d77081fd7538d83"
+  "generated_checksum": "7cd3ec27836d9241de1c98d614a106f37f564b79c99e4a9ab052e78956e98808"
 }

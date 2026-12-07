@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): fcd4f237d151e56b1d7babcde5592226bdb888341a3bf7667c461a662be6d13b
  * Model name: model
  * Graph name: test
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -83,12 +92,12 @@ static uint32_t node0_node1_hash(const uint8_t *key, uint32_t len, uint32_t seed
     return h1;
 }
 
-EMX_NODE_FN void node0_node1(const int32_t input0[1], int32_t output[1]) {
+EMX_NODE_FN void node0_node1(const int32_t input0[restrict 1], int32_t output[restrict 1]) {
     const int32_t *input_flat = (const int32_t *)input0;
     int32_t *output_flat = (int32_t *)output;
     for (idx_t i = 0; i < 1; ++i) {
         uint32_t h = node0_node1_hash(
-        (const uint8_t *)&input_flat[i], (uint32_t)sizeof(int32_t), 0u);
+            (const uint8_t *)&input_flat[i], (uint32_t)sizeof(int32_t), 0u);
         output_flat[i] = (int32_t)h;
     }
 }
@@ -96,6 +105,9 @@ EMX_NODE_FN void node0_node1(const int32_t input0[1], int32_t output[1]) {
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const int32_t X[restrict 1], int32_t Y[restrict 1]) {

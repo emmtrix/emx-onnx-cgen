@@ -6,22 +6,14 @@ from ..ir.model import Graph, Node
 from ..ir.ops import CausalConvWithStateOp
 from .common import node_dtype as _node_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import DEFAULT_DOMAIN, MICROSOFT_DOMAIN, register_lowering
 
 _SUPPORTED_ATTRS = {"activation", "ndim"}
 _SUPPORTED_ACTIVATIONS = {"none", "silu", "swish"}
 
 
 def _parse_activation(node: Node) -> str:
-    activation_raw = node.attrs.get("activation", b"none")
-    if isinstance(activation_raw, bytes):
-        activation = activation_raw.decode("utf-8", errors="ignore")
-    elif isinstance(activation_raw, str):
-        activation = activation_raw
-    else:
-        raise UnsupportedOpError(
-            "CausalConvWithState activation must be a string attribute"
-        )
+    activation = node.attr_str("activation", "none")
     if activation not in _SUPPORTED_ACTIVATIONS:
         raise UnsupportedOpError(
             "CausalConvWithState activation must be one of "
@@ -30,7 +22,13 @@ def _parse_activation(node: Node) -> str:
     return "silu" if activation == "swish" else activation
 
 
-@register_lowering("CausalConvWithState")
+@register_lowering(
+    "CausalConvWithState",
+    domains=(
+        DEFAULT_DOMAIN,
+        MICROSOFT_DOMAIN,
+    ),
+)
 def lower_causal_conv_with_state(
     graph: Graph | GraphContext, node: Node
 ) -> CausalConvWithStateOp:
@@ -45,7 +43,7 @@ def lower_causal_conv_with_state(
             f"{sorted(unsupported_attrs)}"
         )
 
-    ndim = int(node.attrs.get("ndim", 1))
+    ndim = node.attr_int("ndim", 1)
     if ndim != 1:
         raise UnsupportedOpError("CausalConvWithState currently supports ndim=1 only")
 

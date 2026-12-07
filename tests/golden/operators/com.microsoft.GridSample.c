@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): bb8abc568a69fe2b645423253a510be036d5275726b9c672820b152d268a7fd9
  * Model name: model
  * Graph name: test
@@ -31,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -38,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -71,7 +80,7 @@ static inline void node0_node1_cubic_coeffs(double x, double coeffs[4]) {
     coeffs[3] = ((alpha * span - 5.0 * alpha) * span + 8.0 * alpha) * span - 4.0 * alpha;
 }
 
-EMX_NODE_FN void node0_node1(const float X[1][1][3][2], const float Grid[1][2][4][2], float Y[1][1][2][4]) {
+EMX_NODE_FN void node0_node1(const float X[restrict 1][1][3][2], const float Grid[restrict 1][2][4][2], float Y[restrict 1][1][2][4]) {
     const int input_spatial[2] = { 3, 2 };
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         for (idx_t i1 = 0; i1 < 1; ++i1) {
@@ -380,6 +389,9 @@ EMX_NODE_FN void node0_node1(const float X[1][1][3][2], const float Grid[1][2][4
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float X[restrict 1][1][3][2], const float Grid[restrict 1][2][4][2], float Y[restrict 1][1][2][4]) {

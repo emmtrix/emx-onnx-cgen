@@ -6,7 +6,7 @@ from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import QLinearUnaryOp
 from .common import optional_name, value_dtype, value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
 def _lower_qlinear_unary(
@@ -59,12 +59,12 @@ def _lower_qlinear_unary(
     )
 
 
-@register_lowering("QLinearSigmoid")
+@register_lowering("QLinearSigmoid", domains=(MICROSOFT_DOMAIN,))
 def lower_qlinear_sigmoid(graph: Graph, node: Node) -> QLinearUnaryOp:
     return _lower_qlinear_unary(graph, node, op_kind="sigmoid")
 
 
-@register_lowering("QLinearLeakyRelu")
+@register_lowering("QLinearLeakyRelu", domains=(MICROSOFT_DOMAIN,))
 def lower_qlinear_leaky_relu(graph: Graph, node: Node) -> QLinearUnaryOp:
-    alpha = float(node.attrs.get("alpha", 0.01))
+    alpha = node.attr_float("alpha", 0.01)
     return _lower_qlinear_unary(graph, node, op_kind="leaky_relu", alpha=alpha)

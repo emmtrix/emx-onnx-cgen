@@ -1,10 +1,10 @@
 {
-  "error": "OK (max abs diff 0)",
+  "error": "OK (max ULP 0)",
   "command_line": "verify --model-base-dir onnx-backend-test-data/node/test_range_bfloat16_type_positive_delta model.onnx --test-data-dir test_data_set_0",
   "verification_mode": "Data/Data",
   "operators": [
     "Range"
   ],
   "opset_version": 27,
-  "generated_checksum": "55e1ac65c8241e61c1a2035e6e96b067bc4f910f1d024c113cab473fb9926683"
+  "generated_checksum": "927d3f1937cd10cf6f5226753da36a7f8bbed3dae3c03d9c705098429fc02044"
 }

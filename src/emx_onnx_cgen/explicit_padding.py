@@ -5,6 +5,10 @@ padding. With an explicit ``Pad`` in front of them, the operator runs with ``pad
 padded tensor and its loop nest has no bounds check, which compilers and vectorizers handle
 much better. The cost is one additional tensor per padded operator.
 
+Mode ``internal`` pads only tensors that the model computes. The padded copy of a graph
+input is a buffer of its own that no later step can avoid, since the caller owns the input;
+an internal tensor could instead be written into its padded buffer by its producer.
+
 Pooling operators keep their padding: their padding value depends on the operator (the lowest
 value for MaxPool, none for AveragePool without ``count_include_pad``), ``ceil_mode`` can drop
 windows that start in the end padding, and their windows are small, so that removing their
@@ -19,6 +23,10 @@ from typing import Callable
 import numpy as np
 import onnx
 from onnx import helper, numpy_helper
+
+# off: keep all padding; internal: not for graph inputs; all: every padded Conv
+EXPLICIT_PADDING_MODES = ("off", "internal", "all")
+DEFAULT_EXPLICIT_PADDING = "off"
 
 _DEFAULT_DOMAINS = ("", "ai.onnx")
 _MICROSOFT_DOMAIN = "com.microsoft"
@@ -130,9 +138,10 @@ def _kernel_shape(node: onnx.NodeProto, info: _GraphInfo) -> list[int]:
         if len(node.input) > weights_index
         else None
     )
-    if weights_shape is None or any(dim is None for dim in weights_shape[2:]):
+    if weights_shape is None:
         return []
-    return list(weights_shape[2:])
+    kernel_shape = [dim for dim in weights_shape[2:] if dim is not None]
+    return kernel_shape if len(kernel_shape) == len(weights_shape) - 2 else []
 
 
 def _explicit_pads(
@@ -151,8 +160,8 @@ def _explicit_pads(
         return [0] * (2 * spatial_rank)
     if auto_pad not in ("SAME_UPPER", "SAME_LOWER"):
         return None
-    spatial = input_shape[2:]
-    if len(kernel_shape) != spatial_rank or any(dim is None for dim in spatial):
+    spatial = [dim for dim in input_shape[2:] if dim is not None]
+    if len(kernel_shape) != spatial_rank or len(spatial) != spatial_rank:
         return None
     strides = list(_attribute(node, "strides", [1] * spatial_rank))
     dilations = list(_attribute(node, "dilations", [1] * spatial_rank))
@@ -212,9 +221,12 @@ def _padded_value_info(
 class ExplicitPaddingPass:
     """Inserts a Pad node in front of every padded Conv node of the top-level graph."""
 
-    def __init__(self, model: onnx.ModelProto) -> None:
+    def __init__(self, model: onnx.ModelProto, *, internal_only: bool = False) -> None:
         self._model = model
         self._info = _GraphInfo.of(model.graph)
+        self._external = (
+            {value.name for value in model.graph.input} if internal_only else set()
+        )
         self._opset = next(
             (op.version for op in model.opset_import if op.domain in _DEFAULT_DOMAINS),
             0,
@@ -280,6 +292,8 @@ class ExplicitPaddingPass:
         rule = _RULES.get(node.op_type)
         if rule is None or node.domain not in rule.domains:
             return None
+        if node.input[0] in self._external:
+            return None
         input_shape = self._info.shapes.get(node.input[0])
         input_info = self._info.value_infos.get(node.input[0])
         elem_type = self._info.elem_types.get(node.input[0])
@@ -300,7 +314,10 @@ class ExplicitPaddingPass:
         if pad_node is None:
             return None
 
-        new_value_infos.append(_padded_value_info(input_info, pad_node.output[0], pads))
+        padded_info = _padded_value_info(input_info, pad_node.output[0], pads)
+        # The probe above checked the same shape and pads.
+        assert padded_info is not None
+        new_value_infos.append(padded_info)
         node.input[0] = pad_node.output[0]
         _set_attribute(node, "pads", [0] * len(pads))
         _set_attribute(node, "auto_pad", "NOTSET")
@@ -327,11 +344,14 @@ class ExplicitPaddingPass:
         return count
 
 
-def make_padding_explicit(model: onnx.ModelProto) -> tuple[onnx.ModelProto, int]:
+def make_padding_explicit(
+    model: onnx.ModelProto, *, internal_only: bool = False
+) -> tuple[onnx.ModelProto, int]:
     """A copy of the prepared `model` with explicit Pad nodes (see the module description) and the
     value infos of their outputs, together with their number; `model` itself if there are none.
+    With `internal_only`, Conv nodes that read a graph input keep their padding.
     """
     rewritten = onnx.ModelProto()
     rewritten.CopyFrom(model)
-    count = ExplicitPaddingPass(rewritten).run()
+    count = ExplicitPaddingPass(rewritten, internal_only=internal_only).run()
     return (rewritten, count) if count else (model, 0)

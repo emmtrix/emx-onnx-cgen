@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 142b60187b83941fbf6e60ac2793a85973694982d5c8174b353ae5271ccccc1f
  * Model name: string_concat_model
  * Graph name: string_concat_graph
@@ -31,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -38,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -56,7 +65,7 @@
  * Outputs: out
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_stringconcat(const char input0[3][EMX_STRING_MAX_LEN], const char input1[1][EMX_STRING_MAX_LEN], char output[3][EMX_STRING_MAX_LEN]) {
+EMX_NODE_FN void node0_stringconcat(const char input0[restrict 3][EMX_STRING_MAX_LEN], const char input1[restrict 1][EMX_STRING_MAX_LEN], char output[restrict 3][EMX_STRING_MAX_LEN]) {
     for (idx_t i0 = 0; i0 < 3; ++i0) {
         const char *src0 = input0[i0];
         const char *src1 = input1[0];
@@ -70,6 +79,9 @@ EMX_NODE_FN void node0_stringconcat(const char input0[3][EMX_STRING_MAX_LEN], co
 _Bool string_concat_model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void string_concat_model_unload(void) {
 }
 
 void string_concat_model(const char x[restrict 3][EMX_STRING_MAX_LEN], const char y[restrict 1][EMX_STRING_MAX_LEN], char out[restrict 3][EMX_STRING_MAX_LEN]) {

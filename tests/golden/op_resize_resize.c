@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 32 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 32 bytes
  * Model checksum (sha256): 1ed3cddc10f647867b6c5d7ea7603c4aee39fcd3cee12d3bd6cc0dd6ffc5db25
  * Model name: model
  * Graph name: resize_graph
@@ -31,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -38,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -72,7 +81,7 @@ const EMX_UNUSED int64_t weight1_sizes[4] = {
  *   mode: nearest
  *   nearest_mode: floor
  */
-EMX_NODE_FN void node0_resize(const float input0[1][1][2][2], const int64_t sizes_input[4], float output[1][1][4][4]) {
+EMX_NODE_FN void node0_resize(const float input0[restrict 1][1][2][2], const int64_t sizes_input[restrict 4], float output[restrict 1][1][4][4]) {
     const int64_t input_shape[4] = { 1, 1, 2, 2 };
     const int64_t output_shape[4] EMX_UNUSED = { 1, 1, 4, 4 };
     double scales[4] EMX_UNUSED;
@@ -152,6 +161,9 @@ EMX_NODE_FN void node0_resize(const float input0[1][1][2][2], const int64_t size
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float in0[restrict 1][1][2][2], float out[restrict 1][1][4][4]) {

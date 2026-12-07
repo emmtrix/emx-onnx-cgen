@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 036ccd5bea7529dd20172d6794dc5d74b4703df8b6e5a05c181375b37b59821a
  * Model name: model
  * Graph name: test_tfidfvectorizer_tf_onlybigrams_levelempty
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -62,46 +71,28 @@
  *   ngram_indexes: [0, 1, 2]
  *   pool_int64s: [5, 6, 7, 8, 6, 7]
  */
-EMX_NODE_FN void node0_tfidfvectorizer(const int32_t input0[12], float output[3]) {
+EMX_NODE_FN void node0_tfidfvectorizer(const int32_t input0[restrict 12], float output[restrict 3]) {
     const int64_t pool[6] = { 5LL, 6LL, 7LL, 8LL, 6LL, 7LL };
-    const int64_t ngram_counts[2] = { 0LL, 0LL };
-    const int64_t ngram_indexes[3] = { 0LL, 1LL, 2LL };
+    /* N-grams grouped by output index: output o counts ngram_starts[o] .. ngram_starts[o + 1] - 1. */
+    const idx_t ngram_starts[4] = { 0, 1, 2, 3 };
+    const idx_t ngram_lengths[3] = { 2, 2, 2 };
+    const idx_t ngram_offsets[3] = { 0, 2, 4 };
     const idx_t output_dim = 3;
-    const idx_t pool_size = 6;
-    const idx_t ngram_counts_len = 2;
     const idx_t max_skip = 0;
-    const idx_t min_gram = 2;
-    const idx_t max_gram = 2;
     const idx_t seq_len = 12;
     for (idx_t o = 0; o < output_dim; ++o) {
-        output[o] = 0.0f;
-    }
-    idx_t ngram_index_offset = 0;
-    for (idx_t gram_len = 1; gram_len < min_gram; ++gram_len) {
-        const idx_t count_start = (idx_t)ngram_counts[gram_len - 1];
-        const idx_t count_end =
-        gram_len < ngram_counts_len ? (idx_t)ngram_counts[gram_len] : pool_size;
-        const idx_t num_ngrams = (count_end - count_start) / gram_len;
-        ngram_index_offset += num_ngrams;
-    }
-    for (idx_t gram_len = min_gram; gram_len <= max_gram; ++gram_len) {
-        const idx_t count_start = (idx_t)ngram_counts[gram_len - 1];
-        const idx_t count_end =
-        gram_len < ngram_counts_len ? (idx_t)ngram_counts[gram_len] : pool_size;
-        const idx_t num_ngrams = (count_end - count_start) / gram_len;
-        if (num_ngrams == 0) {
-            continue;
-        }
-        const idx_t skip_limit = gram_len == 1 ? 0 : max_skip;
-        for (idx_t skip = 0; skip <= skip_limit; ++skip) {
-            const idx_t stride = skip + 1;
-            if (seq_len < (gram_len - 1) * stride + 1) {
-                continue;
-            }
-            const idx_t max_start = seq_len - (gram_len - 1) * stride;
-            for (idx_t start = 0; start < max_start; ++start) {
-                for (idx_t ngram_idx = 0; ngram_idx < num_ngrams; ++ngram_idx) {
-                    const idx_t pool_offset = count_start + ngram_idx * gram_len;
+        float count = 0.0f;
+        for (idx_t k = ngram_starts[o]; k < ngram_starts[o + 1]; ++k) {
+            const idx_t gram_len = ngram_lengths[k];
+            const idx_t pool_offset = ngram_offsets[k];
+            const idx_t skip_limit = gram_len == 1 ? 0 : max_skip;
+            for (idx_t skip = 0; skip <= skip_limit; ++skip) {
+                const idx_t stride = skip + 1;
+                if (seq_len < (gram_len - 1) * stride + 1) {
+                    continue;
+                }
+                const idx_t max_start = seq_len - (gram_len - 1) * stride;
+                for (idx_t start = 0; start < max_start; ++start) {
                     int match = 1;
                     for (idx_t pos = 0; pos < gram_len; ++pos) {
                         const int64_t token = (int64_t)input0[start + pos * stride];
@@ -111,20 +102,21 @@ EMX_NODE_FN void node0_tfidfvectorizer(const int32_t input0[12], float output[3]
                         }
                     }
                     if (match) {
-                        const idx_t out_index =
-                        (idx_t)ngram_indexes[ngram_index_offset + ngram_idx];
-                        output[out_index] += (float)1;
+                        count += (float)1;
                     }
                 }
             }
         }
-        ngram_index_offset += num_ngrams;
+        output[o] = count;
     }
 }
 
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const int32_t X[restrict 12], float Y[restrict 3]) {

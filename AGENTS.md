@@ -55,6 +55,11 @@ When making architectural decisions, prefer clean and maintainable design even i
   Design notes, decisions, and architecture docs.
 - `examples/`  
   Example models and compilation pipelines.
+- `model-zoo/`  
+  Real models from public hubs with a pinned revision, file hashes and the
+  compile arguments that work for them (`model-zoo/llms/models.json`); a script
+  downloads and compiles them, and the README is generated from the JSON and
+  `README.md.in` (edit the text there, not in `README.md`).
 
 ## Key Invariants
 
@@ -202,7 +207,7 @@ UPDATE_REFS=1 pytest -q --maxfail=10
 
 ### Python style
 
-* Format: `black`
+* Format: `ruff format` (CI runs it; `black` differs in details)
 * Lint: `ruff`
 * Prefer type hints (`typing`, `dataclasses`)
 * Avoid global mutable state
@@ -280,6 +285,22 @@ for (idx_t idx = 0; idx < N * 3 * 5; ++idx)
 * Existing kernels with flat pointers are legacy: convert a kernel when you change it, in a
   separate commit with golden reference updates.
 
+### Generated kernels: write outputs only
+
+A kernel writes every element of an output once and does not read it back. Intermediate
+values go to locals, e.g. Softmax keeps `exp()` in a local array over the reduced axes and
+writes `output[i0][i1] = exp_values[i1] / sum`.
+
+* Why: test tools such as TESSY derive the direction of a parameter from its accesses. An
+  output that is read becomes in/out, and every test then needs input values for it.
+* Exceptions only where the op itself updates a buffer: ScatterElements/ScatterND start
+  from a copy of `data`, and GroupQueryAttention appends the new rows to the KV cache in
+  `present_key`/`present_value` and attends over them (a state that is aliased with its
+  past input is in/out anyway, and a local copy of the new rows is too large in prefill).
+* Ops that scatter into the output (ConvTranspose, Col2Im) gather instead: per output
+  element, loop over the contributing inputs in the original order so the sum is
+  bit-identical.
+
 ### Error handling
 
 * Prefer explicit custom exceptions:
@@ -349,6 +370,10 @@ for (idx_t idx = 0; idx < N * 3 * 5; ++idx)
 ## Contribution Workflow
 
 * Keep PRs focused and small.
+* Every PR gets an agentic code review (e.g. `/code-review` in Claude Code)
+  before it is ready for human review. Until the review has run and its
+  findings are fixed or explicitly answered in the PR, the PR stays a draft
+  (`gh pr create --draft`); mark it ready with `gh pr ready` afterwards.
 * For any change affecting output C code:
 
   * include golden snapshot updates (if applicable)
@@ -457,6 +482,11 @@ When acting as an agent in this repo:
 14. Do not modify submodule contents or the installed onnx package.
 15. After creating or updating a pull request, re-check the PR title and
     description for accuracy and completeness.
+16. Open every pull request as a draft. Run an agentic code review of the
+    PR's diff, fix the findings (or explain in the PR why one is not fixed),
+    and only then mark it ready for review. Stacked PRs are reviewed one by
+    one. A PR that gets substantial new commits after the review is reviewed
+    again.
 
 ## Adding an operator (checklist)
 
@@ -465,7 +495,28 @@ When adding support for a new operator:
 1. **Specification:** read and understand the ONNX operator spec
    (`python tools/onnx_op_spec.py <OpName>`, see Agent Instructions 12).
 2. **Lowering:** add a `register_lowering()` handler in `src/onnx2c/lowering/` that validates shapes/dtypes and returns a new op dataclass.
+   A contrib op passes its domain (`register_lowering("Foo", domains=(MICROSOFT_DOMAIN,))`);
+   add a rule to `contrib_shape_inference.py` so that its output types flow to the
+   ops behind it in models without `value_info` (`docs/contrib-ops.md`).
+   The rule is needed even when the export declares the op's output:
+   `--input-dim` drops intermediate `value_info` with unnamed or `unk__` dims
+   for re-inference, and only the rule can type such an output again.
 3. **Codegen:** add a new op dataclass + rendering path in `src/onnx2c/codegen/c_emitter.py` and a matching template in `templates/`. The kernel indexes its arrays directly, without flat pointers (see "Generated kernels: index arrays directly").
+   If the kernel stays correct when an input field and the output are the
+   same buffer (each element is read before it is written), override
+   `OpBase.in_place_input_fields`; state aliasing (`docs/state-aliasing.md`)
+   only accepts a node that reads and writes a state buffer if it does. A
+   growing state (a KV cache appended with Concat) is a buffer declared with
+   its capacity and read up to its length; only ops listed in
+   `_CAPACITY_VIEW_READERS` (`state_aliasing.py`) may read it, so add a kernel
+   there once it indexes that input with one subscript per axis. An op that
+   appends to a growing state (Concat, GroupQueryAttention) implements
+   `OpBase.appends_to_state` and `OpBase.with_state_prefix` (and
+   `OpBase.keeps_state_input` if it may rewrite rows of the state input). If an
+   integer input is used as an index without a bounds check, declare its
+   valid range in `OpBase.index_input_bounds` so testbenches stay in bounds;
+   ops that only copy values report their data input in
+   `OpBase.value_source_inputs` so such bounds reach the graph input.
 4. **Runtime evaluator:** implement the op in `src/onnx2c/runtime/evaluator.py` for verification/constant folding.
 5. **Tests:** add at least one unit test and one ORT comparison test.
 6. **Reference updates:** refresh `tests/expected_errors/**.json` and regenerate `OFFICIAL_ONNX_FILE_SUPPORT*.md` via `UPDATE_REFS=1 pytest -q`.

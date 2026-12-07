@@ -218,6 +218,36 @@ MODEL_EXTRA_VERIFY_ARGS = {
             "WithConstantBInputs_run5",
         )
     },
+    # The ORT GroupQueryAttention tests only check that the kernel runs
+    # (validation.json: absolute_error 1e6); their stored outputs are zeros.
+    **{
+        f"emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/group_query_attention_op_test/{d}/model.onnx": (
+            "--test-data-inputs-only",
+        )
+        for d in (
+            "BoundaryValidSeqlensKWithLargerPast_run0",
+            "BoundaryValidSeqlensK_run0",
+            "MaxBoundarySeqlensK_run0",
+            "QuantizedKV_INT4_GQARatio4_Prompt_run0",
+            "QuantizedKV_INT4_PerChannel_Prompt_run0",
+            "QuantizedKV_INT4_PerTensor_Prompt_run0",
+            "QuantizedKV_INT8_LargeHead_Prompt_run0",
+            "QuantizedKV_INT8_MultiBatch_Prompt_run0",
+            "QuantizedKV_INT8_PerChannel_Prompt_run0",
+            "QuantizedKV_INT8_PerTensor_Prompt_run0",
+            "SeqlensKLegacy2DShapeMultiBatch_run0",
+            "SeqlensKLegacy2DShapeTrailingBatch_run0",
+            "SeqlensKLegacy2DShape_run0",
+            "SeqlensKWithinCosCache_Rotary_run0",
+            "SharedKV_EmptyKV_WithPast_Batched_CPU_run0",
+            "SharedKV_EmptyKV_WithPast_CPU_run0",
+            "SharedKV_EmptyKV_WithPast_GQARatio8_CPU_run0",
+            "SharedKV_EmptyKV_WithPast_LargeHeadSize_CPU_run0",
+            "SharedKV_EmptyKV_WithPast_Prompt_CPU_run0",
+            "SharedKV_EmptyKV_WithPast_Rotary_CPU_run0",
+            "SharedKV_EmptyKV_WithPast_Rotary_CPU_run1",
+        )
+    },
     **{
         f"emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/qembed_layer_norm_op_test/{d}/model.onnx": (
             "--test-data-inputs-only",
@@ -553,11 +583,12 @@ def _run_expected_error_test(
         str(base_dir.relative_to(repo_root)),
         model_argument,
     ]
-    if _should_use_expected_checksum(expectation):
+    checksum = expectation.generated_checksum
+    if checksum is not None and _should_use_expected_checksum(expectation):
         verify_args.extend(
             [
                 "--expected-checksum",
-                expectation.generated_checksum,
+                checksum,
             ]
         )
     if test_data_argument is not None:

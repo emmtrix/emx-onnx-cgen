@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 5d3ed32ba38fbfaabb3b76f7f3df0c174976fabeff635a851bc0bc4c21ac339b
  * Model name: model
  * Graph name: torch-jit-export
@@ -31,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -38,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -57,11 +66,10 @@
  * Attrs:
  *   axis: 1
  */
-EMX_NODE_FN void node0_flatten(const float input0[1], float output[1][1]) {
-    const float *input0_data = (const float *)input0;
+EMX_NODE_FN void node0_flatten(const float input0[restrict 1], float output[restrict 1][1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         for (idx_t i1 = 0; i1 < 1; ++i1) {
-            output[i0][i1] = input0_data[(i0 * 1 + i1)];
+            output[i0][i1] = input0[0];
         }
     }
 }
@@ -69,6 +77,9 @@ EMX_NODE_FN void node0_flatten(const float input0[1], float output[1][1]) {
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float v_0[restrict 1], float v_1[restrict 1][1]) {

@@ -92,11 +92,11 @@ def lower_split_to_sequence(graph: Graph, node: Node) -> SplitToSequenceOp:
         )
 
     input_shape = value_shape(graph, input_name, node)
-    axis = normalize_axis(int(node.attrs.get("axis", 0)), input_shape, node)
+    axis = normalize_axis(node.attr_int("axis", 0), input_shape, node)
     axis_size = input_shape[axis]
 
     split_name = optional_name(node.inputs, 1)
-    keepdims = bool(int(node.attrs.get("keepdims", 1)))
+    keepdims = bool(node.attr_int("keepdims", 1))
     split_sizes, split_scalar = _split_metadata(
         graph,
         split_name,

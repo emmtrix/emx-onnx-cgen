@@ -1,14 +1,14 @@
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
-from enum import Enum
 
 import numpy as np
 
 from shared.scalar_functions import ScalarFunction
 from shared.scalar_types import ScalarType
 
-from ...errors import ShapeInferenceError, UnsupportedOpError
+from ...errors import CodegenError, ShapeInferenceError, UnsupportedOpError
 from ..axis_loops import AxisLoopNest
 from ..op_base import (
     CEmitterCompat,
@@ -21,15 +21,6 @@ from ..op_base import (
     window_bounds_checks,
 )
 from ..op_context import OpContext
-
-
-class EinsumKind(str, Enum):
-    REDUCE_ALL = "reduce_all"
-    SUM_J = "sum_j"
-    TRANSPOSE = "transpose"
-    DOT = "dot"
-    BATCH_MATMUL = "batch_matmul"
-    BATCH_DIAGONAL = "batch_diagonal"
 
 
 def _shape_product(shape: tuple[int, ...]) -> int:
@@ -234,7 +225,16 @@ class MatMulOp(MatMulLikeOpBase):
         )
         m = int(emitter.derived(self, "m"))
         n = int(emitter.derived(self, "n"))
-        k = int(emitter.derived(self, "k"))
+        k: int | str = int(emitter.derived(self, "k"))
+        if k < 0:
+            # A dynamic reduction length (e.g. attention over a growing KV
+            # cache) is the runtime dim of input0's last axis.
+            k_dim = input0_dim_names.get(len(input0_shape) - 1)
+            k = str(k_dim) if k_dim is not None else ""
+            if not k:
+                raise CodegenError(
+                    f"MatMul {self.output}: dynamic reduction dimension has no name"
+                )
         rendered = (
             state.templates["matmul"]
             .render(
@@ -826,7 +826,12 @@ class MatMulIntegerOp(MatMulLikeOpBase):
                 ("output", self.output),
             ]
         )
-        output_shape = CEmitterCompat.codegen_shape(self.output_shape)
+        # Batch and row axes may be runtime dims (sequence_length of a prefill).
+        output_dims = emitter.dim_names_for(self.output)
+        output_shape = tuple(
+            str(dim) if not isinstance(dim, int) else max(dim, 1)
+            for dim in CEmitterCompat.shape_dim_exprs(self.output_shape, output_dims)
+        )
         output_loop_vars = CEmitterCompat.loop_vars(output_shape)
         output_index_expr = f"{params['output']}" + "".join(
             f"[{var}]" for var in output_loop_vars
@@ -859,11 +864,15 @@ class MatMulIntegerOp(MatMulLikeOpBase):
             input0_batch_shape=self.input0_batch_shape,
             input1_batch_shape=self.input1_batch_shape,
         )
-        input0_suffix = emitter.param_array_suffix(self.input0_shape)
-        input1_suffix = emitter.param_array_suffix(self.input1_shape)
+        input0_suffix = emitter.param_array_suffix(
+            self.input0_shape, emitter.dim_names_for(self.input0)
+        )
+        input1_suffix = emitter.param_array_suffix(
+            self.input1_shape, emitter.dim_names_for(self.input1)
+        )
         input0_zero_suffix = emitter.param_array_suffix(self.input0_zero_shape or ())
         input1_zero_suffix = emitter.param_array_suffix(self.input1_zero_shape or ())
-        output_suffix = emitter.param_array_suffix(self.output_shape)
+        output_suffix = emitter.param_array_suffix(self.output_shape, output_dims)
         param_decls = emitter.build_param_decls(
             [
                 (params["input0"], self.input0_dtype.c_type, input0_suffix, True),
@@ -1473,20 +1482,38 @@ class MatMulBnb4Op(RenderableOpBase):
 
 @dataclass(frozen=True)
 class EinsumOp(MatMulLikeOpBase):
+    """``output[out] = sum over the other labels of prod(input_k[labels_k])``.
+
+    One loop per output label, then one per summed label (in the order they
+    first appear in the inputs); a repeated label indexes the same loop
+    variable (a diagonal), the ``broadcast_axes`` of an input (ellipsis dims
+    of size 1 against larger ones) index 0.
+    """
+
     __io_inputs__ = ("inputs",)
     inputs: tuple[str, ...]
     output: str
-    kind: EinsumKind
+    input_labels: tuple[tuple[str, ...], ...]
+    output_labels: tuple[str, ...]
+    broadcast_axes: tuple[tuple[int, ...], ...]
     input_shapes: tuple[tuple[int, ...], ...]
     output_shape: tuple[int, ...]
     dtype: ScalarType
     input_dtype: ScalarType
 
+    @property
+    def reduce_labels(self) -> tuple[str, ...]:
+        labels: list[str] = []
+        for input_labels in self.input_labels:
+            for label in input_labels:
+                if label not in self.output_labels and label not in labels:
+                    labels.append(label)
+        return tuple(labels)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
-        dim_args = emitter.dim_args_str()
         params = emitter.shared_param_map(
             [
                 *((f"input{idx}", name) for idx, name in enumerate(self.inputs)),
@@ -1494,32 +1521,42 @@ class EinsumOp(MatMulLikeOpBase):
             ]
         )
         output_dim_names = emitter.dim_names_for(self.output)
-        output_shape = CEmitterCompat.shape_dim_exprs(
+        input_dim_names = [emitter.dim_names_for(name) for name in self.inputs]
+        loop_var: dict[str, str] = {}
+        output_loops: list[tuple[str, str | int]] = []
+        output_bounds = CEmitterCompat.shape_dim_exprs(
             self.output_shape, output_dim_names
         )
-        output_loop_vars = CEmitterCompat.loop_vars(self.output_shape)
-        if self.output_shape:
-            output_expr = f"{params['output']}" + "".join(
-                f"[{var}]" for var in output_loop_vars
+        for index, label in enumerate(self.output_labels):
+            loop_var[label] = f"i{index}"
+            output_loops.append((loop_var[label], output_bounds[index]))
+        reduce_loops: list[tuple[str, str | int]] = []
+        for index, label in enumerate(self.reduce_labels):
+            loop_var[label] = f"r{index}"
+            reduce_loops.append((loop_var[label], self._reduce_bound(label, emitter)))
+        input_exprs = []
+        for idx, labels in enumerate(self.input_labels):
+            subscripts = [
+                "0" if axis in self.broadcast_axes[idx] else loop_var[label]
+                for axis, label in enumerate(labels)
+            ]
+            input_exprs.append(
+                params[f"input{idx}"]
+                + "".join(f"[{sub}]" for sub in subscripts or ["0"])
             )
-        else:
-            output_expr = f"{params['output']}[0]"
-        input_shapes = self.input_shapes
-        input_dim_names = [emitter.dim_names_for(name) for name in self.inputs]
-        input_suffixes = [
-            emitter.param_array_suffix(shape, dim_names)
-            for shape, dim_names in zip(input_shapes, input_dim_names)
-        ]
+        output_expr = params["output"] + "".join(
+            f"[{var}]" for var, _ in output_loops or [("0", 1)]
+        )
         param_decls = emitter.build_param_decls(
             [
                 *(
                     (
                         params[f"input{idx}"],
                         self.input_dtype.c_type,
-                        input_suffixes[idx],
+                        emitter.param_array_suffix(shape, input_dim_names[idx]),
                         True,
                     )
-                    for idx in range(len(self.inputs))
+                    for idx, shape in enumerate(self.input_shapes)
                 ),
                 (
                     params["output"],
@@ -1530,88 +1567,35 @@ class EinsumOp(MatMulLikeOpBase):
             ]
         )
         acc_dtype = emitter.accumulation_dtype(emitter.ctx_dtype(self.output))
-        acc_zero_literal = emitter.format_literal(acc_dtype, 0)
-        input_loop_vars: tuple[str, ...] = ()
-        input_loop_bounds: tuple[str | int, ...] = ()
-        reduce_loop_var = "k"
-        reduce_loop_bound: str | int | None = None
-        input_expr = None
-        input0_expr = None
-        input1_expr = None
-        if self.kind == EinsumKind.REDUCE_ALL:
-            input_loop_vars = CEmitterCompat.loop_vars(input_shapes[0])
-            input_loop_bounds = tuple(
-                CEmitterCompat.shape_dim_exprs(input_shapes[0], input_dim_names[0])
-            )
-            if input_loop_vars:
-                input_expr = f"{params['input0']}" + "".join(
-                    f"[{var}]" for var in input_loop_vars
-                )
-            else:
-                input_expr = f"{params['input0']}[0]"
-        elif self.kind == EinsumKind.SUM_J:
-            input_shape_exprs = CEmitterCompat.shape_dim_exprs(
-                input_shapes[0], input_dim_names[0]
-            )
-            reduce_loop_bound = input_shape_exprs[1]
-            input_expr = f"{params['input0']}[{output_loop_vars[0]}][{reduce_loop_var}]"
-        elif self.kind == EinsumKind.TRANSPOSE:
-            input_expr = (
-                f"{params['input0']}[{output_loop_vars[1]}][{output_loop_vars[0]}]"
-            )
-        elif self.kind == EinsumKind.DOT:
-            input_shape_exprs = CEmitterCompat.shape_dim_exprs(
-                input_shapes[0], input_dim_names[0]
-            )
-            reduce_loop_bound = input_shape_exprs[0]
-            input0_expr = f"{params['input0']}[{reduce_loop_var}]"
-            input1_expr = f"{params['input1']}[{reduce_loop_var}]"
-        elif self.kind == EinsumKind.BATCH_MATMUL:
-            input_shape_exprs = CEmitterCompat.shape_dim_exprs(
-                input_shapes[0], input_dim_names[0]
-            )
-            reduce_loop_bound = input_shape_exprs[2]
-            input0_expr = (
-                f"{params['input0']}"
-                f"[{output_loop_vars[0]}]"
-                f"[{output_loop_vars[1]}][{reduce_loop_var}]"
-            )
-            input1_expr = (
-                f"{params['input1']}"
-                f"[{output_loop_vars[0]}]"
-                f"[{reduce_loop_var}][{output_loop_vars[2]}]"
-            )
-        elif self.kind == EinsumKind.BATCH_DIAGONAL:
-            diag_var = output_loop_vars[-1]
-            prefix_vars = output_loop_vars[:-1]
-            input_expr = f"{params['input0']}" + "".join(
-                f"[{var}]" for var in prefix_vars
-            )
-            input_expr += f"[{diag_var}][{diag_var}]"
         rendered = (
             state.templates["einsum"]
             .render(
-                model_name=model.name,
                 op_name=op_name,
                 params=param_decls,
-                dim_args=dim_args,
-                kind=self.kind.value,
-                output_loop_vars=output_loop_vars,
-                output_loop_bounds=output_shape,
+                dim_args=emitter.dim_args_str(),
+                output_loops=output_loops,
+                reduce_loops=reduce_loops,
                 output_expr=output_expr,
+                product_expr=" * ".join(input_exprs),
                 acc_type=acc_dtype.c_type,
-                zero_literal=acc_zero_literal,
-                input_loop_vars=input_loop_vars,
-                input_loop_bounds=input_loop_bounds,
-                reduce_loop_var=reduce_loop_var,
-                reduce_loop_bound=reduce_loop_bound,
-                input_expr=input_expr,
-                input0_expr=input0_expr,
-                input1_expr=input1_expr,
+                zero_literal=emitter.format_literal(acc_dtype, 0),
             )
             .rstrip()
         )
         return emitter.with_node_comment(model, ctx.op_index, rendered)
+
+    def _reduce_bound(self, label: str, emitter: Emitter) -> str | int:
+        """The size of a summed label, by its dim name if it is a runtime dim
+        (lowering made all occurrences of a label agree)."""
+
+        for name, labels, shape in zip(
+            self.inputs, self.input_labels, self.input_shapes
+        ):
+            dim_names = emitter.dim_names_for(name)
+            for axis, input_label in enumerate(labels):
+                if input_label == label:
+                    return str(dim_names[axis]) if axis in dim_names else shape[axis]
+        raise CodegenError(f"Einsum summed label '{label}' has no input axis")
 
     def computed_output_shape(self, emitter: "Emitter") -> tuple[int, ...]:
         return self.output_shape
@@ -3430,7 +3414,61 @@ class MultiHeadAttentionOp(RenderableOpBase):
 
 
 @dataclass(frozen=True)
+class GroupQueryAttentionParams:
+    """Shapes and attributes of a com.microsoft.GroupQueryAttention node."""
+
+    batch: int
+    q_seq: int
+    kv_seq: int
+    num_heads: int
+    kv_num_heads: int
+    head_size: int
+    v_head_size: int
+    # Sequence axis of past (0 without past) and present; -1 if a runtime dim.
+    past_seq_len: int
+    present_seq_len: int
+    scale: float
+    softcap: float
+    local_window_size: int
+    smooth_softmax: bool
+    seqlens_rank: int
+    seqlens_rows: int
+    seqlens_cols: int
+    do_rotary: bool
+    rotary_interleaved: bool
+    rotary_half: int
+    cos_cache_rows: int
+    position_ids_rows: int
+    position_ids_cols: int
+    # 0 for a float cache, 8 for int8, 4 for int4 packed two per uint8.
+    quant_bits: int
+    cache_dtype: ScalarType
+    k_scale_size: int
+    v_scale_size: int
+    # attention_bias extents on the batch and head axes (1 broadcasts); 0
+    # without attention_bias.
+    bias_batch: int = 0
+    bias_heads: int = 0
+
+    @property
+    def cache_head(self) -> int:
+        return self.head_size // 2 if self.quant_bits == 4 else self.head_size
+
+    @property
+    def cache_v_head(self) -> int:
+        if self.quant_bits == 4:
+            return self.v_head_size // 2
+        return self.v_head_size
+
+
+@dataclass(frozen=True)
 class GroupQueryAttentionOp(RenderableOpBase):
+    """ONNX Runtime's GroupQueryAttention (docs/operator-notes.md).
+
+    One kernel covers both cache layouts: past and present with the same
+    length (ORT's shared buffer) or present = past + new tokens.
+    """
+
     __io_inputs__ = (
         "query",
         "key",
@@ -3442,6 +3480,7 @@ class GroupQueryAttentionOp(RenderableOpBase):
         "cos_cache",
         "sin_cache",
         "position_ids",
+        "attention_bias",
         "k_scale",
         "v_scale",
     )
@@ -3453,284 +3492,247 @@ class GroupQueryAttentionOp(RenderableOpBase):
     past_value: str | None
     seqlens_k: str
     total_sequence_length: str
-    output: str
-    present_key: str
-    present_value: str
-    batch: int
-    q_seq: int
-    num_heads: int
-    kv_num_heads: int
-    qk_head_size: int
-    v_head_size: int
-    q_hidden_size: int
-    k_hidden_size: int
-    v_hidden_size: int
-    kv_seq: int
-    max_seq_len: int
-    scale: float
-    head_group_size: int
-    seqlens_rank: int
-    seqlens_rows: int
-    seqlens_cols: int
-    do_rotary: bool
-    rotary_interleaved: bool
-    rotary_dim: int
     cos_cache: str | None
     sin_cache: str | None
     position_ids: str | None
-    cos_cache_rows: int
-    position_ids_rows: int
-    position_ids_cols: int
-    quantized: bool
-    cache_dtype: ScalarType
-    cache_qk_head: int
-    cache_v_head: int
+    attention_bias: str | None
     k_scale: str | None
     v_scale: str | None
-    k_scale_size: int
+    output: str
+    present_key: str
+    present_value: str
+    params: GroupQueryAttentionParams
     dtype: ScalarType
+    # Set by state aliasing for a growing KV cache: present_key/present_value
+    # share the state buffer with past_key/past_value, so the past rows stay
+    # in place and past_* is no parameter.
+    in_place_key: bool = False
+    in_place_value: bool = False
 
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def appends_to_state(
+        self, state_input: str, state_output: str, axis: int, rank: int
+    ) -> bool:
+        if self.past_key is None or rank != 4 or axis != 2:
+            return False
+        if self.past_key == self.past_value:
+            return False
+        return (state_input, state_output) in {
+            (self.past_key, self.present_key),
+            (self.past_value, self.present_value),
+        }
+
+    def with_state_prefix(
+        self, state_outputs: frozenset[str]
+    ) -> "GroupQueryAttentionOp":
+        return dataclasses.replace(
+            self,
+            in_place_key=self.present_key in state_outputs,
+            in_place_value=self.present_value in state_outputs,
+        )
+
+    def keeps_state_input(self) -> bool:
+        # Rows from seqlens_k + 1 - new tokens on are rewritten, which can be
+        # rows of past when seqlens_k is shorter than the buffer.
+        return False
+
+    def call_args(self) -> tuple[str, ...]:
+        dropped = {
+            name
+            for name, in_place in (
+                (self.past_key, self.in_place_key),
+                (self.past_value, self.in_place_value),
+            )
+            if in_place
+        }
+        args = super().call_args()
+        if not dropped:
+            return args
+        # past_* and present_* are one buffer; only present_* is passed.
+        inputs = tuple(name for name in self.input_names if name not in dropped)
+        return inputs + args[len(self.input_names) :]
+
+    def _cache_shapes(
+        self,
+    ) -> tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...], tuple[int, ...]]:
+        p = self.params
+        return (
+            (p.batch, p.kv_num_heads, p.past_seq_len, p.cache_head),
+            (p.batch, p.kv_num_heads, p.past_seq_len, p.cache_v_head),
+            (p.batch, p.kv_num_heads, p.present_seq_len, p.cache_head),
+            (p.batch, p.kv_num_heads, p.present_seq_len, p.cache_v_head),
+        )
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
-        op_name = emitter.op_function_name(model, ctx.op_index)
-        output_dtype = emitter.ctx_dtype(self.output)
-        c_type = output_dtype.c_type
-        zero_literal = output_dtype.zero_literal
-        min_literal = output_dtype.min_literal
-        scale_literal = emitter.format_floating(self.scale, self.dtype)
-        # Honor --fp32-accumulation-strategy for the score/softmax/value
-        # reductions. Default "simple" keeps acc_dtype == output dtype, so the
-        # generated C is byte-for-byte unchanged.
+        p = self.params
+        c_type = self.dtype.c_type
         acc_dtype = emitter.accumulation_dtype(self.dtype)
         acc_type = acc_dtype.c_type
-        acc_cast = "" if acc_dtype == output_dtype else f"({acc_type})"
-        out_cast = "" if acc_dtype == output_dtype else f"({c_type})"
-        # Match the existing bare expf() for the default path; use double exp()
-        # only when accumulating in double, so the default output is unchanged.
-        exp_fn = "exp" if acc_dtype == ScalarType.F64 else "expf"
-        if acc_dtype == output_dtype:
-            acc_zero_literal = zero_literal
-            acc_min_literal = min_literal
-            acc_scale_literal = scale_literal
-        else:
-            acc_zero_literal = emitter.format_literal(acc_dtype, 0)
-            acc_min_literal = acc_dtype.min_literal
-            acc_scale_literal = emitter.format_floating(self.scale, acc_dtype)
-
-        # The KV cache may use a quantized (int8/uint8) element type distinct
-        # from the float output dtype.
-        cache_c_type = self.cache_dtype.c_type
-        cache_zero_literal = self.cache_dtype.zero_literal
-
-        params = emitter.shared_param_map(
+        cache_type = p.cache_dtype.c_type
+        names = emitter.shared_param_map(
             [
-                ("query", self.query),
-                ("key", self.key),
-                ("value", self.value),
-                ("past_key", self.past_key),
-                ("past_value", self.past_value),
-                ("seqlens_k", self.seqlens_k),
-                ("total_sequence_length", self.total_sequence_length),
-                ("cos_cache", self.cos_cache),
-                ("sin_cache", self.sin_cache),
-                ("position_ids", self.position_ids),
-                ("k_scale", self.k_scale),
-                ("v_scale", self.v_scale),
-                ("output", self.output),
-                ("present_key", self.present_key),
-                ("present_value", self.present_value),
+                (field, getattr(self, field))
+                for field in (*self.__io_inputs__, *self.__io_outputs__)
             ]
         )
+        past_key_shape, past_value_shape, present_key_shape, present_value_shape = (
+            self._cache_shapes()
+        )
 
-        query_shape = (self.batch, self.q_seq, self.q_hidden_size)
-        key_shape = (self.batch, self.kv_seq, self.k_hidden_size)
-        value_shape = (self.batch, self.kv_seq, self.v_hidden_size)
+        def suffix(name: str | None, shape: tuple[int, ...]) -> str:
+            return emitter.param_array_suffix(shape, emitter.dim_names_for(name))
+
+        def decl(field: str, c: str, shape: tuple[int, ...], is_input: bool):
+            name = getattr(self, field)
+            if name is None:
+                return (None, "", "", is_input)
+            return (names[field], c, suffix(name, shape), is_input)
+
         seqlens_shape = (
-            (self.seqlens_rows,)
-            if self.seqlens_rank == 1
-            else (self.seqlens_rows, self.seqlens_cols)
+            (p.seqlens_rows,)
+            if p.seqlens_rank == 1
+            else (p.seqlens_rows, p.seqlens_cols)
         )
-        total_sequence_length_shape = (1,)
-        output_shape = (self.batch, self.q_seq, self.num_heads * self.v_head_size)
-        present_key_shape = (
-            self.batch,
-            self.kv_num_heads,
-            self.max_seq_len,
-            self.cache_qk_head,
-        )
-        present_value_shape = (
-            self.batch,
-            self.kv_num_heads,
-            self.max_seq_len,
-            self.cache_v_head,
-        )
-
-        query_suffix = emitter.param_array_suffix(query_shape)
-        key_suffix = emitter.param_array_suffix(key_shape)
-        value_suffix = emitter.param_array_suffix(value_shape)
-        seqlens_suffix = emitter.param_array_suffix(seqlens_shape)
-        total_sequence_length_suffix = emitter.param_array_suffix(
-            total_sequence_length_shape
-        )
-        output_suffix = emitter.param_array_suffix(output_shape)
-        present_key_suffix = emitter.param_array_suffix(present_key_shape)
-        present_value_suffix = emitter.param_array_suffix(present_value_shape)
-        past_key_suffix = (
-            emitter.param_array_suffix(present_key_shape) if self.past_key else ""
-        )
-        past_value_suffix = (
-            emitter.param_array_suffix(present_value_shape) if self.past_value else ""
-        )
-        cos_cache_suffix = (
-            emitter.param_array_suffix((self.cos_cache_rows, self.rotary_dim // 2))
-            if self.cos_cache
-            else ""
-        )
-        sin_cache_suffix = cos_cache_suffix if self.sin_cache else ""
-        position_ids_suffix = (
-            emitter.param_array_suffix((self.position_ids_rows, self.position_ids_cols))
-            if self.position_ids
-            else ""
-        )
-        scale_suffix = emitter.param_array_suffix((max(self.k_scale_size, 1),))
-
+        scale_shape_k = (max(p.k_scale_size, 1),)
+        scale_shape_v = (max(p.v_scale_size, 1),)
+        i32, i64 = ScalarType.I32.c_type, ScalarType.I64.c_type
         param_decls = emitter.build_param_decls(
             [
-                (params["query"], c_type, query_suffix, True),
-                (params["key"], c_type, key_suffix, True),
-                (params["value"], c_type, value_suffix, True),
-                (
-                    (params["past_key"], cache_c_type, past_key_suffix, True)
-                    if params["past_key"]
-                    else (None, "", "", True)
+                decl(
+                    "query", c_type, (p.batch, p.q_seq, p.num_heads * p.head_size), True
                 ),
-                (
-                    (params["past_value"], cache_c_type, past_value_suffix, True)
-                    if params["past_value"]
-                    else (None, "", "", True)
+                decl(
+                    "key",
+                    c_type,
+                    (p.batch, p.kv_seq, p.kv_num_heads * p.head_size),
+                    True,
                 ),
-                (params["seqlens_k"], ScalarType.I32.c_type, seqlens_suffix, True),
-                (
-                    params["total_sequence_length"],
-                    ScalarType.I32.c_type,
-                    total_sequence_length_suffix,
+                decl(
+                    "value",
+                    c_type,
+                    (p.batch, p.kv_seq, p.kv_num_heads * p.v_head_size),
                     True,
                 ),
                 (
-                    (params["cos_cache"], c_type, cos_cache_suffix, True)
-                    if params["cos_cache"]
-                    else (None, "", "", True)
+                    (None, "", "", True)
+                    if self.in_place_key
+                    else decl("past_key", cache_type, past_key_shape, True)
                 ),
                 (
-                    (params["sin_cache"], c_type, sin_cache_suffix, True)
-                    if params["sin_cache"]
-                    else (None, "", "", True)
+                    (None, "", "", True)
+                    if self.in_place_value
+                    else decl("past_value", cache_type, past_value_shape, True)
                 ),
+                decl("seqlens_k", i32, seqlens_shape, True),
                 (
-                    (
-                        params["position_ids"],
-                        ScalarType.I64.c_type,
-                        position_ids_suffix,
-                        True,
-                    )
-                    if params["position_ids"]
-                    else (None, "", "", True)
+                    names["total_sequence_length"],
+                    i32,
+                    emitter.param_array_suffix((1,)),
+                    True,
                 ),
-                (
-                    (params["k_scale"], c_type, scale_suffix, True)
-                    if params["k_scale"]
-                    else (None, "", "", True)
+                decl("cos_cache", c_type, (p.cos_cache_rows, p.rotary_half), True),
+                decl("sin_cache", c_type, (p.cos_cache_rows, p.rotary_half), True),
+                decl(
+                    "position_ids",
+                    i64,
+                    (p.position_ids_rows, p.position_ids_cols),
+                    True,
                 ),
-                (
-                    (params["v_scale"], c_type, scale_suffix, True)
-                    if params["v_scale"]
-                    else (None, "", "", True)
+                decl(
+                    "attention_bias",
+                    c_type,
+                    (p.bias_batch, p.bias_heads, p.q_seq, p.present_seq_len),
+                    True,
                 ),
-                (params["output"], c_type, output_suffix, False),
-                (params["present_key"], cache_c_type, present_key_suffix, False),
-                (params["present_value"], cache_c_type, present_value_suffix, False),
+                decl("k_scale", c_type, scale_shape_k, True),
+                decl("v_scale", c_type, scale_shape_v, True),
+                decl(
+                    "output",
+                    c_type,
+                    (p.batch, p.q_seq, p.num_heads * p.v_head_size),
+                    False,
+                ),
+                decl("present_key", cache_type, present_key_shape, False),
+                decl("present_value", cache_type, present_value_shape, False),
             ]
         )
 
-        constant_names = {const.name for const in model.constants}
-        boundary_zero_on_cache_limit = (
-            self.seqlens_k not in constant_names
-            or self.total_sequence_length not in constant_names
-        )
+        def axis_expr(name: str | None, shape: tuple[int, ...], axis: int) -> str:
+            dims = CEmitterCompat.shape_dim_exprs(shape, emitter.dim_names_for(name))
+            return str(dims[axis])
 
+        def seq_expr(name: str | None, shape: tuple[int, ...]) -> str:
+            return axis_expr(name, shape, 2)
+
+        acc_cast = "" if acc_dtype == self.dtype else f"({acc_type})"
+        fn = emitter.scalar_fn
         rendered = (
             state.templates["group_query_attention"]
             .render(
-                model_name=model.name,
-                op_name=op_name,
-                query=params["query"],
-                key=params["key"],
-                value=params["value"],
-                past_key=params["past_key"],
-                past_value=params["past_value"],
-                seqlens_k=params["seqlens_k"],
-                total_sequence_length=params["total_sequence_length"],
-                output=params["output"],
-                present_key=params["present_key"],
-                present_value=params["present_value"],
+                op_name=emitter.op_function_name(model, ctx.op_index),
                 params=param_decls,
-                c_type=c_type,
+                n=names,
+                p=p,
+                has_past=self.past_key is not None,
+                in_place_key=self.in_place_key,
+                in_place_value=self.in_place_value,
+                past_len=(
+                    seq_expr(self.past_key, past_key_shape)
+                    if self.past_key is not None
+                    else "0"
+                ),
+                present_len=seq_expr(self.present_key, present_key_shape),
+                q_len=axis_expr(
+                    self.query, (p.batch, p.q_seq, p.num_heads * p.head_size), 1
+                ),
+                kv_len=axis_expr(
+                    self.key, (p.batch, p.kv_seq, p.kv_num_heads * p.head_size), 1
+                ),
                 acc_type=acc_type,
                 acc_cast=acc_cast,
-                out_cast=out_cast,
-                zero_literal=zero_literal,
-                min_literal=min_literal,
-                present_zero_literal=cache_zero_literal,
-                acc_zero_literal=acc_zero_literal,
-                acc_min_literal=acc_min_literal,
-                scale_literal=scale_literal,
-                acc_scale_literal=acc_scale_literal,
-                exp_fn=exp_fn,
-                dtype=self.dtype,
-                acc_dtype=acc_dtype,
-                quantized=self.quantized,
-                cache_qk_head=self.cache_qk_head,
-                cache_v_head=self.cache_v_head,
-                batch=self.batch,
-                q_seq=self.q_seq,
-                kv_seq=self.kv_seq,
-                num_heads=self.num_heads,
-                kv_num_heads=self.kv_num_heads,
-                qk_head_size=self.qk_head_size,
-                v_head_size=self.v_head_size,
-                max_seq_len=self.max_seq_len,
-                head_group_size=self.head_group_size,
-                seqlens_rank=self.seqlens_rank,
-                seqlens_rows=self.seqlens_rows,
-                seqlens_cols=self.seqlens_cols,
-                boundary_zero_on_cache_limit=boundary_zero_on_cache_limit,
+                out_cast="" if acc_dtype == self.dtype else f"({c_type})",
+                cache_type=cache_type,
+                zero_literal=self.dtype.zero_literal,
+                cache_zero=p.cache_dtype.zero_literal,
+                acc_zero=emitter.format_literal(acc_dtype, 0),
+                acc_one=emitter.format_literal(acc_dtype, 1),
+                acc_min=acc_dtype.min_literal,
+                acc_scale=emitter.format_floating(p.scale, acc_dtype),
+                acc_softcap=emitter.format_floating(p.softcap, acc_dtype),
+                quant_lo=emitter.format_literal(
+                    acc_dtype, -128 if p.quant_bits == 8 else -8
+                ),
+                quant_hi=emitter.format_literal(
+                    acc_dtype, 127 if p.quant_bits == 8 else 7
+                ),
+                exp_fn=fn(ScalarFunction.EXP, acc_dtype),
+                tanh_fn=fn(ScalarFunction.TANH, acc_dtype),
+                max_fn=fn(ScalarFunction.MAXIMUM, acc_dtype),
+                min_fn=fn(ScalarFunction.MINIMUM, acc_dtype),
+                round_fn=fn(ScalarFunction.NEARBYINT, acc_dtype),
+                imin=fn(ScalarFunction.MINIMUM, ScalarType.I32),
+                imax=fn(ScalarFunction.MAXIMUM, ScalarType.I32),
             )
             .rstrip()
         )
         return emitter.with_node_comment(model, ctx.op_index, rendered)
 
     def computed_output_shape(self, emitter: "Emitter") -> tuple[int, ...]:
-        return (self.batch, self.q_seq, self.num_heads * self.v_head_size)
+        p = self.params
+        return (p.batch, p.q_seq, p.num_heads * p.v_head_size)
 
     def c_op_outputs(
         self, emitter: "Emitter"
     ) -> tuple[tuple[str, tuple[int, ...], "ScalarType"], ...]:
+        _, _, present_key_shape, present_value_shape = self._cache_shapes()
         return (
             (self.output, self.computed_output_shape(emitter), self.dtype),
-            (
-                self.present_key,
-                (self.batch, self.kv_num_heads, self.max_seq_len, self.cache_qk_head),
-                self.cache_dtype,
-            ),
-            (
-                self.present_value,
-                (self.batch, self.kv_num_heads, self.max_seq_len, self.cache_v_head),
-                self.cache_dtype,
-            ),
+            (self.present_key, present_key_shape, self.params.cache_dtype),
+            (self.present_value, present_value_shape, self.params.cache_dtype),
         )
 
 
@@ -4144,6 +4146,16 @@ class RotaryEmbeddingOp(RenderableOpBase):
     # True when position_ids has shape (1,) and is broadcast to all positions.
     position_ids_broadcast: bool
 
+    def _seq_len_expr(self, emitter: Emitter) -> str | int:
+        # The token axis may be a runtime dim (sequence_length of a prefill).
+        if self.seq_len >= 0:
+            return self.seq_len
+        axis = 1 if self.input_rank == 3 else 2
+        dims = CEmitterCompat.shape_dim_exprs(
+            self.input_shape, emitter.dim_names_for(self.input0)
+        )
+        return str(dims[axis])
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -4165,7 +4177,9 @@ class RotaryEmbeddingOp(RenderableOpBase):
         cos_suffix = emitter.param_array_suffix(self.cos_shape)
         sin_suffix = emitter.param_array_suffix(self.sin_shape)
         position_suffix = (
-            emitter.param_array_suffix(self.position_ids_shape)
+            emitter.param_array_suffix(
+                self.position_ids_shape, emitter.dim_names_for(self.position_ids)
+            )
             if self.position_ids_shape is not None
             else ""
         )
@@ -4208,7 +4222,7 @@ class RotaryEmbeddingOp(RenderableOpBase):
                 position_suffix=position_suffix,
                 output_suffix=output_suffix,
                 batch=self.batch,
-                seq_len=self.seq_len,
+                seq_len=self._seq_len_expr(emitter),
                 num_heads=self.num_heads,
                 head_size=self.head_size,
                 rotary_dim=self.rotary_dim,
@@ -6057,6 +6071,13 @@ class SoftmaxOp(RenderableOpBase):
             len(output_shape_exprs) if self.use_legacy_axis_semantics else axis + 1
         )
         nest = AxisLoopNest.over(output_shape_exprs, axis, reduce_end)
+        reduce_bytes: int | None = output_dtype.np_dtype.itemsize
+        for size in nest.reduce_sizes:
+            reduce_bytes = (
+                reduce_bytes * size
+                if isinstance(size, int) and reduce_bytes is not None
+                else None
+            )
         rendered = (
             state.templates["softmax"]
             .render(
@@ -6068,6 +6089,10 @@ class SoftmaxOp(RenderableOpBase):
                 c_type=output_dtype.c_type,
                 dtype=output_dtype,
                 nest=nest,
+                # exp() of a long or runtime-sized axis is computed again instead of
+                # kept on the stack (--large-temp-threshold); an empty axis needs none
+                exp_in_local_array=reduce_bytes != 0
+                and emitter.fits_on_stack(reduce_bytes),
             )
             .rstrip()
         )
@@ -7290,6 +7315,8 @@ class SkipLayerNormalizationOp(RenderableOpBase):
     outer: int
     epsilon: float
     dtype: ScalarType
+    # SkipSimplifiedLayerNormalization: RMS normalization without mean and beta.
+    simplified: bool = False
 
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
@@ -7316,7 +7343,12 @@ class SkipLayerNormalizationOp(RenderableOpBase):
                 ("skip_input_bias_add_output", self.skip_input_bias_add_output),
             ]
         )
-        shape = CEmitterCompat.codegen_shape(self.shape)
+        # Leading axes may be runtime dims (sequence_length of a prefill).
+        dim_names = emitter.dim_names_for(self.input0)
+        shape = tuple(
+            str(dim) if not isinstance(dim, int) else max(dim, 1)
+            for dim in CEmitterCompat.shape_dim_exprs(self.shape, dim_names)
+        )
         loop_vars = CEmitterCompat.loop_vars(shape)
         # Normalization is always along the last dimension
         prefix_loop_vars = loop_vars[:-1]
@@ -7336,10 +7368,12 @@ class SkipLayerNormalizationOp(RenderableOpBase):
         beta_index_var = norm_loop_var
         bias_index_var = norm_loop_var
 
-        input_suffix = emitter.param_array_suffix(shape)
-        output_suffix = emitter.param_array_suffix(shape)
+        input_suffix = emitter.param_array_suffix(self.shape, dim_names)
+        output_suffix = emitter.param_array_suffix(
+            self.shape, emitter.dim_names_for(self.output)
+        )
         skip_suffix = emitter.param_array_suffix(
-            CEmitterCompat.codegen_shape(self.skip_shape)
+            self.skip_shape, emitter.dim_names_for(self.skip)
         )
         gamma_suffix = emitter.param_array_suffix(
             CEmitterCompat.codegen_shape(self.gamma_shape)
@@ -7389,6 +7423,7 @@ class SkipLayerNormalizationOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
+                simplified=self.simplified,
                 input0=params["input0"],
                 skip=params["skip"],
                 gamma=params["gamma"],
@@ -7968,6 +8003,9 @@ class RMSNormalizationOp(RenderableOpBase):
         output_dtype = emitter.ctx_dtype(self.output)
         c_type = output_dtype.c_type
         zero_literal = output_dtype.zero_literal
+        # stash_type=1: the statistics are computed in float for fp16 inputs.
+        acc_dtype = emitter.accumulation_dtype(self.dtype)
+        acc_cast = "" if acc_dtype == self.dtype else f"({acc_dtype.c_type})"
         params = emitter.shared_param_map(
             [
                 ("input0", self.input0),
@@ -7975,7 +8013,12 @@ class RMSNormalizationOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        shape = CEmitterCompat.codegen_shape(self.shape)
+        # Leading (non-normalized) axes may be runtime dims, e.g. sequence_length.
+        dim_names = emitter.dim_names_for(self.input0)
+        shape = tuple(
+            str(dim) if not isinstance(dim, int) else max(dim, 1)
+            for dim in CEmitterCompat.shape_dim_exprs(self.shape, dim_names)
+        )
         loop_vars = CEmitterCompat.loop_vars(shape)
         prefix_loop_vars = loop_vars[: self.axis]
         norm_loop_vars = loop_vars[self.axis :]
@@ -7983,8 +8026,10 @@ class RMSNormalizationOp(RenderableOpBase):
             "0" if dim == 1 else var
             for dim, var in zip(self.scale_shape, norm_loop_vars)
         ]
-        input_suffix = emitter.param_array_suffix(shape)
-        output_suffix = emitter.param_array_suffix(shape)
+        input_suffix = emitter.param_array_suffix(self.shape, dim_names)
+        output_suffix = emitter.param_array_suffix(
+            self.shape, emitter.dim_names_for(self.output)
+        )
         scale_suffix = emitter.param_array_suffix(self.scale_shape)
         param_decls = emitter.build_param_decls(
             [
@@ -8013,8 +8058,12 @@ class RMSNormalizationOp(RenderableOpBase):
                 norm_loop_vars=norm_loop_vars,
                 scale_index_vars=scale_index_vars,
                 inner=self.inner,
-                epsilon_literal=emitter.format_floating(self.epsilon, self.dtype),
+                epsilon_literal=emitter.format_floating(self.epsilon, acc_dtype),
                 dtype=self.dtype,
+                acc_dtype=acc_dtype,
+                acc_type=acc_dtype.c_type,
+                acc_zero_literal=emitter.format_literal(acc_dtype, 0),
+                acc_cast=acc_cast,
             )
             .rstrip()
         )
@@ -10985,6 +11034,10 @@ class SparseToDenseMatMulOp(RenderableOpBase):
                 trans_a=self.trans_a,
                 trans_b=self.trans_b,
                 scale=scale,
+                # A long output row is summed element by element instead of
+                # in a local array on the stack (--large-temp-threshold).
+                row_in_local_array=self.n > 0
+                and emitter.fits_on_stack(self.n * self.dtype.np_dtype.itemsize),
             )
             .rstrip()
         )

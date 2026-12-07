@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): da689bddd5eb432dc1a18c990c74f8a21b6a268fbaec922497b0d1b2a4d62637
  * Model name: model
  * Graph name: test
@@ -31,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -38,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -58,7 +67,7 @@
  *   extrapolation_value: 0.0
  *   mode: nearest
  */
-EMX_NODE_FN void node0_node1(const float x[1][1][3][3], const float rois[3][4], const int32_t box_ind[3], float output[3][1][2][2]) {
+EMX_NODE_FN void node0_node1(const float x[restrict 1][1][3][3], const float rois[restrict 3][4], const int32_t box_ind[restrict 3], float output[restrict 3][1][2][2]) {
     for (idx_t roi_idx = 0; roi_idx < 3; ++roi_idx) {
         const int32_t batch_index = box_ind[roi_idx];
         const float y1 = rois[roi_idx][0];
@@ -78,7 +87,7 @@ EMX_NODE_FN void node0_node1(const float x[1][1][3][3], const float rois[3][4], 
                     (float)ox * (x2 - x1) * (float)(3 - 1) /
                     (float)(2 - 1);
                     if (in_y < (float)0.0 || in_y > (float)(3 - 1) ||
-                    in_x < (float)0.0 || in_x > (float)(3 - 1)) {
+                        in_x < (float)0.0 || in_x > (float)(3 - 1)) {
                         output[roi_idx][c][oy][ox] = (float)(0.0);
                     } else {
                         idx_t ny = (idx_t)(in_y + (float)0.5);
@@ -96,6 +105,9 @@ EMX_NODE_FN void node0_node1(const float x[1][1][3][3], const float rois[3][4], 
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float X[restrict 1][1][3][3], const float rois[restrict 3][4], const int32_t batch_indices[restrict 3], const int32_t crop_size[restrict 2], float output[restrict 3][1][2][2]) {

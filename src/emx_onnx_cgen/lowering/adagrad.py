@@ -6,14 +6,14 @@ from ..ir.ops import AdagradOp
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from .common import value_dtype, value_shape
-from .registry import register_lowering
+from .registry import TRAINING_DOMAIN, register_lowering
 
 
 def _is_scalar_shape(shape: tuple[int, ...]) -> bool:
     return shape == () or shape == (1,)
 
 
-@register_lowering("Adagrad")
+@register_lowering("Adagrad", domains=(TRAINING_DOMAIN,))
 def lower_adagrad(graph: Graph, node: Node) -> AdagradOp:
     if len(node.inputs) < 5:
         raise UnsupportedOpError("Adagrad must have at least 5 inputs")
@@ -83,9 +83,9 @@ def lower_adagrad(graph: Graph, node: Node) -> AdagradOp:
         input_shapes.append(x_shape)
         output_shapes.append(out_shape)
 
-    norm_coefficient = float(node.attrs.get("norm_coefficient", 0.0))
-    epsilon = float(node.attrs.get("epsilon", 0.0))
-    decay_factor = float(node.attrs.get("decay_factor", 0.0))
+    norm_coefficient = node.attr_float("norm_coefficient", 0.0)
+    epsilon = node.attr_float("epsilon", 0.0)
+    decay_factor = node.attr_float("decay_factor", 0.0)
 
     return AdagradOp(
         rate=rate_name,

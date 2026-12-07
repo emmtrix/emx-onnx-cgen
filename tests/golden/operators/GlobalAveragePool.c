@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 4f75e8319e8db977a0d622294c4b9ada5ee017ca24b0847bc555a392abd6e503
  * Model name: model
  * Graph name: test_globalaveragepool
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -55,7 +64,7 @@
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_globalaveragepool(const float input0[1][3][5][5], float output[1][3][1][1]) {
+EMX_NODE_FN void node0_globalaveragepool(const float input0[restrict 1][3][5][5], float output[restrict 1][3][1][1]) {
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t c = 0; c < 3; ++c) {
             for (idx_t od0 = 0; od0 < 1; ++od0) {
@@ -78,6 +87,9 @@ EMX_NODE_FN void node0_globalaveragepool(const float input0[1][3][5][5], float o
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float x[restrict 1][3][5][5], float y[restrict 1][3][1][1]) {

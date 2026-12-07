@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 07ec85f6ddad559a8e794a690b1d16e6b334a69f602435c589f25b38a4bda802
  * Model name: model
  * Graph name: test_bernoulli
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -68,7 +77,7 @@ static inline double node0_bernoulli_rng_next_double(uint64_t *state) {
     return (double)node0_bernoulli_rng_next_u64(state) * (1.0 / 18446744073709551616.0);
 }
 
-EMX_NODE_FN void node0_bernoulli(const double input0[10], double output[10]) {
+EMX_NODE_FN void node0_bernoulli(const double input0[restrict 10], double output[restrict 10]) {
     uint64_t rng_state = 0ull;
     if (!rng_state) {
         rng_state = 0x243f6a8885a308d3ull;
@@ -89,6 +98,9 @@ EMX_NODE_FN void node0_bernoulli(const double input0[10], double output[10]) {
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const double x[restrict 10], double y[restrict 10]) {

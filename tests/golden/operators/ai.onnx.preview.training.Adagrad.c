@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 5bfd337a65cfc3213420fa06841eb88a6d3b8cfbef6235099fc4950f2c94bfe8
  * Model name: model
  * Graph name: test_adagrad
@@ -32,6 +37,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -39,12 +45,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -64,7 +73,7 @@ static inline float ref_scalar_f32_sqrt(float a) {
  *   epsilon: 9.999999747378752e-06
  *   norm_coefficient: 0.0010000000474974513
  */
-EMX_NODE_FN void node0_adagrad(const float rate[1], const int64_t timestep[1], const float input0[1], const float grad0[1], const float acc0[1], float output0[1], float acc_output0[1]) {
+EMX_NODE_FN void node0_adagrad(const float rate[restrict 1], const int64_t timestep[restrict 1], const float input0[restrict 1], const float grad0[restrict 1], const float acc0[restrict 1], float output0[restrict 1], float acc_output0[restrict 1]) {
     const float r = rate[0] / (1.0f + (float)timestep[0] * 0.100000001f);
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         float g_regularized = 0.00100000005f * input0[i0] + grad0[i0];
@@ -78,6 +87,9 @@ EMX_NODE_FN void node0_adagrad(const float rate[1], const int64_t timestep[1], c
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float R[restrict 1], const int64_t T[restrict 1], const float X[restrict 1], const float G[restrict 1], const float H[restrict 1], float X_new[restrict 1], float H_new[restrict 1]) {

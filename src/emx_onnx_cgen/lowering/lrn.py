@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from shared.scalar_types import ScalarType
+
 from ..ir.ops import LrnOp
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
@@ -21,7 +23,7 @@ class LrnSpec:
 
 def _value_shape(graph: Graph, name: str, node: Node) -> tuple[int, ...]:
     try:
-        return graph.find_value(name).type.shape
+        return graph.find_value(name).tensor_type.shape
     except KeyError as exc:
         raise ShapeInferenceError(
             f"Missing shape for value '{name}' in op {node.op_type}. "
@@ -29,9 +31,9 @@ def _value_shape(graph: Graph, name: str, node: Node) -> tuple[int, ...]:
         ) from exc
 
 
-def _value_dtype(graph: Graph, name: str, node: Node) -> str:
+def _value_dtype(graph: Graph, name: str, node: Node) -> ScalarType:
     try:
-        return graph.find_value(name).type.dtype
+        return graph.find_value(name).tensor_type.dtype
     except KeyError as exc:
         raise ShapeInferenceError(
             f"Missing dtype for value '{name}' in op {node.op_type}. "
@@ -39,7 +41,7 @@ def _value_dtype(graph: Graph, name: str, node: Node) -> str:
         ) from exc
 
 
-def _node_dtype(graph: Graph, node: Node, *names: str) -> str:
+def _node_dtype(graph: Graph, node: Node, *names: str) -> ScalarType:
     dtypes = {_value_dtype(graph, name, node) for name in names}
     if len(dtypes) != 1:
         raise UnsupportedOpError(
@@ -54,14 +56,14 @@ def resolve_lrn_spec(graph: Graph, node: Node) -> LrnSpec:
     supported_attrs = {"alpha", "beta", "bias", "size"}
     if set(node.attrs) - supported_attrs:
         raise UnsupportedOpError("LRN has unsupported attributes")
-    size = int(node.attrs.get("size", 0))
+    size = node.attr_int("size", 0)
     if size <= 0:
         raise UnsupportedOpError("LRN size must be a positive integer")
     if size % 2 == 0:
         raise UnsupportedOpError("LRN size must be odd")
-    alpha = float(node.attrs.get("alpha", 0.0001))
-    beta = float(node.attrs.get("beta", 0.75))
-    bias = float(node.attrs.get("bias", 1.0))
+    alpha = node.attr_float("alpha", 0.0001)
+    beta = node.attr_float("beta", 0.75)
+    bias = node.attr_float("bias", 1.0)
     input_shape = _value_shape(graph, node.inputs[0], node)
     if len(input_shape) < 2:
         raise UnsupportedOpError("LRN expects input rank of at least 2")

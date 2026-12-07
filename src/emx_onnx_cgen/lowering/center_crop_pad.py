@@ -27,9 +27,9 @@ def lower_center_crop_pad(graph: Graph, node: Node) -> CenterCropPadOp:
             "CenterCropPad expects matching input/output dtypes, "
             f"got {input_dtype.onnx_name} and {output_dtype.onnx_name}"
         )
-    axes_attr = node.attrs.get("axes")
+    axes_attr = node.optional_attr_ints("axes")
     if axes_attr is not None:
-        axes = tuple(normalize_axis(int(a), input_shape, node) for a in axes_attr)
+        axes = tuple(normalize_axis(a, input_shape, node) for a in axes_attr)
     else:
         axes = None  # means all axes
     return CenterCropPadOp(

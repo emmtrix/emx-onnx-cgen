@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 35495bbac77a34f5a452871d108c95b4d8722e4ae3f1d368f89b781b50a6bfd7
  * Model name: model
  * Graph name: test_loop11
@@ -31,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -38,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -57,7 +66,7 @@
  * Attrs:
  *   body: GraphProto('loop_body', input=<3 inputs>, output=<3 outputs>, node=<9 nodes>)
  */
-EMX_NODE_FN void node0_loop(const int64_t trip_count[1], const bool cond[1], const float start[1], const float delta[1], float final[1], float output[5][1]) {
+EMX_NODE_FN void node0_loop(const int64_t trip_count[restrict 1], const bool cond[restrict 1], const float start[1], const float delta[1], float final[restrict 1], float output[restrict 5][1]) {
     const int64_t trip = (int64_t)trip_count[0];
     const bool enabled = cond[0];
     static const float loop_add_table[5] = { 1.0f, 2.0f, 3.0f, 4.0f, 5.0f };
@@ -87,6 +96,9 @@ EMX_NODE_FN void node0_loop(const int64_t trip_count[1], const bool cond[1], con
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const int64_t trip_count[restrict 1], const bool cond[restrict 1], const float y[restrict 1], float res_y[restrict 1], float res_scan[restrict 5][1]) {

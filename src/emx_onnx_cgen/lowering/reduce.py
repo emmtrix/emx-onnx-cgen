@@ -92,17 +92,17 @@ def _axes_input_info(graph: Graph, node: Node) -> _AxesInputSpec:
             raise UnsupportedOpError(
                 f"{node.op_type} axes input must be constant or inferable from shapes"
             ) from exc
-        if value.type.dtype not in {ScalarType.I64, ScalarType.I32}:
+        if value.tensor_type.dtype not in {ScalarType.I64, ScalarType.I32}:
             raise UnsupportedOpError(
                 f"{node.op_type} axes input must be int64 or int32"
             )
-        if any(dim == 0 for dim in value.type.shape):
+        if any(dim == 0 for dim in value.tensor_type.shape):
             return _AxesInputSpec((), None, None, None, True)
         return _AxesInputSpec(
             None,
             node.inputs[1],
-            value.type.shape,
-            value.type.dtype,
+            value.tensor_type.shape,
+            value.tensor_type.dtype,
             True,
         )
     if initializer.type.dtype not in {ScalarType.I64, ScalarType.I32}:
@@ -152,7 +152,7 @@ def _axes_values_from_shape_ops(
             input_value = resolve_value(producer.inputs[0])
             if input_value is None:
                 return None
-            to_attr = producer.attrs.get("to")
+            to_attr = producer.optional_attr_int("to")
             if to_attr is None:
                 return None
             dtype = scalar_type_from_onnx(int(to_attr))
@@ -369,13 +369,13 @@ def normalize_reduce_axes(
 def resolve_reduce_axes(
     graph: Graph, node: Node, input_shape: tuple[int, ...]
 ) -> tuple[_ReduceSpec | None, bool]:
-    axes_attr = node.attrs.get("axes")
+    axes_attr = node.optional_attr_ints("axes")
     axes_input = _axes_input_info(graph, node)
     if axes_attr is not None and axes_input.present:
         raise UnsupportedOpError(
             f"{node.op_type} cannot set both axes attribute and axes input"
         )
-    keepdims = bool(int(node.attrs.get("keepdims", 1)))
+    keepdims = bool(node.attr_int("keepdims", 1))
     if axes_attr is not None:
         axes = tuple(int(value) for value in axes_attr)
         axes_input_name = None
@@ -412,7 +412,7 @@ def resolve_reduce_axes(
         axes_input_name = None
         axes_input_shape = None
         axes_input_dtype = None
-    noop_with_empty_axes = bool(int(node.attrs.get("noop_with_empty_axes", 0)))
+    noop_with_empty_axes = bool(node.attr_int("noop_with_empty_axes", 0))
     if axes is not None and not axes:
         if noop_with_empty_axes:
             return None, True
@@ -508,7 +508,11 @@ def _resolve_reduce_spec(graph: Graph, node: Node) -> _ReduceSpec | None:
             raise ShapeInferenceError(
                 f"{node.op_type} output shape must be {output_shape}, got {expected_output_shape}"
             )
-    reduce_count = _shape_product(tuple(input_shape[axis] for axis in axes))
+    reduced_dims = tuple(input_shape[axis] for axis in axes)
+    # None for a runtime-sized axis: ReduceMean then divides by its dim name.
+    reduce_count = (
+        _shape_product(reduced_dims) if all(dim >= 0 for dim in reduced_dims) else None
+    )
     return _ReduceSpec(
         axes=axes,
         axes_input=None,
@@ -588,7 +592,7 @@ def lower_reduce(graph: Graph, node: Node) -> ReduceOp | ReshapeOp:
         axes=spec.axes or (),
         axes_input=spec.axes_input,
         keepdims=spec.keepdims,
-        noop_with_empty_axes=bool(int(node.attrs.get("noop_with_empty_axes", 0))),
+        noop_with_empty_axes=bool(node.attr_int("noop_with_empty_axes", 0)),
         reduce_kind=REDUCE_KIND_BY_OP[node.op_type],
         reduce_count=spec.reduce_count,
     )

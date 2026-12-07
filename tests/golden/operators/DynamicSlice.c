@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 02132d2f189e9dc325e17a1708d0b4460681fbc2f2e2b89066a7d98c68bae446
  * Model name: model
  * Graph name: test
@@ -26,10 +31,12 @@
  */
 
 #include <stdint.h>
+#include <limits.h>
 
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,15 +44,26 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
+
+static inline int64_t ref_scalar_i64_minimum(int64_t a, int64_t b) {
+    return a < b ? a : b;
+}
+
+static inline int64_t ref_scalar_i64_maximum(int64_t a, int64_t b) {
+    return a > b ? a : b;
+}
 
 /*
  * Node 0:
@@ -55,7 +73,7 @@
  * Outputs: output
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_node1(const int32_t input0[3][3], const int32_t starts_input[2], const int32_t ends_input[2], int32_t output[2][2]) {
+EMX_NODE_FN void node0_node1(const int32_t input0[restrict 3][3], const int32_t starts_input[restrict 2], const int32_t ends_input[restrict 2], int32_t output[restrict 2][2]) {
     const idx_t input_rank = 2;
     const idx_t input_dims[] = { 3, 3 };
     const idx_t output_dims[] = { 2, 2 };
@@ -74,9 +92,13 @@ EMX_NODE_FN void node0_node1(const int32_t input0[3][3], const int32_t starts_in
         }
         idx_t axis = axis_value;
         idx_t dim = input_dims[axis];
-        idx_t start_value = starts_input[i];
+        /* starts/ends/steps are int64 (INT64_MAX means "to the end"): clamp
+        them to [-dim - 1, dim + 1] before they become idx_t; any value
+        beyond selects the same elements. */
+        const int64_t bound = (int64_t)dim + 1;
+        idx_t start_value = (idx_t)ref_scalar_i64_maximum(ref_scalar_i64_minimum((int64_t)starts_input[i], bound), -bound);
         idx_t step_value = 1;
-        idx_t end_value = ends_input[i];
+        idx_t end_value = (idx_t)ref_scalar_i64_maximum(ref_scalar_i64_minimum((int64_t)ends_input[i], bound), -bound);
         if (start_value < 0) {
             start_value += dim;
         }
@@ -135,6 +157,9 @@ EMX_NODE_FN void node0_node1(const int32_t input0[3][3], const int32_t starts_in
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const int32_t data[restrict 3][3], const int32_t starts[restrict 2], const int32_t ends[restrict 2], int32_t output[restrict 2][2]) {

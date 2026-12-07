@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): b7e76f3f8fade1566d090ee996f73aad3d38d114a53fc0718c3b8e96dacae9a4
  * Model name: model
  * Graph name: test
@@ -32,6 +37,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -39,12 +45,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -69,7 +78,7 @@ static inline float ref_scalar_f32_tanh(float a) {
  *   hidden_size: 16
  *   input_forget: 0
  */
-EMX_NODE_FN void node0_node1(const float input_x[1][1][2], const int8_t input_w[1][2][64], const int8_t input_r[1][16][64], const float input_initial_h[1][1][16], const float input_initial_c[1][1][16], const float w_scale[1], const int8_t w_zero_point[1], const float r_scale[1], const int8_t r_zero_point[1], float output_y[1][1][1][16], float output_y_h[1][1][16], float output_y_c[1][1][16]) {
+EMX_NODE_FN void node0_node1(const float input_x[restrict 1][1][2], const int8_t input_w[restrict 1][2][64], const int8_t input_r[restrict 1][16][64], const float input_initial_h[restrict 1][1][16], const float input_initial_c[restrict 1][1][16], const float w_scale[restrict 1], const int8_t w_zero_point[restrict 1], const float r_scale[restrict 1], const int8_t r_zero_point[restrict 1], float output_y[restrict 1][1][1][16], float output_y_h[restrict 1][1][16], float output_y_c[restrict 1][1][16]) {
     {
         const int dir = 0;
         const int reverse = 0;
@@ -203,6 +212,9 @@ EMX_NODE_FN void node0_node1(const float input_x[1][1][2], const int8_t input_w[
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float X[restrict 1][1][2], const int8_t W[restrict 1][2][64], const int8_t R[restrict 1][16][64], const float initial_h[restrict 1][1][16], const float initial_c[restrict 1][1][16], const float W_scale[restrict 1], const int8_t W_zero_point[restrict 1], const float R_scale[restrict 1], const int8_t R_zero_point[restrict 1], float Y[restrict 1][1][1][16], float Y_h[restrict 1][1][16], float Y_c[restrict 1][1][16]) {

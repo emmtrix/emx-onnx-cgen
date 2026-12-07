@@ -1,18 +1,20 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..ir.ops import FusedConvOp
 from ..errors import UnsupportedOpError
 from ..ir.model import Graph, Node
 from .common import node_dtype as _node_dtype
 from .conv import resolve_conv_spec
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 _SUPPORTED_ACTIVATIONS = {"Relu", "HardSigmoid"}
 
 _ACTIVATION_ATTR_KEYS = {"activation", "activation_params"}
 
 
-@register_lowering("FusedConv")
+@register_lowering("FusedConv", domains=(MICROSOFT_DOMAIN,))
 def lower_fused_conv(graph: Graph, node: Node) -> FusedConvOp:
     """Lower com.microsoft::FusedConv to FusedConvOp."""
     if len(node.inputs) not in {2, 3, 4} or len(node.outputs) != 1:
@@ -25,16 +27,7 @@ def lower_fused_conv(graph: Graph, node: Node) -> FusedConvOp:
             "FusedConv supports float16, float, and double inputs only"
         )
 
-    activation_raw = node.attrs.get("activation", b"")
-    if isinstance(activation_raw, bytes):
-        activation = activation_raw.decode("utf-8")
-    elif isinstance(activation_raw, str):
-        activation = activation_raw
-    else:
-        raise UnsupportedOpError(
-            f"FusedConv 'activation' attribute must be a string, "
-            f"got {type(activation_raw).__name__}"
-        )
+    activation = node.attr_str("activation", "")
 
     node_label = f" (node '{node.name}')" if node.name else ""
     if activation not in _SUPPORTED_ACTIVATIONS:
@@ -43,12 +36,13 @@ def lower_fused_conv(graph: Graph, node: Node) -> FusedConvOp:
             f"supported: {sorted(_SUPPORTED_ACTIVATIONS)}"
         )
 
-    activation_params_raw = node.attrs.get("activation_params", ())
-    activation_params = tuple(float(v) for v in activation_params_raw)
+    activation_params = node.attr_floats("activation_params", ())
 
-    # resolve_conv_spec validates Conv-specific attributes; we strip FusedConv extras
-    # by temporarily removing them from node.attrs view via a wrapper node.
-    conv_node = _ConvAttrView(node)
+    # resolve_conv_spec validates Conv-specific attributes; strip the FusedConv extras.
+    conv_node = replace(
+        node,
+        attrs={k: v for k, v in node.attrs.items() if k not in _ACTIVATION_ATTR_KEYS},
+    )
     bias_name = node.inputs[2] if len(node.inputs) >= 3 else None
     z_name = node.inputs[3] if len(node.inputs) == 4 else None
 
@@ -81,17 +75,3 @@ def lower_fused_conv(graph: Graph, node: Node) -> FusedConvOp:
         activation=activation,
         activation_params=activation_params,
     )
-
-
-class _ConvAttrView:
-    """Wraps a Node, hiding FusedConv-specific attributes from resolve_conv_spec."""
-
-    def __init__(self, node: Node) -> None:
-        self._node = node
-        self.inputs = node.inputs
-        self.outputs = node.outputs
-        self.op_type = node.op_type
-        self.name = node.name
-        self.attrs = {
-            k: v for k, v in node.attrs.items() if k not in _ACTIVATION_ATTR_KEYS
-        }

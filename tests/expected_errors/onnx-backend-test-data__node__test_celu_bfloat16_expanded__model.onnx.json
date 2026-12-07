@@ -1,5 +1,5 @@
 {
-  "error": "OK (max abs diff 0)",
+  "error": "OK (max ULP 0)",
   "command_line": "verify --model-base-dir onnx-backend-test-data/node/test_celu_bfloat16_expanded model.onnx --test-data-dir test_data_set_0",
   "verification_mode": "Data/Data",
   "operators": [
@@ -10,5 +10,5 @@
     "Mul"
   ],
   "opset_version": 28,
-  "generated_checksum": "4c45d6d3ceaa2002eaede6a5d06002bc6c3da7f202faf39eef4f475299af956c"
+  "generated_checksum": "f2e8acd99c8e2e68590695eb13813200c6e953f03c310412068763f84a730c4e"
 }

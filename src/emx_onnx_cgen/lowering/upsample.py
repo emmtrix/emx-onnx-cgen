@@ -11,16 +11,6 @@ from .registry import register_lowering
 _SUPPORTED_MODES = {"nearest", "linear"}
 
 
-def _decode_attr(value: object, default: str) -> str:
-    if value is None:
-        return default
-    if isinstance(value, bytes):
-        return value.decode("utf-8", errors="ignore")
-    if isinstance(value, str):
-        return value
-    return str(value)
-
-
 def _find_initializer(graph: Graph, name: str) -> Initializer | None:
     for initializer in graph.initializers:
         if initializer.name == name:
@@ -64,7 +54,7 @@ def lower_upsample(graph: Graph, node: Node) -> ResizeOp:
         raise UnsupportedOpError("Upsample expects one output")
     if len(node.inputs) not in {1, 2}:
         raise UnsupportedOpError("Upsample expects 1 or 2 inputs")
-    mode = _decode_attr(node.attrs.get("mode"), "nearest")
+    mode = node.attr_str("mode", "nearest")
     if mode not in _SUPPORTED_MODES:
         raise UnsupportedOpError(f"Upsample mode {mode!r} is not supported")
     input_name = node.inputs[0]
@@ -110,10 +100,10 @@ def lower_upsample(graph: Graph, node: Node) -> ResizeOp:
             )
             _validate_output_shape(expected, output_shape)
     else:
-        scales_attr = node.attrs.get("scales")
+        scales_attr = node.optional_attr_floats("scales")
         if scales_attr is None:
             raise UnsupportedOpError("Upsample requires scales attribute or input")
-        scales = tuple(float(value) for value in scales_attr)
+        scales = scales_attr
         if len(scales) != rank:
             raise UnsupportedOpError("Upsample scales length mismatch")
         expected = tuple(int(input_shape[axis] * scales[axis]) for axis in range(rank))

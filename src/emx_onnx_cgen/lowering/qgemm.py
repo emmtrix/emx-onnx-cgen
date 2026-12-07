@@ -11,7 +11,7 @@ from ..ir.model import Graph, Node
 from .common import _find_initializer
 from .common import value_dtype as _value_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
 def _ensure_scalar_input(
@@ -35,12 +35,12 @@ def _fold_zero_points(
 
     sum((a - a_zp) * b) = sum(a * b) - a_zp * sum(b); the second term is a per-column constant.
     """
-    inits = [
+    a_zero_init, b_init, b_zero_init = (
         _find_initializer(graph, name) for name in (a_zero_name, b_name, b_zero_name)
-    ]
-    if any(init is None for init in inits):
+    )
+    if a_zero_init is None or b_init is None or b_zero_init is None:
         return None
-    a_zero, b, b_zero = (init.data for init in inits)  # type: ignore[union-attr]
+    a_zero, b, b_zero = a_zero_init.data, b_init.data, b_zero_init.data
     if b_zero.any():
         return None
     b_kj = b.T if trans_b else b
@@ -68,7 +68,7 @@ def _accumulator_type(graph: Graph, k: int, c_name: str | None) -> str:
     return "int32_t" if k * 255 * 255 + c_bound <= 2**31 - 1 else "int64_t"
 
 
-@register_lowering("QGemm")
+@register_lowering("QGemm", domains=(MICROSOFT_DOMAIN,))
 def lower_qgemm(graph: Graph, node: Node) -> QGemmOp:
     if len(node.inputs) != 9 or len(node.outputs) != 1:
         raise UnsupportedOpError("QGemm must have 9 inputs and 1 output")
@@ -109,9 +109,9 @@ def lower_qgemm(graph: Graph, node: Node) -> QGemmOp:
     b_zero_shape = _value_shape(graph, node.inputs[5], node)
 
     # Determine transpose attributes.
-    trans_a = int(node.attrs.get("transA", 0))
-    trans_b = int(node.attrs.get("transB", 0))
-    alpha = float(node.attrs.get("alpha", 1.0))
+    trans_a = node.attr_int("transA", 0)
+    trans_b = node.attr_int("transB", 0)
+    alpha = node.attr_float("alpha", 1.0)
 
     # Resolve matrix shapes and compute output dimensions.
     input_a_shape = _value_shape(graph, node.inputs[0], node)

@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): b6c31161d76e4ae11fccd985bf04af768e27e971ebc0c80d7d8d47b3ddca8fcc
  * Model name: model
  * Graph name: test_stft
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -157,7 +166,7 @@ static void emx_fft_kernel_f32_16_radix4(
  * Outputs: output
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_stft(const float signal[1][128][1], const int64_t frame_step[1], const int64_t frame_length_input[1], float output[1][15][9][2]) {
+EMX_NODE_FN void node0_stft(const float signal[restrict 1][128][1], const int64_t frame_step[restrict 1], const int64_t frame_length_input[restrict 1], float output[restrict 1][15][9][2]) {
     const idx_t batch_count = (idx_t)(1);
     const idx_t signal_length = (idx_t)(128);
     const idx_t frame_count = (idx_t)(15);
@@ -214,6 +223,9 @@ EMX_NODE_FN void node0_stft(const float signal[1][128][1], const int64_t frame_s
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float signal[restrict 1][128][1], const int64_t frame_step[restrict 1], const int64_t frame_length[restrict 1], float output[restrict 1][15][9][2]) {

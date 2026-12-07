@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): bbea43b4d5fedab13f073a55c166560d873223af6f853074c6383b007a44c357
  * Model name: model
  * Graph name: add_graph
@@ -33,6 +38,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -40,12 +46,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -62,7 +71,7 @@ static inline float ref_scalar_f32_add(float a, float b) {
  * Outputs: out
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_add(const float input0[2][3][4], const float input1[2][3][4], float output[2][3][4]) {
+EMX_NODE_FN void node0_add(const float input0[restrict 2][3][4], const float input1[restrict 2][3][4], float output[restrict 2][3][4]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             for (idx_t i2 = 0; i2 < 4; ++i2) {
@@ -75,6 +84,9 @@ EMX_NODE_FN void node0_add(const float input0[2][3][4], const float input1[2][3]
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float a[restrict 2][3][4], const float b[restrict 2][3][4], float out[restrict 2][3][4]) {
@@ -96,19 +108,15 @@ static float rng_next_float(void) {
     return (float)((double)rng_next_u64() * (1.0 / 18446744073709551616.0));
 }
 
-
-
-
 __attribute__((weak, noinline)) void timer_start(void) {}
 __attribute__((weak, noinline)) void timer_stop(void) {}
-
 
 static void testbench_init_constant_input(void) {
     (void)0;
 }
 
 static int testbench_read_input_file(
-const char *input_path, float a[2][3][4], float b[2][3][4]) {
+    const char *input_path, float a[2][3][4], float b[2][3][4]) {
     FILE *input_file = fopen(input_path, "rb");
     if (!input_file) {
         fprintf(stderr, "Failed to open input file: %s\n", input_path);
@@ -158,9 +166,8 @@ static void testbench_fill_random_input(float a[2][3][4], float b[2][3][4]) {
     }
 }
 
-
 static void testbench_print_json(
-float out[2][3][4]) {
+    float out[2][3][4]) {
     printf("{\n  \"outputs\": {\n");
     printf("    \"out\": {\"shape\": [2,3,4], \"data\":\n      ");
     printf("[");
@@ -189,7 +196,7 @@ float out[2][3][4]) {
 }
 
 static void testbench_print_txt(
-float out[2][3][4]) {
+    float out[2][3][4]) {
     printf("out:\n");
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         if (i0) {
@@ -215,7 +222,6 @@ float out[2][3][4]) {
 }
 
 static int testbench_run(const char *input_path) {
-
     float a[2][3][4];
     float b[2][3][4];
 
@@ -239,6 +245,7 @@ static int testbench_run(const char *input_path) {
     timer_stop();
 
     testbench_print_txt(out);
+    model_unload();
     return 0;
 }
 

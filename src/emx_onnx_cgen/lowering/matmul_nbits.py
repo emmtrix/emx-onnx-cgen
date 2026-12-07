@@ -11,8 +11,7 @@ from ..ir.ops import MatMulNBitsOp
 from .common import _find_initializer
 from .common import value_dtype as _value_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
-
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 _SUPPORTED_BITS = {2, 4, 8}
 
@@ -69,10 +68,9 @@ def _resolve_matmul_nbits_spec(
 
 
 def _int_attr(node: Node, name: str) -> int:
-    val = node.attrs.get(name)
-    if val is None:
+    if name not in node.attrs:
         raise UnsupportedOpError(f"MatMulNBits requires attribute '{name}'")
-    return int(val)
+    return node.attr_int(name)
 
 
 def _optional_input(node: Node, index: int) -> str | None:
@@ -117,7 +115,7 @@ def _validate_canonical_g_idx(
             )
 
 
-@register_lowering("MatMulNBits")
+@register_lowering("MatMulNBits", domains=(MICROSOFT_DOMAIN,))
 def lower_matmul_nbits(graph: Graph, node: Node) -> MatMulNBitsOp:
     if len(node.inputs) < 3 or len(node.outputs) != 1:
         raise UnsupportedOpError(
@@ -128,7 +126,7 @@ def lower_matmul_nbits(graph: Graph, node: Node) -> MatMulNBitsOp:
     block_size = _int_attr(node, "block_size")
     k = _int_attr(node, "K")
     n = _int_attr(node, "N")
-    accuracy_level = int(node.attrs.get("accuracy_level", 0))
+    accuracy_level = node.attr_int("accuracy_level", 0)
 
     if bits not in _SUPPORTED_BITS:
         raise UnsupportedOpError(

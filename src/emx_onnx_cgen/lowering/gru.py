@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Iterable, Sequence
+from typing import TYPE_CHECKING, Sequence
 
 from shared.scalar_types import ScalarType
 
@@ -72,17 +72,6 @@ class GruSpec:
     sequence_lens_dtype: ScalarType | None
 
 
-def _normalize_activation_names(values: Iterable[object]) -> list[str]:
-    names: list[str] = []
-    for value in values:
-        if isinstance(value, bytes):
-            value = value.decode("utf-8")
-        if not isinstance(value, str):
-            raise UnsupportedOpError("GRU activations must be strings")
-        names.append(value)
-    return names
-
-
 def _resolve_activation_params(
     activations: Sequence[str],
     activation_alpha: Sequence[float] | None,
@@ -118,13 +107,9 @@ def _resolve_activation_params(
 
 
 def _resolve_activations(
-    num_directions: int, attrs: dict[str, object]
+    num_directions: int, node: Node
 ) -> tuple[tuple[int, ...], tuple[float, ...], tuple[float, ...]]:
-    activations_attr = attrs.get("activations")
-    if activations_attr is None:
-        activations = list(DEFAULT_ACTIVATIONS)
-    else:
-        activations = _normalize_activation_names(activations_attr)
+    activations = list(node.attr_strs("activations", DEFAULT_ACTIVATIONS))
     if num_directions == 1:
         if len(activations) != 2:
             raise UnsupportedOpError("GRU activations must have length 2")
@@ -133,8 +118,8 @@ def _resolve_activations(
             activations = activations * 2
         elif len(activations) != 4:
             raise UnsupportedOpError("Bidirectional GRU activations must be length 4")
-    activation_alpha = attrs.get("activation_alpha")
-    activation_beta = attrs.get("activation_beta")
+    activation_alpha = node.optional_attr_floats("activation_alpha")
+    activation_beta = node.optional_attr_floats("activation_beta")
     return _resolve_activation_params(
         activations,
         activation_alpha,
@@ -178,7 +163,7 @@ def resolve_gru_spec(graph: Graph, node: Node) -> GruSpec:
     x_shape = value_shape(graph, input_x, node)
     if len(x_shape) != 3:
         raise UnsupportedOpError("GRU input X must be rank 3")
-    layout = int(node.attrs.get("layout", 0))
+    layout = node.attr_int("layout", 0)
     if layout not in {0, 1}:
         raise UnsupportedOpError("GRU layout must be 0 or 1")
     if layout == 0:
@@ -189,7 +174,7 @@ def resolve_gru_spec(graph: Graph, node: Node) -> GruSpec:
     if len(w_shape) != 3:
         raise UnsupportedOpError("GRU input W must be rank 3")
     num_directions = w_shape[0]
-    hidden_size_attr = node.attrs.get("hidden_size")
+    hidden_size_attr = node.optional_attr_int("hidden_size")
     if hidden_size_attr is None:
         if w_shape[1] % 3 != 0:
             raise UnsupportedOpError("GRU W shape is not divisible by 3")
@@ -236,16 +221,16 @@ def resolve_gru_spec(graph: Graph, node: Node) -> GruSpec:
             value_shape(graph, output_y_h, node),
             state_shape,
         )
-    linear_before_reset = int(node.attrs.get("linear_before_reset", 0))
+    linear_before_reset = node.attr_int("linear_before_reset", 0)
     if linear_before_reset not in {0, 1}:
         raise UnsupportedOpError("GRU linear_before_reset must be 0 or 1")
-    clip = node.attrs.get("clip")
+    clip = node.optional_attr_float("clip")
     if clip is not None:
         clip = float(clip)
         if clip < 0:
             raise UnsupportedOpError("GRU clip must be non-negative")
     activation_kinds, activation_alphas, activation_betas = _resolve_activations(
-        num_directions, node.attrs
+        num_directions, node
     )
     sequence_lens_dtype = (
         value_dtype(graph, input_sequence_lens, node)

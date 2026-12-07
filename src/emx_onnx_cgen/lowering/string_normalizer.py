@@ -10,26 +10,6 @@ _SUPPORTED_CASE_ACTIONS = {"LOWER", "UPPER", "NONE"}
 _SUPPORTED_LOCALES = {"", "c", "en_us", "en-us", "posix"}
 
 
-def _decode_string(value: object, *, attr_name: str) -> str:
-    if isinstance(value, bytes):
-        return value.decode("utf-8")
-    if isinstance(value, str):
-        return value
-    raise UnsupportedOpError(f"StringNormalizer {attr_name} must be a string")
-
-
-def _decode_stopwords(value: object | None) -> tuple[str, ...]:
-    if value is None:
-        return ()
-    try:
-        items = tuple(value)  # type: ignore[arg-type]
-    except TypeError as exc:
-        raise UnsupportedOpError(
-            "StringNormalizer stopwords must be a list of strings"
-        ) from exc
-    return tuple(_decode_string(item, attr_name="stopwords item") for item in items)
-
-
 @register_lowering("StringNormalizer")
 def lower_string_normalizer(graph: Graph, node: Node) -> StringNormalizerOp:
     if len(node.inputs) != 1 or len(node.outputs) != 1:
@@ -59,18 +39,16 @@ def lower_string_normalizer(graph: Graph, node: Node) -> StringNormalizerOp:
             "StringNormalizer output last dimension cannot exceed input last dimension"
         )
 
-    case_change_action = _decode_string(
-        node.attrs.get("case_change_action", "NONE"), attr_name="case_change_action"
-    )
+    case_change_action = node.attr_str("case_change_action", "NONE")
     if case_change_action not in _SUPPORTED_CASE_ACTIONS:
         raise UnsupportedOpError(
             "StringNormalizer case_change_action must be one of "
             f"{sorted(_SUPPORTED_CASE_ACTIONS)}, got {case_change_action}"
         )
 
-    locale_attr = node.attrs.get("locale")
-    if locale_attr is not None:
-        locale = _decode_string(locale_attr, attr_name="locale").lower()
+    locale = node.optional_attr_str("locale")
+    if locale is not None:
+        locale = locale.lower()
         if locale not in _SUPPORTED_LOCALES:
             raise UnsupportedOpError(
                 "StringNormalizer locale is not supported (only C/en_US/POSIX)"
@@ -80,6 +58,6 @@ def lower_string_normalizer(graph: Graph, node: Node) -> StringNormalizerOp:
         input0=input_name,
         output=output_name,
         case_change_action=case_change_action,
-        is_case_sensitive=bool(int(node.attrs.get("is_case_sensitive", 0))),
-        stopwords=_decode_stopwords(node.attrs.get("stopwords")),
+        is_case_sensitive=bool(node.attr_int("is_case_sensitive", 0)),
+        stopwords=node.attr_strs("stopwords", ()),
     )

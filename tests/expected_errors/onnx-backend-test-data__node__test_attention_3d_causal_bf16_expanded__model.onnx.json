@@ -1,5 +1,5 @@
 {
-  "error": "OK (max abs diff 0)",
+  "error": "OK (max ULP 0)",
   "command_line": "verify --model-base-dir onnx-backend-test-data/node/test_attention_3d_causal_bf16_expanded model.onnx --test-data-dir test_data_set_0",
   "verification_mode": "Data/Data",
   "operators": [
@@ -32,5 +32,5 @@
     "ReduceMax"
   ],
   "opset_version": 23,
-  "generated_checksum": "2653ebded5a9e0336b48388296f4278dda83c741ac8fdef6d980eebf4f2e7925"
+  "generated_checksum": "0fe0064378190f35cedacc40bad89b140d8c298a0f0da9ceeef98729ec4f1ca1"
 }

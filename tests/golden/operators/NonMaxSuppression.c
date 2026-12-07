@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 1bda88a420002997d4138bd068de55aa262547be70a83db3f1cbb7936d51905a
  * Model name: model
  * Graph name: test_nonmaxsuppression_single_box
@@ -33,6 +38,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -40,12 +46,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -67,11 +76,11 @@ static inline float ref_scalar_f32_maximum(float a, float b) {
  * Attrs: n/a
  */
 static inline int node0_nonmaxsuppression_suppress_by_iou(
-const float boxes[][4],
-idx_t box_index1,
-idx_t box_index2,
-int center_point_box,
-float iou_threshold
+    const float boxes[][4],
+    idx_t box_index1,
+    idx_t box_index2,
+    int center_point_box,
+    float iou_threshold
 ) {
     float box1_0 = (float)boxes[box_index1][0];
     float box1_1 = (float)boxes[box_index1][1];
@@ -140,8 +149,8 @@ float iou_threshold
     float area2 = (x2_max - x2_min) * (y2_max - y2_min);
     float union_area = area1 + area2 - intersection_area;
     if (area1 <= (float)0
-    || area2 <= (float)0
-    || union_area <= (float)0) {
+        || area2 <= (float)0
+        || union_area <= (float)0) {
         return 0;
     }
 
@@ -149,7 +158,7 @@ float iou_threshold
     return intersection_over_union > iou_threshold;
 }
 
-EMX_NODE_FN void node0_nonmaxsuppression(const float boxes[1][1][4], const float scores[1][1][1], const int64_t max_output_boxes_per_class[1], const float iou_threshold[1], const float score_threshold[1], int64_t output[1][3]) {
+EMX_NODE_FN void node0_nonmaxsuppression(const float boxes[restrict 1][1][4], const float scores[restrict 1][1][1], const int64_t max_output_boxes_per_class[restrict 1], const float iou_threshold[restrict 1], const float score_threshold[restrict 1], int64_t output[restrict 1][3]) {
     idx_t output_index = 0;
     const idx_t output_capacity = 1;
     int64_t max_output_boxes_per_class_value = 0;
@@ -194,9 +203,9 @@ EMX_NODE_FN void node0_nonmaxsuppression(const float boxes[1][1][4], const float
                 idx_t candidate_index = candidate_indices[i];
                 idx_t j = i;
                 while (j > 0
-                && (candidate_scores[j - 1] > candidate_score
-                || (candidate_scores[j - 1] == candidate_score
-                && candidate_indices[j - 1] < candidate_index))) {
+                    && (candidate_scores[j - 1] > candidate_score
+                    || (candidate_scores[j - 1] == candidate_score
+                    && candidate_indices[j - 1] < candidate_index))) {
                     candidate_scores[j] = candidate_scores[j - 1];
                     candidate_indices[j] = candidate_indices[j - 1];
                     --j;
@@ -213,11 +222,11 @@ EMX_NODE_FN void node0_nonmaxsuppression(const float boxes[1][1][4], const float
                 int selected = 1;
                 for (idx_t selected_idx = 0; selected_idx < selected_count; ++selected_idx) {
                     if (node0_nonmaxsuppression_suppress_by_iou(
-                    boxes[batch_index],
-                    candidate_index,
-                    selected_indices[selected_idx],
-                    0,
-                    iou_threshold_value)) {
+                        boxes[batch_index],
+                        candidate_index,
+                        selected_indices[selected_idx],
+                        0,
+                        iou_threshold_value)) {
                         selected = 0;
                         break;
                     }
@@ -241,6 +250,9 @@ EMX_NODE_FN void node0_nonmaxsuppression(const float boxes[1][1][4], const float
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float boxes[restrict 1][1][4], const float scores[restrict 1][1][1], const int64_t max_output_boxes_per_class[restrict 1], const float iou_threshold[restrict 1], const float score_threshold[restrict 1], int64_t selected_indices[restrict 1][3]) {

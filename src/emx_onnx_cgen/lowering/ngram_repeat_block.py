@@ -5,10 +5,10 @@ from shared.scalar_types import ScalarType
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.ops import NGramRepeatBlockOp
 from ..ir.model import Graph, Node
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("NGramRepeatBlock")
+@register_lowering("NGramRepeatBlock", domains=(MICROSOFT_DOMAIN,))
 def lower_ngram_repeat_block(graph: Graph, node: Node) -> NGramRepeatBlockOp:
     if len(node.inputs) != 2 or len(node.outputs) != 1:
         raise UnsupportedOpError("NGramRepeatBlock must have 2 inputs and 1 output")
@@ -21,8 +21,8 @@ def lower_ngram_repeat_block(graph: Graph, node: Node) -> NGramRepeatBlockOp:
     scores_val = graph.find_value(scores_name)
     output_val = graph.find_value(output_name)
 
-    input_ids_dtype = input_ids_val.type.dtype
-    scores_dtype = scores_val.type.dtype
+    input_ids_dtype = input_ids_val.tensor_type.dtype
+    scores_dtype = scores_val.tensor_type.dtype
 
     if input_ids_dtype not in {ScalarType.I64, ScalarType.I32}:
         raise UnsupportedOpError(
@@ -33,9 +33,9 @@ def lower_ngram_repeat_block(graph: Graph, node: Node) -> NGramRepeatBlockOp:
             f"NGramRepeatBlock: scores must be float32, got {scores_dtype.onnx_name}"
         )
 
-    ids_shape = input_ids_val.type.shape
-    scores_shape = scores_val.type.shape
-    output_shape = output_val.type.shape
+    ids_shape = input_ids_val.tensor_type.shape
+    scores_shape = scores_val.tensor_type.shape
+    output_shape = output_val.tensor_type.shape
 
     if len(ids_shape) != 2:
         raise ShapeInferenceError(
@@ -59,7 +59,7 @@ def lower_ngram_repeat_block(graph: Graph, node: Node) -> NGramRepeatBlockOp:
             "NGramRepeatBlock does not support dynamic shapes; export with static shapes"
         )
 
-    ngram_size_attr = node.attrs.get("ngram_size")
+    ngram_size_attr = node.optional_attr_int("ngram_size")
     if ngram_size_attr is None:
         raise UnsupportedOpError(
             "NGramRepeatBlock: missing required attribute ngram_size"

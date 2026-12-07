@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): b162788f5ad09e9721bf5fee92232dd3d011da5b9944dcfb92cae4b0598d4b14
  * Model name: string_normalizer_model
  * Graph name: string_normalizer_graph
@@ -34,6 +39,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -41,12 +47,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -62,7 +71,7 @@
  *   is_case_sensitive: 1
  *   stopwords: [monday]
  */
-EMX_NODE_FN void node0_stringnormalizer(const char input0[4][EMX_STRING_MAX_LEN], char output[3][EMX_STRING_MAX_LEN]) {
+EMX_NODE_FN void node0_stringnormalizer(const char input0[restrict 4][EMX_STRING_MAX_LEN], char output[restrict 3][EMX_STRING_MAX_LEN]) {
     const char (*input0_flat)[EMX_STRING_MAX_LEN] =
     (const char (*)[EMX_STRING_MAX_LEN])input0;
     char (*output_flat)[EMX_STRING_MAX_LEN] =
@@ -92,6 +101,9 @@ EMX_NODE_FN void node0_stringnormalizer(const char input0[4][EMX_STRING_MAX_LEN]
 _Bool string_normalizer_model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void string_normalizer_model_unload(void) {
 }
 
 void string_normalizer_model(const char x[restrict 4][EMX_STRING_MAX_LEN], char out[restrict 3][EMX_STRING_MAX_LEN]) {

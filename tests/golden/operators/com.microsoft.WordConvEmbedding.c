@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 8db6c324861c4296c3bd4c50426f9db4468039b9755b99c58bdd30243808c590
  * Model name: model
  * Graph name: test
@@ -31,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -38,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -56,7 +65,7 @@
  * Outputs: Y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_node1(const int32_t sequence[2][5], const float weights[2][1][2][3], const float bias[2], const float char_embedding[5][3], float output[2][2]) {
+EMX_NODE_FN void node0_node1(const int32_t sequence[restrict 2][5], const float weights[restrict 2][1][2][3], const float bias[restrict 2], const float char_embedding[restrict 5][3], float output[restrict 2][2]) {
     for (idx_t w = 0; w < 2; ++w) {
         for (idx_t f = 0; f < 2; ++f) {
             float max_val = -INFINITY;
@@ -79,6 +88,9 @@ EMX_NODE_FN void node0_node1(const int32_t sequence[2][5], const float weights[2
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const int32_t Sequence[restrict 2][5], const float W[restrict 2][1][2][3], const float B[restrict 2], const float C[restrict 5][3], float Y[restrict 2][2]) {

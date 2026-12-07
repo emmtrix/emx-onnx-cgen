@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): c37e99d9d17bbf913e48199d1b01ebb6e116a45695e51a1f5a7bd009a5861f44
  * Model name: model
  * Graph name: test_onehot_without_axis
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -55,7 +64,7 @@
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_onehot(const int64_t indices[3], const float depth[1], const int32_t values[2], int32_t output[3][12]) {
+EMX_NODE_FN void node0_onehot(const int64_t indices[restrict 3], const float depth[restrict 1], const int32_t values[restrict 2], int32_t output[restrict 3][12]) {
     (void)depth;
     const int32_t off_value = values[0];
     const int32_t on_value = values[1];
@@ -69,9 +78,9 @@ EMX_NODE_FN void node0_onehot(const int64_t indices[3], const float depth[1], co
             }
             output[i0][i1] = off_value;
             if (
-            index_value >= -depth_value
-            && index_value < depth_value
-            && (int64_t)i1 == adjusted
+                index_value >= -depth_value
+                && index_value < depth_value
+                && (int64_t)i1 == adjusted
             ) {
                 output[i0][i1] = on_value;
             }
@@ -82,6 +91,9 @@ EMX_NODE_FN void node0_onehot(const int64_t indices[3], const float depth[1], co
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const int64_t indices[restrict 3], const float depth[restrict 1], const int32_t values[restrict 2], int32_t y[restrict 3][12]) {

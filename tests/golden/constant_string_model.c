@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 512 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 512 bytes
  * Model checksum (sha256): ff66980a95363c3885a79e92e56ad7cacfc91ed45d4789623ead973f023556e0
  * Model name: constant_string_model
  * Graph name: constant_string_graph
@@ -31,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -38,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -69,13 +78,16 @@ const EMX_UNUSED char weight1_const_out[2][EMX_STRING_MAX_LEN] = {
  * Outputs: out
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_identity(const char input0[2][EMX_STRING_MAX_LEN], char output[2][EMX_STRING_MAX_LEN]) {
+EMX_NODE_FN void node0_identity(const char input0[restrict 2][EMX_STRING_MAX_LEN], char output[restrict 2][EMX_STRING_MAX_LEN]) {
     memcpy(output, input0, sizeof(char) * 2 * EMX_STRING_MAX_LEN);
 }
 
 _Bool constant_string_model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void constant_string_model_unload(void) {
 }
 
 void constant_string_model(char out[restrict 2][EMX_STRING_MAX_LEN]) {

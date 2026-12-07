@@ -1,0 +1,25 @@
+/*
+ * Persistent model state: each array is one buffer shared by a
+ * graph input and a graph output (--state-pair INPUT=OUTPUT).
+ * {{ model_name }}() reads the input from it and writes the output
+ * back into it, so the value carries over to the next call.
+ * Call {{ reset_name }}() at the start of a sequence.
+{% if heap %}
+ * The arrays are heap buffers (--state-storage malloc): each global
+ * points at {{ model_name }}_load()'s zeroed allocation of its rows,
+ * indexed like the array; {{ model_name }}_unload() frees them.
+{% if restrict %}
+ * Each allocation is reached only through its global, hence restrict.
+{% endif %}
+ */
+{% for member in members %}
+{{ storage }}{{ member.c_type }} (*{% if restrict %}restrict {% endif %}{{ member.name }}){{ member.row_suffix }}; /* state: {{ member.input_label }} -> {{ member.output_label }}, {{ member.c_type }}{{ member.suffix }} */
+{% endfor %}
+{% else %}
+ * The arrays are ordinary globals; place them with the linker
+ * (e.g. -fdata-sections gives each one its own section).
+ */
+{% for member in members %}
+{{ storage }}{{ member.c_type }} {{ member.name }}{{ member.suffix }}; /* state: {{ member.input_label }} -> {{ member.output_label }} */
+{% endfor %}
+{% endif %}

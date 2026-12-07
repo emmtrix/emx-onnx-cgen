@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 90 bytes
+ *   total: 90 bytes
  * Model checksum (sha256): 74958b7d00aff429e014dbceead750f5bfdc19e6781966d8f177361ab3ec1a07
  * Model name: model
  * Graph name: test_bernoulli_expanded
@@ -31,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -38,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -72,7 +81,7 @@ static inline double node0_randomuniformlike_rng_next_double(uint64_t *state) {
     return (double)node0_randomuniformlike_rng_next_u64(state) * (1.0 / 18446744073709551616.0);
 }
 
-EMX_NODE_FN void node0_randomuniformlike(const double input0[10], double output[10]) {
+EMX_NODE_FN void node0_randomuniformlike(const double input0[restrict 10], double output[restrict 10]) {
     uint64_t rng_state = 0ull;
     if (!rng_state) {
         rng_state = 0x243f6a8885a308d3ull;
@@ -92,7 +101,7 @@ EMX_NODE_FN void node0_randomuniformlike(const double input0[10], double output[
  * Outputs: Bernoulli_test_bernoulli_expanded_function_X_greater
  * Attrs: n/a
  */
-EMX_NODE_FN void node1_greater(const double input0[10], const double input1[10], bool output[10]) {
+EMX_NODE_FN void node1_greater(const double input0[restrict 10], const double input1[restrict 10], bool output[restrict 10]) {
     for (idx_t i0 = 0; i0 < 10; ++i0) {
         output[i0] = input0[i0] > input1[i0];
     }
@@ -107,7 +116,7 @@ EMX_NODE_FN void node1_greater(const double input0[10], const double input1[10],
  * Attrs:
  *   to: 11
  */
-EMX_NODE_FN void node2_cast(const bool input0[10], double output[10]) {
+EMX_NODE_FN void node2_cast(const bool input0[restrict 10], double output[restrict 10]) {
     for (idx_t i0 = 0; i0 < 10; ++i0) {
         output[i0] = (double)input0[i0];
     }
@@ -118,9 +127,13 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const double x[restrict 10], double y[restrict 10]) {
     double tmp0_Bernoulli_test_bernoulli_expanded_function_X_random[10];
     bool tmp1_Bernoulli_test_bernoulli_expanded_function_X_greater[10];
+
     node0_randomuniformlike(x, tmp0_Bernoulli_test_bernoulli_expanded_function_X_random);
     node1_greater(tmp0_Bernoulli_test_bernoulli_expanded_function_X_random, x, tmp1_Bernoulli_test_bernoulli_expanded_function_X_greater);
     node2_cast(tmp1_Bernoulli_test_bernoulli_expanded_function_X_greater, y);

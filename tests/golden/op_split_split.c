@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 24 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 24 bytes
  * Model checksum (sha256): 64f5e44cd32bc296593a2e01f8bf1e59fc218fb53d9f99466360beb164e3e89a
  * Model name: model
  * Graph name: split_graph
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -69,7 +78,7 @@ const EMX_UNUSED int64_t weight1_split[3] = {
  * Attrs:
  *   axis: 1
  */
-EMX_NODE_FN void node0_split(const float input0[2][6], float output_0[2][2], float output_1[2][2], float output_2[2][2]) {
+EMX_NODE_FN void node0_split(const float input0[restrict 2][6], float output_0[restrict 2][2], float output_1[restrict 2][2], float output_2[restrict 2][2]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 2; ++i1) {
             output_0[i0][i1] = input0[i0][i1];
@@ -90,6 +99,9 @@ EMX_NODE_FN void node0_split(const float input0[2][6], float output_0[2][2], flo
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float input[restrict 2][6], float output_0[restrict 2][2], float output_1[restrict 2][2], float output_2[restrict 2][2]) {

@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 40 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 40 bytes
  * Model checksum (sha256): c3e47b6b0afa822e9997d7043d38f74e566c50f2cc0af41969b5739f4f73a96c
  * Model name: model
  * Graph name: conv_graph
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -94,7 +103,7 @@ const EMX_UNUSED float weight2_bias[1] = {
  *   pads: [1, 1, 1, 1]
  *   strides: [1, 1]
  */
-EMX_NODE_FN void node0_conv(const float input0[1][1][4][4], const float weights[1][1][3][3], const float bias[1], float output[1][1][4][4]) {
+EMX_NODE_FN void node0_conv(const float input0[restrict 1][1][4][4], const float weights[restrict 1][1][3][3], const float bias[restrict 1], float output[restrict 1][1][4][4]) {
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t g = 0; g < 1; ++g) {
             for (idx_t oc = 0; oc < 1; ++oc) {
@@ -125,6 +134,9 @@ EMX_NODE_FN void node0_conv(const float input0[1][1][4][4], const float weights[
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float in0[restrict 1][1][4][4], float out[restrict 1][1][4][4]) {

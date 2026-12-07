@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 6e2bd571e2cb3c0bc3097d85fbb4bb83fe55d4a3ff8d35942816f52361072559
  * Model name: model
  * Graph name: test_scatternd
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -55,7 +64,7 @@
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_scatternd(const float data[4][4][4], const int64_t indices[2][1], const float updates[2][4][4], float output[4][4][4]) {
+EMX_NODE_FN void node0_scatternd(const float data[restrict 4][4][4], const int64_t indices[restrict 2][1], const float updates[restrict 2][4][4], float output[restrict 4][4][4]) {
     for (idx_t i0 = 0; i0 < 4; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             for (idx_t i2 = 0; i2 < 4; ++i2) {
@@ -81,6 +90,9 @@ EMX_NODE_FN void node0_scatternd(const float data[4][4][4], const int64_t indice
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float data[restrict 4][4][4], const int64_t indices[restrict 2][1], const float updates[restrict 2][4][4], float y[restrict 4][4][4]) {

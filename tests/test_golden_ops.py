@@ -34,6 +34,7 @@ from test_ops import (
     _make_mean_variance_normalization_model,
     _make_multihead_attention_model,
     _make_group_query_attention_model,
+    _make_gqa_separate_buffers_model,
     _make_operator_model,
     _make_pad_model,
     _make_range_model,
@@ -44,6 +45,8 @@ from test_ops import (
     _make_rnn_model,
     _make_rms_normalization_model,
     _make_shape_model,
+    _make_simplified_layer_normalization_model,
+    _make_skip_layer_normalization_model,
     _make_size_model,
     _make_slice_model,
     _make_split_model,
@@ -758,11 +761,12 @@ def _compile_and_assert_golden(
 
 
 def _make_test_case(
-    model_fn: Callable[[], onnx.ModelProto], filename: str
+    model_fn: Callable[[], onnx.ModelProto], filename: str, test_name: str
 ) -> Callable[[], None]:
     def _test() -> None:
         _compile_and_assert_golden(model_fn(), filename)
 
+    _test.__name__ = test_name
     return _test
 
 
@@ -1020,6 +1024,28 @@ OP_GOLDEN_CASES = [
         ),
     ),
     ("reduce", "reduce_mean", _make_reduce_mean_model),
+    (
+        "groupqueryattention",
+        "group_query_attention_separate_buffers",
+        lambda: _make_gqa_separate_buffers_model(batch=1, seq=1, past=4, present=5),
+    ),
+    (
+        "rmsnormalization",
+        "simplified_layer_normalization",
+        lambda: _make_simplified_layer_normalization_model(input_shape=[2, 3, 4]),
+    ),
+    (
+        "skiplayernormalization",
+        "skip_simplified_layer_normalization",
+        lambda: _make_skip_layer_normalization_model(
+            input_shape=[2, 3, 4],
+            skip_shape=[2, 3, 4],
+            with_beta=False,
+            with_bias=True,
+            with_skip_output=True,
+            simplified=True,
+        ),
+    ),
     ("argreduce", "arg_max", _make_argmax_model),
     ("constantofshape", "constant_of_shape", _make_constant_of_shape_model),
     ("shape", "shape", lambda: _make_shape_model(input_shape=[2, 3, 4])),
@@ -1072,6 +1098,5 @@ OP_GOLDEN_CASES = [
 for op_class, op_name, model_fn in OP_GOLDEN_CASES:
     test_name = f"test_op_{op_class}_{op_name}"
     filename = f"op_{op_class}_{op_name}.c"
-    test_fn = _make_test_case(model_fn, filename)
-    test_fn.__name__ = test_name
+    test_fn = _make_test_case(model_fn, filename, test_name)
     globals()[test_name] = test_fn

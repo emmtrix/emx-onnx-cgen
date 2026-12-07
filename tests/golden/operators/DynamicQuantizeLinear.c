@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 239364eca81d3383e265cbf9b6839689064d01230fec7d7e0558a9fd3338cd53
  * Model name: model
  * Graph name: test_dynamicquantizelinear
@@ -32,6 +37,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -39,12 +45,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -69,7 +78,7 @@ static inline float ref_scalar_f32_nearbyint(float a) {
  * Outputs: y, y_scale, y_zero_point
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_dynamicquantizelinear(const float input0[6], uint8_t output[6], float scale[1], uint8_t zero_point[1]) {
+EMX_NODE_FN void node0_dynamicquantizelinear(const float input0[restrict 6], uint8_t output[restrict 6], float scale[restrict 1], uint8_t zero_point[restrict 1]) {
     float input_min = (float)0;
     float input_max = (float)0;
     for (idx_t i0 = 0; i0 < 6; ++i0) {
@@ -99,6 +108,9 @@ EMX_NODE_FN void node0_dynamicquantizelinear(const float input0[6], uint8_t outp
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float x[restrict 6], uint8_t y[restrict 6], float y_scale[restrict 1], uint8_t y_zero_point[restrict 1]) {

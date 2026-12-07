@@ -28,9 +28,8 @@ def lower_image_scaler(graph: Graph, node: Node) -> ImageScalerOp:
             f"ImageScaler output shape {output_shape} does not match input {input_shape}"
         )
 
-    scale = float(node.attrs.get("scale", 1.0))
-    bias_raw = node.attrs.get("bias", [])
-    bias = tuple(float(b) for b in bias_raw)
+    scale = node.attr_float("scale", 1.0)
+    bias = node.attr_floats("bias", ())
 
     channels = input_shape[1]
     if len(bias) != channels:

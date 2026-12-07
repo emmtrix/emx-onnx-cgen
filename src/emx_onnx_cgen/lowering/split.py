@@ -39,9 +39,13 @@ def _read_split_sizes(graph: Graph, name: str, node: Node) -> list[int] | None:
     return [int(value) for value in values]
 
 
-def _validate_static_dims(shape: tuple[int, ...], node: Node) -> None:
-    if any(dim < 0 for dim in shape):
-        raise ShapeInferenceError(f"{node.op_type} does not support dynamic dims")
+def _validate_static_split_axis(shape: tuple[int, ...], axis: int, node: Node) -> None:
+    # Other axes may be runtime dims (the part copies loop to their names);
+    # the split axis is divided into static parts.
+    if shape[axis] < 0:
+        raise ShapeInferenceError(
+            f"{node.op_type} needs a static split axis, got shape {shape}"
+        )
 
 
 def _validate_output_ranks(
@@ -73,7 +77,7 @@ def _output_shape_matches(
 
 
 def _normalize_num_outputs(node: Node, output_count: int) -> int:
-    num_outputs_attr = node.attrs.get("num_outputs")
+    num_outputs_attr = node.optional_attr_int("num_outputs")
     if num_outputs_attr is None:
         return output_count
     num_outputs = int(num_outputs_attr)
@@ -96,8 +100,8 @@ def lower_split(graph: Graph, node: Node) -> SplitOp:
     if not input_name:
         raise UnsupportedOpError("Split input must be provided")
     input_shape = value_shape(graph, input_name, node)
-    _validate_static_dims(input_shape, node)
-    axis = normalize_axis(int(node.attrs.get("axis", 0)), input_shape, node)
+    axis = normalize_axis(node.attr_int("axis", 0), input_shape, node)
+    _validate_static_split_axis(input_shape, axis, node)
     output_shapes = [value_shape(graph, output, node) for output in node.outputs]
     _validate_output_ranks(output_shapes, input_shape, node)
     input_dtype = value_dtype(graph, input_name, node)

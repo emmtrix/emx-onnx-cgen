@@ -14,6 +14,11 @@ import onnx
 from shared.scalar_types import ScalarType
 
 from .codegen.c_emitter import (
+    DEFAULT_LARGE_TEMP_STORAGE,
+    DEFAULT_INLINE_NODE_FUNCTIONS,
+    DEFAULT_SHARE_NODE_FUNCTIONS,
+    DEFAULT_STATE_STORAGE,
+    DEFAULT_WEIGHT_STORAGE,
     CEmitter,
     ConstTensor,
     LoweredModel,
@@ -45,15 +50,23 @@ from .ir.model import (
 )
 from .ir.op_base import OpBase
 from .ir.op_context import OpContext
+from .ir.state import StatePair, index_input_bounds
 from .lowering import load_lowering_registry
 from .lowering.common import ensure_supported_dtype, shape_product
-from .lowering.registry import get_lowering_registry
-from .explicit_padding import make_padding_explicit
+from .dim_params import expression_symbols, parse_dim_param
+from .lowering.registry import get_lowering_registry, lowering_key
+from .explicit_padding import (
+    DEFAULT_EXPLICIT_PADDING,
+    EXPLICIT_PADDING_MODES,
+    make_padding_explicit,
+)
 from .onnx_import import import_onnx, prepare_onnx_model
 from .sequence_shape_hints import (
     SequenceElementShapeHint,
 )
 from .shape_inference_report import build_shape_inference_report
+from .testbench import StateTestbenchData
+from .state_aliasing import apply_state_aliasing, resolve_state_pairs
 
 # Keep this env var near the lowering loop so future shape-debug work can find it fast.
 _DEBUG_LOWERING_FAILURES_ENV = "EMX_DEBUG_LOWERING_FAILURES"
@@ -126,6 +139,10 @@ class CompilerOptions:
     command_line: str | None = None
     model_checksum: str | None = None
     restrict_arrays: bool = True
+    # Which nodes call one shared node function (--share-node-functions).
+    share_node_functions: str = DEFAULT_SHARE_NODE_FUNCTIONS
+    # Whether node functions are inlined (--inline-node-functions).
+    inline_node_functions: str = DEFAULT_INLINE_NODE_FUNCTIONS
     fp32_accumulation_strategy: str = "simple"
     fp16_accumulation_strategy: str = "fp32"
     testbench_inputs: (
@@ -136,12 +153,29 @@ class CompilerOptions:
     testbench_output_format: str = "json"
     truncate_weights_after: int | None = None
     large_temp_threshold_bytes: int = 1024
+    large_temp_storage: str = DEFAULT_LARGE_TEMP_STORAGE
+    state_storage: str = DEFAULT_STATE_STORAGE
+    weight_storage: str = DEFAULT_WEIGHT_STORAGE
     large_weight_threshold: int = 100 * 1024
     replicate_ort_bugs: bool = False
     sequence_element_shapes: Mapping[str, SequenceElementShapeHint] | None = None
+    # Upper bounds of dynamic dim_params (``--input-dim NAME<=N``); symbolic
+    # shape inference relies on them, the model function rejects larger values.
+    dim_param_upper_bounds: Mapping[str, int] | None = None
+    # Smallest values of dynamic dim_params (``--input-dim NAME>=N``); shape
+    # inference may rely on them, the model function rejects smaller values.
+    dim_param_lower_bounds: Mapping[str, int] | None = None
     image_decoder_libs: tuple[str, ...] = DEFAULT_IMAGE_DECODER_LIBS
-    # Move the padding of Conv nodes into Pad nodes (see explicit_padding)
-    explicit_padding: bool = False
+    # Move the padding of Conv nodes into Pad nodes (see explicit_padding):
+    # off, internal (not for graph inputs) or all
+    explicit_padding: str | bool = DEFAULT_EXPLICIT_PADDING
+    # Graph input/output pairs that share one persistent state buffer.
+    # ``None`` takes them from the model metadata key
+    # ``emx_onnx_cgen.state_pairs``; ``()`` disables state aliasing.
+    state_pairs: tuple[StatePair, ...] | None = None
+    # Multi-step testbench of a model with state pairs (replaces
+    # testbench_inputs for such models); default: one call, random inputs.
+    state_testbench: StateTestbenchData | None = None
     # Developer-only switch: attach the failing lowering node with typed I/O context.
     debug_lowering_failures: bool = False
     timings: dict[str, float] | None = None
@@ -175,14 +209,21 @@ class Compiler:
         self._emitter = CEmitter(
             options.template_dir,
             restrict_arrays=options.restrict_arrays,
+            share_node_functions=options.share_node_functions,
+            inline_node_functions=options.inline_node_functions,
             fp32_accumulation_strategy=options.fp32_accumulation_strategy,
             fp16_accumulation_strategy=options.fp16_accumulation_strategy,
             truncate_weights_after=options.truncate_weights_after,
             large_temp_threshold_bytes=options.large_temp_threshold_bytes,
+            large_temp_storage=options.large_temp_storage,
+            state_storage=options.state_storage,
+            weight_storage=options.weight_storage,
             large_weight_threshold=options.large_weight_threshold,
             replicate_ort_bugs=options.replicate_ort_bugs,
             sequence_element_shapes=options.sequence_element_shapes,
             image_decoder_libs=options.image_decoder_libs,
+            dim_param_upper_bounds=options.dim_param_upper_bounds,
+            dim_param_lower_bounds=options.dim_param_lower_bounds,
         )
         load_lowering_registry()
 
@@ -213,12 +254,28 @@ class Compiler:
 
     def _build_compile_context(self, model: onnx.ModelProto) -> _CompileContext:
         prepared_model = self._time_step(
-            "prepare_onnx_model", lambda: prepare_onnx_model(model)
+            "prepare_onnx_model",
+            lambda: prepare_onnx_model(
+                model,
+                dim_param_upper_bounds=self._options.dim_param_upper_bounds,
+                dim_param_lower_bounds=self._options.dim_param_lower_bounds,
+            ),
         )
-        if self._options.explicit_padding:
+        explicit_padding = self._options.explicit_padding
+        if isinstance(explicit_padding, bool):
+            # The option was a flag before it got the internal mode.
+            explicit_padding = "all" if explicit_padding else "off"
+        if explicit_padding not in EXPLICIT_PADDING_MODES:
+            raise ValueError(
+                f"Unknown explicit padding mode {explicit_padding!r}; expected one of "
+                f"{', '.join(EXPLICIT_PADDING_MODES)}"
+            )
+        if explicit_padding != "off":
             prepared_model = self._time_step(
                 "make_padding_explicit",
-                lambda: make_padding_explicit(prepared_model)[0],
+                lambda: make_padding_explicit(
+                    prepared_model, internal_only=explicit_padding == "internal"
+                )[0],
             )
         graph = self._time_step(
             "import_onnx",
@@ -303,6 +360,7 @@ class Compiler:
                 testbench_optional_inputs=self._options.testbench_optional_inputs,
                 testbench_output_format=self._options.testbench_output_format,
                 testbench_inputs=self._options.testbench_inputs,
+                state_testbench=self._options.state_testbench,
                 testbench_outputs=self._options.testbench_outputs,
                 variable_dim_inputs=ctx.variable_dim_inputs,
                 variable_dim_outputs=ctx.variable_dim_outputs,
@@ -325,6 +383,7 @@ class Compiler:
             lambda: self._emitter.emit_testbench(
                 ctx.lowered,
                 testbench_inputs=self._options.testbench_inputs,
+                state_testbench=self._options.state_testbench,
                 testbench_outputs=self._options.testbench_outputs,
                 testbench_optional_inputs=self._options.testbench_optional_inputs,
                 testbench_output_format=self._options.testbench_output_format,
@@ -332,6 +391,11 @@ class Compiler:
                 variable_dim_outputs=ctx.variable_dim_outputs,
             ),
         )
+
+    def index_input_bounds(self, model: onnx.ModelProto) -> dict[str, int]:
+        """Exclusive upper bounds of graph inputs the model uses as indices."""
+        lowered = self.lower(model).lowered
+        return index_input_bounds(lowered.ops, lowered.op_context, lowered.input_names)
 
     def compile_testbench_declarations(self, model: onnx.ModelProto) -> str:
         ctx = self._build_compile_context(model)
@@ -354,16 +418,26 @@ class Compiler:
                 testbench_optional_inputs=self._options.testbench_optional_inputs,
                 testbench_output_format=self._options.testbench_output_format,
                 testbench_inputs=self._options.testbench_inputs,
+                state_testbench=self._options.state_testbench,
                 testbench_outputs=self._options.testbench_outputs,
                 variable_dim_inputs=ctx.variable_dim_inputs,
                 variable_dim_outputs=ctx.variable_dim_outputs,
             ),
         )
 
+    def lower(self, model: onnx.ModelProto) -> _CompileContext:
+        """Import and lower ``model`` without emitting code.
+
+        The result can be passed as ``context`` to :meth:`compile_with_weight_data`
+        of a compiler whose options differ only in emission settings
+        (testbench, output format, thresholds), so the model is lowered once.
+        """
+        return self._build_compile_context(model)
+
     def compile_with_weight_data(
-        self, model: onnx.ModelProto
+        self, model: onnx.ModelProto, *, context: _CompileContext | None = None
     ) -> tuple[str, bytes | None]:
-        ctx = self._build_compile_context(model)
+        ctx = context if context is not None else self._build_compile_context(model)
         generated = self._time_step(
             "emit_model",
             lambda: self._emitter.emit_model(
@@ -372,6 +446,7 @@ class Compiler:
                 testbench_optional_inputs=self._options.testbench_optional_inputs,
                 testbench_output_format=self._options.testbench_output_format,
                 testbench_inputs=self._options.testbench_inputs,
+                state_testbench=self._options.state_testbench,
                 testbench_outputs=self._options.testbench_outputs,
                 variable_dim_inputs=ctx.variable_dim_inputs,
                 variable_dim_outputs=ctx.variable_dim_outputs,
@@ -395,6 +470,7 @@ class Compiler:
                 testbench_optional_inputs=self._options.testbench_optional_inputs,
                 testbench_output_format=self._options.testbench_output_format,
                 testbench_inputs=self._options.testbench_inputs,
+                state_testbench=self._options.state_testbench,
                 testbench_outputs=self._options.testbench_outputs,
                 variable_dim_inputs=ctx.variable_dim_inputs,
                 variable_dim_outputs=ctx.variable_dim_outputs,
@@ -519,6 +595,27 @@ class Compiler:
                 dim_params.update(
                     dim_param for dim_param in value.type.elem.dim_params if dim_param
                 )
+        # Internal values may also carry a polynomial of the interface's
+        # dimension names (symbolic_shapes names e.g. 16*sequence_length).
+        identifiers = {
+            symbol.name
+            for dim_param in dim_params
+            if (expression := parse_dim_param(dim_param)) is not None
+            for symbol in expression_symbols(expression)
+        }
+        for value in graph.values:
+            if not isinstance(value.type, TensorType):
+                continue
+            for dim_param in value.type.dim_params:
+                if not dim_param or dim_param in dim_params:
+                    continue
+                expression = parse_dim_param(dim_param)
+                if (
+                    expression is not None
+                    and {symbol.name for symbol in expression_symbols(expression)}
+                    <= identifiers
+                ):
+                    dim_params.add(dim_param)
         return dim_params
 
     @staticmethod
@@ -622,8 +719,9 @@ class Compiler:
         output_types = tuple(refreshed_output_types)
         output_shapes = tuple(refreshed_output_shapes)
         output_dtypes = tuple(refreshed_output_dtypes)
-        header = self._build_header(model, graph)
-        return LoweredModel(
+        state_pairs = resolve_state_pairs(self._options.state_pairs, model)
+        header = self._build_header(model, graph, state_pairs)
+        lowered = LoweredModel(
             name=self._options.model_name,
             input_names=input_names,
             input_optional_names=input_optional_names,
@@ -640,6 +738,9 @@ class Compiler:
             node_infos=tuple(node_infos),
             header=header,
             op_context=op_ctx,
+        )
+        return apply_state_aliasing(
+            lowered, state_pairs, self._options.dim_param_upper_bounds
         )
 
     def _materialize_initializer_outputs(self, graph: Graph) -> Graph:
@@ -771,12 +872,12 @@ class Compiler:
                     input_shape = input_value.type.shape
                     if not input_shape:
                         continue
-                    axis = int(node.attrs.get("axis", 0))
+                    axis = node.attr_int("axis", 0)
                     if axis < 0:
                         axis += len(input_shape)
                     if axis < 0 or axis >= len(input_shape):
                         continue
-                    keepdims = bool(int(node.attrs.get("keepdims", 1)))
+                    keepdims = bool(node.attr_int("keepdims", 1))
                     split_name = None
                     if len(node.inputs) > 1 and node.inputs[1]:
                         split_name = node.inputs[1]
@@ -1064,7 +1165,7 @@ class Compiler:
         node_infos: list[NodeInfo] = []
         registry = get_lowering_registry()
         for node_index, node in enumerate(ctx.nodes):
-            lowering = registry.get(node.op_type)
+            lowering = registry.get(lowering_key(node.op_type, node.domain))
             if lowering is None:
                 raise UnsupportedOpError(
                     unsupported_op_message(node.op_type, node.domain)
@@ -1117,7 +1218,12 @@ class Compiler:
         kept_node_infos.reverse()
         return kept_ops, kept_node_infos
 
-    def _build_header(self, model: onnx.ModelProto, graph: Graph) -> ModelHeader:
+    def _build_header(
+        self,
+        model: onnx.ModelProto,
+        graph: Graph,
+        state_pairs: Sequence[StatePair] = (),
+    ) -> ModelHeader:
         metadata_props = tuple((prop.key, prop.value) for prop in model.metadata_props)
         opset_imports = tuple(
             (opset.domain, opset.version) for opset in model.opset_import
@@ -1137,16 +1243,36 @@ class Compiler:
                 self._options.fp16_accumulation_strategy,
             ),
         ]
+        if state_pairs:
+            codegen_settings.append(
+                ("state_pairs", ",".join(pair.format() for pair in state_pairs))
+            )
         if self._options.truncate_weights_after is not None:
             codegen_settings.append(
                 ("truncate_weights_after", str(self._options.truncate_weights_after))
             )
+        codegen_settings.append(
+            ("large_temp_threshold", str(self._options.large_temp_threshold_bytes))
+        )
+        # Only listed when not the default, like the other optional settings.
+        if self._options.large_temp_storage != DEFAULT_LARGE_TEMP_STORAGE:
+            codegen_settings.append(
+                ("large_temp_storage", self._options.large_temp_storage)
+            )
+        if self._options.state_storage != DEFAULT_STATE_STORAGE:
+            codegen_settings.append(("state_storage", self._options.state_storage))
+        if self._options.weight_storage != DEFAULT_WEIGHT_STORAGE:
+            codegen_settings.append(("weight_storage", self._options.weight_storage))
+        if self._options.inline_node_functions != DEFAULT_INLINE_NODE_FUNCTIONS:
+            codegen_settings.append(
+                ("inline_node_functions", self._options.inline_node_functions)
+            )
+        if self._options.share_node_functions != DEFAULT_SHARE_NODE_FUNCTIONS:
+            codegen_settings.append(
+                ("share_node_functions", self._options.share_node_functions)
+            )
         codegen_settings.extend(
             [
-                (
-                    "large_temp_threshold",
-                    str(self._options.large_temp_threshold_bytes),
-                ),
                 (
                     "large_weight_threshold",
                     str(self._options.large_weight_threshold),

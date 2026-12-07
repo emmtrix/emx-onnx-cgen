@@ -65,7 +65,7 @@ def resolve_conv_transpose_spec(graph: Graph, node: Node) -> ConvTransposeSpec:
     batch, in_channels = input_shape[0], input_shape[1]
     in_spatial = input_shape[2:]
     weight_in_channels, weight_out_channels, *kernel_shape = weight_shape
-    kernel_attr = node.attrs.get("kernel_shape")
+    kernel_attr = node.optional_attr_ints("kernel_shape")
     if kernel_attr is not None:
         kernel_attr = tuple(int(value) for value in kernel_attr)
         if len(kernel_attr) != spatial_rank:
@@ -80,7 +80,7 @@ def resolve_conv_transpose_spec(graph: Graph, node: Node) -> ConvTransposeSpec:
         kernel_shape = list(kernel_attr)
     else:
         kernel_shape = list(kernel_shape)
-    group = int(node.attrs.get("group", 1))
+    group = node.attr_int("group", 1)
     if group <= 0:
         raise UnsupportedOpError("ConvTranspose expects group >= 1")
     if in_channels % group != 0:
@@ -105,19 +105,13 @@ def resolve_conv_transpose_spec(graph: Graph, node: Node) -> ConvTransposeSpec:
             raise ShapeInferenceError(
                 f"ConvTranspose bias shape must be {(out_channels,)}, got {bias_shape}"
             )
-    strides = tuple(
-        int(value) for value in node.attrs.get("strides", (1,) * spatial_rank)
-    )
+    strides = node.attr_ints("strides", (1,) * spatial_rank)
     if len(strides) != spatial_rank:
         raise UnsupportedOpError("ConvTranspose stride rank mismatch")
-    dilations = tuple(
-        int(value) for value in node.attrs.get("dilations", (1,) * spatial_rank)
-    )
+    dilations = node.attr_ints("dilations", (1,) * spatial_rank)
     if len(dilations) != spatial_rank:
         raise UnsupportedOpError("ConvTranspose dilation rank mismatch")
-    output_padding = tuple(
-        int(value) for value in node.attrs.get("output_padding", (0,) * spatial_rank)
-    )
+    output_padding = node.attr_ints("output_padding", (0,) * spatial_rank)
     if len(output_padding) != spatial_rank:
         raise UnsupportedOpError("ConvTranspose output_padding rank mismatch")
     for dim, (padding, stride) in enumerate(zip(output_padding, strides)):
@@ -129,17 +123,13 @@ def resolve_conv_transpose_spec(graph: Graph, node: Node) -> ConvTransposeSpec:
             raise UnsupportedOpError(
                 "ConvTranspose output_padding must be smaller than stride"
             )
-    pads = tuple(
-        int(value) for value in node.attrs.get("pads", (0,) * (2 * spatial_rank))
-    )
+    pads = node.attr_ints("pads", (0,) * (2 * spatial_rank))
     if len(pads) != 2 * spatial_rank:
         raise UnsupportedOpError("ConvTranspose pads rank mismatch")
-    auto_pad = node.attrs.get("auto_pad", b"NOTSET")
-    if isinstance(auto_pad, bytes):
-        auto_pad = auto_pad.decode("utf-8", errors="ignore")
+    auto_pad = node.attr_str("auto_pad", "NOTSET")
     if auto_pad == "":
         auto_pad = "NOTSET"
-    output_shape_attr = node.attrs.get("output_shape")
+    output_shape_attr = node.optional_attr_ints("output_shape")
     output_shape: list[int] | None = None
     if output_shape_attr is not None:
         output_shape = [int(value) for value in output_shape_attr]
@@ -224,12 +214,12 @@ def resolve_conv_transpose_spec(graph: Graph, node: Node) -> ConvTransposeSpec:
                     "ConvTranspose output shape must be non-negative"
                 )
             out_spatial.append(out_dim)
-    output_shape = _value_shape(graph, node.outputs[0], node)
+    actual_output_shape = _value_shape(graph, node.outputs[0], node)
     expected_output_shape = (batch, out_channels, *out_spatial)
-    if output_shape != expected_output_shape:
+    if actual_output_shape != expected_output_shape:
         raise ShapeInferenceError(
             "ConvTranspose output shape must be "
-            f"{expected_output_shape}, got {output_shape}"
+            f"{expected_output_shape}, got {actual_output_shape}"
         )
     return ConvTransposeSpec(
         batch=batch,

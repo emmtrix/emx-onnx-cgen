@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 807ad7e4e98b99b3646a7d5a68fd59da2c3e86d4aabb89281afe6ca6194e1ce5
  * Model name: model
  * Graph name: test
@@ -32,6 +37,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -39,12 +45,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -70,7 +79,7 @@ static inline float ref_scalar_f32_tanh(float a) {
  *   hidden_size: 3
  *   input_forget: 0
  */
-EMX_NODE_FN void node0_node1(const float input_x[3][1][3], const float input_w[1][12][5], const float input_r[1][12][3], const float input_b[1][24], const int32_t input_sequence_lens[1], const float input_qw[1][3][2], const float input_mw[1][3][2], const float input_v[1][2], const float input_m[1][3][3], const int32_t input_memory_seq_lens[1], const float input_aw[1][6][2], float output_y[3][1][1][3]) {
+EMX_NODE_FN void node0_node1(const float input_x[restrict 3][1][3], const float input_w[restrict 1][12][5], const float input_r[restrict 1][12][3], const float input_b[restrict 1][24], const int32_t input_sequence_lens[restrict 1], const float input_qw[restrict 1][3][2], const float input_mw[restrict 1][3][2], const float input_v[restrict 1][2], const float input_m[restrict 1][3][3], const int32_t input_memory_seq_lens[restrict 1], const float input_aw[restrict 1][6][2], float output_y[restrict 3][1][1][3]) {
     {
         const int dir = 0;
         const int reverse = 0;
@@ -210,6 +219,9 @@ EMX_NODE_FN void node0_node1(const float input_x[3][1][3], const float input_w[1
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float X[restrict 3][1][3], const float W[restrict 1][12][5], const float R[restrict 1][12][3], const float B[restrict 1][24], const int32_t sequence_lens[restrict 1], const float QW[restrict 1][3][2], const float MW[restrict 1][3][2], const float V[restrict 1][2], const float M[restrict 1][3][3], const int32_t memory_seq_lens[restrict 1], const float AW[restrict 1][6][2], float Y[restrict 3][1][1][3]) {

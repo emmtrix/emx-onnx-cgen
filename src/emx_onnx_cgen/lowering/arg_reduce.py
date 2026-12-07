@@ -59,10 +59,10 @@ def lower_arg_reduce(graph: Graph, node: Node) -> ArgReduceOp:
     input_shape = value_shape(graph, input_name, node)
     shape_product(input_shape)
     rank = len(input_shape)
-    axis = int(node.attrs.get("axis", 0))
+    axis = node.attr_int("axis", 0)
     axis = _normalize_axis(axis, rank, node)
-    keepdims = bool(int(node.attrs.get("keepdims", 1)))
-    select_last_index = bool(int(node.attrs.get("select_last_index", 0)))
+    keepdims = bool(node.attr_int("keepdims", 1))
+    select_last_index = bool(node.attr_int("select_last_index", 0))
     expected_output_shape = _output_shape(input_shape, axis, keepdims)
     output_shape = value_shape(graph, output_name, node)
     if output_shape != expected_output_shape:

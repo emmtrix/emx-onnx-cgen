@@ -1,10 +1,10 @@
 {
-  "error": "OK (max abs diff 0)",
+  "error": "OK (max abs diff 0, max ULP 0)",
   "command_line": "verify --model-base-dir onnx-backend-test-data/node/test_unique_bfloat16_sorted_without_axis model.onnx --test-data-dir test_data_set_0",
   "verification_mode": "Data/Data",
   "operators": [
     "Unique"
   ],
   "opset_version": 28,
-  "generated_checksum": "21af3b576b9eb10d1b824c7a880ab4b13625d8e21f272cd130455e6286513c1c"
+  "generated_checksum": "9f4b56c27d27cab582584502db213373321856019b9d78f350abebefa8f88522"
 }

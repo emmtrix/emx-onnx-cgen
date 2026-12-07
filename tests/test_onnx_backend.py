@@ -15,7 +15,10 @@ from emx_onnx_cgen.codegen.image_decoder_libs import (
     ONNX_REFERENCE_IMAGE_DECODER_LIBS,
 )
 from emx_onnx_cgen.onnx_backend import backend as backend_module
-from emx_onnx_cgen.sequence_shape_hints import parse_sequence_element_shape_hints
+from emx_onnx_cgen.sequence_shape_hints import (
+    SequenceElementShapeHint,
+    parse_sequence_element_shape_hints,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -104,14 +107,16 @@ def test_sequence_inputs_reject_lengths_above_fixed_backend_capacity() -> None:
         )
 
 
-def test_prepare_keeps_compiled_artifact_alive_only_for_backend_rep_lifetime() -> None:
+def test_prepare_keeps_compiled_artifact_alive_only_for_backend_rep_lifetime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     model = _make_identity_model()
     created: dict[str, Path] = {}
 
     def fake_compile_model(
         _model: onnx.ModelProto,
         *,
-        sequence_element_shapes: dict[str, object] | None = None,
+        sequence_element_shapes: dict[str, SequenceElementShapeHint] | None = None,
     ) -> backend_module._CompiledArtifact:
         del sequence_element_shapes
         temp_dir = tempfile.TemporaryDirectory(prefix="emx_onnx_backend_test_")
@@ -123,17 +128,13 @@ def test_prepare_keeps_compiled_artifact_alive_only_for_backend_rep_lifetime() -
             executable=executable, temp_dir=temp_dir
         )
 
-    original_compile_model = backend_module._compile_model
-    backend_module._compile_model = fake_compile_model
-    try:
-        rep = backend_module.EmxOnnxCgenBackend.prepare(model)
-        temp_path = created["temp_path"]
-        assert temp_path.exists()
-        del rep
-        gc.collect()
-        assert not temp_path.exists()
-    finally:
-        backend_module._compile_model = original_compile_model
+    monkeypatch.setattr(backend_module, "_compile_model", fake_compile_model)
+    rep = backend_module.EmxOnnxCgenBackend.prepare(model)
+    temp_path = created["temp_path"]
+    assert temp_path.exists()
+    del rep
+    gc.collect()
+    assert not temp_path.exists()
 
 
 def test_backend_runs_dynamic_split_to_sequence_with_empty_tensor() -> None:

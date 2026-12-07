@@ -6,10 +6,10 @@ from ..errors import UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import QMoEOp
 from .common import optional_name, value_dtype, value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("QMoE")
+@register_lowering("QMoE", domains=(MICROSOFT_DOMAIN,))
 def lower_qmoe(graph: Graph, node: Node) -> QMoEOp:
     # Positional inputs (empty string means absent):
     # 0:  input               [batch, model_dim]         float
@@ -67,24 +67,22 @@ def lower_qmoe(graph: Graph, node: Node) -> QMoEOp:
         )
 
     # Read attributes
-    expert_weight_bits = int(node.attrs.get("expert_weight_bits", 8))
+    expert_weight_bits = node.attr_int("expert_weight_bits", 8)
     if expert_weight_bits != 8:
         raise UnsupportedOpError(
             f"QMoE: only expert_weight_bits=8 is supported, got {expert_weight_bits}"
         )
-    k = int(node.attrs.get("k", 1))
-    normalize_routing_weights = int(node.attrs.get("normalize_routing_weights", 0))
-    activation_type = node.attrs.get("activation_type", b"swiglu")
-    if isinstance(activation_type, bytes):
-        activation_type = activation_type.decode("utf-8")
+    k = node.attr_int("k", 1)
+    normalize_routing_weights = node.attr_int("normalize_routing_weights", 0)
+    activation_type = node.attr_str("activation_type", "swiglu")
     if activation_type != "swiglu":
         raise UnsupportedOpError(
             f"QMoE: only activation_type='swiglu' is supported, got '{activation_type}'"
         )
-    swiglu_fusion = int(node.attrs.get("swiglu_fusion", 0))
+    swiglu_fusion = node.attr_int("swiglu_fusion", 0)
     if swiglu_fusion != 1:
         raise UnsupportedOpError("QMoE: only swiglu_fusion=1 is supported")
-    activation_beta = float(node.attrs.get("activation_beta", 0.0))
+    activation_beta = node.attr_float("activation_beta", 0.0)
 
     # Resolve shapes
     inp_shape = value_shape(graph, input_name, node)

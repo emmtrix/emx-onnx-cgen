@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 69723a7924293f538903928f71cfc10e2d673a1f1d0fec99cdcb5e84ee0d3a3a
  * Model name: model
  * Graph name: spacetodepth_graph
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -56,7 +65,7 @@
  * Attrs:
  *   blocksize: 2
  */
-EMX_NODE_FN void node0_spacetodepth(const float input0[1][1][4][4], float output[1][4][2][2]) {
+EMX_NODE_FN void node0_spacetodepth(const float input0[restrict 1][1][4][4], float output[restrict 1][4][2][2]) {
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t c_in = 0; c_in < 1; ++c_in) {
             for (idx_t offset_h = 0; offset_h < 2; ++offset_h) {
@@ -76,6 +85,9 @@ EMX_NODE_FN void node0_spacetodepth(const float input0[1][1][4][4], float output
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float in0[restrict 1][1][4][4], float out[restrict 1][4][2][2]) {

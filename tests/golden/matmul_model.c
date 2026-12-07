@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 0db53428f335ae4a9489d98202084a5207e7b8b43fbbe7e8be9b2c742a820959
  * Model name: model
  * Graph name: matmul_graph
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -55,7 +64,7 @@
  * Outputs: out
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_matmul(const float input0[2][3], const float input1[3][4], float output[2][4]) {
+EMX_NODE_FN void node0_matmul(const float input0[restrict 2][3], const float input1[restrict 3][4], float output[restrict 2][4]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             float acc = 0.0f;
@@ -70,6 +79,9 @@ EMX_NODE_FN void node0_matmul(const float input0[2][3], const float input1[3][4]
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float a[restrict 2][3], const float b[restrict 3][4], float out[restrict 2][4]) {

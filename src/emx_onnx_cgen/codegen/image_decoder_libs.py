@@ -215,7 +215,9 @@ def model_uses_image_decoder(model: onnx.ModelProto) -> bool:
 
 
 def support_header_text(header_name: str) -> str:
-    resource = resources.files("emx_onnx_cgen").joinpath("third_party", header_name)
+    resource = (
+        resources.files("emx_onnx_cgen").joinpath("third_party").joinpath(header_name)
+    )
     return resource.read_text(encoding="utf-8")
 
 

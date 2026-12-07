@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 2e23a0f4dfde05ae792a6d79cced7bf2faef0b21b0aa5585a39b89a84c591be2
  * Model name: model
  * Graph name: test_split_to_sequence_1
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -56,7 +65,7 @@
  * Attrs:
  *   axis: 1
  */
-void node0_splittosequence(const float input0[3][6], const int64_t split[1], float output_sequence[EMX_SEQUENCE_MAX_LEN][3][10], idx_t * output_sequence__count, idx_t seq__dim_1[EMX_SEQUENCE_MAX_LEN]) {
+void node0_splittosequence(const float input0[restrict 3][6], const int64_t split[restrict 1], float output_sequence[restrict EMX_SEQUENCE_MAX_LEN][3][10], idx_t * output_sequence__count, idx_t seq__dim_1[restrict EMX_SEQUENCE_MAX_LEN]) {
     idx_t produced = 0;
 
     idx_t split_count = 0;
@@ -93,6 +102,9 @@ void node0_splittosequence(const float input0[3][6], const int64_t split[1], flo
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float data[restrict 3][6], const int64_t split[restrict 1], float seq[EMX_SEQUENCE_MAX_LEN][3][10], idx_t *seq__count, idx_t seq__dim_1[EMX_SEQUENCE_MAX_LEN]) {

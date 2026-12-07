@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
+from typing import Protocol
+
+import onnx
 
 from shared.scalar_types import ScalarType
 
@@ -10,6 +13,29 @@ from ..ir.context import GraphContext
 from ..ir.model import Graph, Initializer, Node, TensorType
 
 LiteralValue = float | int | bool
+
+
+class _LiteralResolver(Protocol):
+    def __call__(
+        self,
+        graph: Graph | GraphContext,
+        name: str,
+        node: Node | None,
+        *,
+        _visited: set[str] | None = None,
+    ) -> Sequence[LiteralValue] | None: ...
+
+
+def optional_tensor_attr(node: Node, name: str) -> onnx.TensorProto | None:
+    """Tensor attribute ``name`` of ``node``, or None if the node does not set it."""
+    value = node.attrs.get(name)
+    if value is None or isinstance(value, onnx.TensorProto):
+        return value
+    raise UnsupportedOpError(
+        f"{node.op_type} node {node.name or '<unnamed>'}: attribute '{name}' "
+        f"must be a tensor, got {type(value).__name__}. "
+        "Hint: check the model with onnx.checker.check_model."
+    )
 
 
 def ensure_supported_dtype(dtype: ScalarType) -> ScalarType:
@@ -109,12 +135,25 @@ def _find_consumers(graph: Graph | GraphContext, name: str) -> tuple[Node, ...]:
 
 def _shape_values_from_shape_node(
     graph: Graph | GraphContext, shape_node: Node, node: Node | None
+) -> list[int] | None:
+    selected = _shape_node_dims(graph, shape_node, node)
+    # A dynamic dim is stored as -1; as a shape *value* it would read as a
+    # literal -1 (e.g. Range(0, -1, 1) of length 0, or "infer" in Reshape).
+    if any(dim < 0 for dim in selected):
+        return None
+    return selected
+
+
+def _shape_node_dims(
+    graph: Graph | GraphContext, shape_node: Node, node: Node | None
 ) -> list[int]:
+    """The dims a Shape node selects, with -1 for dynamic dims."""
+
     if len(shape_node.inputs) != 1 or len(shape_node.outputs) != 1:
         raise UnsupportedOpError("Shape must have 1 input and 1 output")
     source_shape = value_shape(graph, shape_node.inputs[0], node)
-    start = int(shape_node.attrs.get("start", 0))
-    end = int(shape_node.attrs.get("end", len(source_shape)))
+    start = shape_node.attr_int("start", 0)
+    end = shape_node.attr_int("end", len(source_shape))
     if start < 0:
         start += len(source_shape)
     if end < 0:
@@ -171,15 +210,12 @@ def _gather_literal_values(
     source_node: Node,
     node: Node | None,
     *,
-    value_resolver: Callable[
-        [Graph | GraphContext, str, Node | None],
-        list[LiteralValue] | None,
-    ],
+    value_resolver: _LiteralResolver,
     _visited: set[str],
 ) -> list[LiteralValue] | None:
     if len(source_node.inputs) != 2 or len(source_node.outputs) != 1:
         raise UnsupportedOpError("Gather must have 2 inputs and 1 output")
-    axis = int(source_node.attrs.get("axis", 0))
+    axis = source_node.attr_int("axis", 0)
     data_shape = value_shape(graph, source_node.inputs[0], node)
     if len(data_shape) != 1:
         return None
@@ -199,6 +235,13 @@ def _gather_literal_values(
         node,
         _visited=_visited,
     )
+    from_dynamic_shape = False
+    data_producer = _find_node_by_output(graph, source_node.inputs[0])
+    if data is None and data_producer is not None and data_producer.op_type == "Shape":
+        # Gathering static elements of a partly dynamic shape (Shape(x)[1] of
+        # x[N, 1960]) stays resolvable; a gathered dynamic dim (-1) does not.
+        data = _shape_node_dims(graph, data_producer, node)
+        from_dynamic_shape = True
     if data is None or indices is None:
         return None
     axis_size = data_shape[0]
@@ -212,6 +255,8 @@ def _gather_literal_values(
         if index < 0:
             index += axis_size
         if index < 0 or index >= axis_size:
+            return None
+        if from_dynamic_shape and data[index] < 0:
             return None
         gathered.append(data[index])
     return gathered
@@ -246,7 +291,7 @@ def _shape_values_from_input(
                 return None
             return [shape_product(input_shape)]
         if source_node.op_type == "Concat":
-            axis = int(source_node.attrs.get("axis", 0))
+            axis = source_node.attr_int("axis", 0)
             if axis not in {0, -1}:
                 raise UnsupportedOpError("Reshape shape concat must use axis 0")
             values: list[int] = []
@@ -554,7 +599,8 @@ def _numeric_values_from_input(
         if source_node is None:
             return None
         if source_node.op_type == "Shape":
-            return _shape_values_from_shape_node(graph, source_node, node)
+            shape_values = _shape_values_from_shape_node(graph, source_node, node)
+            return None if shape_values is None else [*shape_values]
         if source_node.op_type == "Size":
             if len(source_node.inputs) != 1 or len(source_node.outputs) != 1:
                 raise UnsupportedOpError("Size must have 1 input and 1 output")
@@ -563,7 +609,7 @@ def _numeric_values_from_input(
                 return None
             return [shape_product(input_shape)]
         if source_node.op_type == "Concat":
-            axis = int(source_node.attrs.get("axis", 0))
+            axis = source_node.attr_int("axis", 0)
             rank = len(value_shape(graph, source_node.outputs[0], node))
             if axis < 0:
                 axis += rank
@@ -782,7 +828,12 @@ def _static_shape_if_known(
     *,
     _visited: set[str],
 ) -> tuple[int, ...] | None:
-    value = graph.find_value(name)
+    try:
+        value = graph.find_value(name)
+    except KeyError:
+        # An untyped value (e.g. the output of a contrib op that ONNX shape
+        # inference does not know) gives no shape hint.
+        return None
     if not isinstance(value.type, TensorType):
         return None
     resolved = _resolve_value_shape(graph, name, node, _visited=_visited)
@@ -839,6 +890,39 @@ def _resolve_value_shape_from_consumers(
     return None
 
 
+def _expand_shape(
+    input_shape: tuple[int, ...], target_shape: tuple[int, ...]
+) -> tuple[int, ...] | None:
+    rank = max(len(input_shape), len(target_shape))
+    padded_input = (1,) * (rank - len(input_shape)) + tuple(input_shape)
+    padded_target = (1,) * (rank - len(target_shape)) + tuple(target_shape)
+    result: list[int] = []
+    for input_dim, target_dim in zip(padded_input, padded_target):
+        if target_dim == 1 or input_dim == target_dim:
+            result.append(input_dim)
+        elif input_dim == 1:
+            result.append(target_dim)
+        else:
+            return None
+    return tuple(result)
+
+
+class _ShapeSearch(set):
+    """The values on the current search path, plus the shapes found so far.
+
+    The search walks producers and consumers; the residual stream of a decoder
+    reaches a value over exponentially many paths, so each value is resolved
+    once per query. A value blocked by the path (a cycle) is cached as
+    unknown although another path might know it; the query then misses that
+    hint. Not caching such results brings the exponential search back
+    (Gemma 3 prefill: over 5 minutes instead of 13 s).
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.memo: dict[str, tuple[int, ...] | None] = {}
+
+
 def _resolve_value_shape(
     graph: Graph | GraphContext,
     name: str,
@@ -847,9 +931,27 @@ def _resolve_value_shape(
     _visited: set[str] | None = None,
 ) -> tuple[int, ...] | None:
     if _visited is None:
-        _visited = set()
+        _visited = _ShapeSearch()
+    if not isinstance(_visited, _ShapeSearch):
+        if name in _visited:
+            return None
+        return _resolve_value_shape_uncached(graph, name, node, _visited=_visited)
+    if name in _visited.memo:
+        return _visited.memo[name]
     if name in _visited:
         return None
+    result = _resolve_value_shape_uncached(graph, name, node, _visited=_visited)
+    _visited.memo[name] = result
+    return result
+
+
+def _resolve_value_shape_uncached(
+    graph: Graph | GraphContext,
+    name: str,
+    node: Node | None,
+    *,
+    _visited: set[str],
+) -> tuple[int, ...] | None:
     _visited.add(name)
     try:
         value = graph.find_value(name)
@@ -900,7 +1002,7 @@ def _resolve_value_shape(
                     graph, source_node.inputs[1], node
                 )
             elif "axes" in source_node.attrs:
-                axes_values = [int(a) for a in source_node.attrs["axes"]]
+                axes_values = list(source_node.attr_ints("axes"))
             if axes_values is None:
                 return None
             out_rank = len(input_shape) + len(axes_values)
@@ -926,7 +1028,7 @@ def _resolve_value_shape(
                     graph, source_node.inputs[1], node
                 )
             elif "axes" in source_node.attrs:
-                squeeze_axes = [int(a) for a in source_node.attrs["axes"]]
+                squeeze_axes = list(source_node.attr_ints("axes"))
             if squeeze_axes is not None:
                 normalized_sq = sorted(
                     (a if a >= 0 else a + len(input_shape) for a in squeeze_axes),
@@ -970,7 +1072,19 @@ def _resolve_value_shape(
                 raise UnsupportedOpError("Expand must have 2 inputs and 1 output")
             shape_values = _shape_values_from_input(graph, source_node.inputs[1], node)
             if shape_values is not None and all(dim >= 0 for dim in shape_values):
-                return tuple(shape_values)
+                # Expand broadcasts the input against the target, so a target
+                # dim of 1 keeps the input dim (which may be dynamic).
+                input_shape = _resolve_value_shape(
+                    graph, source_node.inputs[0], node, _visited=_visited
+                )
+                if input_shape is None:
+                    input_shape = graph.find_value(
+                        source_node.inputs[0]
+                    ).tensor_type.shape
+                expanded = _expand_shape(input_shape, tuple(shape_values))
+                if expanded is not None and all(dim >= 0 for dim in expanded):
+                    return expanded
+                return None
             consumer_shape = _resolve_value_shape_from_consumers(
                 graph,
                 name,
@@ -986,7 +1100,7 @@ def _resolve_value_shape(
             shape_values = _shape_values_from_input(graph, source_node.inputs[1], node)
             if shape_values is None:
                 return None
-            allowzero = int(source_node.attrs.get("allowzero", 0))
+            allowzero = source_node.attr_int("allowzero", 0)
             input_shape = _resolve_value_shape(
                 graph,
                 source_node.inputs[0],
@@ -1151,9 +1265,9 @@ def _resolve_value_shape(
                 if pads_name:
                     pads = _shape_values_from_input(graph, pads_name, node)
                 else:
-                    pads_attr = source_node.attrs.get("pads")
+                    pads_attr = source_node.optional_attr_ints("pads")
                     if pads_attr is not None:
-                        pads = [int(v) for v in pads_attr]
+                        pads = list(pads_attr)
                     else:
                         pads = [0] * (2 * rank)
                 if pads is not None:
@@ -1223,6 +1337,39 @@ def shape_product(shape: tuple[int, ...]) -> int:
     return product
 
 
+def ensure_output_like_input(
+    graph: Graph | GraphContext,
+    node: Node,
+    output: str,
+    dtype: ScalarType,
+    shape: tuple[int, ...],
+) -> None:
+    """Check that ``output`` has ``dtype`` and ``shape``.
+
+    ONNX shape inference does not know ONNX Runtime contrib ops, so their
+    outputs may be untyped; those get ``dtype`` and ``shape`` recorded.
+    """
+
+    try:
+        output_dtype = value_dtype(graph, output, node)
+    except ShapeInferenceError:
+        if not isinstance(graph, GraphContext):
+            raise
+        graph.set_dtype(output, dtype)
+        graph.set_shape(output, shape)
+        return
+    if output_dtype != dtype:
+        raise UnsupportedOpError(
+            f"{node.op_type} output {output} must be {dtype.onnx_name}, "
+            f"got {output_dtype.onnx_name}"
+        )
+    output_shape = value_shape(graph, output, node)
+    if output_shape != shape:
+        raise ShapeInferenceError(
+            f"{node.op_type} output {output} shape must be {shape}, got {output_shape}"
+        )
+
+
 def optional_name(names: Sequence[str], index: int) -> str | None:
     if index >= len(names):
         return None
@@ -1250,7 +1397,7 @@ def value_has_dim_params(
     graph: Graph | GraphContext,
     name: str,
 ) -> bool:
-    return any(graph.find_value(name).type.dim_params)
+    return any(graph.find_value(name).tensor_type.dim_params)
 
 
 def value_dim_params(

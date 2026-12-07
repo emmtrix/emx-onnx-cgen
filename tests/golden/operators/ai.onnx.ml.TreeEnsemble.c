@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 97b850b10419c64551d9db79fdea98ca8e2949a0fb7f8996dc2aa1ada76f8534
  * Model name: model
  * Graph name: test_ai_onnx_ml_tree_ensemble_single_tree
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -87,7 +96,7 @@ double_data: 4.2
  *   post_transform: 0
  *   tree_roots: [0]
  */
-EMX_NODE_FN void node0_treeensemble(const double input0[3][2], double output[3][2]) {
+EMX_NODE_FN void node0_treeensemble(const double input0[restrict 3][2], double output[restrict 3][2]) {
     const int64_t tree_roots[1] = {
         0LL    };
     const int64_t node_feature_ids[3] = {
@@ -121,10 +130,10 @@ EMX_NODE_FN void node0_treeensemble(const double input0[3][2], double output[3][
     const idx_t node_count = 3;
 
     for (idx_t b = 0; b < batch; ++b) {
+        double scores[2];
         for (idx_t t = 0; t < target_count; ++t) {
-            output[b][t] = 0.0;
+            scores[t] = 0.0;
         }
-
         for (idx_t tree_idx = 0; tree_idx < tree_count; ++tree_idx) {
             int64_t node_id = tree_roots[tree_idx];
             int done = 0;
@@ -164,9 +173,7 @@ EMX_NODE_FN void node0_treeensemble(const double input0[3][2], double output[3][
                 if (next_is_leaf) {
                     if (next_id >= 0 && next_id < 4) {
                         const int64_t target_id = leaf_target_ids[next_id];
-                        if (target_id >= 0 && target_id < target_count) {
-                            output[b][target_id] += leaf_weights[next_id];
-                        }
+                        if (target_id >= 0 && target_id < target_count) { scores[target_id] += leaf_weights[next_id]; }
                     }
                     done = 1;
                 } else {
@@ -174,12 +181,19 @@ EMX_NODE_FN void node0_treeensemble(const double input0[3][2], double output[3][
                 }
             }
         }
+
+        for (idx_t t = 0; t < target_count; ++t) {
+            output[b][t] = scores[t];
+        }
     }
 }
 
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const double X[restrict 3][2], double Y[restrict 3][2]) {

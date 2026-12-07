@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import TypeVar
+
 import numpy as np
 
 from shared.scalar_types import ScalarType
@@ -11,6 +13,7 @@ from ..lowering.common import value_dtype, value_shape
 from ..validation import ensure_output_shape_matches_input, normalize_axis
 from .registry import register_lowering
 
+_CumulativeOp = TypeVar("_CumulativeOp", CumSumOp, CumProdOp)
 
 _SUPPORTED_CUMULATIVE_DTYPES = {
     ScalarType.F16,
@@ -50,8 +53,9 @@ def _read_axis_initializer(initializer: Initializer, node: Node) -> int:
 
 
 def _lower_cumulative(
-    graph: Graph, node: Node, *, op_type: str
-) -> CumSumOp | CumProdOp:
+    graph: Graph, node: Node, op_cls: type[_CumulativeOp]
+) -> _CumulativeOp:
+    op_type = node.op_type
     if len(node.inputs) != 2 or len(node.outputs) != 1:
         raise UnsupportedOpError(f"{op_type} must have 2 inputs and 1 output")
     input_name = node.inputs[0]
@@ -90,13 +94,12 @@ def _lower_cumulative(
         if axis_input_dtype not in {ScalarType.I64, ScalarType.I32}:
             raise UnsupportedOpError(f"{op_type} axis input must be int64 or int32")
         axis_input = axis_name
-    exclusive = int(node.attrs.get("exclusive", 0))
-    reverse = int(node.attrs.get("reverse", 0))
+    exclusive = node.attr_int("exclusive", 0)
+    reverse = node.attr_int("reverse", 0)
     if exclusive not in {0, 1}:
         raise UnsupportedOpError(f"{op_type} exclusive must be 0 or 1")
     if reverse not in {0, 1}:
         raise UnsupportedOpError(f"{op_type} reverse must be 0 or 1")
-    op_cls = CumSumOp if op_type == "CumSum" else CumProdOp
     return op_cls(
         input0=input_name,
         axis_input=axis_input,
@@ -109,9 +112,9 @@ def _lower_cumulative(
 
 @register_lowering("CumSum")
 def lower_cumsum(graph: Graph, node: Node) -> CumSumOp:
-    return _lower_cumulative(graph, node, op_type="CumSum")
+    return _lower_cumulative(graph, node, CumSumOp)
 
 
 @register_lowering("CumProd")
 def lower_cumprod(graph: Graph, node: Node) -> CumProdOp:
-    return _lower_cumulative(graph, node, op_type="CumProd")
+    return _lower_cumulative(graph, node, CumProdOp)

@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 5e65973ebb8e9008ef168a19014864448987925050c8873ea0d0c09e4e8aa7fb
  * Model name: model
  * Graph name: test_hammingwindow
@@ -32,6 +37,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -39,12 +45,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -61,7 +70,7 @@ static inline float ref_scalar_f32_cos(float a) {
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_hammingwindow(const int32_t size[1], float output[10]) {
+EMX_NODE_FN void node0_hammingwindow(const int32_t size[restrict 1], float output[restrict 10]) {
     const float size_value = (float)size[0];
     const float denom = 1 ? size_value : (size_value - 1.0f);
     const float alpha = 0.543478261f;
@@ -77,6 +86,9 @@ EMX_NODE_FN void node0_hammingwindow(const int32_t size[1], float output[10]) {
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const int32_t x[restrict 1], float y[restrict 10]) {

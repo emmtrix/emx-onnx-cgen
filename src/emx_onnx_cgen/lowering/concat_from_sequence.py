@@ -56,12 +56,10 @@ def lower_concat_from_sequence(
             "ConcatFromSequence output dtype must match sequence element dtype"
         )
 
-    new_axis = int(node.attrs.get("new_axis", 0))
+    new_axis = node.attr_int("new_axis", 0)
     if new_axis not in {0, 1}:
         raise UnsupportedOpError("ConcatFromSequence new_axis must be 0 or 1")
-    axis = _normalize_axis(
-        int(node.attrs.get("axis", 0)), len(elem_type.shape) + new_axis
-    )
+    axis = _normalize_axis(node.attr_int("axis", 0), len(elem_type.shape) + new_axis)
 
     elem_rank = len(elem_type.shape)
     expected_rank = elem_rank + (1 if new_axis else 0)

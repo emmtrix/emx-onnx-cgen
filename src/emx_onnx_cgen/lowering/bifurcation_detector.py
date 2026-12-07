@@ -4,10 +4,10 @@ from ..errors import UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import BifurcationDetectorOp
 from ..lowering.common import value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("BifurcationDetector")
+@register_lowering("BifurcationDetector", domains=(MICROSOFT_DOMAIN,))
 def lower_bifurcation_detector(graph: Graph, node: Node) -> BifurcationDetectorOp:
     n_inputs = len(node.inputs)
     if n_inputs not in {3, 4} or len(node.outputs) != 2:
@@ -45,8 +45,8 @@ def lower_bifurcation_detector(graph: Graph, node: Node) -> BifurcationDetectorO
     else:
         pred_len = 0
 
-    min_ngram_size = int(node.attrs.get("min_ngram_size", 1))
-    max_ngram_size = int(node.attrs.get("max_ngram_size", 3))
+    min_ngram_size = node.attr_int("min_ngram_size", 1)
+    max_ngram_size = node.attr_int("max_ngram_size", 3)
 
     return BifurcationDetectorOp(
         src_tokens=src_tokens_name,

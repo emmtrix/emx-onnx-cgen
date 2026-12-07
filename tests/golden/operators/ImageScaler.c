@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 4aec1f257fa783148e2bbcd53f522f0f3d2e3b9ddab55a4822f8d572cfae93a5
  * Model name: model
  * Graph name: test
@@ -31,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -38,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -58,7 +67,7 @@
  *   bias: [1.0, 2.0]
  *   scale: 2.0
  */
-EMX_NODE_FN void node0_node1(const float input0[1][2][2][2], float output[1][2][2][2]) {
+EMX_NODE_FN void node0_node1(const float input0[restrict 1][2][2][2], float output[restrict 1][2][2][2]) {
     static const float bias[2] = { 1.0f, 2.0f };
     const float scale_value = 2.0f;
     for (idx_t i0 = 0; i0 < 1; ++i0) {
@@ -75,6 +84,9 @@ EMX_NODE_FN void node0_node1(const float input0[1][2][2][2], float output[1][2][
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float input[restrict 1][2][2][2], float output[restrict 1][2][2][2]) {

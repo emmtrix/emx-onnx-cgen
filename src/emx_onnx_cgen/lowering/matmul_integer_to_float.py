@@ -8,7 +8,7 @@ from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from .common import value_dtype as _value_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
 def _ensure_scalar_or_per_column(
@@ -36,7 +36,7 @@ def _ensure_scalar_input(
     return shape
 
 
-@register_lowering("MatMulIntegerToFloat")
+@register_lowering("MatMulIntegerToFloat", domains=(MICROSOFT_DOMAIN,))
 def lower_matmul_integer_to_float(graph: Graph, node: Node) -> MatMulIntegerToFloatOp:
     # Inputs: A, B, a_scale, b_scale, [a_zero_point, b_zero_point, bias]
     if len(node.inputs) != 7 or len(node.outputs) != 1:

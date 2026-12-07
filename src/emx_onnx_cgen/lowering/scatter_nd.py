@@ -54,11 +54,7 @@ def lower_scatternd(graph: Graph, node: Node) -> ScatterNDOp:
         raise UnsupportedOpError(
             f"ScatterND indices must be int32 or int64, got {indices_dtype.onnx_name}"
         )
-    reduction_attr = node.attrs.get("reduction", "none")
-    if isinstance(reduction_attr, bytes):
-        reduction = reduction_attr.decode()
-    else:
-        reduction = str(reduction_attr)
+    reduction = node.attr_str("reduction", "none")
     if reduction not in _ALLOWED_REDUCTIONS:
         raise UnsupportedOpError(
             "ScatterND reduction must be one of "

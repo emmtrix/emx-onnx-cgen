@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import onnx
+import pytest
 
 from onnx import TensorProto, helper
 from shared.scalar_types import ScalarType
@@ -93,8 +96,8 @@ def test_import_bfloat16_value_info_keeps_bfloat16() -> None:
     onnx.checker.check_model(model)
 
     imported = import_onnx(model)
-    assert imported.inputs[0].type.dtype == ScalarType.BF16
-    assert imported.outputs[0].type.dtype == ScalarType.BF16
+    assert imported.inputs[0].tensor_type.dtype == ScalarType.BF16
+    assert imported.outputs[0].tensor_type.dtype == ScalarType.BF16
 
 
 def test_bfloat16_scalar_type_uses___bf16_c_type() -> None:
@@ -147,6 +150,133 @@ def test_import_if_with_tensor_branches_expands_to_where() -> None:
 
     assert [node.op_type for node in imported.nodes] == ["Where"]
     assert len(imported.initializers) == 2
+
+
+def test_import_if_on_a_static_dim_keeps_only_the_chosen_branch() -> None:
+    # Granite's Mamba layers: If(Shape(x)[1] == 1) picks the decode branch.
+    # Gather and Equal read the same constant, which the cycle guard allows.
+    def branch(op_type: str) -> onnx.GraphProto:
+        return helper.make_graph(
+            [helper.make_node(op_type, ["x"], [f"{op_type}_out"])],
+            op_type,
+            [],
+            [helper.make_tensor_value_info(f"{op_type}_out", TensorProto.FLOAT, None)],
+        )
+
+    nodes = [
+        helper.make_node("Shape", ["x"], ["shape"]),
+        helper.make_node("Gather", ["shape", "one"], ["length"]),
+        helper.make_node("Equal", ["length", "one"], ["cond"]),
+        helper.make_node(
+            "If",
+            ["cond"],
+            ["out"],
+            then_branch=branch("Relu"),
+            else_branch=branch("Neg"),
+        ),
+    ]
+    graph = helper.make_graph(
+        nodes,
+        "if_on_dim",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 1])],
+        [helper.make_tensor_value_info("out", TensorProto.FLOAT, [2, 1])],
+        [helper.make_tensor("one", TensorProto.INT64, [], [1])],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 13)])
+
+    imported = import_onnx(model)
+
+    op_types = [node.op_type for node in imported.nodes]
+    assert "Relu" in op_types
+    assert "Neg" not in op_types and "Where" not in op_types
+
+
+def test_import_if_on_a_sliced_shape_counts_from_the_end() -> None:
+    # Shape(x, start=1)[-1] is the last dim of x.
+    def branch(op_type: str) -> onnx.GraphProto:
+        return helper.make_graph(
+            [helper.make_node(op_type, ["x"], [f"{op_type}_out"])],
+            op_type,
+            [],
+            [helper.make_tensor_value_info(f"{op_type}_out", TensorProto.FLOAT, None)],
+        )
+
+    nodes = [
+        helper.make_node("Shape", ["x"], ["shape"], start=1),
+        helper.make_node("Gather", ["shape", "last"], ["length"]),
+        helper.make_node("Equal", ["length", "five"], ["cond"]),
+        helper.make_node(
+            "If",
+            ["cond"],
+            ["out"],
+            then_branch=branch("Relu"),
+            else_branch=branch("Neg"),
+        ),
+    ]
+    graph = helper.make_graph(
+        nodes,
+        "if_on_sliced_shape",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [5, 3, 4])],
+        [helper.make_tensor_value_info("out", TensorProto.FLOAT, [5, 3, 4])],
+        [
+            helper.make_tensor("last", TensorProto.INT64, [], [-1]),
+            helper.make_tensor("five", TensorProto.INT64, [], [5]),
+        ],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 15)])
+
+    op_types = [node.op_type for node in import_onnx(model).nodes]
+    # The last dim is 4, not 5 (dim 0 would be): the else branch.
+    assert "Neg" in op_types
+    assert "Relu" not in op_types and "Where" not in op_types
+
+
+@pytest.mark.parametrize(
+    ("lower", "upper", "kept"),
+    [(2, None, {"Neg"}), (None, 0, {"Neg"}), (1, None, {"Relu", "Neg", "Where"})],
+)
+def test_import_if_on_a_bounded_dim(
+    lower: int | None, upper: int | None, kept: set[str]
+) -> None:
+    # A prompt of 2<=s never takes Granite's s == 1 decode branch; with 1<=s
+    # both branches stay (a Where picks at run time).
+    def branch(op_type: str) -> onnx.GraphProto:
+        return helper.make_graph(
+            [helper.make_node(op_type, ["x"], [f"{op_type}_out"])],
+            op_type,
+            [],
+            [helper.make_tensor_value_info(f"{op_type}_out", TensorProto.FLOAT, None)],
+        )
+
+    nodes = [
+        helper.make_node("Shape", ["x"], ["shape"]),
+        helper.make_node("Gather", ["shape", "one"], ["length"]),
+        helper.make_node("Equal", ["length", "one"], ["cond"]),
+        helper.make_node(
+            "If",
+            ["cond"],
+            ["out"],
+            then_branch=branch("Relu"),
+            else_branch=branch("Neg"),
+        ),
+    ]
+    graph = helper.make_graph(
+        nodes,
+        "if_on_bounded_dim",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, "s"])],
+        [helper.make_tensor_value_info("out", TensorProto.FLOAT, [2, "s"])],
+        [helper.make_tensor("one", TensorProto.INT64, [], [1])],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 13)])
+
+    prepared = prepare_onnx_model(
+        model,
+        dim_param_lower_bounds=None if lower is None else {"s": lower},
+        dim_param_upper_bounds=None if upper is None else {"s": upper},
+    )
+
+    op_types = {node.op_type for node in prepared.graph.node}
+    assert op_types & {"Relu", "Neg", "Where"} == kept
 
 
 def test_import_if_with_sequence_construct_branches_keeps_if_node() -> None:
@@ -359,7 +489,7 @@ def test_import_allows_anonymous_dynamic_dims() -> None:
     model.ir_version = 7
 
     imported = import_onnx(model)
-    output_type = imported.find_value("out").type
+    output_type = imported.find_value("out").tensor_type
 
     assert output_type.shape == (-1,)
     assert output_type.dim_params == ("out_dim_0",)
@@ -384,7 +514,7 @@ def test_import_named_dynamic_dims_use_explicit_unknown_shape() -> None:
     model.ir_version = 7
 
     imported = import_onnx(model)
-    output_type = imported.find_value("y").type
+    output_type = imported.find_value("y").tensor_type
 
     assert output_type.shape == (-1,)
     assert output_type.dim_params == ("N",)
@@ -423,7 +553,7 @@ def _make_flexattention_model(
     k = helper.make_tensor_value_info("K", TensorProto.FLOAT, shape)
     v = helper.make_tensor_value_info("V", TensorProto.FLOAT, shape)
     y = helper.make_tensor_value_info("Y", TensorProto.FLOAT, shape)
-    attrs: dict[str, object] = {}
+    attrs: dict[str, Any] = {}
     if score_mod is not None:
         attrs["score_mod"] = score_mod
     node = helper.make_node(

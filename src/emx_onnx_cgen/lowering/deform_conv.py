@@ -37,7 +37,7 @@ def lower_deform_conv(graph: Graph, node: Node) -> DeformConvOp:
     out_channels = weight_shape[0]
     kernel_h, kernel_w = weight_shape[2], weight_shape[3]
 
-    group = int(node.attrs.get("group", 1))
+    group = node.attr_int("group", 1)
     if group <= 0:
         raise UnsupportedOpError("DeformConv expects group >= 1")
     if in_channels % group != 0 or out_channels % group != 0:
@@ -51,7 +51,7 @@ def lower_deform_conv(graph: Graph, node: Node) -> DeformConvOp:
             f"got {weight_shape[1]} vs {in_channels // group}"
         )
 
-    offset_group = int(node.attrs.get("offset_group", 1))
+    offset_group = node.attr_int("offset_group", 1)
     if offset_group <= 0:
         raise UnsupportedOpError("DeformConv expects offset_group >= 1")
     if in_channels % offset_group != 0:
@@ -60,26 +60,24 @@ def lower_deform_conv(graph: Graph, node: Node) -> DeformConvOp:
             f"got offset_group={offset_group}, in_channels={in_channels}"
         )
 
-    kernel_shape_attr = node.attrs.get("kernel_shape")
-    if kernel_shape_attr is not None:
-        ks_h, ks_w = int(kernel_shape_attr[0]), int(kernel_shape_attr[1])
-        if ks_h != kernel_h or ks_w != kernel_w:
-            raise ShapeInferenceError(
-                f"DeformConv kernel_shape {(ks_h, ks_w)} must match weight shape "
-                f"{(kernel_h, kernel_w)}"
-            )
+    kernel_shape_attr = node.optional_attr_ints("kernel_shape")
+    if kernel_shape_attr is not None and kernel_shape_attr != (kernel_h, kernel_w):
+        raise ShapeInferenceError(
+            f"DeformConv kernel_shape {kernel_shape_attr} must match weight shape "
+            f"{(kernel_h, kernel_w)}"
+        )
 
-    strides = tuple(int(v) for v in node.attrs.get("strides", (1, 1)))
+    strides = node.attr_ints("strides", (1, 1))
     if len(strides) != 2:
         raise UnsupportedOpError("DeformConv strides must have 2 elements")
     stride_h, stride_w = strides
 
-    dilations = tuple(int(v) for v in node.attrs.get("dilations", (1, 1)))
+    dilations = node.attr_ints("dilations", (1, 1))
     if len(dilations) != 2:
         raise UnsupportedOpError("DeformConv dilations must have 2 elements")
     dilation_h, dilation_w = dilations
 
-    pads = tuple(int(v) for v in node.attrs.get("pads", (0, 0, 0, 0)))
+    pads = node.attr_ints("pads", (0, 0, 0, 0))
     if len(pads) != 4:
         raise UnsupportedOpError("DeformConv pads must have 4 elements")
     pad_top, pad_left = pads[0], pads[1]

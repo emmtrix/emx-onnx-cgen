@@ -8,8 +8,8 @@ from shared.scalar_types import ScalarType
 from ..errors import UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import LabelEncoderOp
-from .common import value_dtype, value_shape
-from .registry import register_lowering
+from .common import optional_tensor_attr, value_dtype, value_shape
+from .registry import ONNX_ML_DOMAIN, register_lowering
 
 _SUPPORTED_KEY_DTYPES = {
     ScalarType.STRING,
@@ -30,48 +30,14 @@ _SUPPORTED_VALUE_DTYPES = {
 }
 
 
-def _decode_string(value: object) -> str:
-    if isinstance(value, bytes):
-        return value.decode("utf-8")
-    return str(value)
-
-
-def _decode_strings(values: object | None) -> tuple[str, ...]:
-    if values is None:
-        return ()
-    try:
-        items = tuple(values)  # type: ignore[arg-type]
-    except TypeError:
-        return ()
-    return tuple(_decode_string(item) for item in items)
-
-
-def _decode_int64s(values: object | None) -> tuple[int, ...]:
-    if values is None:
-        return ()
-    try:
-        return tuple(int(v) for v in values)  # type: ignore[arg-type]
-    except TypeError:
-        return ()
-
-
-def _decode_floats(values: object | None) -> tuple[float, ...]:
-    if values is None:
-        return ()
-    try:
-        return tuple(float(v) for v in values)  # type: ignore[arg-type]
-    except TypeError:
-        return ()
-
-
 def _decode_tensor_attr(node: Node, attr_name: str) -> np.ndarray | None:
-    attr_val = node.attrs.get(attr_name)
+    attr_val = optional_tensor_attr(node, attr_name)
     if attr_val is None:
         return None
     return numpy_helper.to_array(attr_val)
 
 
-@register_lowering("LabelEncoder")
+@register_lowering("LabelEncoder", domains=(ONNX_ML_DOMAIN,))
 def lower_label_encoder(graph: Graph, node: Node) -> LabelEncoderOp:
     if len(node.inputs) != 1 or len(node.outputs) != 1:
         raise UnsupportedOpError("LabelEncoder must have 1 input and 1 output")
@@ -98,12 +64,12 @@ def lower_label_encoder(graph: Graph, node: Node) -> LabelEncoderOp:
             f"got {input_shape} and {output_shape}"
         )
 
-    keys_strings = _decode_strings(node.attrs.get("keys_strings"))
-    keys_int64s = _decode_int64s(node.attrs.get("keys_int64s"))
-    keys_floats = _decode_floats(node.attrs.get("keys_floats"))
-    values_strings = _decode_strings(node.attrs.get("values_strings"))
-    values_int64s = _decode_int64s(node.attrs.get("values_int64s"))
-    values_floats = _decode_floats(node.attrs.get("values_floats"))
+    keys_strings = node.attr_strs("keys_strings", ())
+    keys_int64s = node.attr_ints("keys_int64s", ())
+    keys_floats = node.attr_floats("keys_floats", ())
+    values_strings = node.attr_strs("values_strings", ())
+    values_int64s = node.attr_ints("values_int64s", ())
+    values_floats = node.attr_floats("values_floats", ())
 
     keys_tensor = _decode_tensor_attr(node, "keys_tensor")
     values_tensor = _decode_tensor_attr(node, "values_tensor")
@@ -144,15 +110,15 @@ def lower_label_encoder(graph: Graph, node: Node) -> LabelEncoderOp:
             elif np.issubdtype(arr.dtype, np.floating):
                 default_float = float(arr[0])
 
-    raw_default_string = node.attrs.get("default_string")
-    if raw_default_string is not None:
-        default_string = _decode_string(raw_default_string)
-    raw_default_int64 = node.attrs.get("default_int64")
-    if raw_default_int64 is not None:
-        default_int64 = int(raw_default_int64)
-    raw_default_float = node.attrs.get("default_float")
-    if raw_default_float is not None:
-        default_float = float(raw_default_float)
+    explicit_default_string = node.optional_attr_str("default_string")
+    if explicit_default_string is not None:
+        default_string = explicit_default_string
+    explicit_default_int64 = node.optional_attr_int("default_int64")
+    if explicit_default_int64 is not None:
+        default_int64 = explicit_default_int64
+    explicit_default_float = node.optional_attr_float("default_float")
+    if explicit_default_float is not None:
+        default_float = explicit_default_float
 
     num_key_sets = sum(
         [

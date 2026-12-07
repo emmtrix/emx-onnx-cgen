@@ -6,10 +6,10 @@ from ..ir.ops import CropAndResizeOp
 from .common import node_dtype
 from .common import value_dtype
 from .common import value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("CropAndResize")
+@register_lowering("CropAndResize", domains=(MICROSOFT_DOMAIN,))
 def lower_crop_and_resize(graph: Graph, node: Node) -> CropAndResizeOp:
     if len(node.inputs) != 4 or len(node.outputs) != 1:
         raise UnsupportedOpError("CropAndResize expects 4 inputs and 1 output")
@@ -41,13 +41,8 @@ def lower_crop_and_resize(graph: Graph, node: Node) -> CropAndResizeOp:
     output_height = output_shape[2]
     output_width = output_shape[3]
 
-    extrapolation_value = 0.0
-    method = "bilinear"
-    for name, val in node.attrs.items():
-        if name == "extrapolation_value":
-            extrapolation_value = float(val)
-        elif name == "mode":
-            method = val.decode("utf-8") if isinstance(val, bytes) else str(val)
+    extrapolation_value = node.attr_float("extrapolation_value", 0.0)
+    method = node.attr_str("mode", "bilinear")
 
     if method not in {"bilinear", "nearest"}:
         raise UnsupportedOpError(f"CropAndResize method {method!r} is not supported")

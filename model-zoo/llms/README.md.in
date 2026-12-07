@@ -1,0 +1,59 @@
+# Model zoo: LLMs
+
+Small ONNX language models from Hugging Face that emx-onnx-cgen compiles
+to C, each with its KV cache (and other recurrent state) kept in
+persistent state buffers (`--state-pair`). All are 8-bit quantized
+exports from [`onnx-community`](https://huggingface.co/onnx-community).
+
+## Usage
+
+```bash
+python model-zoo/llms/llms.py list
+python model-zoo/llms/llms.py run smollm2-360m
+python model-zoo/llms/llms.py run all
+python model-zoo/llms/llms.py run qwen3-0.6b --context 8192
+python model-zoo/llms/llms.py run all --context max
+python model-zoo/llms/llms.py run tinyllama-1.1b -- --inline-node-functions always
+```
+
+`run` downloads the ONNX files of a model into
+`model-zoo/llms/downloads/<model>/` unless they are already there, then
+runs `emx-onnx-cgen compile` with the arguments below and writes
+`model-zoo/llms/out/<model>/model.c` and its weight file `model.bin`.
+`--download-dir` and `--out-dir` choose other directories; arguments
+after `--` are passed to `emx-onnx-cgen compile`. Downloads come from the
+pinned revision and are checked against size and SHA-256; files that are
+already there are checked against their size, with `--verify` also
+against their SHA-256.
+
+`--context` sets the number of tokens the KV cache holds: a number up
+to the model's context, or `max` for the model's context (default
+${default_context}). Once weights, static temporaries and state reach
+1 GiB, emx-onnx-cgen puts the weights and the state (KV cache and
+recurrent states) on the heap by itself (`--weight-storage auto` and
+`--state-storage auto`, the defaults), allocated by `<model>_load()`,
+since static data above 2 GB does not link on Windows.
+
+## Models
+
+${model_table}
+
+The last column holds the arguments that `run --context max` passes to
+`emx-onnx-cgen compile <onnx file> model.c`; a smaller context only
+lowers the bound on `past_sequence_length`.
+
+Licenses are those of the original models; read the model card before
+using a model.
+
+Every model was checked against ONNX Runtime: the generated C code
+(gcc -O2) and ONNX Runtime ran on the same inputs, with KV caches of 256
+to 2048 tokens, in decode and, where the export supports it, in prefill
+chunks. The logits agree within 6e-4 up to the first int8 rounding tie,
+and greedy decoding picks the same tokens apart from near ties.
+
+Exports with int8 activations (`DynamicQuantizeLinear`) round values
+that lie within float rounding of a quantization step boundary either
+way: a summation order that differs from ONNX Runtime's (and is not
+less exact) then changes single int8 values, and the logits differ
+from that step on. Greedy decoding can therefore pick a different token
+where ONNX Runtime's top two candidates are close.

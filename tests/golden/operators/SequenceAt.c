@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 8 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 3.0 KiB, stack 0 bytes
+ *   total: 3.0 KiB
  * Model checksum (sha256): 945e53102231ad01b417419d0a9d9680c0b5ea2eb588d94ef657de61d4209fe5
  * Model name: model
  * Graph name: Sequence
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -70,7 +79,7 @@ const EMX_UNUSED int64_t weight1_pos_at[1] = {
  *   axis: 0
  *   keepdims: 0
  */
-void node0_splittosequence(const double input0[2][3][4], double output_sequence[EMX_SEQUENCE_MAX_LEN][3][4], idx_t * output_sequence__count) {
+void node0_splittosequence(const double input0[restrict 2][3][4], double output_sequence[restrict EMX_SEQUENCE_MAX_LEN][3][4], idx_t * output_sequence__count) {
     idx_t produced = 0;
 
     const idx_t axis_sizes[] = { 1, 1 };
@@ -104,7 +113,7 @@ void node0_splittosequence(const double input0[2][3][4], double output_sequence[
  * Outputs: out
  * Attrs: n/a
  */
-void node1_sequenceat(const double input_sequence[EMX_SEQUENCE_MAX_LEN][3][4], const idx_t input_sequence__count, const int64_t position[1], double output[3][4]) {
+void node1_sequenceat(const double input_sequence[restrict EMX_SEQUENCE_MAX_LEN][3][4], const idx_t input_sequence__count, const int64_t position[restrict 1], double output[restrict 3][4]) {
     idx_t input_count = input_sequence__count;
     if (input_count > EMX_SEQUENCE_MAX_LEN) {
         input_count = EMX_SEQUENCE_MAX_LEN;
@@ -138,6 +147,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const double X[restrict 2][3][4], double out[restrict 3][4]) {
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     double tmp0_seq_1[EMX_SEQUENCE_MAX_LEN][3][4];
@@ -145,6 +157,7 @@ void model(const double X[restrict 2][3][4], double out[restrict 3][4]) {
     static double tmp0_seq_1[EMX_SEQUENCE_MAX_LEN][3][4];
 #endif
     idx_t tmp0_seq_1__count = 0;
+
     node0_splittosequence(X, tmp0_seq_1, &tmp0_seq_1__count);
     node1_sequenceat(tmp0_seq_1, tmp0_seq_1__count, weight1_pos_at, out);
 }

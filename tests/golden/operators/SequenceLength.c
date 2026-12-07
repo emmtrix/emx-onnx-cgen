@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 768 bytes
+ *   total: 768 bytes
  * Model checksum (sha256): 572e5c723c081bc1bbc27654a244db874a1bae8fa5a0efb7521eb6fc40624b90
  * Model name: model
  * Graph name: Sequence
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -56,7 +65,7 @@
  * Attrs:
  *   axis: -1
  */
-void node0_splittosequence(const float input0[2][3][4], float output_sequence[EMX_SEQUENCE_MAX_LEN][2][3][1], idx_t * output_sequence__count) {
+void node0_splittosequence(const float input0[restrict 2][3][4], float output_sequence[restrict EMX_SEQUENCE_MAX_LEN][2][3][1], idx_t * output_sequence__count) {
     idx_t produced = 0;
 
     const idx_t axis_sizes[] = { 1, 1, 1, 1 };
@@ -92,7 +101,7 @@ void node0_splittosequence(const float input0[2][3][4], float output_sequence[EM
  * Outputs: len
  * Attrs: n/a
  */
-void node1_sequencelength(const float input_sequence[EMX_SEQUENCE_MAX_LEN][2][3][1], const idx_t input_sequence__count, int64_t output[1]) {
+void node1_sequencelength(const float input_sequence[restrict EMX_SEQUENCE_MAX_LEN][2][3][1], const idx_t input_sequence__count, int64_t output[restrict 1]) {
     (void)input_sequence;
     idx_t input_count = input_sequence__count;
     if (input_count < 0) {
@@ -109,9 +118,13 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float X[restrict 2][3][4], int64_t len[restrict 1]) {
     float tmp0_seq_1[EMX_SEQUENCE_MAX_LEN][2][3][1];
     idx_t tmp0_seq_1__count = 0;
+
     node0_splittosequence(X, tmp0_seq_1, &tmp0_seq_1__count);
     node1_sequencelength(tmp0_seq_1, tmp0_seq_1__count, len);
 }

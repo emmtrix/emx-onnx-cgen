@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 829932b78b035b5933373884cfb815ebccf2540828ff9ec9c1e1671349099c32
  * Model name: model
  * Graph name: test_triu
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -55,7 +64,7 @@
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_trilu(const int64_t input0[4][5], int64_t output[4][5]) {
+EMX_NODE_FN void node0_trilu(const int64_t input0[restrict 4][5], int64_t output[restrict 4][5]) {
     const idx_t k = 0;
     for (idx_t row = 0; row < 4; ++row) {
         for (idx_t col = 0; col < 5; ++col) {
@@ -67,6 +76,9 @@ EMX_NODE_FN void node0_trilu(const int64_t input0[4][5], int64_t output[4][5]) {
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const int64_t x[restrict 4][5], int64_t y[restrict 4][5]) {

@@ -10,6 +10,7 @@ from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.context import GraphContext
 from ..ir.model import Graph, Node
 from ..lowering.common import (
+    optional_tensor_attr,
     resolve_int_list_from_value,
     value_dtype as _value_dtype,
     value_shape as _value_shape,
@@ -18,7 +19,7 @@ from .registry import register_lowering
 
 
 def _parse_value_attr(node: Node) -> tuple[ScalarType, float | int | bool]:
-    value_attr = node.attrs.get("value")
+    value_attr = optional_tensor_attr(node, "value")
     if value_attr is None:
         return ScalarType.F32, 0.0
     dtype = scalar_type_from_onnx(value_attr.data_type)
@@ -51,8 +52,12 @@ def lower_constant_of_shape(graph: Graph, node: Node) -> ConstantOfShapeOp:
     rank_unknown = output_shape == () and input_shape[0] > 0
     if not rank_unknown and input_shape[0] != len(output_shape):
         raise ShapeInferenceError("ConstantOfShape input length must match output rank")
-    for dim in output_shape:
-        if dim < 0:
+    # A dynamic output axis is fine once it is named: the fill loop runs to
+    # the runtime dimension and the shape input is not read.
+    output_dim_params = graph.find_value(node.outputs[0]).tensor_type.dim_params
+    for axis, dim in enumerate(output_shape):
+        named = axis < len(output_dim_params) and output_dim_params[axis]
+        if dim < 0 and not named:
             raise ShapeInferenceError(
                 f"ConstantOfShape output shape must be static, got {output_shape}"
             )

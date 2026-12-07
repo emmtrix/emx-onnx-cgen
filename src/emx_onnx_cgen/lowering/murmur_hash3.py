@@ -7,7 +7,7 @@ from ..ir.model import Graph, Node
 from ..ir.ops import MurmurHash3Op
 from ..ir.ops.misc import _MURMUR_HASH3_SUPPORTED_DTYPES
 from .common import value_dtype, value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 _OUTPUT_DTYPE_BY_POSITIVE = {
     0: ScalarType.I32,
@@ -15,7 +15,7 @@ _OUTPUT_DTYPE_BY_POSITIVE = {
 }
 
 
-@register_lowering("MurmurHash3")
+@register_lowering("MurmurHash3", domains=(MICROSOFT_DOMAIN,))
 def lower_murmur_hash3(graph: Graph, node: Node) -> MurmurHash3Op:
     if len(node.inputs) != 1 or len(node.outputs) != 1:
         raise UnsupportedOpError("MurmurHash3 must have 1 input and 1 output")
@@ -30,7 +30,7 @@ def lower_murmur_hash3(graph: Graph, node: Node) -> MurmurHash3Op:
             f"supported: int8, int32, int64, float, double, string"
         )
 
-    positive = int(node.attrs.get("positive", 0))
+    positive = node.attr_int("positive", 0)
     if positive not in _OUTPUT_DTYPE_BY_POSITIVE:
         raise UnsupportedOpError(
             f"MurmurHash3 attribute 'positive' must be 0 or 1, got {positive}"
@@ -52,7 +52,7 @@ def lower_murmur_hash3(graph: Graph, node: Node) -> MurmurHash3Op:
             f"output shape {output_shape}"
         )
 
-    seed = int(node.attrs.get("seed", 0))
+    seed = node.attr_int("seed", 0)
 
     return MurmurHash3Op(
         input0=input_name,

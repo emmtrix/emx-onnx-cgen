@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): b443af123faaf82e5b0cfa7e4d14dccc679f58b38f312688f4eb2d408a157ae8
  * Model name: model
  * Graph name: test_ai_onnx_ml_label_encoder_string_int_no_default
@@ -31,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -38,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -58,7 +67,7 @@
  *   keys_strings: [a, b, c]
  *   values_int64s: [0, 1, 2]
  */
-EMX_NODE_FN void node0_labelencoder(const char input0[5][EMX_STRING_MAX_LEN], int64_t output[5]) {
+EMX_NODE_FN void node0_labelencoder(const char input0[restrict 5][EMX_STRING_MAX_LEN], int64_t output[restrict 5]) {
     for (idx_t i0 = 0; i0 < 5; ++i0) {
         const char *key = input0[i0];
         int64_t value = -1;
@@ -72,6 +81,9 @@ EMX_NODE_FN void node0_labelencoder(const char input0[5][EMX_STRING_MAX_LEN], in
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const char X[restrict 5][EMX_STRING_MAX_LEN], int64_t Y[restrict 5]) {

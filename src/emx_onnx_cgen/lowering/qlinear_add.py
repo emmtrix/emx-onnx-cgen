@@ -9,7 +9,7 @@ from ..ir.op_base import BroadcastingOpBase
 from ..ir.ops import QLinearAddOp
 from .common import value_dtype as _value_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
 def _ensure_scalar_input(
@@ -28,7 +28,7 @@ def _ensure_scale_dtype(dtype: ScalarType, label: str) -> None:
         raise UnsupportedOpError(f"QLinearAdd {label} must be float16/float/double")
 
 
-@register_lowering("QLinearAdd")
+@register_lowering("QLinearAdd", domains=(MICROSOFT_DOMAIN,))
 def lower_qlinear_add(graph: Graph, node: Node) -> QLinearAddOp:
     if len(node.inputs) != 8 or len(node.outputs) != 1:
         raise UnsupportedOpError("QLinearAdd must have 8 inputs and 1 output")

@@ -7,16 +7,6 @@ from .common import value_dtype, value_shape
 from .registry import register_lowering
 
 
-def _decode_string_attr(value: object | None, *, attr_name: str) -> str:
-    if value is None:
-        return ""
-    if isinstance(value, bytes):
-        return value.decode("utf-8")
-    if isinstance(value, str):
-        return value
-    raise UnsupportedOpError(f"StringSplit {attr_name} must be a string")
-
-
 @register_lowering("StringSplit")
 def lower_string_split(graph: Graph, node: Node) -> StringSplitOp:
     if len(node.inputs) != 1:
@@ -60,17 +50,15 @@ def lower_string_split(graph: Graph, node: Node) -> StringSplitOp:
     if tuple(output_z_shape) != tuple(input_shape):
         raise ShapeInferenceError("StringSplit output Z shape must match input shape")
 
-    delimiter = _decode_string_attr(node.attrs.get("delimiter"), attr_name="delimiter")
+    delimiter = node.attr_str("delimiter", "")
 
-    maxsplit_raw = node.attrs.get("maxsplit")
-    if maxsplit_raw is None:
+    maxsplit = node.optional_attr_int("maxsplit")
+    if maxsplit is None:
         maxsplit = -1
-    else:
-        maxsplit = int(maxsplit_raw)
-        if maxsplit < 0:
-            raise UnsupportedOpError(
-                f"StringSplit maxsplit must be non-negative, got {maxsplit}"
-            )
+    elif maxsplit < 0:
+        raise UnsupportedOpError(
+            f"StringSplit maxsplit must be non-negative, got {maxsplit}"
+        )
 
     return StringSplitOp(
         input0=input_name,

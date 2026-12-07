@@ -1,10 +1,10 @@
 {
-  "error": "OK (max abs diff 0)",
+  "error": "OK (max ULP 0)",
   "command_line": "verify --model-base-dir onnx-backend-test-data/node/test_attention_4d_padded_kv_bf16 model.onnx --test-data-dir test_data_set_0",
   "verification_mode": "Data/Data",
   "operators": [
     "Attention"
   ],
   "opset_version": 24,
-  "generated_checksum": "fbba2ad42e82ecfa1749327b4fa8b2becdcdedc0e0a6d2431fbf3ab8a328f592"
+  "generated_checksum": "16b30ddbef24ac7eaa686b1c9214fa752709c70955b67dd57309c32361216324"
 }

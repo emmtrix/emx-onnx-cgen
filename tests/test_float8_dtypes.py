@@ -20,6 +20,8 @@ DequantizeLinear and QuantizeLinear ops.
 
 from __future__ import annotations
 
+from typing import Any
+
 import json
 import os
 import shutil
@@ -27,6 +29,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import ml_dtypes
 import numpy as np
 import onnx
 import pytest
@@ -36,17 +39,12 @@ from emx_onnx_cgen.cli import _resolve_compiler
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
 from emx_onnx_cgen.testbench import decode_testbench_array
 
-try:
-    import ml_dtypes
-except ImportError:
-    ml_dtypes = None
-
 
 def _compile_and_run_testbench(
     model: onnx.ModelProto,
     *,
     testbench_inputs: dict[str, np.ndarray] | None = None,
-) -> tuple[dict[str, object], str]:
+) -> tuple[dict[str, Any], str]:
     """Compile and run a testbench for a model that uses float8 types."""
     compiler_cmd = _resolve_compiler(os.environ.get("CC"), prefer_ccache=False)
     if compiler_cmd is None:
@@ -110,7 +108,7 @@ def _make_cast_model(
     """
     x_info = helper.make_tensor_value_info("x", from_dtype, shape)
     y_info = helper.make_tensor_value_info("y", to_dtype, shape)
-    cast_attrs: dict[str, int] = {"to": to_dtype}
+    cast_attrs: dict[str, Any] = {"to": to_dtype}
     if saturate is not None:
         cast_attrs["saturate"] = saturate
     nodes = [helper.make_node("Cast", ["x"], ["y"], **cast_attrs)]
@@ -141,7 +139,6 @@ def _make_cast_model(
 # -- FLOAT8E4M3FN backend test -----------------------------------------------
 
 
-@pytest.mark.skipif(ml_dtypes is None, reason="ml_dtypes required")
 def test_float8e4m3fn_backend() -> None:
     """FLOAT8E4M3FN as input, weight, and output (via Cast from float)."""
     shape = [2, 3]
@@ -180,7 +177,6 @@ def test_float8e4m3fn_backend() -> None:
 # -- FLOAT8E4M3FNUZ backend test ---------------------------------------------
 
 
-@pytest.mark.skipif(ml_dtypes is None, reason="ml_dtypes required")
 def test_float8e4m3fnuz_backend() -> None:
     """FLOAT8E4M3FNUZ as input, weight, and output (via Cast from float)."""
     shape = [2, 3]
@@ -205,7 +201,6 @@ def test_float8e4m3fnuz_backend() -> None:
     np.testing.assert_array_equal(out_data, expected)
 
 
-@pytest.mark.skipif(ml_dtypes is None, reason="ml_dtypes required")
 @pytest.mark.parametrize(
     ("to_dtype", "ml_dtype", "helper_name"),
     [
@@ -253,7 +248,6 @@ def test_float8_no_saturate_backend_overflow_uses_nan(
 # -- FLOAT8E5M2 backend test -------------------------------------------------
 
 
-@pytest.mark.skipif(ml_dtypes is None, reason="ml_dtypes required")
 def test_float8e5m2_backend() -> None:
     """FLOAT8E5M2 as input, weight, and output (via Cast from float)."""
     shape = [2, 3]
@@ -281,7 +275,6 @@ def test_float8e5m2_backend() -> None:
 # -- FLOAT8E5M2FNUZ backend test ---------------------------------------------
 
 
-@pytest.mark.skipif(ml_dtypes is None, reason="ml_dtypes required")
 def test_float8e5m2fnuz_backend() -> None:
     """FLOAT8E5M2FNUZ as input, weight, and output (via Cast from float)."""
     shape = [2, 3]
@@ -309,7 +302,6 @@ def test_float8e5m2fnuz_backend() -> None:
 # -- FLOAT8E8M0FNU backend test ----------------------------------------------
 
 
-@pytest.mark.skipif(ml_dtypes is None, reason="ml_dtypes required")
 def test_float8e8m0fnu_backend() -> None:
     """FLOAT8E8M0FNU as input, weight, and output (via Cast from float)."""
     shape = [2, 3]
@@ -338,7 +330,6 @@ def test_float8e8m0fnu_backend() -> None:
 # -- FLOAT4E2M1 backend test ------------------------------------------------
 
 
-@pytest.mark.skipif(ml_dtypes is None, reason="ml_dtypes required")
 def test_float4e2m1_backend() -> None:
     """FLOAT4E2M1 as input, weight, and output (via Cast from float)."""
     shape = [2, 3]
@@ -439,7 +430,6 @@ def _make_quantize_float4_model(
     )
 
 
-@pytest.mark.skipif(ml_dtypes is None, reason="ml_dtypes required")
 def test_float4e2m1_dequantize_backend() -> None:
     """DequantizeLinear with FLOAT4E2M1 input: (x - zero_point) * scale."""
     shape = [2, 3]
@@ -459,9 +449,7 @@ def test_float4e2m1_dequantize_backend() -> None:
     assert "ref_scalar_f4e2m1_to_f32" in generated
 
     # Decode output and compare with reference computation
-    out_data = decode_testbench_array(
-        payload["outputs"]["y"]["data"], np.dtype(np.float32)
-    )
+    out_data = decode_testbench_array(payload["outputs"]["y"]["data"], np.float32)
     zp_f4 = (
         np.float32(zero_point_f32).astype(ml_dtypes.float4_e2m1fn).astype(np.float32)
     )
@@ -471,7 +459,6 @@ def test_float4e2m1_dequantize_backend() -> None:
     np.testing.assert_array_equal(out_data, expected)
 
 
-@pytest.mark.skipif(ml_dtypes is None, reason="ml_dtypes required")
 def test_float4e2m1_quantize_backend() -> None:
     """QuantizeLinear with FLOAT4E2M1 output: from_f32(x / scale + to_f32(zero_point))."""
     shape = [2, 3]

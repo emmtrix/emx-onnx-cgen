@@ -13,7 +13,7 @@ from .common import (
     value_dtype as _value_dtype,
     value_shape as _value_shape,
 )
-from .registry import register_lowering
+from .registry import DEFAULT_DOMAIN, MICROSOFT_DOMAIN, register_lowering
 from ..ir.ops import QuantizeLinearOp
 
 
@@ -29,7 +29,7 @@ class QuantizeSpec:
 def _resolve_output_dtype(
     graph: Graph, node: Node, zero_point_name: str | None
 ) -> ScalarType:
-    output_attr = int(node.attrs.get("output_dtype", 0))
+    output_attr = node.attr_int("output_dtype", 0)
     if output_attr:
         output_dtype = _value_dtype(graph, node.outputs[0], node)
         attr_dtype = scalar_type_from_onnx(output_attr)
@@ -53,13 +53,13 @@ def resolve_quantize_spec(graph: Graph, node: Node) -> QuantizeSpec:
     supported_attrs = {"axis", "block_size", "output_dtype", "precision", "saturate"}
     if set(node.attrs) - supported_attrs:
         raise UnsupportedOpError("QuantizeLinear has unsupported attributes")
-    block_size = int(node.attrs.get("block_size", 0))
+    block_size = node.attr_int("block_size", 0)
     if block_size < 0:
         raise UnsupportedOpError("QuantizeLinear block_size must be >= 0")
-    precision = int(node.attrs.get("precision", 0))
+    precision = node.attr_int("precision", 0)
     if precision != 0:
         raise UnsupportedOpError("QuantizeLinear precision is not supported")
-    saturate = int(node.attrs.get("saturate", 1))
+    saturate = node.attr_int("saturate", 1)
     if saturate != 1:
         raise UnsupportedOpError("QuantizeLinear saturate must be 1")
     input_shape = _value_shape(graph, node.inputs[0], node)
@@ -98,7 +98,7 @@ def resolve_quantize_spec(graph: Graph, node: Node) -> QuantizeSpec:
                 "QuantizeLinear zero_point shape must match scale shape"
             )
     if scale_shape not in {(), (1,)}:
-        axis = int(node.attrs.get("axis", 1))
+        axis = node.attr_int("axis", 1)
         axis = normalize_axis(axis, input_shape, node)
         if block_size > 0:
             if len(scale_shape) != len(input_shape):
@@ -138,7 +138,13 @@ def resolve_quantize_spec(graph: Graph, node: Node) -> QuantizeSpec:
     )
 
 
-@register_lowering("QuantizeLinear")
+@register_lowering(
+    "QuantizeLinear",
+    domains=(
+        DEFAULT_DOMAIN,
+        MICROSOFT_DOMAIN,
+    ),
+)
 def lower_quantize_linear(graph: Graph, node: Node) -> QuantizeLinearOp:
     op_dtype = _value_dtype(graph, node.inputs[0], node)
     scale_dtype = _value_dtype(graph, node.inputs[1], node)

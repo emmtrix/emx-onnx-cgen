@@ -15,8 +15,8 @@ def lower_gemm(graph: Graph, node: Node) -> GemmOp:
         input_b=node.inputs[1],
         input_c=node.inputs[2] if len(node.inputs) == 3 else None,
         output=node.outputs[0],
-        alpha=float(node.attrs.get("alpha", 1.0)),
-        beta=float(node.attrs.get("beta", 1.0)),
-        trans_a=int(node.attrs.get("transA", 0)),
-        trans_b=int(node.attrs.get("transB", 0)),
+        alpha=node.attr_float("alpha", 1.0),
+        beta=node.attr_float("beta", 1.0),
+        trans_a=node.attr_int("transA", 0),
+        trans_b=node.attr_int("transB", 0),
     )

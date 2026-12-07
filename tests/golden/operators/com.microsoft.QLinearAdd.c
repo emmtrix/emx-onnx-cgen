@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 16 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 16 bytes
  * Model checksum (sha256): 29f9cf492051004446089d8ceb87a338cda5745e7319fc686725c8fc51f15401
  * Model name: model
  * Graph name: test
@@ -33,6 +38,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -40,12 +46,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -155,7 +164,7 @@ static inline float ref_scalar_f32_minimum(float a, float b) {
  * Outputs: C
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_node1(const int8_t input0[63], const float input0_scale[1], const int8_t input0_zero_point[1], const int8_t input1[1], const float input1_scale[1], const int8_t input1_zero_point[1], const float output_scale[1], const int8_t output_zero_point[1], int8_t output[63]) {
+EMX_NODE_FN void node0_node1(const int8_t input0[restrict 63], const float input0_scale[restrict 1], const int8_t input0_zero_point[restrict 1], const int8_t input1[restrict 1], const float input1_scale[restrict 1], const int8_t input1_zero_point[restrict 1], const float output_scale[restrict 1], const int8_t output_zero_point[restrict 1], int8_t output[restrict 63]) {
     const float input0_scale_value = (float)input0_scale[0];
     const float input1_scale_value = (float)input1_scale[0];
     const float output_scale_value = (float)output_scale[0];
@@ -176,6 +185,9 @@ EMX_NODE_FN void node0_node1(const int8_t input0[63], const float input0_scale[1
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const int8_t A[restrict 63], int8_t C[restrict 63]) {

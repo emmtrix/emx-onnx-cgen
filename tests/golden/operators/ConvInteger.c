@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): ddff814aef1d7fbcceaae6fc75ae9d7a37866a1d92e0709e8b080a71bff85bab
  * Model name: model
  * Graph name: test_convinteger_without_padding
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -55,7 +64,7 @@
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_convinteger(const uint8_t input0[1][1][3][3], const uint8_t weights[1][1][2][2], const uint8_t x_zero_point[1], int32_t output[1][1][2][2]) {
+EMX_NODE_FN void node0_convinteger(const uint8_t input0[restrict 1][1][3][3], const uint8_t weights[restrict 1][1][2][2], const uint8_t x_zero_point[restrict 1], int32_t output[restrict 1][1][2][2]) {
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t g = 0; g < 1; ++g) {
             for (idx_t oc = 0; oc < 1; ++oc) {
@@ -86,6 +95,9 @@ EMX_NODE_FN void node0_convinteger(const uint8_t input0[1][1][3][3], const uint8
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const uint8_t x[restrict 1][1][3][3], const uint8_t w[restrict 1][1][2][2], const uint8_t x_zero_point[restrict 1], int32_t y[restrict 1][1][2][2]) {

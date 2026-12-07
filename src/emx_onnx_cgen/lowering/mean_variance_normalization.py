@@ -28,19 +28,19 @@ def lower_mean_variance_normalization(
     opset_version = onnx_opset_version(graph) or 0
     normalize_variance = True
     if opset_version < 9:
-        across_channels = bool(int(node.attrs.get("across_channels", 0)))
+        across_channels = bool(node.attr_int("across_channels", 0))
         rank = len(input_shape)
         if across_channels:
             axes = tuple(range(rank))
         else:
             axes = (0, *range(2, rank))
-        normalize_variance = bool(int(node.attrs.get("normalize_variance", 1)))
+        normalize_variance = bool(node.attr_int("normalize_variance", 1))
     else:
-        axes_attr = node.attrs.get("axes")
+        axes_attr = node.optional_attr_ints("axes")
         if axes_attr is None:
             axes = (0, 2, 3)
         else:
-            axes = tuple(int(axis) for axis in axes_attr)
+            axes = axes_attr
         axes = normalize_reduce_axes(axes, input_shape, node)
     if not axes:
         raise UnsupportedOpError(

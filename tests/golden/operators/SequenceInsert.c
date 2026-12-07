@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 75c973ef57f069bc638b0cfb6593e9677111aa329409fc6cf4c9b04b9a3e4b42
  * Model name: model
  * Graph name: test_sequence_insert_at_back
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -55,7 +64,7 @@
  * Outputs: output_sequence
  * Attrs: n/a
  */
-void node0_sequenceinsert(const int64_t input_sequence[EMX_SEQUENCE_MAX_LEN][4], const idx_t input_sequence__count, const idx_t sequence__dim_0[EMX_SEQUENCE_MAX_LEN], const int64_t tensor[3], int64_t output_sequence[EMX_SEQUENCE_MAX_LEN][4], idx_t * output_sequence__count, idx_t output_sequence__dim_0[EMX_SEQUENCE_MAX_LEN]) {
+void node0_sequenceinsert(const int64_t input_sequence[restrict EMX_SEQUENCE_MAX_LEN][4], const idx_t input_sequence__count, const idx_t sequence__dim_0[restrict EMX_SEQUENCE_MAX_LEN], const int64_t tensor[restrict 3], int64_t output_sequence[restrict EMX_SEQUENCE_MAX_LEN][4], idx_t * output_sequence__count, idx_t output_sequence__dim_0[restrict EMX_SEQUENCE_MAX_LEN]) {
     idx_t input_count = input_sequence__count;
     if (input_count >= EMX_SEQUENCE_MAX_LEN) {
         input_count = EMX_SEQUENCE_MAX_LEN - 1;
@@ -88,6 +97,9 @@ void node0_sequenceinsert(const int64_t input_sequence[EMX_SEQUENCE_MAX_LEN][4],
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const int64_t sequence[EMX_SEQUENCE_MAX_LEN][4], idx_t sequence__count, const idx_t sequence__dim_0[EMX_SEQUENCE_MAX_LEN], const int64_t tensor[restrict 3], int64_t output_sequence[EMX_SEQUENCE_MAX_LEN][4], idx_t *output_sequence__count, idx_t output_sequence__dim_0[EMX_SEQUENCE_MAX_LEN]) {

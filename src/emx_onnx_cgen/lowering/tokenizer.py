@@ -4,30 +4,10 @@ from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import TokenizerOp
 from .common import value_dtype, value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-def _decode_string(value: object, *, attr_name: str) -> str:
-    if isinstance(value, bytes):
-        return value.decode("utf-8")
-    if isinstance(value, str):
-        return value
-    raise UnsupportedOpError(f"Tokenizer {attr_name} must be a string")
-
-
-def _decode_strings(value: object | None) -> tuple[str, ...]:
-    if value is None:
-        return ()
-    try:
-        items = tuple(value)  # type: ignore[arg-type]
-    except TypeError as exc:
-        raise UnsupportedOpError(
-            "Tokenizer separators must be a list of strings"
-        ) from exc
-    return tuple(_decode_string(item, attr_name="separators item") for item in items)
-
-
-@register_lowering("Tokenizer")
+@register_lowering("Tokenizer", domains=(MICROSOFT_DOMAIN,))
 def lower_tokenizer(graph: Graph, node: Node) -> TokenizerOp:
     if len(node.inputs) != 1:
         raise UnsupportedOpError("Tokenizer must have 1 input")
@@ -88,25 +68,17 @@ def lower_tokenizer(graph: Graph, node: Node) -> TokenizerOp:
                 "Tokenizer output last dimension must be statically known"
             )
 
-    mark = int(node.attrs.get("mark", 0))
+    mark = node.attr_int("mark", 0)
     if mark not in (0, 1):
         raise UnsupportedOpError(f"Tokenizer mark must be 0 or 1, got {mark}")
 
-    mincharnum = int(node.attrs.get("mincharnum", 1))
+    mincharnum = node.attr_int("mincharnum", 1)
     if mincharnum < 1:
         raise UnsupportedOpError(f"Tokenizer mincharnum must be >= 1, got {mincharnum}")
 
-    pad_value_raw = node.attrs.get("pad_value", "0xdeadbeaf")
-    pad_value = _decode_string(pad_value_raw, attr_name="pad_value")
-
-    separators = _decode_strings(node.attrs.get("separators"))
-
-    tokenexp_raw = node.attrs.get("tokenexp")
-    tokenexp = (
-        _decode_string(tokenexp_raw, attr_name="tokenexp")
-        if tokenexp_raw is not None
-        else ""
-    )
+    pad_value = node.attr_str("pad_value", "0xdeadbeaf")
+    separators = node.attr_strs("separators", ())
+    tokenexp = node.attr_str("tokenexp", "")
 
     return TokenizerOp(
         input0=input_name,

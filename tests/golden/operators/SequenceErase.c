@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 16 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 6.0 KiB, stack 0 bytes
+ *   total: 6.0 KiB
  * Model checksum (sha256): c7121e01825829ba98744baa78766ed39fac138ff01903464d5a9a4da4c61ce2
  * Model name: model
  * Graph name: Sequence
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -80,7 +89,7 @@ const EMX_UNUSED int64_t weight2_pos_at[1] = {
  * Outputs: seq_1
  * Attrs: n/a
  */
-void node0_sequenceconstruct(const float input_0[2][3][4], const float input_1[2][3][4], const float input_2[2][3][4], float output_sequence[EMX_SEQUENCE_MAX_LEN][2][3][4], idx_t * output_sequence__count) {
+void node0_sequenceconstruct(const float input_0[restrict 2][3][4], const float input_1[restrict 2][3][4], const float input_2[restrict 2][3][4], float output_sequence[restrict EMX_SEQUENCE_MAX_LEN][2][3][4], idx_t * output_sequence__count) {
     idx_t count = (idx_t)3;
     if (count > EMX_SEQUENCE_MAX_LEN) {
         count = EMX_SEQUENCE_MAX_LEN;
@@ -113,7 +122,7 @@ void node0_sequenceconstruct(const float input_0[2][3][4], const float input_1[2
  * Outputs: seq_2
  * Attrs: n/a
  */
-void node1_sequenceerase(const float input_sequence[EMX_SEQUENCE_MAX_LEN][2][3][4], const idx_t input_sequence__count, const int64_t position[1], float output_sequence[EMX_SEQUENCE_MAX_LEN][2][3][4], idx_t * output_sequence__count) {
+void node1_sequenceerase(const float input_sequence[restrict EMX_SEQUENCE_MAX_LEN][2][3][4], const idx_t input_sequence__count, const int64_t position[restrict 1], float output_sequence[restrict EMX_SEQUENCE_MAX_LEN][2][3][4], idx_t * output_sequence__count) {
     idx_t input_count = input_sequence__count;
     if (input_count > EMX_SEQUENCE_MAX_LEN) {
         input_count = EMX_SEQUENCE_MAX_LEN;
@@ -158,7 +167,7 @@ void node1_sequenceerase(const float input_sequence[EMX_SEQUENCE_MAX_LEN][2][3][
  * Outputs: out
  * Attrs: n/a
  */
-void node2_sequenceat(const float input_sequence[EMX_SEQUENCE_MAX_LEN][2][3][4], const idx_t input_sequence__count, const int64_t position[1], float output[2][3][4]) {
+void node2_sequenceat(const float input_sequence[restrict EMX_SEQUENCE_MAX_LEN][2][3][4], const idx_t input_sequence__count, const int64_t position[restrict 1], float output[restrict 2][3][4]) {
     idx_t input_count = input_sequence__count;
     if (input_count > EMX_SEQUENCE_MAX_LEN) {
         input_count = EMX_SEQUENCE_MAX_LEN;
@@ -192,6 +201,9 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float X[restrict 2][3][4], const float Y[restrict 2][3][4], const float Z[restrict 2][3][4], float out[restrict 2][3][4]) {
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp0_seq_1[EMX_SEQUENCE_MAX_LEN][2][3][4];
@@ -205,6 +217,7 @@ void model(const float X[restrict 2][3][4], const float Y[restrict 2][3][4], con
     static float tmp1_seq_2[EMX_SEQUENCE_MAX_LEN][2][3][4];
 #endif
     idx_t tmp1_seq_2__count = 0;
+
     node0_sequenceconstruct(X, Y, Z, tmp0_seq_1, &tmp0_seq_1__count);
     node1_sequenceerase(tmp0_seq_1, tmp0_seq_1__count, weight1_pos_erase, tmp1_seq_2, &tmp1_seq_2__count);
     node2_sequenceat(tmp1_seq_2, tmp1_seq_2__count, weight2_pos_at, out);

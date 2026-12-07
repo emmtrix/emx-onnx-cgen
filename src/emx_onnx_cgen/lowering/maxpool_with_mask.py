@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import MaxpoolWithMaskOp
 from .common import node_dtype, value_shape
 from .maxpool import resolve_maxpool_spec
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("MaxpoolWithMask")
+@register_lowering("MaxpoolWithMask", domains=(MICROSOFT_DOMAIN,))
 def lower_maxpool_with_mask(graph: Graph, node: Node) -> MaxpoolWithMaskOp:
     if len(node.inputs) != 2 or len(node.outputs) != 1:
         raise UnsupportedOpError(
@@ -19,19 +21,8 @@ def lower_maxpool_with_mask(graph: Graph, node: Node) -> MaxpoolWithMaskOp:
     if not op_dtype.is_float:
         raise UnsupportedOpError("MaxpoolWithMask supports float inputs only")
 
-    # Temporarily create a proxy node with only the X input so we can reuse
-    # resolve_maxpool_spec from the standard MaxPool lowering.
-    class _ProxyNode:
-        def __init__(self, original: Node) -> None:
-            self.inputs = (original.inputs[0],)
-            self.outputs = original.outputs
-            self.attrs = original.attrs
-            self.op_type = original.op_type
-            self.name = original.name
-            self.domain = original.domain
-
-    proxy = _ProxyNode(node)
-    spec = resolve_maxpool_spec(graph, proxy)  # type: ignore[arg-type]
+    # resolve_maxpool_spec of the standard MaxPool lowering takes only the X input.
+    spec = resolve_maxpool_spec(graph, replace(node, inputs=(node.inputs[0],)))
 
     if spec.spatial_rank != 2:
         raise UnsupportedOpError(

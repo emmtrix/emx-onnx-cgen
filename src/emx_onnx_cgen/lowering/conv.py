@@ -34,7 +34,10 @@ def resolve_conv_spec(
     weight_name: str,
     bias_name: str | None,
     require_output_shape: bool = True,
+    allow_runtime_spatial: bool = False,
 ) -> ConvSpec:
+    """The Conv geometry; ``allow_runtime_spatial`` for kernels that loop to
+    the dim names of a runtime spatial length (``ConvOp``)."""
     supported_attrs = {
         "auto_pad",
         "dilations",
@@ -57,7 +60,7 @@ def resolve_conv_spec(
     batch, in_channels = input_shape[0], input_shape[1]
     in_spatial = input_shape[2:]
     out_channels, weight_in_channels, *kernel_shape = weight_shape
-    kernel_shape = node.attrs.get("kernel_shape")
+    kernel_shape = node.optional_attr_ints("kernel_shape")
     if kernel_shape is not None:
         kernel_shape = tuple(int(value) for value in kernel_shape)
         if len(kernel_shape) != spatial_rank:
@@ -71,7 +74,7 @@ def resolve_conv_spec(
             )
     else:
         kernel_shape = tuple(weight_shape[2:])
-    group = int(node.attrs.get("group", 1))
+    group = node.attr_int("group", 1)
     if group <= 0:
         raise UnsupportedOpError("Conv expects group >= 1")
     if in_channels % group != 0 or out_channels % group != 0:
@@ -91,24 +94,16 @@ def resolve_conv_spec(
             raise ShapeInferenceError(
                 f"Conv bias shape must be {(out_channels,)}, got {bias_shape}"
             )
-    strides = tuple(
-        int(value) for value in node.attrs.get("strides", (1,) * spatial_rank)
-    )
+    strides = node.attr_ints("strides", (1,) * spatial_rank)
     if len(strides) != spatial_rank:
         raise UnsupportedOpError("Conv stride rank mismatch")
-    dilations = tuple(
-        int(value) for value in node.attrs.get("dilations", (1,) * spatial_rank)
-    )
+    dilations = node.attr_ints("dilations", (1,) * spatial_rank)
     if len(dilations) != spatial_rank:
         raise UnsupportedOpError("Conv dilation rank mismatch")
-    pads = tuple(
-        int(value) for value in node.attrs.get("pads", (0,) * (2 * spatial_rank))
-    )
+    pads = node.attr_ints("pads", (0,) * (2 * spatial_rank))
     if len(pads) != 2 * spatial_rank:
         raise UnsupportedOpError("Conv pads rank mismatch")
-    auto_pad = node.attrs.get("auto_pad", b"NOTSET")
-    if isinstance(auto_pad, bytes):
-        auto_pad = auto_pad.decode("utf-8", errors="ignore")
+    auto_pad = node.attr_str("auto_pad", "NOTSET")
     if auto_pad in ("", "NOTSET"):
         pad_begin = pads[:spatial_rank]
         pad_end = pads[spatial_rank:]
@@ -138,6 +133,21 @@ def resolve_conv_spec(
     for dim, stride, dilation, kernel, pad_start, pad_finish in zip(
         in_spatial, strides, dilations, kernel_shape, pad_begin, pad_end
     ):
+        if dim < 0:
+            # A runtime length (named by symbolic shapes); the kernel loops to
+            # the output's dim name and bounds-checks every input index.
+            if not allow_runtime_spatial:
+                raise UnsupportedOpError(
+                    f"{node.op_type} needs static spatial dims, got input shape "
+                    f"{input_shape}; export with static shapes"
+                )
+            if stride != 1 or auto_pad in {"SAME_UPPER", "SAME_LOWER"}:
+                raise UnsupportedOpError(
+                    "Conv over a runtime spatial length needs stride 1 and "
+                    "explicit pads; export with static shapes"
+                )
+            out_spatial.append(-1)
+            continue
         effective_kernel = dilation * (kernel - 1) + 1
         out_dim = (dim + pad_start + pad_finish - effective_kernel) // stride + 1
         if out_dim < 0:
@@ -185,6 +195,7 @@ def lower_conv(graph: Graph, node: Node) -> ConvOp:
         input_name=node.inputs[0],
         weight_name=node.inputs[1],
         bias_name=node.inputs[2] if len(node.inputs) == 3 else None,
+        allow_runtime_spatial=True,
     )
     return ConvOp(
         input0=node.inputs[0],

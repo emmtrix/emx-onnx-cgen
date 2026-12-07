@@ -23,14 +23,14 @@ class Emitter(Protocol):
     def require_emit_state(self): ...
     def op_function_name(self, model, index: int) -> str: ...
     def with_node_comment(self, model, index: int, rendered: str) -> str: ...
-    def shared_param_map(self, items: list[tuple[str, str | None]]): ...
+    def shared_param_map(self, items: Sequence[tuple[str, str | None]]): ...
     def ctx_shape(self, name: str) -> tuple[int, ...]: ...
     def ctx_dtype(self, name: str): ...
     def derived(self, op: "OpBase", key: str): ...
     def param_array_suffix(
         self,
-        shape: tuple[int, ...],
-        dim_names: Mapping[int, str] | None = ...,
+        shape: tuple[int | str, ...],
+        dim_names: Mapping[int, "str | CodegenDim"] | None = ...,
         *,
         dtype: "ScalarType | None" = ...,
     ) -> str: ...
@@ -38,10 +38,10 @@ class Emitter(Protocol):
     def accumulation_dtype(self, dtype) -> "ScalarType": ...
     def format_literal(self, dtype, value: float | int | bool) -> str: ...
     def format_floating(self, value: float, dtype) -> str: ...
-    def dim_names_for(self, name: str) -> Mapping[int, str]: ...
+    def dim_names_for(self, name: str | None) -> Mapping[int, "CodegenDim"]: ...
     def dim_args_str(self) -> str: ...
     def rnn_activation_function_name(
-        self, kind: str, alpha: float, beta: float, dtype: "ScalarType"
+        self, kind: int, alpha: float, beta: float, dtype: "ScalarType"
     ) -> str: ...
     def scalar_registry(self): ...
     @property
@@ -51,6 +51,8 @@ class Emitter(Protocol):
     def optional_input_flag_map(self, model) -> dict[str, str]: ...
     def ctx_sequence_elem_type(self, name: str): ...
     def sequence_storage_shape(self, name: str) -> tuple[int, ...]: ...
+    def sequence_dynamic_axes(self, name: str) -> tuple[int, ...]: ...
+    def sequence_dim_array_name(self, name: str, axis: int) -> str: ...
     def format_value(self, value: float | int | bool, dtype: "ScalarType") -> str: ...
     def dft_stockham_stage_plan(self, fft_length: int): ...
     def dft_twiddle_table(
@@ -59,7 +61,9 @@ class Emitter(Protocol):
     def format_c_string_literal(self, value: str) -> str: ...
     def format_double(self, value: float) -> str: ...
     def emit_initializer_lines(self, values, shape: tuple[int, ...]) -> list[str]: ...
-    def index_expr(self, shape: tuple[int, ...], loop_vars: tuple[str, ...]) -> str: ...
+    def index_expr(
+        self, shape: tuple[int | str, ...], loop_vars: tuple[str, ...]
+    ) -> str: ...
     def format_c_indentation(self, text: str) -> str: ...
     def scalar_fn(
         self,
@@ -68,6 +72,7 @@ class Emitter(Protocol):
         params: tuple[float, ...] = ...,
     ) -> str | None: ...
     def maybe_derived(self, op: "OpBase", key: str) -> object | None: ...
+    def fits_on_stack(self, size_bytes: int | None) -> bool: ...
 
 
 @dataclass(frozen=True)
@@ -79,6 +84,10 @@ class EmitContext:
 class CodegenDim:
     name: str
     expected_size: int = 10
+    # Extent of the array declaration if it differs from the logical size
+    # ``name``, e.g. the capacity of a growing state buffer (loops run to
+    # ``name``, the array is declared with ``storage``).
+    storage: str | None = None
 
     def __str__(self) -> str:
         return self.name
@@ -167,6 +176,82 @@ class OpBase(ABC):
 
     def infer_shapes(self, ctx: OpContext) -> None:
         return None
+
+    def in_place_input_fields(
+        self, ctx: OpContext, output_name: str
+    ) -> tuple[str, ...]:
+        """Return the input fields that may share their buffer with ``output_name``.
+
+        A field (an entry of ``__io_inputs__``) qualifies only if the kernel
+        stays correct when the array passed for it and the output are the same
+        array, e.g. because each element is read before the same element is
+        written. State aliasing relies on this to accept a node that both
+        reads and writes a state buffer.
+        """
+        return ()
+
+    def index_input_bounds(self, ctx: OpContext) -> dict[str, int]:
+        """Return ``{input: n}`` for inputs whose values must lie in ``[0, n)``.
+
+        Only for inputs the kernel uses as indices without a bounds check, so
+        that test drivers can generate valid values.
+        """
+        return {}
+
+    def value_source_inputs(self) -> tuple[str, ...]:
+        """Return the inputs whose element values the outputs only copy.
+
+        Ops that move or convert values without computing new ones (Identity,
+        Reshape, Cast, ...) report their data input, so constraints on output
+        values (see :meth:`index_input_bounds`) also hold for that input.
+        """
+        return ()
+
+    def elides_in_place(self) -> bool:
+        """Whether the op is a no-op because its input and output are one buffer."""
+        return False
+
+    def appends_to_state(
+        self, state_input: str, state_output: str, axis: int, rank: int
+    ) -> bool:
+        """Whether ``state_output`` is ``state_input`` with rows appended on ``axis``.
+
+        Such an op can write a growing state (docs/state-aliasing.md): both
+        names share one buffer whose first rows already hold ``state_input``,
+        and :meth:`with_state_prefix` returns the variant that only writes the
+        appended rows. ``axis`` is non-negative, ``rank`` the rank of the state.
+        """
+        return False
+
+    def with_state_prefix(self, state_outputs: frozenset[str]) -> "OpBase":
+        """The variant that keeps the prefix rows of ``state_outputs`` in place."""
+        return self
+
+    def keeps_state_input(self) -> bool:
+        """Whether appending leaves every row of the state input unchanged.
+
+        If not (GroupQueryAttention rewrites the rows from ``seqlens_k`` on),
+        no op after the writer may read the state input.
+        """
+        return True
+
+    def input_fields_reading(self, name: str) -> tuple[str, ...] | None:
+        """Return the input fields that pass ``name`` to the kernel.
+
+        ``None`` means ``name`` is an input that no declared field accounts for
+        (the op reports it through an overridden ``input_names``), so callers
+        must treat the slot as unknown.
+        """
+        input_fields, _ = _io_field_names(type(self))
+        fields = tuple(
+            field
+            for field in input_fields
+            if (value := getattr(self, field)) == name
+            or (isinstance(value, tuple) and name in value)
+        )
+        if not fields and name in self.input_names:
+            return None
+        return fields
 
     def c_op_inputs(
         self, emitter: "Emitter"
@@ -268,6 +353,23 @@ class ElementwiseOpBase(RenderableOpBase):
     def _elementwise_compare(self) -> bool:
         return False
 
+    def in_place_input_fields(
+        self, ctx: OpContext, output_name: str
+    ) -> tuple[str, ...]:
+        # Elementwise kernels read every input element right before writing the
+        # output element of the same index; that only holds for inputs that are
+        # not broadcast.
+        if output_name != self._elementwise_output():
+            return ()
+        output_shape = ctx.shape(output_name)
+        input_fields, _ = _io_field_names(type(self))
+        return tuple(
+            field
+            for field in input_fields
+            if isinstance(value := getattr(self, field), str)
+            and ctx.shape(value) == output_shape
+        )
+
     def _elementwise_data_inputs(self) -> tuple[str, ...]:
         inputs = self._elementwise_inputs()
         condition_inputs = set(self._elementwise_condition_inputs())
@@ -356,7 +458,16 @@ class GatherLikeOpBase(RenderableOpBase):
             ]
         )
         output_shape_raw = emitter.ctx_shape(self._gather_output())
-        output_shape = CEmitterCompat.codegen_shape(output_shape_raw)
+        # Axes may be runtime dims (e.g. the token axis of an embedding lookup).
+        output_dims = emitter.dim_names_for(self._gather_output())
+        output_shape = (
+            tuple(
+                str(dim) if not isinstance(dim, int) else max(dim, 1)
+                for dim in CEmitterCompat.shape_dim_exprs(output_shape_raw, output_dims)
+            )
+            if output_shape_raw
+            else ()
+        )
         loop_vars = CEmitterCompat.loop_vars(output_shape_raw)
         render_output_shape = output_shape if output_shape else (1,)
         render_loop_vars = loop_vars if loop_vars else ("i0",)
@@ -375,9 +486,12 @@ class GatherLikeOpBase(RenderableOpBase):
             *output_loop_vars[axis + indices_rank :],
         ]
         data_shape = emitter.ctx_shape(self._gather_data())
-        data_suffix = emitter.param_array_suffix(data_shape)
-        indices_suffix = emitter.param_array_suffix(indices_shape)
-        output_suffix = emitter.param_array_suffix(output_shape_raw)
+        data_dims = emitter.dim_names_for(self._gather_data())
+        data_suffix = emitter.param_array_suffix(data_shape, data_dims)
+        indices_suffix = emitter.param_array_suffix(
+            indices_shape, emitter.dim_names_for(self._gather_indices())
+        )
+        output_suffix = emitter.param_array_suffix(output_shape_raw, output_dims)
         indices_dtype = emitter.ctx_dtype(self._gather_indices())
         param_decls = emitter.build_param_decls(
             [
@@ -404,7 +518,8 @@ class GatherLikeOpBase(RenderableOpBase):
                 loop_vars=render_loop_vars,
                 indices_indices=indices_indices,
                 data_indices=data_indices,
-                axis_dim=data_shape[axis],
+                # A negative index counts from the end of a runtime axis too.
+                axis_dim=CEmitterCompat.shape_dim_exprs(data_shape, data_dims)[axis],
             )
             .rstrip()
         )
@@ -502,11 +617,16 @@ class ShapeLikeOpBase(RenderableOpBase):
             [("input0", self._shape_data()), ("output", self._shape_output())]
         )
         output_shape_raw = emitter.ctx_shape(self._shape_output())
-        output_shape = CEmitterCompat.codegen_shape(output_shape_raw)
+        output_dim_names = emitter.dim_names_for(self._shape_output())
+        output_shape = CEmitterCompat.shape_dim_exprs(
+            output_shape_raw, output_dim_names
+        )
         loop_vars = CEmitterCompat.loop_vars(output_shape_raw)
         input_shape = emitter.ctx_shape(self._shape_data())
-        input_suffix = emitter.param_array_suffix(input_shape)
-        output_suffix = emitter.param_array_suffix(output_shape_raw)
+        input_suffix = emitter.param_array_suffix(
+            input_shape, emitter.dim_names_for(self._shape_data())
+        )
+        output_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
                 (params["input0"], c_type, input_suffix, True),
@@ -571,8 +691,8 @@ class ShapeLikeOpBase(RenderableOpBase):
         *,
         kind: str,
     ) -> tuple[int, ...]:
-        ShapeLikeOpBase._validate_static_dims(input_shape, kind)
-        ShapeLikeOpBase._validate_static_dims(target_shape, kind)
+        # Dynamic dims (-1) are runtime dimensions named by the values'
+        # dim_params; they broadcast like any dim that is not 1.
         output_rank = max(len(input_shape), len(target_shape))
         input_padded = (1,) * (output_rank - len(input_shape)) + input_shape
         target_padded = (1,) * (output_rank - len(target_shape)) + target_shape
@@ -816,7 +936,8 @@ class BroadcastingOpBase(RenderableOpBase):
         padded_shapes = [(1,) * (max_rank - len(shape)) + shape for shape in shapes]
         result: list[int] = []
         for dims in zip(*padded_shapes):
-            known_dims = {d for d in dims if d > 1}
+            # 0 is a size like any other (empty tensors); only 1 broadcasts.
+            known_dims = {d for d in dims if d >= 0 and d != 1}
             unknown_dims = [d for d in dims if d < 0]
             if len(known_dims) > 1:
                 raise ShapeInferenceError(
@@ -927,12 +1048,15 @@ class CEmitterCompat:
     @staticmethod
     def shape_dim_exprs(
         shape: tuple[int, ...],
-        dim_names: Mapping[int, str] | None,
+        dim_names: Mapping[int, "str | CodegenDim"] | None,
     ) -> tuple[str | int, ...]:
         dim_names = dim_names or {}
         if not shape:
             shape = (1,)
-        return tuple(dim_names.get(index, dim) for index, dim in enumerate(shape))
+        return tuple(
+            str(dim_names[index]) if index in dim_names else dim
+            for index, dim in enumerate(shape)
+        )
 
     @staticmethod
     def element_count_expr(shape_exprs: Sequence[str | int]) -> str:

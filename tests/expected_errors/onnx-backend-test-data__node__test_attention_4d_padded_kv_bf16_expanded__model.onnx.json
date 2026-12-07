@@ -1,5 +1,5 @@
 {
-  "error": "OK (max abs diff 0)",
+  "error": "OK (max ULP 0)",
   "command_line": "verify --model-base-dir onnx-backend-test-data/node/test_attention_4d_padded_kv_bf16_expanded model.onnx --test-data-dir test_data_set_0",
   "verification_mode": "Data/Data",
   "operators": [
@@ -32,5 +32,5 @@
     "ReduceMax"
   ],
   "opset_version": 24,
-  "generated_checksum": "7658ebe11a8e2f335da5311c2902a8aac9d960ac1603d6bfc12e0c77683e41b9"
+  "generated_checksum": "b8eab62dab118ab3aa8af6d42d0a89f859778307df800c8c76a73ab379f27c50"
 }

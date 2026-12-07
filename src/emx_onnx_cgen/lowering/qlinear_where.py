@@ -8,10 +8,10 @@ from ..ir.op_base import BroadcastingOpBase
 from ..ir.ops import QLinearWhereOp
 from .common import value_dtype as _value_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("QLinearWhere")
+@register_lowering("QLinearWhere", domains=(MICROSOFT_DOMAIN,))
 def lower_qlinear_where(graph: Graph, node: Node) -> QLinearWhereOp:
     # Inputs: condition, X, x_scale, x_zero_point, Y, y_scale, y_zero_point, z_scale, z_zero_point
     if len(node.inputs) != 9 or len(node.outputs) != 1:

@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 8ef8594efa26783bed9d94632010790bcc464d673e378c286950f5a6393fc9f5
  * Model name: model
  * Graph name: test_and2d
@@ -31,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -38,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -60,11 +69,12 @@ static inline bool ref_scalar_bool_logical_and(bool a, bool b) {
  * Outputs: and
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_and(const bool input0[3][4], const bool input1[3][4], bool output[3][4]) {
+EMX_NODE_FN void node0_and(const bool input0[restrict 3][4], const bool input1[restrict 3][4], bool output[restrict 3][4]) {
     for (idx_t i0 = 0; i0 < 3; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
-            output[i0][i1] = input0[i0][i1];
-            output[i0][i1] = ref_scalar_bool_logical_and(output[i0][i1], input1[i0][i1]);
+            bool acc = input0[i0][i1];
+            acc = ref_scalar_bool_logical_and(acc, input1[i0][i1]);
+            output[i0][i1] = acc;
         }
     }
 }
@@ -72,6 +82,9 @@ EMX_NODE_FN void node0_and(const bool input0[3][4], const bool input1[3][4], boo
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const bool x[restrict 3][4], const bool y[restrict 3][4], bool and[restrict 3][4]) {

@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 0a4fb61e2adb7110805e16c915670537c6ee2c4d5688af2f43852015b71c3d8f
  * Model name: model
  * Graph name: regex_full_match_graph
@@ -33,6 +38,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -40,12 +46,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -59,29 +68,68 @@
  * Attrs:
  *   pattern: ab
  */
-static const uint8_t node0_regexfullmatch_regex_transitions[4][256] = {
+/* code point classes:
+ *   0: 0-'`', 'c'-U+D7FF, U+E000-U+10FFFF
+ *   1: 'a'
+ *   2: 'b'
+ */
+static const uint8_t node0_regexfullmatch_regex_cp_class[128] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+};
+
+static const uint8_t node0_regexfullmatch_regex_transitions[4][4] = {
     /* state 0 */ { 0 },
-    /* state 1 */ { ['a'] = 2 },
-    /* state 2 */ { ['b'] = 3 },
+    /* state 1 */ { [1] = 2 },
+    /* state 2 */ { [2] = 3 },
     /* state 3 */ { 0 },
 };
 
-/* regex:                "ab"
-* flags:                ""
-* encoding:             utf8
-* alphabet-compression: no
-* row-deduplication:    no
-* early-exit:           no
-*/
+/* regex:             "ab"
+ * flags:             ""
+ * encoding:          utf8
+ * unit:              codepoint
+ * row-deduplication: no
+ * early-exit:        no
+ */
 static inline bool node0_regexfullmatch_regex_match(const char *input, size_t len) {
+    const unsigned char *p = (const unsigned char *)input, *end = p + len;
     uint8_t state = 1;
-    for (size_t i = 0; i < len; i++) {
-        state = node0_regexfullmatch_regex_transitions[state][(unsigned char)input[i]];
+    while (p < end) {
+        uint32_t cp = *p++;
+        unsigned cls;
+        if (cp < 0x80) {
+            cls = node0_regexfullmatch_regex_cp_class[cp];
+        } else {
+            if (cp < 0xC2 || cp > 0xF4)
+                return false;
+            int n = cp >= 0xF0 ? 3 : cp >= 0xE0 ? 2 : 1;
+            if (end - p < n)
+                return false;
+            cp &= 0x3Fu >> n;
+            for (int k = 0; k < n; k++) {
+                if ((p[k] & 0xC0) != 0x80)
+                    return false;
+                cp = (cp << 6) | (p[k] & 0x3F);
+            }
+            p += n;
+            if (n > 1 && (cp < (n == 2 ? 0x800u : 0x10000u) || cp > 0x10FFFF
+                || (cp >= 0xD800 && cp <= 0xDFFF)))
+                return false;
+            cls = 0;
+        }
+        state = node0_regexfullmatch_regex_transitions[state][cls];
     }
     return state >= 3;
 }
 
-EMX_NODE_FN void node0_regexfullmatch(const char input0[2][EMX_STRING_MAX_LEN], bool output[2]) {
+EMX_NODE_FN void node0_regexfullmatch(const char input0[restrict 2][EMX_STRING_MAX_LEN], bool output[restrict 2]) {
     const char (*input_flat)[EMX_STRING_MAX_LEN] = (const char (*)[EMX_STRING_MAX_LEN])input0;
     bool *output_flat = (bool *)output;
     for (idx_t i = 0; i < 2; ++i) {
@@ -92,6 +140,9 @@ EMX_NODE_FN void node0_regexfullmatch(const char input0[2][EMX_STRING_MAX_LEN], 
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const char in0[restrict 2][EMX_STRING_MAX_LEN], bool out[restrict 2]) {

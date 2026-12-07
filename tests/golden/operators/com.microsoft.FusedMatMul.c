@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): c28c0f19dca6bcf91bc20e90dadfed091bed56a5f867aabc826c11f1be8f2845
  * Model name: model
  * Graph name: test
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -60,7 +69,7 @@
  *   transBatchA: 0
  *   transBatchB: 0
  */
-EMX_NODE_FN void node0_node1(const double input0[3], const double input1[3], double output[1]) {
+EMX_NODE_FN void node0_node1(const double input0[restrict 3], const double input1[restrict 3], double output[restrict 1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         double acc = 0.0;
         for (idx_t k = 0; k < 3; ++k) {
@@ -73,6 +82,9 @@ EMX_NODE_FN void node0_node1(const double input0[3], const double input1[3], dou
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const double A[restrict 3], const double B[restrict 3], double Y[restrict 1]) {

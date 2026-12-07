@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 16 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 16 bytes
  * Model checksum (sha256): 07a1d1bab00a343fde3f3afc2937d1e27f48f0e768cb0a8ffc695668d1923318
  * Model name: model
  * Graph name: dft_graph
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -82,7 +91,7 @@ const EMX_UNUSED int64_t weight2_axis[1] = {
  *   inverse: 0
  *   onesided: 0
  */
-EMX_NODE_FN void node0_dft(const float input0[1][8][2], float output[1][8][2]) {
+EMX_NODE_FN void node0_dft(const float input0[restrict 1][8][2], float output[restrict 1][8][2]) {
     {
         const idx_t input_axis_dim = 8;
         const idx_t output_axis_dim = 8;
@@ -217,6 +226,9 @@ EMX_NODE_FN void node0_dft(const float input0[1][8][2], float output[1][8][2]) {
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float x[restrict 1][8][2], float y[restrict 1][8][2]) {

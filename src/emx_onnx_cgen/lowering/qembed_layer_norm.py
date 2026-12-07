@@ -6,7 +6,7 @@ from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import QEmbedLayerNormOp
 from .common import optional_name, value_dtype, value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 _SUPPORTED_IDS_DTYPES = {ScalarType.I32, ScalarType.I64}
 _SUPPORTED_DATA_DTYPES = {ScalarType.I8, ScalarType.U8}
@@ -30,7 +30,7 @@ def _read_scalar_int(graph: Graph, name: str) -> int:
     )
 
 
-@register_lowering("QEmbedLayerNormalization")
+@register_lowering("QEmbedLayerNormalization", domains=(MICROSOFT_DOMAIN,))
 def lower_qembed_layer_normalization(graph: Graph, node: Node) -> QEmbedLayerNormOp:
     if len(node.inputs) < 13:
         raise UnsupportedOpError("QEmbedLayerNormalization requires at least 13 inputs")
@@ -107,7 +107,7 @@ def lower_qembed_layer_normalization(graph: Graph, node: Node) -> QEmbedLayerNor
     gamma_zp = _read_scalar_int(graph, gamma_zp_name) if gamma_zp_name else 0
     beta_zp = _read_scalar_int(graph, beta_zp_name) if beta_zp_name else 0
 
-    epsilon = float(node.attrs.get("epsilon", 1e-12))
+    epsilon = node.attr_float("epsilon", 1e-12)
 
     return QEmbedLayerNormOp(
         input_ids=input_ids_name,

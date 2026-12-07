@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 03f1233cc9ec7bf93e8b2af46961e3efa1cd76b5172da64ca186e6e3bbbe16d5
  * Model name: model
  * Graph name: test
@@ -32,6 +37,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -39,12 +45,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -72,16 +81,11 @@ static inline float ref_scalar_f32_maximum(float a, float b) {
  *   swiglu_fusion: 1
  *   use_sparse_mixer: 0
  */
-EMX_NODE_FN void node0_node1(const float input[2][4], const float router_probs[2][2], const float fc1_w[2][4][16], const float fc2_w[2][8][4], float output[2][4]) {
+EMX_NODE_FN void node0_node1(const float input[restrict 2][4], const float router_probs[restrict 2][2], const float fc1_w[restrict 2][4][16], const float fc2_w[restrict 2][8][4], float output[restrict 2][4]) {
     /* ORT reads expert weights as [E][out][in] in memory, whatever shape they
     are declared with; view the [E, in, out] declarations accordingly. */
     const float (*fc1_view)[16][4] = (const float (*)[16][4])fc1_w;
     const float (*fc2_view)[4][8] = (const float (*)[4][8])fc2_w;
-    for (int b = 0; b < 2; ++b) {
-        for (int j = 0; j < 4; ++j) {
-            output[b][j] = 0.0f;
-        }
-    }
     for (int b = 0; b < 2; ++b) {
         /* Routing probabilities: softmax over the router logits. */
         float max_logit = -INFINITY;
@@ -123,10 +127,13 @@ EMX_NODE_FN void node0_node1(const float input[2][4], const float router_probs[2
         for (int ki = 0; ki < 1; ++ki) {
             selected_weights[ki] = selected_weights[ki] / selected_sum;
         }
-        /* Process each selected expert */
+        /* Routing-weighted sum of the expert outputs, written to the output once */
+        float out_sum[4];
+        for (int j = 0; j < 4; ++j) {
+            out_sum[j] = 0.0f;
+        }
         for (int ki = 0; ki < 1; ++ki) {
             int e = selected_experts[ki];
-            float rw = selected_weights[ki];
             /* fc1: input[b] @ fc1_w[e] -> fc1_out[fc1_out_size] */
             float fc1_out[16];
             for (int k2 = 0; k2 < 16; ++k2) {
@@ -151,8 +158,11 @@ EMX_NODE_FN void node0_node1(const float input[2][4], const float router_probs[2
                 for (int k2 = 0; k2 < 8; ++k2) {
                     acc += hidden[k2] * fc2_view[e][j][k2];
                 }
-                output[b][j] += rw * acc;
+                out_sum[j] += selected_weights[ki] * acc;
             }
+        }
+        for (int j = 0; j < 4; ++j) {
+            output[b][j] = out_sum[j];
         }
     }
 }
@@ -160,6 +170,9 @@ EMX_NODE_FN void node0_node1(const float input[2][4], const float router_probs[2
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float input[restrict 2][4], const float router_probs[restrict 2][2], const float fc1_experts_weights[restrict 2][4][16], const float fc2_experts_weights[restrict 2][8][4], float output[restrict 2][4]) {

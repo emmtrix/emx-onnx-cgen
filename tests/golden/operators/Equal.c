@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): d05297808b945336e9ff37d6ebc764e277e334005e858eeeeb4c470a78d13997
  * Model name: model
  * Graph name: test_equal_string
@@ -32,6 +37,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -39,12 +45,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -57,7 +66,7 @@
  * Outputs: z
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_equal(const char input0[2][EMX_STRING_MAX_LEN], const char input1[2][EMX_STRING_MAX_LEN], bool output[2]) {
+EMX_NODE_FN void node0_equal(const char input0[restrict 2][EMX_STRING_MAX_LEN], const char input1[restrict 2][EMX_STRING_MAX_LEN], bool output[restrict 2]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         output[i0] = (strcmp(input0[i0], input1[i0]) == 0);
     }
@@ -66,6 +75,9 @@ EMX_NODE_FN void node0_equal(const char input0[2][EMX_STRING_MAX_LEN], const cha
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const char x[restrict 2][EMX_STRING_MAX_LEN], const char y[restrict 2][EMX_STRING_MAX_LEN], bool z[restrict 2]) {

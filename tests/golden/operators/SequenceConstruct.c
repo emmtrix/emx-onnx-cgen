@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 34a24871c984bb2766177ab41cf89cf4b53733e979b9643042b3af0ede0a3ccf
  * Model name: model
  * Graph name: Sequence
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -56,7 +65,7 @@
  * Attrs:
  *   axis: 1
  */
-EMX_NODE_FN void node0_concatfromsequence(int unk__0, const float input_0[2][3][4], const float input_1[2][3][4], const float input_2[2][3][4], float output[2][unk__0][4]) {
+EMX_NODE_FN void node0_concatfromsequence(int unk__0, const float input_0[restrict 2][3][4], const float input_1[restrict 2][3][4], const float input_2[restrict 2][3][4], float output[restrict 2][unk__0][4]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             for (idx_t i2 = 0; i2 < 4; ++i2) {
@@ -85,6 +94,13 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(int unk__0, const float X[restrict 2][3][4], const float Y[restrict 2][3][4], const float Z[restrict 2][3][4], float out[restrict 2][unk__0][4]) {
+    if (unk__0 < 0) {
+        return;
+    }
+
     node0_concatfromsequence(unk__0, X, Y, Z, out);
 }

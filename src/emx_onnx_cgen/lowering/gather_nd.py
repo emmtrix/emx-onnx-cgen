@@ -21,7 +21,7 @@ def lower_gather_nd(graph: Graph, node: Node) -> GatherNDOp:
     output_shape = _value_shape(graph, output_name, node)
     if len(indices_shape) < 1:
         raise ShapeInferenceError("GatherND indices must have rank >= 1")
-    batch_dims = int(node.attrs.get("batch_dims", 0))
+    batch_dims = node.attr_int("batch_dims", 0)
     if batch_dims < 0:
         raise ShapeInferenceError(f"GatherND batch_dims must be >= 0, got {batch_dims}")
     if batch_dims > len(indices_shape) - 1:

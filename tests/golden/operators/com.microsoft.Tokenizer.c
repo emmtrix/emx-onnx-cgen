@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 16f5230068419fd6eb672310c8f1f9c2318376077e09ef350eee0bba5e7025a1
  * Model name: model
  * Graph name: test
@@ -31,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -38,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -60,7 +69,7 @@
  *   pad_value: 0xdeadbeaf
  *   separators: []
  */
-EMX_NODE_FN void node0_node1(const char input0[1][EMX_STRING_MAX_LEN], char output[1][EMX_STRING_MAX_LEN]) {
+EMX_NODE_FN void node0_node1(const char input0[restrict 1][EMX_STRING_MAX_LEN], char output[restrict 1][EMX_STRING_MAX_LEN]) {
     const char (*emx_in_flat_)[EMX_STRING_MAX_LEN] =
     (const char (*)[EMX_STRING_MAX_LEN])input0;
     char (*emx_out_flat_)[EMX_STRING_MAX_LEN] =
@@ -102,7 +111,7 @@ EMX_NODE_FN void node0_node1(const char input0[1][EMX_STRING_MAX_LEN], char outp
             ++emx_out_idx_;
         }
         for (idx_t emx_t_ = 0; emx_t_ < emx_n_tok_ &&
-        emx_out_idx_ < emx_out_base_ + (idx_t)0 - (idx_t)1; ++emx_t_) {
+            emx_out_idx_ < emx_out_base_ + (idx_t)0 - (idx_t)1; ++emx_t_) {
             const char *emx_tsrc_ = emx_cur_[emx_t_];
             char *emx_tdst_ = emx_out_flat_[emx_out_idx_];
             size_t emx_pos_ = 0;
@@ -131,6 +140,9 @@ EMX_NODE_FN void node0_node1(const char input0[1][EMX_STRING_MAX_LEN], char outp
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const char T[restrict 1][EMX_STRING_MAX_LEN], char Y[restrict 1][EMX_STRING_MAX_LEN]) {

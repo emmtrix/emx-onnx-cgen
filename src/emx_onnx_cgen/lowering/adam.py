@@ -6,14 +6,14 @@ from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import AdamOp
 from .common import value_dtype, value_shape
-from .registry import register_lowering
+from .registry import TRAINING_DOMAIN, register_lowering
 
 
 def _is_scalar_shape(shape: tuple[int, ...]) -> bool:
     return shape == () or shape == (1,)
 
 
-@register_lowering("Adam")
+@register_lowering("Adam", domains=(TRAINING_DOMAIN,))
 def lower_adam(graph: Graph, node: Node) -> AdamOp:
     if len(node.inputs) < 6:
         raise UnsupportedOpError("Adam must have at least 6 inputs")
@@ -134,9 +134,9 @@ def lower_adam(graph: Graph, node: Node) -> AdamOp:
         dtype=dtype,
         rate_dtype=rate_dtype,
         timestep_dtype=timestep_dtype,
-        alpha=float(node.attrs.get("alpha", 0.9)),
-        beta=float(node.attrs.get("beta", 0.999)),
-        epsilon=float(node.attrs.get("epsilon", 0.0)),
-        norm_coefficient=float(node.attrs.get("norm_coefficient", 0.0)),
-        norm_coefficient_post=float(node.attrs.get("norm_coefficient_post", 0.0)),
+        alpha=node.attr_float("alpha", 0.9),
+        beta=node.attr_float("beta", 0.999),
+        epsilon=node.attr_float("epsilon", 0.0),
+        norm_coefficient=node.attr_float("norm_coefficient", 0.0),
+        norm_coefficient_post=node.attr_float("norm_coefficient_post", 0.0),
     )

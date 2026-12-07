@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 70328a79440220d58f6e9316d925342eaa0c029413df3656a3a09c07081f79c6
  * Model name: model
  * Graph name: test
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -58,22 +67,27 @@
  *   transA: 0
  *   transB: 0
  */
-EMX_NODE_FN void node0_node1(int A_nnz, const float values[A_nnz], const int64_t indices[A_nnz][2], const float input_b[9][9], float output[9][9]) {
+EMX_NODE_FN void node0_node1(int A_nnz, const float values[restrict A_nnz], const int64_t indices[restrict A_nnz][2], const float input_b[restrict 9][9], float output[restrict 9][9]) {
     for (idx_t i = 0; i < 9; ++i) {
+        float row_sum[9];
         for (idx_t j = 0; j < 9; ++j) {
-            output[i][j] = 0.0f;
+            row_sum[j] = 0.0f;
         }
-    }
-    for (idx_t e = 0; e < A_nnz; ++e) {
-        const int64_t row = indices[e][0];
-        const int64_t inner = indices[e][1];
-        /* ORT rejects coordinates outside the dense shape; skip them. */
-        if (row < 0 || row >= 9 || inner < 0 || inner >= 9) {
-            continue;
+        for (idx_t e = 0; e < A_nnz; ++e) {
+            const int64_t row = indices[e][0];
+            const int64_t inner = indices[e][1];
+            /* ORT rejects coordinates outside the dense shape; skip them. */
+            if (row != (int64_t)i || inner < 0 || inner >= 9) {
+                continue;
+            }
+            const float a_value = values[e];
+
+            for (idx_t j = 0; j < 9; ++j) {
+                row_sum[j] += a_value * input_b[inner][j];
+            }
         }
-        const float a_value = values[e];
         for (idx_t j = 0; j < 9; ++j) {
-            output[row][j] += a_value * input_b[inner][j];
+            output[i][j] = row_sum[j];
         }
     }
 }
@@ -83,6 +97,13 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(int A_nnz, const float A_values[restrict A_nnz], const int64_t A_indices[restrict A_nnz][2], const float B[restrict 9][9], float X[restrict 9][9]) {
+    if (A_nnz < 0) {
+        return;
+    }
+
     node0_node1(A_nnz, A_values, A_indices, B, X);
 }

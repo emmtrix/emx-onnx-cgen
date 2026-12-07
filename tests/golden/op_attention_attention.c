@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 356d792e83c673d604776fc42bb785fd9699162499fb8c8ddbeb54646e097efa
  * Model name: model
  * Graph name: attention_graph
@@ -32,6 +37,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -39,12 +45,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -69,7 +78,7 @@ static inline float ref_scalar_f32_exp(float a) {
  * Outputs: out
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_attention(const float input_q[1][2][3][4], const float input_k[1][2][5][4], const float input_v[1][2][5][4], float output[1][2][3][4]) {
+EMX_NODE_FN void node0_attention(const float input_q[restrict 1][2][3][4], const float input_k[restrict 1][2][5][4], const float input_v[restrict 1][2][5][4], float output[restrict 1][2][3][4]) {
     const float sqrt_scale = 0.707106769f;
     const float softcap = 0.0f;
     for (int b = 0; b < 1; ++b) {
@@ -139,6 +148,9 @@ EMX_NODE_FN void node0_attention(const float input_q[1][2][3][4], const float in
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float in0[restrict 1][2][3][4], const float in1[restrict 1][2][5][4], const float in2[restrict 1][2][5][4], float out[restrict 1][2][3][4]) {

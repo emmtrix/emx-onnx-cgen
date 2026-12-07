@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from shared.scalar_types import ScalarType
@@ -15,7 +15,7 @@ from .lstm import (
     _expect_shape,
 )
 from .recurrent_direction import resolve_direction
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 if TYPE_CHECKING:
     from ..ir.ops import DynamicQuantizeLstmOp
@@ -23,23 +23,15 @@ if TYPE_CHECKING:
 _ACTIVATION_NAME_LOWER = {name.lower(): name for name in ACTIVATION_KIND_BY_NAME}
 
 
-def _normalize_contrib_activations(attrs: dict[str, object]) -> dict[str, object]:
+def _normalize_contrib_activations(node: Node) -> Node:
     """Normalize lowercase activation names from contrib ops to Title Case."""
-    activations = attrs.get("activations")
+    activations = node.optional_attr_strs("activations")
     if activations is None:
-        return attrs
-    normalized: list[str] = []
-    for name in activations:
-        if isinstance(name, bytes):
-            name = name.decode("utf-8")
-        if isinstance(name, str):
-            canonical = _ACTIVATION_NAME_LOWER.get(name.lower())
-            if canonical is not None:
-                name = canonical
-        normalized.append(name)
-    result = dict(attrs)
-    result["activations"] = normalized
-    return result
+        return node
+    normalized = [
+        _ACTIVATION_NAME_LOWER.get(name.lower(), name) for name in activations
+    ]
+    return replace(node, attrs={**node.attrs, "activations": normalized})
 
 
 @dataclass(frozen=True)
@@ -120,7 +112,7 @@ def resolve_dynamic_quantize_lstm_spec(
     if len(w_shape) != 3:
         raise UnsupportedOpError("DynamicQuantizeLSTM input W must be rank 3")
     num_directions = w_shape[0]
-    hidden_size_attr = node.attrs.get("hidden_size")
+    hidden_size_attr = node.optional_attr_int("hidden_size")
     if hidden_size_attr is None:
         if w_shape[1] % 4 != 0:
             raise UnsupportedOpError(
@@ -196,18 +188,18 @@ def resolve_dynamic_quantize_lstm_spec(
             state_shape,
         )
 
-    input_forget = int(node.attrs.get("input_forget", 0))
+    input_forget = node.attr_int("input_forget", 0)
     if input_forget not in {0, 1}:
         raise UnsupportedOpError("DynamicQuantizeLSTM input_forget must be 0 or 1")
 
-    clip = node.attrs.get("clip")
+    clip = node.optional_attr_float("clip")
     if clip is not None:
         clip = float(clip)
         if clip < 0:
             raise UnsupportedOpError("DynamicQuantizeLSTM clip must be non-negative")
 
     activation_kinds, activation_alphas, activation_betas = _resolve_activations(
-        direction, num_directions, _normalize_contrib_activations(node.attrs)
+        direction, num_directions, _normalize_contrib_activations(node)
     )
     sequence_lens_dtype = (
         value_dtype(graph, input_sequence_lens, node)
@@ -292,7 +284,7 @@ def resolve_dynamic_quantize_lstm_spec(
     )
 
 
-@register_lowering("DynamicQuantizeLSTM")
+@register_lowering("DynamicQuantizeLSTM", domains=(MICROSOFT_DOMAIN,))
 def lower_dynamic_quantize_lstm(
     graph: Graph,
     node: Node,

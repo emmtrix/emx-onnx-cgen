@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence, TextIO
@@ -22,10 +22,29 @@ import numpy as np
 import onnx
 from onnx import numpy_helper
 from shared.scalar_types import ScalarType
-from shared.ulp import ulp_intdiff_float
 
 from ._build_info import BUILD_DATE, GIT_VERSION
 from .compiler import Compiler, CompilerOptions
+from .codegen.c_emitter import (
+    DEFAULT_LARGE_TEMP_STORAGE,
+    AUTO_INLINE_MAX_NODES,
+    DEFAULT_INLINE_NODE_FUNCTIONS,
+    DEFAULT_SHARE_NODE_FUNCTIONS,
+    INLINE_NODE_FUNCTIONS_CHOICES,
+    DEFAULT_STATE_STORAGE,
+    DEFAULT_WEIGHT_STORAGE,
+    LARGE_TEMP_STORAGE_CHOICES,
+    SHARE_NODE_FUNCTIONS_CHOICES,
+    STATE_STORAGE_CHOICES,
+    WEIGHT_STORAGE_CHOICES,
+)
+from .explicit_padding import DEFAULT_EXPLICIT_PADDING, EXPLICIT_PADDING_MODES
+from .input_values import apply_input_values, parse_input_values
+from .codegen.memory_report import (
+    MEMORY_TITLE,
+    memory_section_lines,
+    without_memory_section,
+)
 from .codegen.image_decoder_libs import (
     DEFAULT_IMAGE_DECODER_LIBS,
     model_uses_image_decoder,
@@ -36,7 +55,7 @@ from .codegen.image_decoder_libs import (
 )
 from .errors import CodegenError, ShapeInferenceError, UnsupportedOpError
 from .ir.model import SequenceType, TensorType
-from .onnx_import import import_onnx
+from .onnx_import import import_onnx, prepare_onnx_model
 from .determinism import deterministic_reference_runtime
 from .input_dim_overrides import (
     AppliedInputDim,
@@ -54,13 +73,26 @@ from .sequence_shape_hints import (
     validate_runtime_shape,
 )
 from .testbench_output_format import parse_testbench_output_format
-from .testbench import decode_testbench_array
+from .testbench import (
+    FileTestbenchInput,
+    StateTestbenchData,
+    decode_testbench_array,
+)
+from .ir.state import StatePair, index_input_bounds
+from .state_aliasing import (
+    STATE_PAIRS_METADATA_KEY,
+    parse_state_pair_args,
+    parse_state_pairs,
+    resolve_state_pairs,
+)
+from .sensitive_ops import Sensitivity, sensitivity
 from .verification import worst_ulp_diff
 
 LOGGER = logging.getLogger(__name__)
 _NONDETERMINISTIC_OPERATORS = {"Bernoulli", "RandomUniform", "RandomUniformLike"}
 _EMX_STRING_MAX_LEN = 256
 _ENABLE_SANITIZE_ENV = "EMX_ENABLE_SANITIZE"
+VERIFICATION_MODES = ("global", "segmented", "local")
 
 
 def _serialize_string_tensor(array: np.ndarray) -> bytes:
@@ -163,7 +195,11 @@ def _infer_sequence_fixture_storage_shape(
 
 
 def _random_tensor_input(
-    shape: tuple[int, ...], dtype: ScalarType, rng: np.random.Generator
+    shape: tuple[int, ...],
+    dtype: ScalarType,
+    rng: np.random.Generator,
+    *,
+    integer_range: tuple[int, int] = (-4, 4),
 ) -> np.ndarray:
     resolved_shape = tuple(10 if dim < 0 else dim for dim in shape)
     np_dtype = dtype.np_dtype
@@ -176,7 +212,9 @@ def _random_tensor_input(
     if np.issubdtype(np_dtype, np.unsignedinteger):
         return rng.integers(0, 8, size=resolved_shape, dtype=np.uint64).astype(np_dtype)
     if np.issubdtype(np_dtype, np.integer):
-        return rng.integers(-4, 4, size=resolved_shape, dtype=np.int64).astype(np_dtype)
+        return rng.integers(*integer_range, size=resolved_shape, dtype=np.int64).astype(
+            np_dtype
+        )
     return np.zeros(resolved_shape, dtype=np_dtype)
 
 
@@ -196,6 +234,83 @@ def _generate_random_testbench_inputs(
             rng,
         )
     return generated_inputs, optional_inputs
+
+
+def _generate_random_state_testbench(
+    graph_inputs: Sequence[Any],
+    state_pairs: Sequence[StatePair],
+    steps: int,
+    index_bounds: Mapping[str, int],
+) -> StateTestbenchData:
+    """Random values for a multi-step run of a model with state pairs.
+
+    State inputs get one initial value; every other input gets one value per
+    step. Integer step inputs are non-negative: inputs used as indices (e.g.
+    TensorScatter write positions) are drawn from their valid range
+    ``[0, index_bounds[name])``, all others from ``[0, 4)``.
+    """
+    rng = np.random.default_rng(0)
+    state_input_names = {pair.input_name for pair in state_pairs}
+    initial_state: dict[str, np.ndarray] = {}
+    step_inputs: dict[str, np.ndarray] = {}
+    for value in graph_inputs:
+        if not isinstance(value.type, TensorType):
+            continue
+        shape = tuple(value.type.shape)
+        if value.name in state_input_names:
+            initial_state[value.name] = _random_tensor_input(
+                shape, value.type.dtype, rng
+            )
+            continue
+        integer_range = (0, max(1, index_bounds.get(value.name, 4)))
+        step_inputs[value.name] = np.stack(
+            [
+                _random_tensor_input(
+                    shape, value.type.dtype, rng, integer_range=integer_range
+                )
+                for _ in range(steps)
+            ]
+        )
+    return StateTestbenchData(
+        steps=steps, initial_state=initial_state, step_inputs=step_inputs
+    )
+
+
+def _run_reference_model(
+    run: Callable[[Any, dict[str, Any]], Sequence[Any]],
+    inputs: dict[str, Any],
+    output_names: Sequence[str],
+    state_pairs: Sequence[StatePair],
+    steps: int,
+) -> list[Any]:
+    """Run the reference once, or ``steps`` times feeding the state pairs.
+
+    With state pairs the reference model keeps its explicit inputs/outputs:
+    each step feeds the previous step's state outputs back as state inputs.
+    The result stacks every output over the steps (leading step axis), which
+    matches the layout of the multi-step testbench.
+    """
+    if not state_pairs:
+        return list(run(None, inputs))
+    state_feed = {pair.input_name: inputs[pair.input_name] for pair in state_pairs}
+    per_step: list[Sequence[Any]] = []
+    for step in range(steps):
+        feed = {
+            name: value[step]
+            for name, value in inputs.items()
+            if name not in state_feed
+        }
+        feed.update(state_feed)
+        outputs = run(None, feed)
+        by_name = dict(zip(output_names, outputs))
+        state_feed = {
+            pair.input_name: by_name[pair.output_name] for pair in state_pairs
+        }
+        per_step.append(outputs)
+    return [
+        np.stack([np.asarray(outputs[index]) for outputs in per_step])
+        for index in range(len(output_names))
+    ]
 
 
 def _env_flag(name: str) -> bool:
@@ -249,6 +364,50 @@ def _parse_input_dim_arg(value: str) -> str:
     except ValueError as exc:
         raise argparse.ArgumentTypeError(str(exc)) from exc
     return value
+
+
+def _parse_input_value_arg(value: str) -> str:
+    try:
+        parse_input_values([value])
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+    return value
+
+
+def _copy_for_reference(
+    model: onnx.ModelProto, args: argparse.Namespace
+) -> onnx.ModelProto:
+    """The model the reference runtime runs, taken before the input overrides.
+
+    Pinned dims would make the runtime type-check the branch of an If that the
+    overrides rule out (a decode-only ``then`` branch fails for a prompt);
+    :func:`_pin_reference_values` adds the ``--input-value`` constants.
+    """
+
+    if not getattr(args, "input_dim", None):
+        return model
+    reference = onnx.ModelProto()
+    reference.CopyFrom(model)
+    return reference
+
+
+def _pin_reference_values(
+    reference: onnx.ModelProto, model: onnx.ModelProto, args: argparse.Namespace
+) -> None:
+    if reference is model:
+        return
+    pinned = set(parse_input_values(getattr(args, "input_value", [])))
+    reference.graph.initializer.extend(
+        init for init in model.graph.initializer if init.name in pinned
+    )
+
+
+def _apply_input_overrides(model: onnx.ModelProto, args: argparse.Namespace):
+    """--input-dim, then --input-value (which needs the static shapes)."""
+
+    fixed = apply_input_dim_overrides(model, _input_dim_overrides(args))
+    apply_input_values(model, parse_input_values(getattr(args, "input_value", [])))
+    return fixed
 
 
 @dataclass(frozen=True)
@@ -306,7 +465,7 @@ class _VerificationModeState:
             else _VerificationReferenceSource.ORT
         )
         if args.test_data_dir is not None and not (
-            args.per_node_accuracy or args.test_data_inputs_only
+            _exposes_node_outputs(args) or args.test_data_inputs_only
         ):
             reference_source = _VerificationReferenceSource.DATA
         return cls(input_source=input_source, reference_source=reference_source)
@@ -659,35 +818,14 @@ def _report_generated_artifacts(
         reporter.info(f"  {name} ({_format_artifact_size(size_bytes)})")
 
 
-def _worst_ulp_diff(
-    actual: "np.ndarray", expected: "np.ndarray"
-) -> tuple[int, tuple[tuple[int, ...], float, float] | None]:
-    if actual.shape != expected.shape:
-        raise ValueError(
-            f"Shape mismatch for ULP calculation: {actual.shape} vs {expected.shape}"
-        )
-    if not np.issubdtype(expected.dtype, np.floating):
-        return 0, None
-    if actual.size == 0:
-        return 0, None
-    dtype = expected.dtype
-    actual_cast = actual.astype(dtype, copy=False)
-    expected_cast = expected.astype(dtype, copy=False)
-    max_diff = 0
-    worst: tuple[tuple[int, ...], float, float] | None = None
-    iterator = np.nditer([actual_cast, expected_cast], flags=["refs_ok", "multi_index"])
-    for actual_value, expected_value in iterator:
-        actual_scalar = float(actual_value[()])
-        expected_scalar = float(expected_value[()])
-        diff = ulp_intdiff_float(actual_value[()], expected_value[()])
-        if diff > max_diff:
-            max_diff = diff
-            worst = (
-                iterator.multi_index,
-                actual_scalar,
-                expected_scalar,
-            )
-    return max_diff, worst
+def _report_memory(reporter: _VerifyReporter, generated: str) -> None:
+    """The memory section of the generated header comment."""
+
+    lines = memory_section_lines(generated)
+    if lines:
+        reporter.info(f"  {MEMORY_TITLE}")
+        for line in lines:
+            reporter.info(f"    {line}")
 
 
 def _worst_abs_diff(
@@ -745,18 +883,22 @@ def _first_exact_mismatch(
             continue
         return (
             iterator.multi_index,
-            actual_scalar.item()
-            if isinstance(actual_scalar, np.generic)
-            else actual_scalar,
-            expected_scalar.item()
-            if isinstance(expected_scalar, np.generic)
-            else expected_scalar,
+            (
+                actual_scalar.item()
+                if isinstance(actual_scalar, np.generic)
+                else actual_scalar
+            ),
+            (
+                expected_scalar.item()
+                if isinstance(expected_scalar, np.generic)
+                else expected_scalar
+            ),
         )
     return None
 
 
 def _supports_ulp_comparison(dtype: ScalarType) -> bool:
-    return dtype in {ScalarType.F16, ScalarType.F32, ScalarType.F64}
+    return dtype in {ScalarType.F16, ScalarType.BF16, ScalarType.F32, ScalarType.F64}
 
 
 def _supports_abs_diff_dtype(dtype: np.dtype) -> bool:
@@ -918,6 +1060,32 @@ def _build_parser() -> argparse.ArgumentParser:
         )
         subparser.set_defaults(restrict_arrays=True)
 
+    def add_inline_node_functions_flag(subparser: argparse.ArgumentParser) -> None:
+        subparser.add_argument(
+            "--inline-node-functions",
+            choices=INLINE_NODE_FUNCTIONS_CHOICES,
+            default=DEFAULT_INLINE_NODE_FUNCTIONS,
+            help=(
+                "Whether node functions are inlined into the model function: "
+                "always (inline), none (no specifier, the compiler decides), "
+                "noinline (EMX_NOINLINE, inlining forbidden) or auto "
+                f"(always below {AUTO_INLINE_MAX_NODES} nodes of the lowered model, noinline from there "
+                "on, so that large models compile fast) (default: %(default)s)"
+            ),
+        )
+
+    def add_share_node_functions_flag(subparser: argparse.ArgumentParser) -> None:
+        subparser.add_argument(
+            "--share-node-functions",
+            choices=SHARE_NODE_FUNCTIONS_CHOICES,
+            default=DEFAULT_SHARE_NODE_FUNCTIONS,
+            help=(
+                "Which nodes call one shared node function: identical (nodes "
+                "whose kernel code is the same) or off (one node function per "
+                "node) (default: %(default)s)"
+            ),
+        )
+
     def add_fp32_accumulation_strategy_flag(
         subparser: argparse.ArgumentParser,
     ) -> None:
@@ -947,12 +1115,14 @@ def _build_parser() -> argparse.ArgumentParser:
     def add_explicit_padding_flag(subparser: argparse.ArgumentParser) -> None:
         subparser.add_argument(
             "--explicit-padding",
-            action="store_true",
-            default=False,
+            choices=EXPLICIT_PADDING_MODES,
+            default=DEFAULT_EXPLICIT_PADDING,
             help=(
                 "Move the padding of Conv operators into Pad operators, so that their "
                 "kernels need no bounds checks (faster, one more tensor per padded "
-                "operator; default: disabled)"
+                "operator). all: every padded Conv; internal: "
+                "not for Conv nodes that read a graph input, whose padded copy is an "
+                "extra buffer; off: keep the padding (default: off)"
             ),
         )
 
@@ -1002,6 +1172,21 @@ def _build_parser() -> argparse.ArgumentParser:
 
     def add_input_dim_flag(subparser: argparse.ArgumentParser) -> None:
         subparser.add_argument(
+            "--input-value",
+            action="append",
+            default=[],
+            type=_parse_input_value_arg,
+            metavar="NAME=VALUE",
+            help=(
+                "Pin a graph input to a constant value (a number, or [v0,v1,...] "
+                "for a static non-scalar shape), e.g. --input-value "
+                "num_logits_to_keep=1. The input gets that value as its default: "
+                "the model function no longer takes it and shapes that depend "
+                "on it become static. Test data for it must hold the same value. "
+                "Repeatable."
+            ),
+        )
+        subparser.add_argument(
             "--input-dim",
             action="append",
             default=[],
@@ -1011,7 +1196,79 @@ def _build_parser() -> argparse.ArgumentParser:
                 "code uses a static shape instead of a runtime parameter. Repeatable. "
                 "Use a dim parameter name (--input-dim batch=1) to fix every axis "
                 "carrying that name, or an input position (--input-dim images:0=1) "
-                "to fix a single axis."
+                "to fix a single axis. NAME<=N keeps the dimension dynamic with an "
+                "upper bound, NAME>=N or N<=NAME<=M adds a lower bound (the model "
+                "function rejects smaller values); NAME=EXPRESSION makes it an "
+                "expression of other "
+                "dynamic input dimensions "
+                "(--input-dim total_sequence_length=past_sequence_length+1)."
+            ),
+        )
+
+    def add_state_pair_flags(subparser: argparse.ArgumentParser) -> None:
+        state_group = subparser.add_mutually_exclusive_group()
+        state_group.add_argument(
+            "--no-state-pairs",
+            action="store_true",
+            help=(
+                "Ignore the state pairs declared in the model metadata key "
+                f"{STATE_PAIRS_METADATA_KEY!r} and keep separate input/output "
+                "buffers."
+            ),
+        )
+        state_group.add_argument(
+            "--state-pair",
+            action="append",
+            default=[],
+            type=_parse_state_pair_arg,
+            metavar="INPUT=OUTPUT",
+            help=(
+                "Short-circuit a graph input with a graph output of the same "
+                "shape and dtype (e.g. a KV cache: --state-pair past_k_0=new_k_0). "
+                "Both share one global buffer <model>_state_<INPUT> that persists "
+                "across calls; <model>_state_reset() clears it. "
+                "Repeatable, or comma-separated. A pair with * is a pattern "
+                "(past_key_values.*=present.*): one pair per matching graph "
+                "input, with the output that gets the same * parts. Overrides "
+                f"the model metadata key {STATE_PAIRS_METADATA_KEY!r}."
+            ),
+        )
+        subparser.add_argument(
+            "--state-storage",
+            choices=STATE_STORAGE_CHOICES,
+            default=DEFAULT_STATE_STORAGE,
+            help=(
+                "Storage of the state arrays: static (global arrays), malloc "
+                "(global pointers to zeroed heap buffers that <model>_load() "
+                "allocates and <model>_unload() frees; for states too large "
+                "for static data, e.g. above the 2 GB a Windows executable "
+                "can hold) or auto (static, or malloc once weights, static "
+                "temporaries and state together reach 1 GiB) "
+                "(default: %(default)s)"
+            ),
+        )
+        subparser.add_argument(
+            "--weight-storage",
+            choices=WEIGHT_STORAGE_CHOICES,
+            default=DEFAULT_WEIGHT_STORAGE,
+            help=(
+                "Storage of the weights in the weight file "
+                "(--large-weight-threshold): static (global arrays), malloc "
+                "(global pointers to heap buffers that <model>_load() allocates "
+                "and fills and <model>_unload() frees; for weights above the "
+                "2 GB of static data a Windows executable can hold) or auto "
+                "(static, or malloc once weights, static temporaries and state "
+                "together reach 1 GiB) (default: %(default)s)"
+            ),
+        )
+        subparser.add_argument(
+            "--state-steps",
+            type=int,
+            default=3,
+            help=(
+                "Number of consecutive model calls the testbench runs for a "
+                "model with state pairs; the state is fed through the shared "
+                "buffer (default: 3). Only affects the testbench."
             ),
         )
 
@@ -1105,9 +1362,30 @@ def _build_parser() -> argparse.ArgumentParser:
         default=1024,
         dest="large_temp_threshold_bytes",
         help=(
-            "Heap-allocate temporary buffers larger than this byte threshold; "
-            "smaller buffers stay on the stack (default: 1024; set to 0 to "
-            "disable heap allocation and keep all temporaries on the stack)"
+            "Move temporary buffers larger than this byte threshold off the "
+            "stack into the storage of --large-temp-storage (default: one "
+            "pool, static below 1 GiB); smaller buffers stay on "
+            "the stack (default: 1024; "
+            "set to 0 to keep all temporaries on the stack)"
+        ),
+    )
+    compile_parser.add_argument(
+        "--large-temp-storage",
+        choices=LARGE_TEMP_STORAGE_CHOICES,
+        default=DEFAULT_LARGE_TEMP_STORAGE,
+        help=(
+            "Storage of temporaries above --large-temp-threshold: "
+            "auto-pool (static-pool, or malloc-pool from a pool of 1 GiB on), "
+            "static-pool (one static array for the program's lifetime, no "
+            "allocator; temporaries get planned offsets in it and share "
+            "memory when their uses do not overlap, runtime-sized ones get "
+            "the room of their --input-dim bounds), malloc-pool (the same "
+            "pool, allocated by <model>_load() and freed by "
+            "<model>_unload()), static (one static buffer each), malloc "
+            "(allocated and freed on every call) or malloc-scoped (like "
+            "malloc, but each one is allocated right before its first use "
+            "and freed right after its last one). Runtime-sized temporaries "
+            "without a bound always use malloc (default: %(default)s)"
         ),
     )
     compile_parser.add_argument(
@@ -1120,6 +1398,8 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     add_restrict_flags(compile_parser)
+    add_share_node_functions_flag(compile_parser)
+    add_inline_node_functions_flag(compile_parser)
     add_fp32_accumulation_strategy_flag(compile_parser)
     add_fp16_accumulation_strategy_flag(compile_parser)
     add_runtime_compat_flag(compile_parser)
@@ -1127,6 +1407,7 @@ def _build_parser() -> argparse.ArgumentParser:
     add_sequence_shape_hint_flag(compile_parser)
     add_input_dim_flag(compile_parser)
     add_image_decoder_libs_flag(compile_parser)
+    add_state_pair_flags(compile_parser)
 
     verify_parser = subparsers.add_parser(
         "verify",
@@ -1161,6 +1442,23 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     verify_parser.add_argument(
+        "--verification",
+        choices=VERIFICATION_MODES,
+        default="global",
+        help=(
+            "global (default): compare the model outputs with the reference "
+            "runtime; segmented: run the model in ONNX Runtime with the "
+            "generated values at the outputs of rounding-sensitive nodes "
+            "(e.g. DynamicQuantizeLinear), so that a rounding that flips does "
+            "not travel on, and compare their inputs and the model outputs; "
+            "local: run every node on its own in ONNX Runtime (both also "
+            "with --runtime onnx-reference), fed "
+            "with the values the generated code computed for its inputs, and "
+            "compare only its outputs, so that differences from earlier nodes "
+            "do not count again (see docs/verification.md)"
+        ),
+    )
+    verify_parser.add_argument(
         "--per-node-accuracy",
         action="store_true",
         help=(
@@ -1183,9 +1481,30 @@ def _build_parser() -> argparse.ArgumentParser:
         default=1024,
         dest="large_temp_threshold_bytes",
         help=(
-            "Heap-allocate temporary buffers larger than this byte threshold; "
-            "smaller buffers stay on the stack (default: 1024; set to 0 to "
-            "disable heap allocation and keep all temporaries on the stack)"
+            "Move temporary buffers larger than this byte threshold off the "
+            "stack into the storage of --large-temp-storage (default: one "
+            "pool, static below 1 GiB); smaller buffers stay on "
+            "the stack (default: 1024; "
+            "set to 0 to keep all temporaries on the stack)"
+        ),
+    )
+    verify_parser.add_argument(
+        "--large-temp-storage",
+        choices=LARGE_TEMP_STORAGE_CHOICES,
+        default=DEFAULT_LARGE_TEMP_STORAGE,
+        help=(
+            "Storage of temporaries above --large-temp-threshold: "
+            "auto-pool (static-pool, or malloc-pool from a pool of 1 GiB on), "
+            "static-pool (one static array for the program's lifetime, no "
+            "allocator; temporaries get planned offsets in it and share "
+            "memory when their uses do not overlap, runtime-sized ones get "
+            "the room of their --input-dim bounds), malloc-pool (the same "
+            "pool, allocated by <model>_load() and freed by "
+            "<model>_unload()), static (one static buffer each), malloc "
+            "(allocated and freed on every call) or malloc-scoped (like "
+            "malloc, but each one is allocated right before its first use "
+            "and freed right after its last one). Runtime-sized temporaries "
+            "without a bound always use malloc (default: %(default)s)"
         ),
     )
     verify_parser.add_argument(
@@ -1271,6 +1590,8 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     add_restrict_flags(verify_parser)
+    add_share_node_functions_flag(verify_parser)
+    add_inline_node_functions_flag(verify_parser)
     add_fp32_accumulation_strategy_flag(verify_parser)
     add_fp16_accumulation_strategy_flag(verify_parser)
     add_runtime_compat_flag(verify_parser)
@@ -1278,7 +1599,30 @@ def _build_parser() -> argparse.ArgumentParser:
     add_sequence_shape_hint_flag(verify_parser)
     add_input_dim_flag(verify_parser)
     add_image_decoder_libs_flag(verify_parser)
+    add_state_pair_flags(verify_parser)
     return parser
+
+
+def _parse_state_pair_arg(value: str) -> str:
+    try:
+        parse_state_pairs([value])
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+    return value
+
+
+def _state_pairs(
+    args: argparse.Namespace, model: onnx.ModelProto
+) -> tuple[StatePair, ...]:
+    requested = parse_state_pair_args(
+        getattr(args, "state_pair", None),
+        disabled=getattr(args, "no_state_pairs", False),
+    )
+    return resolve_state_pairs(requested, model)
+
+
+def _state_steps(args: argparse.Namespace) -> int:
+    return int(getattr(args, "state_steps", 3))
 
 
 def _parse_image_decoder_libs_arg(value: str) -> tuple[str, ...]:
@@ -1411,7 +1755,7 @@ def _compile_model(
     opset_version = _model_opset_version(model)
     dynamic_input_dims = collect_dynamic_input_dims(model)
     try:
-        fixed_input_dims = apply_input_dim_overrides(model, _input_dim_overrides(args))
+        fixed_input_dims = _apply_input_overrides(model, args)
     except ValueError as exc:
         return _CompileModelResult(error=str(exc))
     _report_model_details(
@@ -1432,12 +1776,16 @@ def _compile_model(
     try:
         separate_testbench = bool(args.testbench_file)
         options = CompilerOptions(
+            dim_param_upper_bounds=_input_dim_overrides(args).upper_bounds,
+            dim_param_lower_bounds=_input_dim_overrides(args).lower_bounds,
             model_name=model_name,
             emit_testbench=args.emit_testbench and not separate_testbench,
             testbench_output_format=args.testbench_output_format,
             command_line=args.command_line,
             model_checksum=model_checksum,
             restrict_arrays=args.restrict_arrays,
+            share_node_functions=args.share_node_functions,
+            inline_node_functions=args.inline_node_functions,
             fp32_accumulation_strategy=args.fp32_accumulation_strategy,
             fp16_accumulation_strategy=args.fp16_accumulation_strategy,
             replicate_ort_bugs=args.replicate_ort_bugs,
@@ -1446,7 +1794,12 @@ def _compile_model(
             image_decoder_libs=args.image_decoder_libs,
             truncate_weights_after=args.truncate_weights_after,
             large_temp_threshold_bytes=args.large_temp_threshold_bytes,
+            large_temp_storage=args.large_temp_storage,
+            state_storage=args.state_storage,
+            weight_storage=args.weight_storage,
             large_weight_threshold=args.large_weight_threshold,
+            state_pairs=_state_pairs(args, model),
+            state_testbench=StateTestbenchData(steps=_state_steps(args)),
             timings=timings,
         )
         compiler = Compiler(options)
@@ -1513,6 +1866,7 @@ def _compile_model(
             (str(args.shape_inference_json), len(shape_inference_json.encode("utf-8")))
         )
     _report_generated_artifacts(active_reporter, artifacts=artifacts)
+    _report_memory(active_reporter, generated)
     active_reporter.info(
         f"  Generated checksum (sha256): {_generated_checksum(generated)}"
     )
@@ -1540,15 +1894,25 @@ def _compile_testbench_declarations(
     except OSError as exc:
         raise CodegenError(str(exc)) from exc
     try:
-        apply_input_dim_overrides(model, _input_dim_overrides(args))
+        _apply_input_overrides(model, args)
     except ValueError as exc:
         raise CodegenError(str(exc)) from exc
+    try:
+        state_pairs = _state_pairs(args, model)
+    except CodegenError as exc:
+        active_reporter.step_fail(str(exc))
+        raise
     options = CompilerOptions(
+        dim_param_upper_bounds=_input_dim_overrides(args).upper_bounds,
+        dim_param_lower_bounds=_input_dim_overrides(args).lower_bounds,
         model_name=model_name,
         emit_testbench=False,
         command_line=args.command_line,
         model_checksum=None,
+        state_pairs=state_pairs,
         restrict_arrays=args.restrict_arrays,
+        share_node_functions=args.share_node_functions,
+        inline_node_functions=args.inline_node_functions,
         fp32_accumulation_strategy=args.fp32_accumulation_strategy,
         fp16_accumulation_strategy=args.fp16_accumulation_strategy,
         replicate_ort_bugs=args.replicate_ort_bugs,
@@ -1557,6 +1921,9 @@ def _compile_testbench_declarations(
         image_decoder_libs=args.image_decoder_libs,
         truncate_weights_after=args.truncate_weights_after,
         large_temp_threshold_bytes=args.large_temp_threshold_bytes,
+        large_temp_storage=args.large_temp_storage,
+        state_storage=args.state_storage,
+        weight_storage=args.weight_storage,
         large_weight_threshold=args.large_weight_threshold,
         testbench_optional_inputs=None,
         timings=None,
@@ -1704,6 +2071,231 @@ def _augment_model_with_tensor_node_outputs(
     return augmented
 
 
+def _exposes_node_outputs(args: argparse.Namespace) -> bool:
+    """Whether verify needs the intermediate tensors of the generated code."""
+    return args.per_node_accuracy or args.verification != "global"
+
+
+def _report_model_outputs(
+    reporter: _VerifyReporter,
+    args: argparse.Namespace,
+    *,
+    decoded_outputs: Mapping[str, tuple[np.ndarray, np.ndarray]],
+    output_dtypes: Mapping[str, ScalarType],
+    original_output_names: Sequence[str],
+) -> None:
+    """The global result, for information next to a local or segmented one."""
+    global_ulp = 0
+    for name in original_output_names:
+        pair = decoded_outputs.get(name)
+        dtype = output_dtypes.get(name)
+        if pair is None or dtype is None or not dtype.is_float:
+            continue
+        kind, value, _ = _compare_numeric_outputs(
+            *pair, dtype=dtype, atol_eps=args.atol_eps
+        )
+        if kind == "ulp":
+            global_ulp = max(global_ulp, int(value))
+    reporter.info(f"  Model outputs (not used for the result): max ULP {global_ulp}")
+
+
+def _tensor_compare_fn(
+    args: argparse.Namespace, output_dtypes: Mapping[str, ScalarType]
+) -> Callable[[np.ndarray, np.ndarray, str], tuple[str, float, bool]]:
+    """Compares one tensor like a model output: (metric kind, max, failed)."""
+
+    def compare(
+        actual: np.ndarray, reference: np.ndarray, name: str
+    ) -> tuple[str, float, bool]:
+        dtype = output_dtypes[name]
+        reference = reference.astype(dtype.np_dtype, copy=False)
+        if actual.shape != reference.shape:
+            return "abs", float("inf"), True
+        if not _supports_numeric_output_comparison(dtype):
+            mismatch = _first_exact_mismatch(actual, reference)
+            return "abs", 0 if mismatch is None else 1, mismatch is not None
+        kind, value, _ = _compare_numeric_outputs(
+            actual, reference, dtype=dtype, atol_eps=args.atol_eps
+        )
+        failed = value > args.max_ulp if kind == "ulp" else value > 0
+        return kind, value, failed
+
+    return compare
+
+
+def _report_node_checks(reporter: _VerifyReporter, result: Any) -> None:
+    """Tolerated, unchecked and failing nodes of a LocalVerification."""
+    if result.tolerated:
+        reporter.info(
+            f"    Tolerated (not counted as failures): {len(result.tolerated)} "
+            "outputs (rounding ties of rounding-sensitive nodes, MatMul sums "
+            "within their accumulation error bound)"
+        )
+        for tolerated in result.tolerated[:10]:
+            metric = "ULP" if tolerated.metric_kind == "ulp" else "abs diff"
+            reporter.info(
+                f"      {tolerated.node_name} [{tolerated.op_type}] "
+                f"{tolerated.output_name}: max {metric} {tolerated.max_value} "
+                f"({tolerated.tolerated})"
+            )
+    if result.skipped:
+        reporter.info(f"    Not checked: {len(result.skipped)} nodes")
+        for skipped in result.skipped[:10]:
+            reporter.info(
+                f"      {skipped.node_name} [{skipped.op_type}]: {skipped.reason}"
+            )
+    for failure in result.failures[:20]:
+        metric = "ULP" if failure.metric_kind == "ulp" else "abs diff"
+        reporter.info(
+            f"    {failure.node_name} [{failure.op_type}] {failure.output_name}: "
+            f"max {metric} {failure.max_value}"
+        )
+
+
+def _verify_nodes_locally(
+    reporter: _VerifyReporter,
+    args: argparse.Namespace,
+    *,
+    reference_model: onnx.ModelProto,
+    inputs: Mapping[str, Any],
+    decoded_outputs: Mapping[str, tuple[np.ndarray, np.ndarray]],
+    output_dtypes: Mapping[str, ScalarType],
+    original_output_names: Sequence[str],
+) -> tuple[str | None, str | None]:
+    """--verification local: (success message, error) of the node checks."""
+    from .local_verification import verify_locally
+
+    _report_model_outputs(
+        reporter,
+        args,
+        decoded_outputs=decoded_outputs,
+        output_dtypes=output_dtypes,
+        original_output_names=original_output_names,
+    )
+    started = reporter.start_step(
+        f"  Comparing nodes locally [--max-ulp={args.max_ulp}]"
+    )
+    result = verify_locally(
+        reference_model,
+        inputs,
+        {name: pair[0] for name, pair in decoded_outputs.items()},
+        _tensor_compare_fn(args, output_dtypes),
+    )
+    failures = result.failures
+    summary = (
+        f"{result.checked_nodes} nodes, max ULP {int(result.max_of('ulp'))}, "
+        f"max abs diff {result.max_of('abs')}"
+    )
+    if result.skipped:
+        summary += f", {len(result.skipped)} not checked"
+    if failures or result.checked_nodes == 0:
+        reporter.step_fail(f"{len(failures)} outputs out of tolerance")
+    else:
+        reporter.step_ok(started)
+    reporter.info(f"    Checked: {summary}")
+    _report_node_checks(reporter, result)
+    if result.checked_nodes == 0:
+        return None, (
+            "Local verification checked no node: ONNX Runtime ran none of "
+            "them on its own (see 'Not checked'). Hint: use --verification "
+            "global."
+        )
+    if failures:
+        first = failures[0]
+        return None, (
+            f"Out of tolerance locally: {len(failures)} node outputs, first "
+            f"{first.node_name} [{first.op_type}]"
+        )
+    return f"OK (local: {summary})", None
+
+
+def _verify_segments(
+    reporter: _VerifyReporter,
+    args: argparse.Namespace,
+    *,
+    reference_model: onnx.ModelProto,
+    inputs: Mapping[str, Any],
+    decoded_outputs: Mapping[str, tuple[np.ndarray, np.ndarray]],
+    output_dtypes: Mapping[str, ScalarType],
+    original_output_names: Sequence[str],
+) -> tuple[str | None, str | None]:
+    """--verification segmented: (success message, error)."""
+    from .segmented_verification import verify_segmented
+
+    _report_model_outputs(
+        reporter,
+        args,
+        decoded_outputs=decoded_outputs,
+        output_dtypes=output_dtypes,
+        original_output_names=original_output_names,
+    )
+    started = reporter.start_step(
+        f"  Comparing segments between rounding-sensitive nodes "
+        f"[--max-ulp={args.max_ulp}]"
+    )
+    try:
+        result = verify_segmented(
+            reference_model,
+            inputs,
+            {name: pair[0] for name, pair in decoded_outputs.items()},
+            _tensor_compare_fn(args, output_dtypes),
+            output_names=original_output_names,
+        )
+    except Exception as exc:  # ORT rejects the cut model
+        message = str(exc).strip().splitlines()[0] if str(exc).strip() else "error"
+        reporter.step_fail(message)
+        return None, (
+            f"onnxruntime failed to run the segments of the model: {message}. "
+            "Hint: use --verification local."
+        )
+    summary = (
+        f"{result.cut_nodes} cut nodes, {len(result.tensors)} tensors, "
+        f"max ULP {int(result.max_of('ulp'))}, max abs diff {result.max_of('abs')}"
+    )
+    if result.kept:
+        summary += f", {len(result.kept)} kept in their segment"
+    failures = result.failures
+    node_failures = result.nodes.failures
+    if result.failed:
+        reporter.step_fail(
+            f"{len(failures) + len(node_failures)} tensors out of tolerance"
+        )
+    else:
+        reporter.step_ok(started)
+    reporter.info(f"    Checked: {summary}")
+    if result.kept:
+        reporter.info(
+            f"    Kept in their segment (ONNX Runtime cannot check them on "
+            f"their own): {len(result.kept)} nodes"
+        )
+        for kept in result.kept[:10]:
+            reporter.info(f"      {kept.node_name} [{kept.op_type}]: {kept.reason}")
+    _report_node_checks(reporter, result.nodes)
+    for failure in failures[:20]:
+        metric = "ULP" if failure.metric_kind == "ulp" else "abs diff"
+        producer = (
+            f" (from {failure.producer} [{failure.op_type}])"
+            if failure.producer
+            else ""
+        )
+        reporter.info(f"    {failure.name}{producer}: max {metric} {failure.max_value}")
+    if failures:
+        first = failures[0]
+        where = f" from {first.producer} [{first.op_type}]" if first.producer else ""
+        return None, (
+            f"Out of tolerance in the segments: {len(failures)} tensors, first "
+            f"{first.name}{where}. Hint: --verification local names the node "
+            "that computes something else."
+        )
+    if node_failures:
+        first = node_failures[0]
+        return None, (
+            f"Out of tolerance at the cut nodes: {len(node_failures)} node "
+            f"outputs, first {first.node_name} [{first.op_type}]"
+        )
+    return f"OK (segmented: {summary})", None
+
+
 def _report_per_node_accuracy(
     reporter: _VerifyReporter,
     *,
@@ -1836,6 +2428,90 @@ def _report_per_node_accuracy(
             f"max_ulp={node_max_ulp.get(node_index, 0)}, "
             f"max_abs={node_max_abs.get(node_index, 0)})"
         )
+    amplifiers = [
+        (node_index, op)
+        for node_index in sorted(failing_nodes)
+        if (op := _node_sensitivity(graph, graph.nodes[node_index])) is not None
+    ]
+    if amplifiers:
+        reporter.info(
+            "Rounding-sensitive failing nodes (a small input difference can "
+            "change their result; --verification local checks each node on "
+            "its own inputs):"
+        )
+        for node_index, op in amplifiers[:10]:
+            node = graph.nodes[node_index]
+            name = node.name or f"node_{node_index}"
+            reporter.info(
+                f"    {name} [{node.op_type}] {op.reason} "
+                f"(max_abs={node_max_abs.get(node_index, 0)})"
+            )
+
+
+def _node_sensitivity(graph: Any, node: Any) -> Sensitivity | None:
+    """The rounding sensitivity of an IR node; a Cast only from a float."""
+    if node.op_type == "Cast" and node.inputs:
+        try:
+            source = graph.find_value(node.inputs[0]).type
+        except KeyError:
+            return None
+        if not (isinstance(source, TensorType) and source.dtype.is_float):
+            return None
+    return sensitivity(node.op_type, getattr(node, "domain", ""))
+
+
+def _sensitive_nodes_before(graph: Any, output_name: str) -> list[Any]:
+    """Rounding-sensitive nodes that `output_name` depends on, in graph order."""
+    producer = {
+        name: index
+        for index, node in enumerate(graph.nodes)
+        for name in node.outputs
+        if name
+    }
+    seen: set[int] = set()
+    stack = [producer[output_name]] if output_name in producer else []
+    while stack:
+        index = stack.pop()
+        if index in seen:
+            continue
+        seen.add(index)
+        stack.extend(
+            producer[name] for name in graph.nodes[index].inputs if name in producer
+        )
+    return [
+        graph.nodes[index]
+        for index in sorted(seen)
+        if _node_sensitivity(graph, graph.nodes[index]) is not None
+    ]
+
+
+def _report_sensitive_nodes_hint(
+    reporter: _VerifyReporter,
+    graph: Any,
+    output_name: str,
+    *,
+    with_state_pairs: bool = False,
+) -> None:
+    """Point at a possible rounding cascade behind a failing model output."""
+    nodes = _sensitive_nodes_before(graph, output_name)
+    if not nodes:
+        return
+    counts: dict[str, int] = {}
+    for node in nodes:
+        counts[node.op_type] = counts.get(node.op_type, 0) + 1
+    ops = ", ".join(f"{op} x{count}" for op, count in sorted(counts.items()))
+    subject = (
+        "1 rounding-sensitive node lies"
+        if len(nodes) == 1
+        else f"{len(nodes)} rounding-sensitive nodes lie"
+    )
+    check = "--verification segmented or local"
+    if with_state_pairs:
+        check += " (with --no-state-pairs)"
+    reporter.note(
+        f"{subject} before output {output_name} ({ops}). The difference may "
+        f"be a rounding cascade rather than a kernel error; check with {check}."
+    )
 
 
 def _verify_model(
@@ -1941,10 +2617,12 @@ def _verify_model(
     operators = _collect_model_operators(model)
     opset_version = _model_opset_version(model)
     dynamic_input_dims = collect_dynamic_input_dims(model)
+    reference_model = _copy_for_reference(model, args)
     try:
-        fixed_input_dims = apply_input_dim_overrides(model, _input_dim_overrides(args))
+        fixed_input_dims = _apply_input_overrides(model, args)
     except ValueError as exc:
         return None, str(exc), operators, opset_version, None
+    _pin_reference_values(reference_model, model, args)
     _report_model_details(
         active_reporter,
         model_path=model_path,
@@ -1960,7 +2638,7 @@ def _verify_model(
     )
 
     try:
-        graph = import_onnx(model)
+        graph = _import_with_bounds(model, args)
     except (KeyError, UnsupportedOpError, ShapeInferenceError) as exc:
         return (
             None,
@@ -1970,16 +2648,20 @@ def _verify_model(
             None,
         )
     original_output_names = tuple(value.name for value in graph.outputs)
-    if args.per_node_accuracy:
+    if _exposes_node_outputs(args):
         original_output_count = len(model.graph.output)
         model = _augment_model_with_tensor_node_outputs(model, graph)
+        reference_model = _augment_model_with_tensor_node_outputs(
+            reference_model, graph
+        )
         added_outputs = len(model.graph.output) - original_output_count
         if added_outputs > 0:
             active_reporter.note(
-                f"Per-node accuracy enabled: added {added_outputs} tensor node outputs."
+                f"Intermediate outputs exposed: added {added_outputs} tensor "
+                "node outputs."
             )
         try:
-            graph = import_onnx(model)
+            graph = _import_with_bounds(model, args)
         except (KeyError, UnsupportedOpError, ShapeInferenceError) as exc:
             return (
                 None,
@@ -1991,6 +2673,48 @@ def _verify_model(
     output_compare_names = set(original_output_names)
     timings: dict[str, float] = {}
     lowered_sequence_input_shapes: dict[str, tuple[int, ...]] = {}
+    state_steps = _state_steps(args)
+    try:
+        state_pairs = _state_pairs(args, model)
+    except CodegenError as exc:
+        return None, str(exc), operators, opset_version, None
+    if state_pairs:
+        unsupported = [
+            flag
+            for flag, enabled in (
+                ("--test-data-dir", args.test_data_dir is not None),
+                ("--per-node-accuracy", args.per_node_accuracy),
+                (
+                    f"--verification {args.verification}",
+                    args.verification != "global",
+                ),
+            )
+            if enabled
+        ]
+        if unsupported:
+            return (
+                None,
+                f"{' and '.join(unsupported)} cannot be combined with state pairs; "
+                "the multi-step state verification uses generated random inputs. "
+                "Hint: pass --no-state-pairs to verify with separate input/output "
+                "buffers.",
+                operators,
+                opset_version,
+                None,
+            )
+        if state_steps < 1:
+            return (
+                None,
+                f"--state-steps must be >= 1, got {state_steps}",
+                operators,
+                opset_version,
+                None,
+            )
+        active_reporter.note(
+            "State pairs: "
+            + ", ".join(pair.format() for pair in state_pairs)
+            + f" [{state_steps} steps]"
+        )
     try:
         active_reporter.info("")
         codegen_started = active_reporter.start_step("Generating C code")
@@ -2012,7 +2736,7 @@ def _verify_model(
                 "strict mode is enabled for explicit test data."
             )
         testbench_outputs = None
-        if not args.per_node_accuracy and not args.test_data_inputs_only:
+        if not _exposes_node_outputs(args) and not args.test_data_inputs_only:
             testbench_outputs = _load_test_data_outputs(model, args.test_data_dir)
             if adjusted_test_inputs and testbench_outputs is not None:
                 raise CodegenError(
@@ -2023,24 +2747,31 @@ def _verify_model(
             active_reporter.note(
                 "Ignoring test-data outputs by request; using runtime reference instead."
             )
-        if testbench_inputs is None:
+        if state_pairs:
+            # Generated below, once the lowered model gives the index bounds.
+            verification_mode.use_random_inputs()
+        elif testbench_inputs is None:
             testbench_inputs, testbench_optional_inputs = (
                 _generate_random_testbench_inputs(graph.inputs)
             )
             verification_mode.use_random_inputs()
         if testbench_outputs is not None:
             verification_mode.use_test_data_reference()
-        if args.per_node_accuracy:
+        if _exposes_node_outputs(args):
             active_reporter.note(
-                "Per-node accuracy: ignoring --test-data-dir reference outputs "
-                "and running runtime backend for all node outputs."
+                "Node outputs compared: ignoring --test-data-dir reference "
+                "outputs and running runtime backend for all node outputs."
             )
         options = CompilerOptions(
+            dim_param_upper_bounds=_input_dim_overrides(args).upper_bounds,
+            dim_param_lower_bounds=_input_dim_overrides(args).lower_bounds,
             model_name=model_name,
             emit_testbench=True,
             command_line=None,
             model_checksum=model_checksum,
             restrict_arrays=args.restrict_arrays,
+            share_node_functions=args.share_node_functions,
+            inline_node_functions=args.inline_node_functions,
             fp32_accumulation_strategy=args.fp32_accumulation_strategy,
             fp16_accumulation_strategy=args.fp16_accumulation_strategy,
             replicate_ort_bugs=args.replicate_ort_bugs,
@@ -2049,16 +2780,47 @@ def _verify_model(
             image_decoder_libs=args.image_decoder_libs,
             truncate_weights_after=args.truncate_weights_after,
             large_temp_threshold_bytes=args.large_temp_threshold_bytes,
+            large_temp_storage=args.large_temp_storage,
+            state_storage=args.state_storage,
+            weight_storage=args.weight_storage,
             large_weight_threshold=args.large_weight_threshold,
-            testbench_inputs=testbench_inputs,
+            testbench_inputs=(
+                None if state_pairs else _with_file_inputs(testbench_inputs, graph)
+            ),
             testbench_outputs=testbench_outputs,
             testbench_optional_inputs=testbench_optional_inputs,
+            state_pairs=state_pairs,
             timings=timings,
         )
+        # Lower once; the testbench options below only affect emission.
+        compile_ctx = Compiler(options).lower(model)
+        if state_pairs:
+            lowered = compile_ctx.lowered
+            state_testbench = _generate_random_state_testbench(
+                graph.inputs,
+                state_pairs,
+                state_steps,
+                index_input_bounds(
+                    lowered.ops, lowered.op_context, lowered.input_names
+                ),
+            )
+            # The reference run feeds the same values: the initial state plus
+            # the per-step arrays (leading step axis).
+            testbench_inputs = {
+                **state_testbench.initial_state,
+                **state_testbench.step_inputs,
+            }
+            testbench_optional_inputs = {name: True for name in testbench_inputs}
+            options = replace(
+                options,
+                state_testbench=state_testbench,
+                testbench_optional_inputs=testbench_optional_inputs,
+            )
         compiler = Compiler(options)
-        generated, weight_data = compiler.compile_with_weight_data(model)
+        generated, weight_data = compiler.compile_with_weight_data(
+            model, context=compile_ctx
+        )
         if testbench_inputs is not None:
-            compile_ctx = compiler._build_compile_context(model)
             lowered_sequence_input_shapes = {}
             for name, shape, value_type in zip(
                 compile_ctx.lowered.input_names,
@@ -2113,6 +2875,7 @@ def _verify_model(
         if weight_data is not None:
             artifacts.append((f"{model_name}.bin", len(weight_data)))
         _report_generated_artifacts(active_reporter, artifacts=artifacts)
+        _report_memory(active_reporter, generated)
     except (CodegenError, ShapeInferenceError, UnsupportedOpError) as exc:
         active_reporter.step_fail(str(exc))
         return None, str(exc), operators, opset_version, None
@@ -2155,8 +2918,17 @@ def _verify_model(
         testbench_input_path: Path | None = None
         if testbench_inputs is not None:
             testbench_input_path = temp_path / "testbench_inputs.bin"
+            # testbench_read_input_file() reads in the lowered input order.
+            lowered_position = {
+                name: index
+                for index, name in enumerate(compile_ctx.lowered.input_names)
+            }
+            file_order = sorted(
+                (value for value in graph.inputs if value.name in lowered_position),
+                key=lambda value: lowered_position[value.name],
+            )
             with testbench_input_path.open("wb") as handle:
-                for value in graph.inputs:
+                for value in file_order:
                     name = value.name
                     input_data = testbench_inputs.get(name)
                     if input_data is None:
@@ -2168,10 +2940,14 @@ def _verify_model(
                             generated_checksum,
                         )
                     if isinstance(value.type, TensorType):
-                        # The generated testbench inlines tensor fixture inputs as
-                        # static data and only reads non-constant sequence inputs
-                        # from testbench_inputs.bin. Keep the file layout aligned
-                        # with testbench_read_input_file().
+                        # The generated testbench inlines small tensor fixture
+                        # inputs as static data and reads large ones and
+                        # non-constant sequence inputs from testbench_inputs.bin.
+                        # Keep the file layout aligned with
+                        # testbench_read_input_file().
+                        file_input = _file_input(input_data, value.type)
+                        if file_input is not None:
+                            handle.write(file_input.payload())
                         continue
                     seq_type = value.type
                     seq_dtype = seq_type.elem.dtype.np_dtype
@@ -2369,6 +3145,7 @@ def _verify_model(
                         generated_checksum,
                     )
                 if isinstance(value.type, TensorType):
+                    assert isinstance(values, np.ndarray)
                     inputs[value.name] = values.astype(
                         input_dtypes[value.name].np_dtype, copy=False
                     )
@@ -2406,6 +3183,7 @@ def _verify_model(
                 output = testbench_outputs.get(value.name)
                 if output is None:
                     continue
+                assert isinstance(output, np.ndarray)
                 runtime_outputs[value.name] = output.astype(
                     output_dtypes[value.name].np_dtype, copy=False
                 )
@@ -2440,6 +3218,7 @@ def _verify_model(
                 )
                 runtime_name = "onnxruntime"
             verification_mode.use_runtime_reference(runtime_name)
+            reference_output_names = [value.name for value in graph.outputs]
             runtime_started = active_reporter.start_step(
                 f"  Running {runtime_name} [--runtime={args.runtime}]"
             )
@@ -2449,17 +3228,29 @@ def _verify_model(
 
                     sess_options = make_deterministic_session_options(ort)
                     sess = ort.InferenceSession(
-                        model.SerializeToString(),
+                        reference_model.SerializeToString(),
                         sess_options=sess_options,
                         providers=["CPUExecutionProvider"],
                     )
-                    runtime_outputs_list = sess.run(None, inputs)
+                    runtime_outputs_list = _run_reference_model(
+                        sess.run,
+                        inputs,
+                        reference_output_names,
+                        state_pairs,
+                        state_steps,
+                    )
                 else:
                     from onnx.reference import ReferenceEvaluator
 
                     with deterministic_reference_runtime():
-                        evaluator = ReferenceEvaluator(model)
-                        runtime_outputs_list = evaluator.run(None, inputs)
+                        evaluator = ReferenceEvaluator(reference_model)
+                        runtime_outputs_list = _run_reference_model(
+                            evaluator.run,
+                            inputs,
+                            reference_output_names,
+                            state_pairs,
+                            state_steps,
+                        )
             except Exception as exc:
                 active_reporter.step_fail(str(exc))
                 message = str(exc)
@@ -2539,6 +3330,26 @@ def _verify_model(
                 )
             decoded_outputs[output_name] = (output_data, runtime_cast)
 
+        if args.verification != "global":
+            check = (
+                _verify_nodes_locally
+                if args.verification == "local"
+                else _verify_segments
+            )
+            return (
+                *check(
+                    active_reporter,
+                    args,
+                    reference_model=reference_model,
+                    inputs=inputs,
+                    decoded_outputs=decoded_outputs,
+                    output_dtypes=output_dtypes,
+                    original_output_names=original_output_names,
+                ),
+                operators,
+                opset_version,
+                generated_checksum,
+            )
         active_reporter.start_step(f"  Comparing outputs [--max-ulp={args.max_ulp}]")
         try:
             for value in graph.outputs:
@@ -2638,7 +3449,7 @@ def _verify_model(
                                 index=(sequence_index, *output_worst[0]),
                                 got=float(output_worst[1]),
                                 reference=float(output_worst[2]),
-                                ulp=output_max,
+                                ulp=int(output_max),
                             )
                         else:
                             metrics.has_ulp = True
@@ -2693,7 +3504,7 @@ def _verify_model(
                             index=output_worst[0],
                             got=float(output_worst[1]),
                             reference=float(output_worst[2]),
-                            ulp=output_max,
+                            ulp=int(output_max),
                         )
                     else:
                         metrics.has_ulp = True
@@ -2729,6 +3540,12 @@ def _verify_model(
                     f"ref={metrics.worst_abs_diff.reference} "
                     f"abs_diff={metrics.worst_abs_diff.abs_diff}"
                 )
+                _report_sensitive_nodes_hint(
+                    active_reporter,
+                    graph,
+                    metrics.worst_abs_diff.output_name,
+                    with_state_pairs=bool(state_pairs),
+                )
             if args.per_node_accuracy:
                 active_reporter.defer(
                     lambda: _report_per_node_accuracy(
@@ -2761,6 +3578,12 @@ def _verify_model(
                     f"got={metrics.worst_diff.got:.8g} "
                     f"ref={metrics.worst_diff.reference:.8g} "
                     f"ulp={metrics.worst_diff.ulp}"
+                )
+                _report_sensitive_nodes_hint(
+                    active_reporter,
+                    graph,
+                    metrics.worst_diff.output_name,
+                    with_state_pairs=bool(state_pairs),
                 )
             if args.per_node_accuracy:
                 active_reporter.defer(
@@ -2825,7 +3648,7 @@ def _annotate_unranked_model_inputs(
     """
     initializer_names = {init.name for init in model.graph.initializer}
     initializer_names.update(
-        sparse_init.name for sparse_init in model.graph.sparse_initializer
+        sparse_init.values.name for sparse_init in model.graph.sparse_initializer
     )
     needs_annotation = any(
         inp.name not in initializer_names
@@ -2842,14 +3665,13 @@ def _annotate_unranked_model_inputs(
     annotated.CopyFrom(model)
     new_inputs: list[onnx.ValueInfoProto] = []
     for inp in annotated.graph.input:
+        arr = testbench_inputs.get(inp.name)
         if (
             inp.name not in initializer_names
             and inp.type.WhichOneof("value") == "tensor_type"
             and not inp.type.tensor_type.HasField("shape")
-            and inp.name in testbench_inputs
-            and isinstance(testbench_inputs[inp.name], np.ndarray)
+            and isinstance(arr, np.ndarray)
         ):
-            arr = testbench_inputs[inp.name]
             new_vi = onnx.helper.make_tensor_value_info(
                 inp.name,
                 inp.type.tensor_type.elem_type,
@@ -2885,7 +3707,7 @@ def _load_test_data_inputs(
     )
     initializer_names = {init.name for init in model.graph.initializer}
     initializer_names.update(
-        sparse_init.name for sparse_init in model.graph.sparse_initializer
+        sparse_init.values.name for sparse_init in model.graph.sparse_initializer
     )
     model_inputs = [
         value_info
@@ -2894,6 +3716,30 @@ def _load_test_data_inputs(
     ]
     if not input_files and model_inputs:
         raise CodegenError(f"No input_*.pb files found in {data_dir}")
+    if len(input_files) == len(model.graph.input) != len(model_inputs):
+        # Files for every graph input, also for those with a value
+        # (--input-value): those must match it and are left out.
+        pinned = {
+            init.name: numpy_helper.to_array(init) for init in model.graph.initializer
+        }
+        kept_files = []
+        for path, value_info in zip(input_files, model.graph.input):
+            if value_info.name not in initializer_names:
+                kept_files.append(path)
+                continue
+            tensor = onnx.TensorProto()
+            tensor.ParseFromString(path.read_bytes())
+            given = numpy_helper.to_array(tensor)
+            expected = pinned.get(value_info.name)
+            if expected is not None and not np.array_equal(
+                np.asarray(given).reshape(expected.shape), expected
+            ):
+                raise CodegenError(
+                    f"Test data {path.name} gives {value_info.name}={given.tolist()}, "
+                    f"but the model gives it the constant value {expected.tolist()} "
+                    "(an initializer, e.g. from --input-value)."
+                )
+        input_files = kept_files
     if len(input_files) != len(model_inputs):
         raise CodegenError(
             "Test data input count does not match model inputs: "
@@ -3196,6 +4042,42 @@ def _sequence_element_shape_map(
     return parse_sequence_element_shape_hints(args.sequence_element_shape)
 
 
+def _file_input(values: object, value_type: object) -> FileTestbenchInput | None:
+    """A large tensor input, in the model's dtype, for the testbench input file."""
+
+    if not isinstance(value_type, TensorType) or not isinstance(values, np.ndarray):
+        return None
+    if value_type.is_optional:
+        return None  # the file would need its presence flag first
+    values = values.astype(value_type.dtype.np_dtype, copy=False)
+    return FileTestbenchInput(values) if FileTestbenchInput.suits(values) else None
+
+
+def _with_file_inputs(testbench_inputs: dict[str, Any] | None, graph: Any):
+    """Testbench values for codegen; large tensors are marked to be read from file."""
+
+    if testbench_inputs is None:
+        return None
+    types = {value.name: value.type for value in graph.inputs}
+    marked: dict[str, Any] = {}
+    for name, values in testbench_inputs.items():
+        file_input = _file_input(values, types.get(name))
+        marked[name] = values if file_input is None else file_input
+    return marked
+
+
+def _import_with_bounds(model: onnx.ModelProto, args: argparse.Namespace):
+    """Import as the compiler does: the --input-dim bounds decide If branches."""
+
+    overrides = _input_dim_overrides(args)
+    prepared = prepare_onnx_model(
+        model,
+        dim_param_upper_bounds=overrides.upper_bounds,
+        dim_param_lower_bounds=overrides.lower_bounds,
+    )
+    return import_onnx(prepared, _prepared=True)
+
+
 def _input_dim_overrides(args: argparse.Namespace) -> InputDimOverrides:
     return parse_input_dim_overrides(getattr(args, "input_dim", []))
 
@@ -3205,7 +4087,7 @@ def _model_sequence_input_requires_shape_hint(
 ) -> bool:
     initializer_names = {initializer.name for initializer in model.graph.initializer}
     initializer_names.update(
-        sparse_init.name for sparse_init in model.graph.sparse_initializer
+        sparse_init.values.name for sparse_init in model.graph.sparse_initializer
     )
     for value_info in model.graph.input:
         if value_info.name in initializer_names or value_info.name != input_name:
@@ -3236,8 +4118,10 @@ def _load_model_and_checksum(
 
 
 def _generated_checksum(generated: str) -> str:
+    # The memory section derives from the code, so it does not change the
+    # checksum (the expectation files keep theirs).
     digest = hashlib.sha256()
-    digest.update(generated.encode("utf-8"))
+    digest.update(without_memory_section(generated).encode("utf-8"))
     return digest.hexdigest()
 
 

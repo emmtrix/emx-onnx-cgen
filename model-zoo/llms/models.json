@@ -1,0 +1,357 @@
+{
+  "models": [
+    {
+      "name": "qwen2.5-0.5b",
+      "title": "Qwen2.5-0.5B-Instruct",
+      "repo": "onnx-community/Qwen2.5-0.5B-Instruct",
+      "revision": "22942cb7d7ba4cc81bb4673549ca4d4614469b5e",
+      "files": [
+        {
+          "path": "onnx/model_int8.onnx",
+          "size": 512096557,
+          "sha256": "41834041ab1b29eff9fc592f1a29a1844133aea35832ea9fa91682be13016100"
+        }
+      ],
+      "onnx_file": "onnx/model_int8.onnx",
+      "params": "0.5B",
+      "architecture": "Qwen2",
+      "license": "Apache-2.0",
+      "max_context": 32768,
+      "max_tokens_per_call": 1,
+      "kv_cache_bytes_per_token": 24576,
+      "compile_args": [
+        "--input-dim",
+        "batch_size=1",
+        "--input-dim",
+        "sequence_length=1",
+        "--input-dim",
+        "past_sequence_length<={past_max}",
+        "--state-pair",
+        "past_key_values.*=present.*"
+      ],
+      "checked": "Greedy decode through the state pairs is bit-identical, step by step, to the build without state pairs."
+    },
+    {
+      "name": "qwen3-0.6b",
+      "title": "Qwen3-0.6B",
+      "repo": "onnx-community/Qwen3-0.6B-ONNX",
+      "revision": "79346d370dfae34801d26993fda9ae2372900fd0",
+      "files": [
+        {
+          "path": "onnx/model_int8.onnx",
+          "size": 617687478,
+          "sha256": "d93222c672992a398eeea3a4a1ca025738efd9a18ba5f1691419ff8ae23a8e75"
+        }
+      ],
+      "onnx_file": "onnx/model_int8.onnx",
+      "params": "0.6B",
+      "architecture": "Qwen3 (QK norm, GroupQueryAttention)",
+      "license": "Apache-2.0",
+      "max_context": 40960,
+      "max_tokens_per_call": 64,
+      "kv_cache_bytes_per_token": 229376,
+      "compile_args": [
+        "--input-dim",
+        "batch_size=1",
+        "--input-dim",
+        "sequence_length<=64",
+        "--input-dim",
+        "past_sequence_length<={past_max}",
+        "--input-dim",
+        "total_sequence_length=past_sequence_length+sequence_length",
+        "--state-pair",
+        "past_key_values.*=present.*"
+      ],
+      "checked": "Decode step: logits within 3.5e-5. 24 greedy steps: 21/24 tokens equal; the others where ONNX Runtime's top two are 0.05 to 0.86 apart (int8 rounding ties)."
+    },
+    {
+      "name": "smollm2-360m",
+      "title": "SmolLM2-360M-Instruct",
+      "repo": "onnx-community/SmolLM2-360M-Instruct-ONNX",
+      "revision": "fe7c7db4c8921c9e3fa1c65cfd296fb3b1b1a8f9",
+      "files": [
+        {
+          "path": "onnx/model_int8.onnx",
+          "size": 363115149,
+          "sha256": "5ee6c8dc6791050d8779687a16c8167643a234e00ea41e06a92e05f88003dbb3"
+        }
+      ],
+      "onnx_file": "onnx/model_int8.onnx",
+      "params": "360M",
+      "architecture": "Llama",
+      "license": "Apache-2.0",
+      "max_context": 8192,
+      "max_tokens_per_call": 1,
+      "kv_cache_bytes_per_token": 81920,
+      "compile_args": [
+        "--input-dim",
+        "batch_size=1",
+        "--input-dim",
+        "sequence_length=1",
+        "--input-dim",
+        "past_sequence_length<={past_max}",
+        "--state-pair",
+        "past_key_values.*=present.*"
+      ],
+      "checked": "24 greedy steps: 24/24 tokens equal."
+    },
+    {
+      "name": "gemma3-270m",
+      "title": "Gemma 3 270M IT",
+      "repo": "onnx-community/gemma-3-270m-it-ONNX",
+      "revision": "2dbbfdb1b59bd034eb959428c6a7da9dd7ea27f0",
+      "files": [
+        {
+          "path": "onnx/model_quantized.onnx",
+          "size": 246276,
+          "sha256": "d3adc9c1ac5d18f616b30b2a31da256530fdeee688426e6e852d3ccf47b867c8"
+        },
+        {
+          "path": "onnx/model_quantized.onnx_data",
+          "size": 545028608,
+          "sha256": "7ea038442b555b1782786da8be96d2805f04b7b94b21e553f6eda74e7d62bfff"
+        }
+      ],
+      "onnx_file": "onnx/model_quantized.onnx",
+      "params": "270M",
+      "architecture": "Gemma 3 (sliding window 512)",
+      "license": "Gemma Terms of Use",
+      "max_context": 32768,
+      "max_tokens_per_call": 64,
+      "kv_cache_bytes_per_token": 36864,
+      "compile_args": [
+        "--input-dim",
+        "batch_size=1",
+        "--input-dim",
+        "sequence_length<=64",
+        "--input-dim",
+        "past_sequence_length<={past_max}",
+        "--input-dim",
+        "total_sequence_length=past_sequence_length+sequence_length",
+        "--state-pair",
+        "past_key_values.*=present.*"
+      ],
+      "checked": "Prefill and decode, 1092 tokens (also past the window): 1092/1092 tokens equal, logits within 5.8e-4."
+    },
+    {
+      "name": "ernie45-0.3b",
+      "title": "ERNIE-4.5-0.3B",
+      "repo": "onnx-community/ERNIE-4.5-0.3B-ONNX",
+      "revision": "d9d10b7de8dfc9f5434dc14c4d2ab05c3bd32389",
+      "files": [
+        {
+          "path": "onnx/model_int8.onnx",
+          "size": 317606,
+          "sha256": "762c4737fe9301d9cd422b12e978d6a0593fc653cf4e65e78db6ce27857a8718"
+        },
+        {
+          "path": "onnx/model_int8.onnx_data",
+          "size": 427970560,
+          "sha256": "3e93a00070de08475978dbab1e8183e7d1f5a940e39acaac09c4c68021e88720"
+        }
+      ],
+      "onnx_file": "onnx/model_int8.onnx",
+      "params": "0.36B",
+      "architecture": "ERNIE 4.5 (GroupQueryAttention)",
+      "license": "Apache-2.0",
+      "max_context": 131072,
+      "max_tokens_per_call": 64,
+      "kv_cache_bytes_per_token": 36864,
+      "compile_args": [
+        "--input-dim",
+        "batch_size=1",
+        "--input-dim",
+        "sequence_length<=64",
+        "--input-dim",
+        "past_sequence_length<={past_max}",
+        "--input-dim",
+        "total_sequence_length=past_sequence_length+sequence_length",
+        "--state-pair",
+        "past_key_values.*=present.*"
+      ],
+      "checked": "Prefill chunk: logits within 1.9e-5. Very sensitive to int8 rounding ties in longer runs."
+    },
+    {
+      "name": "lfm2-350m",
+      "title": "LFM2-350M",
+      "repo": "onnx-community/LFM2-350M-ONNX",
+      "revision": "ecc51d35a7edbc8f9ef6d23b59a5f036dcfc7ee8",
+      "files": [
+        {
+          "path": "onnx/model_quantized.onnx",
+          "size": 185941,
+          "sha256": "05415ed893f4e892630b9243126c2df6ad9db2ace19a13d4cbe40e28a05611f8"
+        },
+        {
+          "path": "onnx/model_quantized.onnx_data",
+          "size": 509931520,
+          "sha256": "bba0b2bb41f11bc5dc3a8422258c582831f1f7927abcd5c2ef3dc0c99bf03d8e"
+        }
+      ],
+      "onnx_file": "onnx/model_quantized.onnx",
+      "params": "350M",
+      "architecture": "LFM2 (short convolutions + GroupQueryAttention)",
+      "license": "LFM Open License v1.0",
+      "max_context": 128000,
+      "max_tokens_per_call": 64,
+      "kv_cache_bytes_per_token": 24576,
+      "compile_args": [
+        "--input-dim",
+        "batch_size=1",
+        "--input-dim",
+        "1<=sequence_length<=64",
+        "--input-dim",
+        "past_sequence_length<={past_max}",
+        "--input-dim",
+        "total_sequence_length=past_sequence_length+sequence_length",
+        "--input-value",
+        "num_logits_to_keep=1",
+        "--state-pair",
+        "past_conv.*=present_conv.*,past_key_values.*=present.*"
+      ],
+      "checked": "Prefill and decode in chunks: 6/6 tokens equal, logits within 7.3e-5."
+    },
+    {
+      "name": "granite4-h-350m",
+      "title": "Granite 4.0 H 350M",
+      "repo": "onnx-community/granite-4.0-h-350m-ONNX",
+      "revision": "06653818ebf090337d196df49a805d83ec0d211b",
+      "files": [
+        {
+          "path": "onnx/model_quantized.onnx",
+          "size": 1855514,
+          "sha256": "a46853c60ac3981b962254542ddb6bd54e90bcdbe50c477c659515e4cca89c74"
+        },
+        {
+          "path": "onnx/model_quantized.onnx_data",
+          "size": 472699392,
+          "sha256": "d59f676096f618487ff675abf0ca8fcf929ca17ebadfc8a52ffe87c9c0ecd992"
+        }
+      ],
+      "onnx_file": "onnx/model_quantized.onnx",
+      "params": "350M",
+      "architecture": "Granite 4.0 H (Mamba2 + attention)",
+      "license": "Apache-2.0",
+      "max_context": 32768,
+      "max_tokens_per_call": 1,
+      "kv_cache_bytes_per_token": 8192,
+      "compile_args": [
+        "--input-dim",
+        "batch_size=1",
+        "--input-dim",
+        "sequence_length=1",
+        "--input-dim",
+        "past_sequence_length<={past_max}",
+        "--input-dim",
+        "total_sequence_length=past_sequence_length+1",
+        "--input-value",
+        "num_logits_to_keep=1",
+        "--state-pair",
+        "past_conv.*=present_conv.*,past_ssm.*=present_ssm.*,past_key_values.*=present.*"
+      ],
+      "checked": "8 decode steps: 8/8 tokens equal, logits within 2.5e-4. Compiled for decode; the export's prefill branch only handles a first prompt."
+    },
+    {
+      "name": "lfm2-700m",
+      "title": "LFM2-700M",
+      "repo": "onnx-community/LFM2-700M-ONNX",
+      "revision": "bdfeecd9300145cc1696702b74234d73f683622f",
+      "files": [
+        {
+          "path": "onnx/model_quantized.onnx",
+          "size": 186050,
+          "sha256": "11856b5e27b61acd6b11b6cd85adbe04878c00aa66fe9abaf294e8e17891b88a"
+        },
+        {
+          "path": "onnx/model_quantized.onnx_data",
+          "size": 992208896,
+          "sha256": "9923ef518913d4b329cfa7ee84f05d636e0d7fc15ddbd364747a49c117051569"
+        }
+      ],
+      "onnx_file": "onnx/model_quantized.onnx",
+      "params": "700M",
+      "architecture": "LFM2 (short convolutions + GroupQueryAttention)",
+      "license": "LFM Open License v1.0",
+      "max_context": 128000,
+      "max_tokens_per_call": 64,
+      "kv_cache_bytes_per_token": 24576,
+      "compile_args": [
+        "--input-dim",
+        "batch_size=1",
+        "--input-dim",
+        "1<=sequence_length<=64",
+        "--input-dim",
+        "past_sequence_length<={past_max}",
+        "--input-dim",
+        "total_sequence_length=past_sequence_length+sequence_length",
+        "--input-value",
+        "num_logits_to_keep=1",
+        "--state-pair",
+        "past_conv.*=present_conv.*,past_key_values.*=present.*"
+      ],
+      "checked": "Prefill and decode in chunks: 6/6 tokens equal, logits within 1.2e-4."
+    },
+    {
+      "name": "tinyllama-1.1b",
+      "title": "TinyLlama-1.1B-Chat-v1.0",
+      "repo": "onnx-community/TinyLlama-1.1B-Chat-v1.0-ONNX",
+      "revision": "cb463df0db21d713728366575b5a71f80de7adb2",
+      "files": [
+        {
+          "path": "onnx/model_int8.onnx",
+          "size": 1101195742,
+          "sha256": "459e68eafc265385d5c24aff55c1f97c10f200a1c7e68797b0c3c5b6807935c9"
+        }
+      ],
+      "onnx_file": "onnx/model_int8.onnx",
+      "params": "1.1B",
+      "architecture": "Llama",
+      "license": "Apache-2.0",
+      "max_context": 2048,
+      "max_tokens_per_call": 1,
+      "kv_cache_bytes_per_token": 45056,
+      "compile_args": [
+        "--input-dim",
+        "batch_size=1",
+        "--input-dim",
+        "sequence_length=1",
+        "--input-dim",
+        "past_sequence_length<={past_max}",
+        "--state-pair",
+        "past_key_values.*=present.*"
+      ],
+      "checked": "24 greedy steps: 24/24 tokens equal."
+    },
+    {
+      "name": "llama-3.2-1b",
+      "title": "Llama-3.2-1B-Instruct",
+      "repo": "onnx-community/Llama-3.2-1B-Instruct-ONNX",
+      "revision": "82ac69368916173bad498ad390290faab92d4fb0",
+      "files": [
+        {
+          "path": "onnx/model_int8.onnx",
+          "size": 1236653951,
+          "sha256": "ad53ed44994c27ab60e8024e83fcd83ce38db4d4ad3a28549b432480eb84d180"
+        }
+      ],
+      "onnx_file": "onnx/model_int8.onnx",
+      "params": "1.2B",
+      "architecture": "Llama 3.2",
+      "license": "Llama 3.2 Community License",
+      "max_context": 131072,
+      "max_tokens_per_call": 1,
+      "kv_cache_bytes_per_token": 65536,
+      "compile_args": [
+        "--input-dim",
+        "batch_size=1",
+        "--input-dim",
+        "sequence_length=1",
+        "--input-dim",
+        "past_sequence_length<={past_max}",
+        "--state-pair",
+        "past_key_values.*=present.*"
+      ],
+      "checked": "24 greedy steps: 23/24 tokens equal; the other is a near tie in ONNX Runtime (0.025 apart). Slow: the tied output layer dequantizes the whole embedding every step."
+    }
+  ]
+}

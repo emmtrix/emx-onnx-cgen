@@ -41,8 +41,8 @@ def lower_shape(graph: Graph, node: Node) -> ShapeOp:
     output_dtype = value_dtype(graph, node.outputs[0], node)
     if output_dtype != ScalarType.I64:
         raise UnsupportedOpError("Shape output dtype must be int64")
-    start = node.attrs.get("start")
-    end = node.attrs.get("end")
+    start = node.optional_attr_int("start")
+    end = node.optional_attr_int("end")
     start_index, end_index = _normalize_slice_bounds(
         len(input_shape), start=start, end=end
     )

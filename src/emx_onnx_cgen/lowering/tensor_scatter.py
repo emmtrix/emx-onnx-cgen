@@ -33,7 +33,7 @@ def lower_tensor_scatter(graph: Graph, node: Node) -> TensorScatterOp:
             "TensorScatter update shape rank must match past_cache rank, "
             f"got {len(update_shape)} vs {len(past_cache_shape)}"
         )
-    axis = normalize_axis(int(node.attrs.get("axis", -2)), past_cache_shape, node)
+    axis = normalize_axis(node.attr_int("axis", -2), past_cache_shape, node)
     if axis == 0:
         raise UnsupportedOpError("TensorScatter axis cannot be 0 (batch dimension)")
     for dim_index, (past_dim, update_dim) in enumerate(
@@ -51,9 +51,7 @@ def lower_tensor_scatter(graph: Graph, node: Node) -> TensorScatterOp:
                 "TensorScatter update shape must match past_cache shape "
                 f"outside axis {axis}, got {update_shape} vs {past_cache_shape}"
             )
-    mode = node.attrs.get("mode", "linear")
-    if isinstance(mode, bytes):
-        mode = mode.decode("utf-8")
+    mode = node.attr_str("mode", "linear")
     if mode not in _ALLOWED_MODES:
         raise UnsupportedOpError(
             f"TensorScatter mode must be one of {sorted(_ALLOWED_MODES)}, got {mode}"

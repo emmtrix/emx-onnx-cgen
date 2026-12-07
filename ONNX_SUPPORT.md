@@ -37,7 +37,7 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_abs/model.onnx | 13 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_acos/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_acos_example/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_acosh/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_acosh/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 1) |
 | node/test_acosh_example/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_adagrad/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_adagrad_multiple/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
@@ -127,8 +127,8 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_attention_3d_attn_mask/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_3d_attn_mask_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_3d_causal/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_attention_3d_causal_bf16/model.onnx | 23 | Data/Data | ✅ | OK (max abs diff 0) |
-| node/test_attention_3d_causal_bf16_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max abs diff 0) |
+| node/test_attention_3d_causal_bf16/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_attention_3d_causal_bf16_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_3d_causal_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_3d_diff_heads_sizes/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_3d_diff_heads_sizes_attn_mask/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
@@ -163,16 +163,16 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_attention_3d_softcap_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_3d_transpose_verification/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_3d_transpose_verification_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_attention_3d_with_past_and_present/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
-| node/test_attention_3d_with_past_and_present_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
-| node/test_attention_3d_with_past_and_present_qk_matmul/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
-| node/test_attention_3d_with_past_and_present_qk_matmul_bias/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
-| node/test_attention_3d_with_past_and_present_qk_matmul_bias_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
-| node/test_attention_3d_with_past_and_present_qk_matmul_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
+| node/test_attention_3d_with_past_and_present/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 4) |
+| node/test_attention_3d_with_past_and_present_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 4) |
+| node/test_attention_3d_with_past_and_present_qk_matmul/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 4) |
+| node/test_attention_3d_with_past_and_present_qk_matmul_bias/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 4) |
+| node/test_attention_3d_with_past_and_present_qk_matmul_bias_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 4) |
+| node/test_attention_3d_with_past_and_present_qk_matmul_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 4) |
 | node/test_attention_3d_with_past_and_present_qk_matmul_softcap/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 5) |
 | node/test_attention_3d_with_past_and_present_qk_matmul_softcap_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 5) |
-| node/test_attention_3d_with_past_and_present_qk_matmul_softmax/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
-| node/test_attention_3d_with_past_and_present_qk_matmul_softmax_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
+| node/test_attention_3d_with_past_and_present_qk_matmul_softmax/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 4) |
+| node/test_attention_3d_with_past_and_present_qk_matmul_softmax_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 4) |
 | node/test_attention_4d/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_attn_mask/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
 | node/test_attention_4d_attn_mask_3d/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
@@ -187,12 +187,12 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_attention_4d_attn_mask_bool_4d/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_attn_mask_bool_4d_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_attn_mask_bool_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_attention_4d_attn_mask_causal_bf16/model.onnx | 23 | Data/Data | ✅ | OK (max abs diff 0) |
-| node/test_attention_4d_attn_mask_causal_bf16_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max abs diff 0) |
+| node/test_attention_4d_attn_mask_causal_bf16/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_attention_4d_attn_mask_causal_bf16_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_attn_mask_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
 | node/test_attention_4d_causal/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_attention_4d_causal_bf16/model.onnx | 23 | Data/Data | ✅ | OK (max abs diff 0) |
-| node/test_attention_4d_causal_bf16_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max abs diff 0) |
+| node/test_attention_4d_causal_bf16/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_attention_4d_causal_bf16_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_causal_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_causal_fp16/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_causal_fp16_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
@@ -204,8 +204,8 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_attention_4d_causal_nonpad_continued_prefill_expanded/model.onnx | 24 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_causal_nonpad_negative_offset_structural_empty/model.onnx | 24 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_causal_nonpad_negative_offset_structural_empty_expanded/model.onnx | 24 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_attention_4d_causal_padded_kv_bf16/model.onnx | 24 | Data/Data | ✅ | OK (max abs diff 0) |
-| node/test_attention_4d_causal_padded_kv_bf16_expanded/model.onnx | 24 | Data/Data | ✅ | OK (max abs diff 0) |
+| node/test_attention_4d_causal_padded_kv_bf16/model.onnx | 24 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_attention_4d_causal_padded_kv_bf16_expanded/model.onnx | 24 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_causal_with_past_and_present/model.onnx | 24 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_causal_with_past_and_present_expanded/model.onnx | 24 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_diff_heads_mask4d_padded_kv/model.onnx | 24 | Data/Data | ✅ | OK (max ULP 0) |
@@ -218,14 +218,14 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_attention_4d_diff_heads_sizes_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_diff_heads_sizes_scaled/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_diff_heads_sizes_scaled_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_attention_4d_diff_heads_sizes_softcap/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_attention_4d_diff_heads_sizes_softcap_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_attention_4d_diff_heads_with_past_and_present/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 6) |
-| node/test_attention_4d_diff_heads_with_past_and_present_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 6) |
-| node/test_attention_4d_diff_heads_with_past_and_present_mask3d/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 4) |
-| node/test_attention_4d_diff_heads_with_past_and_present_mask3d_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 4) |
-| node/test_attention_4d_diff_heads_with_past_and_present_mask4d/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
-| node/test_attention_4d_diff_heads_with_past_and_present_mask4d_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
+| node/test_attention_4d_diff_heads_sizes_softcap/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 5) |
+| node/test_attention_4d_diff_heads_sizes_softcap_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 5) |
+| node/test_attention_4d_diff_heads_with_past_and_present/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 5) |
+| node/test_attention_4d_diff_heads_with_past_and_present_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 5) |
+| node/test_attention_4d_diff_heads_with_past_and_present_mask3d/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
+| node/test_attention_4d_diff_heads_with_past_and_present_mask3d_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
+| node/test_attention_4d_diff_heads_with_past_and_present_mask4d/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_attention_4d_diff_heads_with_past_and_present_mask4d_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_fp16/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_fp16_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
@@ -243,12 +243,12 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_attention_4d_gqa_scaled_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_gqa_softcap/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_gqa_softcap_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_attention_4d_gqa_with_past_and_present/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 5) |
-| node/test_attention_4d_gqa_with_past_and_present_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 5) |
+| node/test_attention_4d_gqa_with_past_and_present/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 7) |
+| node/test_attention_4d_gqa_with_past_and_present_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 7) |
 | node/test_attention_4d_gqa_with_past_and_present_fp16/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_gqa_with_past_and_present_fp16_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_attention_4d_padded_kv_bf16/model.onnx | 24 | Data/Data | ✅ | OK (max abs diff 0) |
-| node/test_attention_4d_padded_kv_bf16_expanded/model.onnx | 24 | Data/Data | ✅ | OK (max abs diff 0) |
+| node/test_attention_4d_padded_kv_bf16/model.onnx | 24 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_attention_4d_padded_kv_bf16_expanded/model.onnx | 24 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_scaled/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_scaled_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_softcap/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
@@ -257,20 +257,20 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_attention_4d_softcap_neginf_mask_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_softcap_neginf_mask_poison/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_softcap_neginf_mask_poison_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_attention_4d_with_past_and_present/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
-| node/test_attention_4d_with_past_and_present_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
-| node/test_attention_4d_with_past_and_present_qk_matmul/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
-| node/test_attention_4d_with_past_and_present_qk_matmul_bias/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
-| node/test_attention_4d_with_past_and_present_qk_matmul_bias_3d_mask/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
-| node/test_attention_4d_with_past_and_present_qk_matmul_bias_3d_mask_causal/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 4) |
-| node/test_attention_4d_with_past_and_present_qk_matmul_bias_3d_mask_causal_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 4) |
-| node/test_attention_4d_with_past_and_present_qk_matmul_bias_3d_mask_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
+| node/test_attention_4d_with_past_and_present/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_attention_4d_with_past_and_present_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_attention_4d_with_past_and_present_qk_matmul/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_attention_4d_with_past_and_present_qk_matmul_bias/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 2) |
+| node/test_attention_4d_with_past_and_present_qk_matmul_bias_3d_mask/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 7) |
+| node/test_attention_4d_with_past_and_present_qk_matmul_bias_3d_mask_causal/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 6) |
+| node/test_attention_4d_with_past_and_present_qk_matmul_bias_3d_mask_causal_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 6) |
+| node/test_attention_4d_with_past_and_present_qk_matmul_bias_3d_mask_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 7) |
 | node/test_attention_4d_with_past_and_present_qk_matmul_bias_4d_mask/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 5) |
-| node/test_attention_4d_with_past_and_present_qk_matmul_bias_4d_mask_causal/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 5) |
-| node/test_attention_4d_with_past_and_present_qk_matmul_bias_4d_mask_causal_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 5) |
+| node/test_attention_4d_with_past_and_present_qk_matmul_bias_4d_mask_causal/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 2) |
+| node/test_attention_4d_with_past_and_present_qk_matmul_bias_4d_mask_causal_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 2) |
 | node/test_attention_4d_with_past_and_present_qk_matmul_bias_4d_mask_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 5) |
-| node/test_attention_4d_with_past_and_present_qk_matmul_bias_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
-| node/test_attention_4d_with_past_and_present_qk_matmul_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
+| node/test_attention_4d_with_past_and_present_qk_matmul_bias_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 2) |
+| node/test_attention_4d_with_past_and_present_qk_matmul_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_with_qk_matmul/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_with_qk_matmul_bias/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
 | node/test_attention_4d_with_qk_matmul_bias_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
@@ -289,12 +289,12 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_attention_local_window_expanded/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_local_window_ext_cache_float16_mask/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_local_window_ext_cache_float16_mask_expanded/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_attention_local_window_ext_cache_rank2_mask/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_attention_local_window_ext_cache_rank2_mask_expanded/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_attention_local_window_ext_cache_rank2_mask/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 3) |
+| node/test_attention_local_window_ext_cache_rank2_mask_expanded/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 3) |
 | node/test_attention_local_window_ext_cache_rank3_head_mask/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_local_window_ext_cache_rank3_head_mask_expanded/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_attention_local_window_ext_cache_rank4_batch_mask/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_attention_local_window_ext_cache_rank4_batch_mask_expanded/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_attention_local_window_ext_cache_rank4_batch_mask/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 3) |
+| node/test_attention_local_window_ext_cache_rank4_batch_mask_expanded/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 3) |
 | node/test_attention_local_window_gqa_rank4_mask/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_local_window_gqa_rank4_mask_expanded/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_local_window_rank1_boolean_mask/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 0) |
@@ -416,7 +416,7 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_cast_FLOAT8E5M2FNUZ_to_FLOAT16/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_cast_FLOAT8E5M2_to_FLOAT/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_cast_FLOAT8E5M2_to_FLOAT16/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_cast_FLOAT_to_BFLOAT16/model.onnx | 28 | Data/Data | ✅ | OK (max abs diff 0) |
+| node/test_cast_FLOAT_to_BFLOAT16/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_cast_FLOAT_to_DOUBLE/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_cast_FLOAT_to_FLOAT16/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_cast_FLOAT_to_FLOAT4E2M1/model.onnx | 28 | Data/Data | ✅ | OK (max abs diff 0) |
@@ -500,8 +500,8 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_castlike_FLOAT8E5M2_to_FLOAT16/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_castlike_FLOAT8E5M2_to_FLOAT16_expanded/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_castlike_FLOAT8E5M2_to_FLOAT_expanded/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_castlike_FLOAT_to_BFLOAT16/model.onnx | 25 | Data/Data | ✅ | OK (max abs diff 0) |
-| node/test_castlike_FLOAT_to_BFLOAT16_expanded/model.onnx | 25 | Data/Data | ✅ | OK (max abs diff 0) |
+| node/test_castlike_FLOAT_to_BFLOAT16/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_castlike_FLOAT_to_BFLOAT16_expanded/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_castlike_FLOAT_to_DOUBLE/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_castlike_FLOAT_to_DOUBLE_expanded/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_castlike_FLOAT_to_FLOAT16/model.onnx | 25 | Data/Data | ✅ | OK (max ULP 0) |
@@ -593,8 +593,8 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_ceil/model.onnx | 13 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_ceil_example/model.onnx | 13 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_celu/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_celu_bfloat16/model.onnx | 28 | Data/Data | ✅ | OK (max abs diff 0) |
-| node/test_celu_bfloat16_expanded/model.onnx | 28 | Data/Data | ✅ | OK (max abs diff 0) |
+| node/test_celu_bfloat16/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_celu_bfloat16_expanded/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_celu_expanded/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_celu_float16/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_celu_float16_expanded/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
@@ -641,7 +641,7 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_col2im_strides/model.onnx | 18 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_compress_0/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_compress_1/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_compress_bfloat16/model.onnx | 28 | Data/Data | ✅ | OK (max abs diff 0) |
+| node/test_compress_bfloat16/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_compress_default_axis/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_compress_negative_axis/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_concat_1d_axis_0/model.onnx | 13 | Data/Data | ✅ | OK (max ULP 0) |
@@ -682,7 +682,7 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_convtranspose_pads/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_cos/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_cos_example/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_cosh/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_cosh/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 2) |
 | node/test_cosh_example/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_cumprod_1d/model.onnx | 26 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_cumprod_1d_exclusive/model.onnx | 26 | Data/Data | ✅ | OK (max ULP 0) |
@@ -759,13 +759,13 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_edge_pad/model.onnx | 25 | Data/Data | ✅ | OK (max abs diff 0) |
 | node/test_einsum_batch_diagonal/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_einsum_batch_matmul/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_einsum_batch_matmul_bfloat16/model.onnx | 28 | Data/Data | ✅ | OK (max abs diff 0) |
+| node/test_einsum_batch_matmul_bfloat16/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_einsum_inner_prod/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_einsum_scalar/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_einsum_sum/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 1) |
-| node/test_einsum_sum_bfloat16/model.onnx | 28 | Data/Data | ✅ | OK (max abs diff 0) |
+| node/test_einsum_sum_bfloat16/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_einsum_transpose/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_einsum_transpose_bfloat16/model.onnx | 28 | Data/Data | ✅ | OK (max abs diff 0) |
+| node/test_einsum_transpose_bfloat16/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_elu/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_elu_default/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_elu_default_expanded_ver18/model.onnx | 18 | Data/Data | ✅ | OK (max ULP 0) |
@@ -1102,10 +1102,10 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_loop16_seq_none/model.onnx | 16 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_lpnormalization_default/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_lppool_1d_default/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_lppool_2d_default/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_lppool_2d_default/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 1) |
 | node/test_lppool_2d_dilations/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_lppool_2d_pads/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 1) |
-| node/test_lppool_2d_same_lower/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_lppool_2d_same_lower/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 1) |
 | node/test_lppool_2d_same_upper/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_lppool_2d_strides/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 2) |
 | node/test_lppool_3d_default/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 2) |
@@ -1269,7 +1269,7 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_onehot_negative_indices/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_onehot_out_of_range_indices/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_onehot_with_axis/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_onehot_with_bfloat16_values/model.onnx | 28 | Data/Data | ✅ | OK (max abs diff 0) |
+| node/test_onehot_with_bfloat16_values/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_onehot_with_negative_axis/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_onehot_without_axis/model.onnx | 28 | Data/Data | ✅ | OK (max abs diff 0) |
 | node/test_optional_get_element_optional_sequence/model.onnx | 28 | Data/Data | ✅ | OK (max abs diff 0) |
@@ -1291,7 +1291,7 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_or_bcast4v2d/model.onnx | 7 | Data/Data | ✅ | OK (max abs diff 0) |
 | node/test_or_bcast4v3d/model.onnx | 7 | Data/Data | ✅ | OK (max abs diff 0) |
 | node/test_or_bcast4v4d/model.onnx | 7 | Data/Data | ✅ | OK (max abs diff 0) |
-| node/test_pow/model.onnx | 15 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_pow/model.onnx | 15 | Data/Data | ✅ | OK (max ULP 1) |
 | node/test_pow_bcast_array/model.onnx | 15 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_pow_bcast_scalar/model.onnx | 15 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_pow_example/model.onnx | 15 | Data/Data | ✅ | OK (max ULP 0) |
@@ -1329,8 +1329,8 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_quantizelinear_uint16/model.onnx | 28 | Data/Data | ✅ | OK (max abs diff 0) |
 | node/test_quantizelinear_uint2/model.onnx | 28 | Data/Data | ✅ | OK (max abs diff 0) |
 | node/test_quantizelinear_uint4/model.onnx | 28 | Data/Data | ✅ | OK (max abs diff 0) |
-| node/test_range_bfloat16_type_positive_delta/model.onnx | 27 | Data/Data | ✅ | OK (max abs diff 0) |
-| node/test_range_bfloat16_type_positive_delta_expanded/model.onnx | 27 | Data/Data | ✅ | OK (max abs diff 0) |
+| node/test_range_bfloat16_type_positive_delta/model.onnx | 27 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_range_bfloat16_type_positive_delta_expanded/model.onnx | 27 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_range_float16_type_positive_delta/model.onnx | 27 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_range_float16_type_positive_delta_expanded/model.onnx | 27 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_range_float_type_positive_delta/model.onnx | 27 | Data/Data | ✅ | OK (max ULP 0) |
@@ -1527,7 +1527,7 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_resize_upsample_sizes_nearest_not_smaller/model.onnx | 19 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_resize_upsample_sizes_nearest_round_prefer_ceil_asymmetric/model.onnx | 19 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_reversesequence_batch/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_reversesequence_bfloat16/model.onnx | 28 | Data/Data | ✅ | OK (max abs diff 0) |
+| node/test_reversesequence_bfloat16/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_reversesequence_time/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_rms_normalization_2d_axis0/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_rms_normalization_2d_axis0_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
@@ -1721,7 +1721,7 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_simple_rnn_with_initial_bias/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_sin/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_sin_example/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_sinh/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_sinh/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 1) |
 | node/test_sinh_example/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_size/model.onnx | 25 | Data/Data | ✅ | OK (max abs diff 0) |
 | node/test_size_example/model.onnx | 25 | Data/Data | ✅ | OK (max abs diff 0) |
@@ -1832,7 +1832,7 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_swiglu_float16_expanded/model.onnx | 28 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_swish/model.onnx | 24 | Data/Data | ✅ | OK (max ULP 1) |
 | node/test_swish_expanded/model.onnx | 24 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_tan/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_tan/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 1) |
 | node/test_tan_example/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_tanh/model.onnx | 13 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_tanh_example/model.onnx | 13 | Data/Data | ✅ | OK (max ULP 0) |
@@ -1892,7 +1892,7 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_triu_square/model.onnx | 14 | Data/Data | ✅ | OK (max abs diff 0) |
 | node/test_triu_square_neg/model.onnx | 14 | Data/Data | ✅ | OK (max abs diff 0) |
 | node/test_triu_zero/model.onnx | 14 | Data/Data | ✅ | OK (max abs diff 0) |
-| node/test_unique_bfloat16_sorted_without_axis/model.onnx | 28 | Data/Data | ✅ | OK (max abs diff 0) |
+| node/test_unique_bfloat16_sorted_without_axis/model.onnx | 28 | Data/Data | ✅ | OK (max abs diff 0, max ULP 0) |
 | node/test_unique_length_1/model.onnx | 28 | Data/Data | ✅ | OK (max abs diff 0) |
 | node/test_unique_not_sorted_without_axis/model.onnx | 28 | Data/Data | ✅ | OK (max abs diff 0, max ULP 0) |
 | node/test_unique_sorted_with_axis/model.onnx | 28 | Data/Data | ✅ | OK (max abs diff 0, max ULP 0) |
@@ -2777,27 +2777,27 @@ Coverage 4372 / 4373 ONNX files (100.0%).
 | test/contrib_ops/gridsample_test/gridsample_paddingmode_border_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/gridsample_test/gridsample_paddingmode_reflection_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/gridsample_test/gridsample_paddingmode_zeros_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/BoundaryValidSeqlensKWithLargerPast_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/BoundaryValidSeqlensK_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/MaxBoundarySeqlensK_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT4_GQARatio4_Prompt_run0/model.onnx |  | Data/Data | ✅ | OK (max abs diff 0, max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT4_PerChannel_Prompt_run0/model.onnx |  | Data/Data | ✅ | OK (max abs diff 0, max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT4_PerTensor_Prompt_run0/model.onnx |  | Data/Data | ✅ | OK (max abs diff 0, max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT8_LargeHead_Prompt_run0/model.onnx |  | Data/Data | ✅ | OK (max abs diff 0, max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT8_MultiBatch_Prompt_run0/model.onnx |  | Data/Data | ✅ | OK (max abs diff 0, max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT8_PerChannel_Prompt_run0/model.onnx |  | Data/Data | ✅ | OK (max abs diff 0, max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT8_PerTensor_Prompt_run0/model.onnx |  | Data/Data | ✅ | OK (max abs diff 0, max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SeqlensKLegacy2DShapeMultiBatch_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SeqlensKLegacy2DShapeTrailingBatch_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SeqlensKLegacy2DShape_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SeqlensKWithinCosCache_Rotary_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_Batched_CPU_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_CPU_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_GQARatio8_CPU_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_LargeHeadSize_CPU_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_Prompt_CPU_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_Rotary_CPU_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_Rotary_CPU_run1/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/BoundaryValidSeqlensKWithLargerPast_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/BoundaryValidSeqlensK_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/MaxBoundarySeqlensK_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT4_GQARatio4_Prompt_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max abs diff 0, max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT4_PerChannel_Prompt_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max abs diff 0, max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT4_PerTensor_Prompt_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max abs diff 0, max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT8_LargeHead_Prompt_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max abs diff 0, max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT8_MultiBatch_Prompt_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max abs diff 0, max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT8_PerChannel_Prompt_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max abs diff 0, max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/QuantizedKV_INT8_PerTensor_Prompt_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max abs diff 0, max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SeqlensKLegacy2DShapeMultiBatch_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SeqlensKLegacy2DShapeTrailingBatch_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SeqlensKLegacy2DShape_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SeqlensKWithinCosCache_Rotary_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_Batched_CPU_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_CPU_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_GQARatio8_CPU_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_LargeHeadSize_CPU_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_Prompt_CPU_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_Rotary_CPU_run0/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/group_query_attention_op_test/SharedKV_EmptyKV_WithPast_Rotary_CPU_run1/model.onnx (--test-data-inputs-only) |  | Data/ORT | ✅ | OK (max ULP 0) |
 | test/contrib_ops/inverse_test/four_by_four_batches_float_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/inverse_test/four_by_four_float_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/inverse_test/two_by_two_double_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |

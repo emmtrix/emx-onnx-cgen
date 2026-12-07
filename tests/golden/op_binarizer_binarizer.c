@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 74802e4b39801d33a3e74017999a8a2804f28f316ee52f3d14b9a53dbd4c0436
  * Model name: model
  * Graph name: binarizer_graph
@@ -32,6 +37,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -39,12 +45,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -63,7 +72,7 @@ static inline float ref_scalar_f32_binarizer__0p25(float a) {
  * Attrs:
  *   threshold: 0.25
  */
-EMX_NODE_FN void node0_binarizer(const float input0[2][3], float output[2][3]) {
+EMX_NODE_FN void node0_binarizer(const float input0[restrict 2][3], float output[restrict 2][3]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             output[i0][i1] = ref_scalar_f32_binarizer__0p25(input0[i0][i1]);
@@ -74,6 +83,9 @@ EMX_NODE_FN void node0_binarizer(const float input0[2][3], float output[2][3]) {
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float in0[restrict 2][3], float out[restrict 2][3]) {

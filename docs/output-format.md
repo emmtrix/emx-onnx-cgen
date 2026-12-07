@@ -47,6 +47,11 @@ irrelevant details omitted:
  *   emit_testbench: False
  *   restrict_arrays: True
  *   ...
+ * Memory:
+ *   weights: 588.6 MiB (588.6 MiB from model.bin, 1017 bytes in the C source)
+ *   state: 8.75 GiB in 56 arrays (heap)
+ *   temporaries: heap peak 742.1 MiB, static 0 bytes, stack 1.4 KiB
+ *   total: 10.05 GiB (runtime dims at their upper bounds)
  * Model checksum (sha256): <...>
  * Model name: <model_name>
  * Graph name: <...>
@@ -87,10 +92,35 @@ _Bool <model_name>_load(const char *path) {
 
 // Public entrypoint (mirrors ONNX IO); may include VLA dim args first.
 void <model_name>(const float x[restrict 1][16], float y[restrict 1][16]) {
-    // Temporaries are explicit (locals by default; may become `static` if large).
+    // Temporaries are explicit (locals by default; heap-allocated if large).
     node0_relu(x, y);
 }
 ```
+
+The `Memory` section of the header comment lists what the generated code
+holds while it runs; `compile` and `verify` print the same lines:
+
+- `weights`: weights loaded from `<model_name>.bin` into global arrays (`heap`
+  with `--weight-storage malloc`, and with the default `auto` once weights,
+  static temporaries and state together reach 1 GiB), plus constants written
+  into the C source.
+- `state`: the arrays of `--state-pair` (`static` globals, or heap buffers with
+  `--state-storage malloc`, and with the default `auto` once weights, static
+  temporaries and state together reach 1 GiB).
+- `temporaries`: the model function's temporaries by storage. `heap peak` is
+  the most heap memory held at once during a call (with `malloc-scoped` the
+  largest set of temporaries alive at the same time), `pool` the
+  `malloc-pool` pool held from `_load` to `_unload`.
+- `total`: the sum. Runtime-sized buffers are counted at the upper bounds of
+  `--input-dim NAME<=N`; without a bound the heap peak is `unbounded`.
+
+Not counted: the input and output buffers the caller passes, locals inside
+the kernels (e.g. a row of attention scores), heap allocations inside kernels
+(ImageDecoder), and the program's own memory. Strings and sequences are
+counted with the default `EMX_STRING_MAX_LEN` (256) and `EMX_SEQUENCE_MAX_LEN`
+(32); a build that defines them differently needs more or less.
+The section is derived from the code, so the generated-code checksum leaves
+it out.
 
 Optional testbench tail (emitted when `--emit-testbench` is enabled and
 `--testbench-file` is not set):
@@ -125,15 +155,16 @@ int main(int argc, char **argv) {
 
 When `--testbench-file <path>` is set, the testbench is emitted into a separate
 translation unit instead of being appended to `<out>.c`. The separate file does
-not include `<out>.c`; it contains forward declarations for `<model_name>()`
-and `<model_name>_load()` and can be compiled and linked together with the main
-output C file.
+not include `<out>.c`; it contains forward declarations for `<model_name>()`,
+`<model_name>_load()` and `<model_name>_unload()` and
+can be compiled and linked together with the main output C file.
 
 ## Public C API
 
 The public interface is intentionally small:
 
 - `_Bool <model_name>_load(const char *path);`
+- `void <model_name>_unload(void);`
 - `void <model_name>(...inputs..., ...outputs...);`
 
 ### Example: Typical Call-Site
@@ -172,11 +203,37 @@ The loader exists even if the model has no external weights.
   returns success.
 - If external weights are used (`<model_name>.bin`), the loader reads weights
   from the given file path and initializes the generated weight arrays.
+- With `--large-temp-storage malloc-pool`, the loader also allocates the pool
+  of the large temporaries and returns 0 if that fails. The model must then
+  be loaded before its first call even without external weights. Loading
+  again keeps the pool.
+- With `--state-storage malloc`, the loader also allocates the state arrays
+  (zeroed, all of them or none) and returns 0 if that fails. Loading again
+  keeps the state.
+- With `--weight-storage malloc`, the weights of `<model_name>.bin` are
+  `restrict` global pointers to their rows (`float (*restrict w)[8]` instead
+  of `float w[4][8]`, indexed and passed to the kernels the same way). The
+  loader allocates them (all of them or none) before it reads the file and
+  returns 0 if that fails. Loading again reads the file into the same
+  buffers. Because of `restrict`, application code reaches the weights only
+  through the globals and keeps no copy of a pointer across `_load` calls.
 
 Design intent:
 
 - Keep the "bring-up" surface minimal and auditable.
 - Make weight initialization explicit, deterministic, and testable.
+
+### `<model_name>_unload`
+
+Always emitted, as the counterpart of `<model_name>_load()`, so that the API
+does not depend on the storage options. It frees the pool of
+`--large-temp-storage malloc-pool`, the heap state of `--state-storage malloc`
+and the heap weights of `--weight-storage malloc` that `<model_name>_load()`
+allocated, also after a `_load` that failed reading the weights; without them
+it is empty. Calling it again, or without a pool, state or weights, does
+nothing. The entrypoint must not run while it is called. Without heap state,
+the entrypoint and `<model_name>_state_reset()` return without doing anything;
+without heap weights, the entrypoint does.
 
 ### `<model_name>` entrypoint
 
@@ -368,7 +425,12 @@ Design rules:
   express a no-aliasing intent for different tensor parameters. Do not pass
   overlapping storage for two different `restrict` parameters (undefined
   behavior); disable via `--no-restrict-arrays` if needed. Reference:
-  https://en.cppreference.com/w/c/language/restrict
+  [cppreference](https://en.cppreference.com/w/c/language/restrict);
+  background and measurements:
+  [The restrict Keyword](https://www.emmtrix.com/wiki/The_restrict_Keyword)
+  (emmtrix Wiki).
+  Node functions get `restrict` per call, only on array parameters whose
+  buffer that call passes once (see `docs/node-functions.md`).
 
 Example:
 
@@ -492,31 +554,94 @@ model entrypoint by default.
 
 Large temporaries:
 
-- If a temporary exceeds `--large-temp-threshold`, it is heap-allocated with
-  `malloc` at the start of the entrypoint and released with `free` before
-  returning, to avoid large stack usage (see
-  [`tests/golden/large_temp_static_model.c`](../tests/golden/large_temp_static_model.c)).
-- Setting `--large-temp-threshold 0` disables heap allocation entirely: all
-  temporaries stay on the stack. Buffers with static shapes become fixed-size
-  local arrays, while buffers with dynamic dimensions become C99 variable-length
-  arrays. This avoids `malloc`/`free` at the cost of higher stack usage.
-- The same applies to sequence temporaries and testbench input/output buffers
-  above the threshold, which are declared `static` instead of being
-  heap-allocated.
+- By default (`--large-temp-storage auto-pool`) the temporaries above
+  `--large-temp-threshold` share one pool: the `static` array of `static-pool`
+  while it is below 1 GiB, the heap pool of `malloc-pool` from 1 GiB on (see
+  below). `<model>_unload()` exists in both cases, so the API does not depend
+  on the pool size.
+- `--large-temp-storage malloc-scoped` heap-allocates each of them right
+  before the first op call that uses it and frees it right after the last
+  one, so only the temporaries alive at the same time occupy memory.
+- `--large-temp-storage malloc` allocates all of them at the start of the
+  entrypoint and frees them before returning, so the peak is their sum.
+- `--large-temp-storage malloc-pool` puts the fixed-size ones into one
+  global pool, `<model_name>_tmp_pool`, that `<model_name>_load()` allocates
+  and `<model_name>_unload()` frees. Each of them is a pointer to an offset in
+  the pool that is fixed at generation time, declared at the same place as
+  with `malloc-scoped`. Temporaries whose uses do not overlap share memory; a
+  comment in front of the pool states its size and the size without sharing.
+  Without a pool (`_load` never called or its allocation failed, or after
+  `_unload`) the entrypoint returns without doing anything. A `_load` that
+  fails reading the weights keeps the pool, so the entrypoint still runs, as
+  without `malloc-pool`. A runtime-sized temporary whose dims all have an
+  `--input-dim NAME<=N` bound gets the room of its largest size in the pool
+  and is a pointer to rows of its runtime shape (the entrypoint rejects dims
+  above the bounds); without a bound it is allocated as with
+  `malloc-scoped`.
+- `--large-temp-storage static` declares fixed-size ones `static` inside the
+  entrypoint, which needs no allocator. Such buffers stay reserved for the
+  whole program run, one set per model. A temporary whose size depends on a
+  runtime dimension cannot be `static`; it is heap-allocated as with `malloc`.
+- `--large-temp-storage static-pool` lays out the fixed-size ones as
+  `malloc-pool` does, but the pool is a `static` array inside the entrypoint,
+  so they need no allocator and the pool stays reserved for the whole program
+  run. Large fixed-size string temporaries stay out of the pool and are
+  `static` arrays; runtime-sized temporaries are placed as with
+  `malloc-pool`. The pool is an `unsigned char` array aligned to 64 bytes
+  with `EMX_POOL_ALIGN`. The generated code defines it, unless it is already
+  defined, as `_Alignas(64)` for C11, `__attribute__((aligned(64)))` for
+  gcc and clang, or `__declspec(align(64))` for MSVC, and stops with
+  `#error` for other compilers. For those, define `EMX_POOL_ALIGN` to the
+  compiler's alignment specifier for 64 bytes (it is placed between `static`
+  and the element type).
+- The same model in each storage:
+  [`static`](../tests/golden/large_temp_static_model.c),
+  [`static-pool`](../tests/golden/large_temp_static_pool_model.c),
+  [`malloc`](../tests/golden/large_temp_malloc_model.c),
+  [`malloc-scoped`](../tests/golden/large_temp_malloc_scoped_model.c),
+  [`malloc-pool`](../tests/golden/large_temp_malloc_pool_model.c);
+  with a runtime-sized temporary bounded by `--input-dim N<=4`:
+  [`static-pool`](../tests/golden/large_temp_static_pool_bounded_model.c),
+  [`malloc-pool`](../tests/golden/large_temp_malloc_pool_bounded_model.c)
+  (design note: [`large-temp-storage.md`](large-temp-storage.md)).
+- If an allocation fails, the entrypoint frees the temporaries it already
+  holds and returns early; the outputs are then incomplete. A NULL from
+  `malloc` for an empty buffer (a runtime dimension of 0) is no failure. Ops
+  that ran before may already have updated the state arrays of `--state-pair`,
+  so the state is undefined afterwards and must be reset before the next call.
+- Sequence temporaries and testbench input/output buffers above the threshold
+  are declared `static` as well.
+- Setting `--large-temp-threshold 0` keeps all temporaries on the stack.
+  Buffers with static shapes become fixed-size local arrays, while buffers
+  with dynamic dimensions become C99 variable-length arrays. This avoids
+  `static` storage and `malloc`/`free` at the cost of higher stack usage.
 - Every buffer moved off the stack is emitted together with its stack variant:
 
   ```c
   #ifdef EMX_LARGE_TEMPS_ON_STACK
       float tmp0_tmp[1][257];
   #else
-      float (*tmp0_tmp)[257] = malloc(sizeof(*tmp0_tmp) * 1);
-      ...
+      static float tmp0_tmp[1][257];
   #endif
   ```
 
   Defining `EMX_LARGE_TEMPS_ON_STACK` when compiling the generated code
   therefore yields the code `--large-temp-threshold 0` would generate, without
   regenerating it.
+
+### Reentrancy
+
+The generated code is **not reentrant**. Sequence temporaries, the buffers of
+`Tokenizer`, the state arrays of `--state-pair` and, with
+`--large-temp-storage static` or `static-pool`, large temporaries have
+`static` storage, and `--large-temp-storage malloc-pool` keeps the large
+temporaries in one global pool, so a model function must not be entered again while a call of it is running: no calls
+from several threads at once, from an interrupt that preempts a call, or
+through recursion. Calls of different models are independent; their symbols
+carry the model name. With `--large-temp-threshold 0` (or
+`EMX_LARGE_TEMPS_ON_STACK`) the temporaries move to the stack, but the code is
+still not guaranteed to be reentrant. Weights read by `<model>_load()` are
+written once before the first call and only read afterwards.
 
 ## String Tensors
 
@@ -546,8 +671,10 @@ Macros:
 
 - `idx_t`: loop index type; defaults to `int32_t` but can be overridden.
 - `EMX_UNUSED`: attribute/helper for unused parameters.
-- `EMX_NODE_FN`: storage/inline specifier for generated per-node kernel functions; defaults to `static inline` and can be overridden at compile time by defining `EMX_NODE_FN` before compiling the generated translation unit.
+- `EMX_NOINLINE`: the compiler's spelling of "do not inline" (`__attribute__((noinline))` for gcc/clang, `__declspec(noinline)` for MSVC, empty otherwise); emitted only with `--inline-node-functions noinline` (or `auto` from 1000 nodes on), where `EMX_NODE_FN` is `static EMX_NOINLINE`. Define it before compiling the generated file for other compilers.
+- `EMX_NODE_FN`: storage/inline specifier for generated per-node kernel functions: `static inline`, plain `static`, or `static EMX_NOINLINE`, as chosen by `--inline-node-functions` (default `auto`: inline below 1000 nodes, `noinline` from there on); it can be overridden at compile time by defining `EMX_NODE_FN` before compiling the generated translation unit. Nodes whose kernel code is identical (apart from the node comment and the function name) share one function; its comment describes the kernel (`Shared by nodes 0, 2, 4`, op type, attributes) and each call of it in the model function has a one-line comment naming its node (`/* Node 2: Mul name (in -> out) */`); `--share-node-functions off` keeps one function per node, see [`node-functions.md`](node-functions.md).
 - `EMX_STRING_MAX_LEN`: fixed upper bound for string element storage.
+- `EMX_POOL_ALIGN`: alignment specifier of the `--large-temp-storage static-pool` pool, emitted only when the file has such a pool; defaults to 64-byte alignment via `_Alignas`, `__attribute__((aligned))` or `__declspec(align)` and can be defined before compiling for other compilers.
 
 ## Optional Testbench Output (`--emit-testbench`, `--testbench-file`)
 

@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 04c461b9e0ef4d3b25e80441b69e4acbd521250e3a95b3c56898c6ea7e5b8345
  * Model name: model
  * Graph name: test_reversesequence_time
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -57,7 +66,7 @@
  *   batch_axis: 1
  *   time_axis: 0
  */
-EMX_NODE_FN void node0_reversesequence(const float input0[4][4], const int64_t sequence_lens[4], float output[4][4]) {
+EMX_NODE_FN void node0_reversesequence(const float input0[restrict 4][4], const int64_t sequence_lens[restrict 4], float output[restrict 4][4]) {
     for (idx_t i0 = 0; i0 < 4; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             idx_t seq_len = (idx_t)sequence_lens[i1];
@@ -76,6 +85,9 @@ EMX_NODE_FN void node0_reversesequence(const float input0[4][4], const int64_t s
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float x[restrict 4][4], const int64_t sequence_lens[restrict 4], float y[restrict 4][4]) {

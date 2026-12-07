@@ -89,7 +89,7 @@ def _resolve_shape_from_reshape(
     input_shape = _value_shape(graph, reshape_node.inputs[0], node)
     if not input_shape:
         return None
-    allowzero = int(reshape_node.attrs.get("allowzero", 0))
+    allowzero = reshape_node.attr_int("allowzero", 0)
     shape_initializer = _find_initializer(graph, reshape_node.inputs[1])
     if shape_initializer is not None:
         if shape_initializer.type.dtype not in {ScalarType.I64, ScalarType.I32}:
@@ -197,9 +197,7 @@ def lower_negative_log_likelihood_loss(
             raise ShapeInferenceError(
                 "NegativeLogLikelihoodLoss weight must have shape (C,)"
             )
-    reduction = node.attrs.get("reduction", "mean")
-    if isinstance(reduction, bytes):
-        reduction = reduction.decode("utf-8")
+    reduction = node.attr_str("reduction", "mean")
     if reduction not in {"none", "mean", "sum"}:
         raise UnsupportedOpError(
             "NegativeLogLikelihoodLoss reduction must be none, mean, or sum"
@@ -220,7 +218,7 @@ def lower_negative_log_likelihood_loss(
     n = input_shape[0]
     c = input_shape[1]
     d = _shape_product(input_shape[2:]) if len(input_shape) > 2 else 1
-    ignore_index = int(node.attrs.get("ignore_index", -1))
+    ignore_index = node.attr_int("ignore_index", -1)
     return NegativeLogLikelihoodLossOp(
         input0=input_name,
         target=target_name,

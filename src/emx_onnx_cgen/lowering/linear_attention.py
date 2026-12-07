@@ -8,20 +8,18 @@ from ..ir.ops import LinearAttentionOp
 from .common import node_dtype as _node_dtype
 from .common import optional_name as _optional_name
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import DEFAULT_DOMAIN, MICROSOFT_DOMAIN, register_lowering
 
 _SUPPORTED_UPDATE_RULES = {"linear", "gated", "delta", "gated_delta"}
 
 
-def _decode_update_rule(value: object) -> str:
-    if isinstance(value, bytes):
-        return value.decode("utf-8")
-    if isinstance(value, str):
-        return value
-    raise UnsupportedOpError("Unsupported op LinearAttention")
-
-
-@register_lowering("LinearAttention")
+@register_lowering(
+    "LinearAttention",
+    domains=(
+        DEFAULT_DOMAIN,
+        MICROSOFT_DOMAIN,
+    ),
+)
 def lower_linear_attention(graph: Graph, node: Node) -> LinearAttentionOp:
     if not 3 <= len(node.inputs) <= 6:
         raise UnsupportedOpError("Unsupported op LinearAttention")
@@ -55,8 +53,8 @@ def lower_linear_attention(graph: Graph, node: Node) -> LinearAttentionOp:
     if not op_dtype.is_float:
         raise UnsupportedOpError("Unsupported op LinearAttention")
 
-    q_heads = node.attrs.get("q_num_heads")
-    kv_heads = node.attrs.get("kv_num_heads")
+    q_heads = node.optional_attr_int("q_num_heads")
+    kv_heads = node.optional_attr_int("kv_num_heads")
     if q_heads is None or kv_heads is None:
         raise UnsupportedOpError("Unsupported op LinearAttention")
     q_heads = int(q_heads)
@@ -66,11 +64,11 @@ def lower_linear_attention(graph: Graph, node: Node) -> LinearAttentionOp:
             "LinearAttention q_num_heads/kv_num_heads must be positive"
         )
 
-    chunk_size = int(node.attrs.get("chunk_size", 64))
+    chunk_size = node.attr_int("chunk_size", 64)
     if chunk_size <= 0:
         raise ShapeInferenceError("LinearAttention chunk_size must be positive")
 
-    update_rule = _decode_update_rule(node.attrs.get("update_rule", "gated_delta"))
+    update_rule = node.attr_str("update_rule", "gated_delta")
     if update_rule not in _SUPPORTED_UPDATE_RULES:
         raise UnsupportedOpError("Unsupported op LinearAttention")
 
@@ -184,7 +182,7 @@ def lower_linear_attention(graph: Graph, node: Node) -> LinearAttentionOp:
                 "LinearAttention beta last dimension must be 1 or kv_num_heads"
             )
 
-    scale = float(node.attrs.get("scale", 0.0))
+    scale = node.attr_float("scale", 0.0)
     if scale == 0.0:
         scale = 1.0 / math.sqrt(qk_head_size)
 

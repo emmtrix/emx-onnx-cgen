@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 42f9d1820a2b3bfbbb5cf229abd32d3926c8be37a4ec04924381ea87d618805c
  * Model name: model
  * Graph name: test_det_2d
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -55,7 +64,7 @@
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_det(const float input0[2][2], float output[1]) {
+EMX_NODE_FN void node0_det(const float input0[restrict 2][2], float output[restrict 1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         float mat[2][2];
         for (idx_t r0 = 0; r0 < 2; ++r0) {
@@ -105,6 +114,9 @@ EMX_NODE_FN void node0_det(const float input0[2][2], float output[1]) {
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float x[restrict 2][2], float y[restrict 1]) {

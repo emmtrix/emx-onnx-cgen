@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 1 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 8 bytes
+ *   total: 9 bytes
  * Model checksum (sha256): 6d459b80b35a822cdf8267973e0a0453363eec501da5970ec414ad74a1efde74
  * Model name: model
  * Graph name: test_sequence_map_identity_1_sequence
@@ -31,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -38,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -69,7 +78,7 @@ const EMX_UNUSED bool weight1_sequencemap_0_cond[1] = {
  * Outputs: SequenceMap_0_trip_count
  * Attrs: n/a
  */
-void node0_sequencemap_0_length(const float input_sequence[EMX_SEQUENCE_MAX_LEN][10], const idx_t input_sequence__count, int64_t output[1]) {
+void node0_sequencemap_0_length(const float input_sequence[restrict EMX_SEQUENCE_MAX_LEN][10], const idx_t input_sequence__count, int64_t output[restrict 1]) {
     (void)input_sequence;
     idx_t input_count = input_sequence__count;
     if (input_count < 0) {
@@ -90,7 +99,7 @@ void node0_sequencemap_0_length(const float input_sequence[EMX_SEQUENCE_MAX_LEN]
  * Attrs:
  *   body: GraphProto('SequenceMap_0_body', input=<3 inputs>, output=<2 outputs>, node=<4 nodes>, value_info=<3 value_info>)
  */
-void node1_sequencemap_0_loop(const int64_t trip_count[1], const bool cond[1], const float input_sequence_0[EMX_SEQUENCE_MAX_LEN][10], const idx_t input_sequence_0__count, float output_sequence_0[EMX_SEQUENCE_MAX_LEN][10], idx_t * output_sequence_0__count) {
+void node1_sequencemap_0_loop(const int64_t trip_count[restrict 1], const bool cond[restrict 1], const float input_sequence_0[restrict EMX_SEQUENCE_MAX_LEN][10], const idx_t input_sequence_0__count, float output_sequence_0[restrict EMX_SEQUENCE_MAX_LEN][10], idx_t * output_sequence_0__count) {
     const int64_t trip_raw = (int64_t)trip_count[0];
     const bool enabled = cond[0];
     int64_t iter_limit = (enabled && trip_raw > 0) ? trip_raw : 0;
@@ -107,8 +116,12 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float x[EMX_SEQUENCE_MAX_LEN][10], idx_t x__count, float y[EMX_SEQUENCE_MAX_LEN][10], idx_t *y__count) {
     int64_t tmp0_SequenceMap_0_trip_count[1];
+
     node0_sequencemap_0_length(x, x__count, tmp0_SequenceMap_0_trip_count);
     node1_sequencemap_0_loop(tmp0_SequenceMap_0_trip_count, weight1_sequencemap_0_cond, x, x__count, y, y__count);
 }

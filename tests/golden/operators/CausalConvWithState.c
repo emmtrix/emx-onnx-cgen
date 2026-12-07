@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): a1d96f23435c99d3d648aca4ce45f6b2e29a244d4528131ed435feedf9da4d93
  * Model name: model
  * Graph name: test_causal_conv_with_state_fp16
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -55,7 +64,7 @@
  * Outputs: output, present_state
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_causalconvwithstate(const _Float16 input0[2][4][8], const _Float16 weights[4][1][4], _Float16 output[2][4][8], _Float16 present_state[2][4][3]) {
+EMX_NODE_FN void node0_causalconvwithstate(const _Float16 input0[restrict 2][4][8], const _Float16 weights[restrict 4][1][4], _Float16 output[restrict 2][4][8], _Float16 present_state[restrict 2][4][3]) {
     for (idx_t b = 0; b < 2; ++b) {
         for (idx_t c = 0; c < 4; ++c) {
             for (idx_t out_idx = 0; out_idx < 8; ++out_idx) {
@@ -87,6 +96,9 @@ EMX_NODE_FN void node0_causalconvwithstate(const _Float16 input0[2][4][8], const
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const _Float16 input[restrict 2][4][8], const _Float16 weight[restrict 4][1][4], _Float16 output[restrict 2][4][8], _Float16 present_state[restrict 2][4][3]) {

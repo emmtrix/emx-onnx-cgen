@@ -6,14 +6,14 @@ from ..ir.ops import MomentumOp
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from .common import value_dtype, value_shape
-from .registry import register_lowering
+from .registry import TRAINING_DOMAIN, register_lowering
 
 
 def _is_scalar_shape(shape: tuple[int, ...]) -> bool:
     return shape == () or shape == (1,)
 
 
-@register_lowering("Momentum")
+@register_lowering("Momentum", domains=(TRAINING_DOMAIN,))
 def lower_momentum(graph: Graph, node: Node) -> MomentumOp:
     if len(node.inputs) < 5:
         raise UnsupportedOpError("Momentum must have at least 5 inputs")
@@ -54,11 +54,7 @@ def lower_momentum(graph: Graph, node: Node) -> MomentumOp:
     if rate_dtype != dtype:
         raise UnsupportedOpError("Momentum R input dtype must match tensor dtype")
 
-    mode_attr = node.attrs.get("mode", "standard")
-    if isinstance(mode_attr, bytes):
-        mode = mode_attr.decode()
-    else:
-        mode = str(mode_attr)
+    mode = node.attr_str("mode", "standard")
     if mode not in {"standard", "nesterov"}:
         raise UnsupportedOpError(
             f"Momentum mode must be 'standard' or 'nesterov', got '{mode}'"
@@ -94,9 +90,9 @@ def lower_momentum(graph: Graph, node: Node) -> MomentumOp:
         input_shapes.append(x_shape)
         output_shapes.append(out_shape)
 
-    norm_coefficient = float(node.attrs.get("norm_coefficient", 0.0))
-    alpha = float(node.attrs.get("alpha", 0.0))
-    beta = float(node.attrs.get("beta", 0.0))
+    norm_coefficient = node.attr_float("norm_coefficient", 0.0)
+    alpha = node.attr_float("alpha", 0.0)
+    beta = node.attr_float("beta", 0.0)
 
     return MomentumOp(
         rate=rate_name,

@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 30a0fec40aa3f93cc2aaae32e1c56febf302e5380e431ec592402127c4e563d4
  * Model name: model
  * Graph name: test_linear_attention_linear
@@ -31,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -38,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -59,36 +68,33 @@
  *   q_num_heads: 4
  *   update_rule: linear
  */
-EMX_NODE_FN void node0_linearattention(const float query[2][4][32], const float key[2][4][32], const float value[2][4][32], float output[2][4][32], float present_state[2][4][8][8]) {
+EMX_NODE_FN void node0_linearattention(const float query[restrict 2][4][32], const float key[restrict 2][4][32], const float value[restrict 2][4][32], float output[restrict 2][4][32], float present_state[restrict 2][4][8][8]) {
     const float scale = 0.353553391f;
+    /* Each column dv of the state evolves on its own; it stays in a local over all tokens. */
     for (int b = 0; b < 2; ++b) {
         for (int h = 0; h < 4; ++h) {
-            for (int dk = 0; dk < 8; ++dk) {
-                for (int dv = 0; dv < 8; ++dv) {
-                    present_state[b][h][dk][dv] = 0.0f;
-                }
-            }
-        }
-    }
-    for (int b = 0; b < 2; ++b) {
-        for (int ti = 0; ti < 4; ++ti) {
-            for (int h = 0; h < 4; ++h) {
-                int k_head = h / 1;
+            int k_head = h / 1;
+            for (int dv = 0; dv < 8; ++dv) {
+                float state[8];
                 for (int dk = 0; dk < 8; ++dk) {
-                    float key_value = key[b][ti][k_head * 8 + dk];
-                    for (int dv = 0; dv < 8; ++dv) {
-                        present_state[b][h][dk][dv] += key_value * value[b][ti][h * 8 + dv];
-                    }
+                    state[dk] = 0.0f;
                 }
-                for (int gh = 0; gh < 1; ++gh) {
-                    int qh = h * 1 + gh;
-                    for (int dv = 0; dv < 8; ++dv) {
+                for (int ti = 0; ti < 4; ++ti) {
+                    for (int dk = 0; dk < 8; ++dk) {
+                        float key_value = key[b][ti][k_head * 8 + dk];
+                        state[dk] += key_value * value[b][ti][h * 8 + dv];
+                    }
+                    for (int gh = 0; gh < 1; ++gh) {
+                        int qh = h * 1 + gh;
                         float acc = 0.0f;
                         for (int dk = 0; dk < 8; ++dk) {
-                            acc += query[b][ti][qh * 8 + dk] * present_state[b][h][dk][dv];
+                            acc += query[b][ti][qh * 8 + dk] * state[dk];
                         }
                         output[b][ti][qh * 8 + dv] = scale * acc;
                     }
+                }
+                for (int dk = 0; dk < 8; ++dk) {
+                    present_state[b][h][dk][dv] = state[dk];
                 }
             }
         }
@@ -98,6 +104,9 @@ EMX_NODE_FN void node0_linearattention(const float query[2][4][32], const float 
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float query[restrict 2][4][32], const float key[restrict 2][4][32], const float value[restrict 2][4][32], float output[restrict 2][4][32], float present_state[restrict 2][4][8][8]) {

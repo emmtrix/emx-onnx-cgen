@@ -82,9 +82,7 @@ def lower_softmax_cross_entropy_loss(
             raise ShapeInferenceError(
                 "SoftmaxCrossEntropyLoss log_prob output must match input shape"
             )
-    reduction = node.attrs.get("reduction", "mean")
-    if isinstance(reduction, bytes):
-        reduction = reduction.decode("utf-8")
+    reduction = node.attr_str("reduction", "mean")
     if reduction not in {"none", "mean", "sum"}:
         raise UnsupportedOpError(
             "SoftmaxCrossEntropyLoss reduction must be none, mean, or sum"
@@ -103,9 +101,7 @@ def lower_softmax_cross_entropy_loss(
     n = input_shape[0]
     c = input_shape[1]
     d = _shape_product(input_shape[2:]) if len(input_shape) > 2 else 1
-    ignore_index = node.attrs.get("ignore_index")
-    if ignore_index is not None:
-        ignore_index = int(ignore_index)
+    ignore_index = node.optional_attr_int("ignore_index")
     return SoftmaxCrossEntropyLossOp(
         input0=input_name,
         target=target_name,

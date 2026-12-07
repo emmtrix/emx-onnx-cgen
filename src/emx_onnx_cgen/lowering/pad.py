@@ -90,13 +90,11 @@ def lower_pad(graph: Graph, node: Node) -> PadOp:
             "Pad expects matching input/output dtypes, "
             f"got {input_dtype.onnx_name} and {output_dtype.onnx_name}"
         )
-    mode = node.attrs.get("mode", "constant")
-    if isinstance(mode, bytes):
-        mode = mode.decode("utf-8")
+    mode = node.attr_str("mode", "constant")
     if mode not in {"constant", "edge", "reflect", "wrap"}:
         raise UnsupportedOpError(f"Pad mode '{mode}' is not supported")
     pads_name = optional_name(node.inputs, 1)
-    pads_attr = node.attrs.get("pads")
+    pads_attr = node.optional_attr_ints("pads")
     if pads_name and pads_attr:
         raise UnsupportedOpError("Pad pads must be provided via input or attribute")
     pads = None
@@ -153,8 +151,8 @@ def lower_pad(graph: Graph, node: Node) -> PadOp:
                 raise ShapeInferenceError("Pad pads must have length 2 * rank of input")
             pads_begin = list(pads[: len(input_shape)])
             pads_end = list(pads[len(input_shape) :])
-    elif axes_input is None:
-        if pads_input is not None:
+    elif axes is not None:
+        if pads is None:
             if pads_shape is None or pads_shape[0] != 2 * len(axes):
                 raise ShapeInferenceError("Pad pads must have length 2 * len(axes)")
             axes_input = axes_name
@@ -168,7 +166,7 @@ def lower_pad(graph: Graph, node: Node) -> PadOp:
                 pads_end[axis] = pads[index + len(axes)]
     else:
         axes_len = axes_shape[0] if axes_shape is not None else 0
-        if pads_input is not None:
+        if pads is None:
             if pads_shape is None or pads_shape[0] != 2 * axes_len:
                 raise ShapeInferenceError("Pad pads must have length 2 * len(axes)")
         else:
@@ -211,8 +209,9 @@ def lower_pad(graph: Graph, node: Node) -> PadOp:
                 raise UnsupportedOpError("Pad value input must be a scalar")
             value_input = value_name
     elif "value" in node.attrs:
-        pad_value = node.attrs["value"]
-    if pad_value is None and value_input is None:
+        pad_value = node.attr_float("value")
+    if pad_value is None:
+        # Unused when the value comes from value_input.
         pad_value = _default_pad_value(input_dtype)
 
     return PadOp(

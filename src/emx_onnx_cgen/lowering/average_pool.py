@@ -9,7 +9,7 @@ from ..ir.ops import AveragePoolOp, QLinearAveragePoolOp, QLinearGlobalAveragePo
 from ..ir.context import GraphContext
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
 @dataclass(frozen=True)
@@ -47,7 +47,7 @@ def _value_shape(graph: Graph, name: str, node: Node) -> tuple[int, ...]:
             return graph.shape(name, node)
         return graph.shape(name, node)
     try:
-        return graph.find_value(name).type.shape
+        return graph.find_value(name).tensor_type.shape
     except KeyError as exc:
         raise ShapeInferenceError(
             f"Missing shape for value '{name}' in op {node.op_type}. "
@@ -55,11 +55,11 @@ def _value_shape(graph: Graph, name: str, node: Node) -> tuple[int, ...]:
         ) from exc
 
 
-def _value_dtype(graph: Graph, name: str, node: Node) -> str:
+def _value_dtype(graph: Graph, name: str, node: Node) -> ScalarType:
     if isinstance(graph, GraphContext):
         return graph.dtype(name, node)
     try:
-        return graph.find_value(name).type.dtype
+        return graph.find_value(name).tensor_type.dtype
     except KeyError as exc:
         raise ShapeInferenceError(
             f"Missing dtype for value '{name}' in op {node.op_type}. "
@@ -88,16 +88,14 @@ def _resolve_average_pool_spec(
     }
     if set(node.attrs) - supported_attrs:
         raise UnsupportedOpError("AveragePool has unsupported attributes")
-    auto_pad = node.attrs.get("auto_pad", b"NOTSET")
-    if isinstance(auto_pad, bytes):
-        auto_pad = auto_pad.decode("utf-8", errors="ignore")
-    ceil_mode = int(node.attrs.get("ceil_mode", 0))
+    auto_pad = node.attr_str("auto_pad", "NOTSET")
+    ceil_mode = node.attr_int("ceil_mode", 0)
     if ceil_mode not in (0, 1):
         raise UnsupportedOpError("AveragePool supports ceil_mode=0 or 1 only")
-    count_include_pad = int(node.attrs.get("count_include_pad", 0))
+    count_include_pad = node.attr_int("count_include_pad", 0)
     if count_include_pad not in (0, 1):
         raise UnsupportedOpError("AveragePool supports count_include_pad 0 or 1")
-    kernel_shape = node.attrs.get("kernel_shape")
+    kernel_shape = node.optional_attr_ints("kernel_shape")
     if kernel_shape is None:
         raise UnsupportedOpError("AveragePool requires kernel_shape")
     kernel_shape = tuple(int(value) for value in kernel_shape)
@@ -112,19 +110,13 @@ def _resolve_average_pool_spec(
             "AveragePool kernel_shape must have "
             f"{spatial_rank} dims, got {kernel_shape}"
         )
-    strides = tuple(
-        int(value) for value in node.attrs.get("strides", (1,) * spatial_rank)
-    )
+    strides = node.attr_ints("strides", (1,) * spatial_rank)
     if len(strides) != spatial_rank:
         raise UnsupportedOpError("AveragePool stride rank mismatch")
-    dilations = tuple(
-        int(value) for value in node.attrs.get("dilations", (1,) * spatial_rank)
-    )
+    dilations = node.attr_ints("dilations", (1,) * spatial_rank)
     if len(dilations) != spatial_rank:
         raise UnsupportedOpError("AveragePool dilation rank mismatch")
-    pads = tuple(
-        int(value) for value in node.attrs.get("pads", (0,) * (2 * spatial_rank))
-    )
+    pads = node.attr_ints("pads", (0,) * (2 * spatial_rank))
     if len(pads) != 2 * spatial_rank:
         raise UnsupportedOpError("AveragePool pads rank mismatch")
     if channels_last:
@@ -363,7 +355,7 @@ def _ensure_scale_dtype(dtype: ScalarType, label: str) -> None:
         )
 
 
-@register_lowering("QLinearAveragePool")
+@register_lowering("QLinearAveragePool", domains=(MICROSOFT_DOMAIN,))
 def lower_qlinear_average_pool(graph: Graph, node: Node) -> QLinearAveragePoolOp:
     if len(node.inputs) != 5 or len(node.outputs) != 1:
         raise UnsupportedOpError("QLinearAveragePool must have 5 inputs and 1 output")
@@ -409,7 +401,7 @@ def lower_qlinear_average_pool(graph: Graph, node: Node) -> QLinearAveragePoolOp
     _ensure_scalar_shape(input_zero_shape, "x_zero_point")
     _ensure_scalar_shape(output_zero_shape, "y_zero_point")
 
-    channels_last = bool(int(node.attrs.get("channels_last", 0)))
+    channels_last = bool(node.attr_int("channels_last", 0))
 
     spec = _resolve_average_pool_spec(
         graph,
@@ -535,7 +527,7 @@ def lower_global_average_pool(graph: Graph, node: Node) -> AveragePoolOp:
     )
 
 
-@register_lowering("QLinearGlobalAveragePool")
+@register_lowering("QLinearGlobalAveragePool", domains=(MICROSOFT_DOMAIN,))
 def lower_qlinear_global_average_pool(
     graph: Graph, node: Node
 ) -> QLinearGlobalAveragePoolOp:
@@ -550,7 +542,7 @@ def lower_qlinear_global_average_pool(
     output_zero_name = node.inputs[4]
     output_name = node.outputs[0]
 
-    channels_last = bool(int(node.attrs.get("channels_last", 0)))
+    channels_last = bool(node.attr_int("channels_last", 0))
 
     input_dtype = _value_dtype(graph, input_name, node)
     try:

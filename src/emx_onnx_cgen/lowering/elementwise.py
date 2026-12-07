@@ -15,7 +15,11 @@ from ..lowering.common import (
     value_dtype,
     value_shape,
 )
-from ..lowering.registry import register_lowering, register_lowering_if_missing
+from ..lowering.registry import (
+    ONNX_ML_DOMAIN,
+    register_lowering,
+    register_lowering_if_missing,
+)
 from ..ops import (
     BINARY_OP_TYPES,
     COMPARE_FUNCTIONS,
@@ -42,12 +46,12 @@ def lower_clip(graph: Graph, node: Node) -> ClipOp:
     if opset_version is None or opset_version < 11:
         if min_name is None and "min" in node.attrs:
             try:
-                min_value = float(node.attrs["min"])
+                min_value = node.attr_float("min")
             except (TypeError, ValueError) as exc:
                 raise UnsupportedOpError("Clip min attribute must be numeric") from exc
         if max_name is None and "max" in node.attrs:
             try:
-                max_value = float(node.attrs["max"])
+                max_value = node.attr_float("max")
             except (TypeError, ValueError) as exc:
                 raise UnsupportedOpError("Clip max attribute must be numeric") from exc
     input_dtype = value_dtype(graph, input_name, node)
@@ -90,7 +94,7 @@ def lower_celu(graph: Graph, node: Node) -> UnaryOp:
     dtype = node_dtype(graph, node, *node.inputs, *node.outputs)
     if not dtype.is_float:
         raise UnsupportedOpError("Celu only supports floating-point inputs")
-    alpha = float(node.attrs.get("alpha", 1.0))
+    alpha = node.attr_float("alpha", 1.0)
     return UnaryOp(
         input0=node.inputs[0],
         output=node.outputs[0],
@@ -110,7 +114,7 @@ def lower_elu(graph: Graph, node: Node) -> UnaryOp:
         if key != "alpha":
             raise UnsupportedOpError(f"Elu does not support attribute {key}")
     try:
-        alpha = float(node.attrs.get("alpha", 1.0))
+        alpha = node.attr_float("alpha", 1.0)
     except (TypeError, ValueError) as exc:
         raise UnsupportedOpError("Elu alpha must be numeric") from exc
     return UnaryOp(
@@ -131,11 +135,7 @@ def lower_gelu(graph: Graph, node: Node) -> UnaryOp:
     for key in node.attrs:
         if key != "approximate":
             raise UnsupportedOpError(f"Gelu does not support attribute {key}")
-    approximate_attr = node.attrs.get("approximate", "none")
-    if isinstance(approximate_attr, bytes):
-        approximate = approximate_attr.decode()
-    else:
-        approximate = str(approximate_attr)
+    approximate = node.attr_str("approximate", "none")
     if approximate == "none":
         function = ScalarFunction.GELU
     elif approximate == "tanh":
@@ -163,7 +163,7 @@ def lower_leaky_relu(graph: Graph, node: Node) -> UnaryOp:
         if key != "alpha":
             raise UnsupportedOpError(f"LeakyRelu does not support attribute {key}")
     try:
-        alpha = float(node.attrs.get("alpha", 0.01))
+        alpha = node.attr_float("alpha", 0.01)
     except (TypeError, ValueError) as exc:
         raise UnsupportedOpError("LeakyRelu alpha must be numeric") from exc
     return UnaryOp(
@@ -187,7 +187,7 @@ def lower_thresholded_relu(graph: Graph, node: Node) -> UnaryOp:
                 f"ThresholdedRelu does not support attribute {key}"
             )
     try:
-        alpha = float(node.attrs.get("alpha", 1.0))
+        alpha = node.attr_float("alpha", 1.0)
     except (TypeError, ValueError) as exc:
         raise UnsupportedOpError("ThresholdedRelu alpha must be numeric") from exc
     return UnaryOp(
@@ -209,11 +209,11 @@ def lower_selu(graph: Graph, node: Node) -> UnaryOp:
         if key not in {"alpha", "gamma"}:
             raise UnsupportedOpError(f"Selu does not support attribute {key}")
     try:
-        alpha = float(node.attrs.get("alpha", 1.6732632423543772))
+        alpha = node.attr_float("alpha", 1.6732632423543772)
     except (TypeError, ValueError) as exc:
         raise UnsupportedOpError("Selu alpha must be numeric") from exc
     try:
-        gamma = float(node.attrs.get("gamma", 1.0507009873554805))
+        gamma = node.attr_float("gamma", 1.0507009873554805)
     except (TypeError, ValueError) as exc:
         raise UnsupportedOpError("Selu gamma must be numeric") from exc
     return UnaryOp(
@@ -235,8 +235,8 @@ def lower_hardsigmoid(graph: Graph, node: Node) -> UnaryOp:
         if key not in {"alpha", "beta"}:
             raise UnsupportedOpError(f"HardSigmoid does not support attribute {key}")
     try:
-        alpha = float(node.attrs.get("alpha", 0.2))
-        beta = float(node.attrs.get("beta", 0.5))
+        alpha = node.attr_float("alpha", 0.2)
+        beta = node.attr_float("beta", 0.5)
     except (TypeError, ValueError) as exc:
         raise UnsupportedOpError("HardSigmoid alpha/beta must be numeric") from exc
     return UnaryOp(
@@ -247,7 +247,7 @@ def lower_hardsigmoid(graph: Graph, node: Node) -> UnaryOp:
     )
 
 
-@register_lowering("Binarizer")
+@register_lowering("Binarizer", domains=(ONNX_ML_DOMAIN,))
 def lower_binarizer(graph: Graph, node: Node) -> UnaryOp:
     if len(node.inputs) != 1 or len(node.outputs) != 1:
         raise UnsupportedOpError("Binarizer must have 1 input and 1 output")
@@ -260,7 +260,7 @@ def lower_binarizer(graph: Graph, node: Node) -> UnaryOp:
         if key != "threshold":
             raise UnsupportedOpError(f"Binarizer does not support attribute {key}")
     try:
-        threshold = float(node.attrs.get("threshold", 0.0))
+        threshold = node.attr_float("threshold", 0.0)
     except (TypeError, ValueError) as exc:
         raise UnsupportedOpError("Binarizer threshold must be numeric") from exc
     return UnaryOp(
@@ -278,7 +278,7 @@ def lower_swish(graph: Graph, node: Node) -> UnaryOp:
     dtype = node_dtype(graph, node, *node.inputs, *node.outputs)
     if not dtype.is_float:
         raise UnsupportedOpError("Swish only supports floating-point inputs")
-    alpha = float(node.attrs.get("alpha", 1.0))
+    alpha = node.attr_float("alpha", 1.0)
     return UnaryOp(
         input0=node.inputs[0],
         output=node.outputs[0],
@@ -301,7 +301,7 @@ def lower_swiglu(graph: Graph, node: Node) -> SwiGLUOp:
         input_a=node.inputs[0],
         input_b=node.inputs[1],
         output=node.outputs[0],
-        alpha=float(node.attrs.get("alpha", 1.0)),
+        alpha=node.attr_float("alpha", 1.0),
     )
 
 
@@ -314,8 +314,8 @@ def lower_shrink(graph: Graph, node: Node) -> UnaryOp:
         raise UnsupportedOpError(
             "Shrink only supports floating-point and integer inputs"
         )
-    bias = float(node.attrs.get("bias", 0.0))
-    lambd = float(node.attrs.get("lambd", 0.5))
+    bias = node.attr_float("bias", 0.0)
+    lambd = node.attr_float("lambd", 0.5)
     return UnaryOp(
         input0=node.inputs[0],
         output=node.outputs[0],
@@ -364,11 +364,7 @@ def _lower_binary_unary(graph: Graph | GraphContext, node: Node) -> BinaryOp | U
     if node.op_type == "BitShift":
         if len(node.inputs) != 2 or len(node.outputs) != 1:
             raise UnsupportedOpError("BitShift must have 2 inputs and 1 output")
-        direction_attr = node.attrs.get("direction", "LEFT")
-        if isinstance(direction_attr, bytes):
-            direction = direction_attr.decode()
-        else:
-            direction = str(direction_attr)
+        direction = node.attr_str("direction", "LEFT")
         if direction not in {"LEFT", "RIGHT"}:
             raise UnsupportedOpError("BitShift direction must be LEFT or RIGHT")
         op_dtype = node_dtype(graph, node, *node.inputs, *node.outputs)
@@ -392,7 +388,7 @@ def _lower_binary_unary(graph: Graph | GraphContext, node: Node) -> BinaryOp | U
             operator_kind=op_spec.kind,
         )
     if node.op_type == "Mod":
-        fmod = int(node.attrs.get("fmod", 0))
+        fmod = node.attr_int("fmod", 0)
         if fmod not in {0, 1}:
             raise UnsupportedOpError("Mod only supports fmod=0 or fmod=1")
         function = ScalarFunction.FMOD if fmod == 1 else ScalarFunction.REMAINDER
@@ -488,8 +484,8 @@ def lower_isinf(graph: Graph, node: Node) -> UnaryOp:
         raise UnsupportedOpError("IsInf only supports floating-point inputs")
     if output_dtype != ScalarType.BOOL:
         raise UnsupportedOpError("IsInf output must be bool")
-    detect_negative = int(node.attrs.get("detect_negative", 1))
-    detect_positive = int(node.attrs.get("detect_positive", 1))
+    detect_negative = node.attr_int("detect_negative", 1)
+    detect_positive = node.attr_int("detect_positive", 1)
     if detect_negative not in {0, 1} or detect_positive not in {0, 1}:
         raise UnsupportedOpError(
             "IsInf detect_negative and detect_positive must be 0 or 1"
@@ -510,8 +506,8 @@ def lower_affine(graph: Graph, node: Node) -> UnaryOp:
     if not dtype.is_float:
         raise UnsupportedOpError("Affine only supports floating-point inputs")
     try:
-        alpha = float(node.attrs.get("alpha", 1.0))
-        beta = float(node.attrs.get("beta", 0.0))
+        alpha = node.attr_float("alpha", 1.0)
+        beta = node.attr_float("beta", 0.0)
     except (TypeError, ValueError) as exc:
         raise UnsupportedOpError("Affine alpha/beta must be numeric") from exc
     return UnaryOp(
@@ -530,7 +526,7 @@ def lower_scale(graph: Graph, node: Node) -> UnaryOp:
     if not dtype.is_float:
         raise UnsupportedOpError("Scale only supports floating-point inputs")
     try:
-        scale = float(node.attrs.get("scale", 1.0))
+        scale = node.attr_float("scale", 1.0)
     except (TypeError, ValueError) as exc:
         raise UnsupportedOpError("Scale scale must be numeric") from exc
     return UnaryOp(

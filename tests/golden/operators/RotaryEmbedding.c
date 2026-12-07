@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 2c73a0144df71ab27128b6014abc7c8d32c1ec94d1201137fab094133c8ec405
  * Model name: model
  * Graph name: test_rotary_embedding_no_position_ids
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -55,7 +64,7 @@
  * Outputs: output
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_rotaryembedding(const float input0[2][4][3][8], const float cos_cache[2][3][4], const float sin_cache[2][3][4], float output[2][4][3][8]) {
+EMX_NODE_FN void node0_rotaryembedding(const float input0[restrict 2][4][3][8], const float cos_cache[restrict 2][3][4], const float sin_cache[restrict 2][3][4], float output[restrict 2][4][3][8]) {
     for (idx_t b = 0; b < 2; ++b) {
         for (idx_t h = 0; h < 4; ++h) {
             for (idx_t s = 0; s < 3; ++s) {
@@ -80,6 +89,9 @@ EMX_NODE_FN void node0_rotaryembedding(const float input0[2][4][3][8], const flo
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float input[restrict 2][4][3][8], const float cos_cache[restrict 2][3][4], const float sin_cache[restrict 2][3][4], float output[restrict 2][4][3][8]) {

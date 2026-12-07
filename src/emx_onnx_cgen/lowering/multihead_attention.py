@@ -12,7 +12,7 @@ from .common import node_dtype as _node_dtype
 from .common import optional_name as _optional_name
 from .common import value_dtype as _value_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
 @dataclass(frozen=True)
@@ -61,10 +61,10 @@ def resolve_multihead_attention_spec(
     }
     if set(node.attrs) - supported_attrs:
         raise UnsupportedOpError("Unsupported op MultiHeadAttention")
-    if int(node.attrs.get("do_rotary", 0)) != 0:
+    if node.attr_int("do_rotary", 0) != 0:
         raise UnsupportedOpError("Unsupported op MultiHeadAttention")
 
-    num_heads = node.attrs.get("num_heads")
+    num_heads = node.optional_attr_int("num_heads")
     if num_heads is None:
         raise UnsupportedOpError("Unsupported op MultiHeadAttention")
     num_heads = int(num_heads)
@@ -120,7 +120,7 @@ def resolve_multihead_attention_spec(
         k_hidden_size = num_heads * key_shape[3]
         v_hidden_size = num_heads * value_shape[3]
 
-    qkv_hidden_sizes = node.attrs.get("qkv_hidden_sizes")
+    qkv_hidden_sizes = node.optional_attr_ints("qkv_hidden_sizes")
     if qkv_hidden_sizes is not None:
         qkv_hidden_sizes = [int(x) for x in qkv_hidden_sizes]
         if len(qkv_hidden_sizes) != 3:
@@ -201,7 +201,7 @@ def resolve_multihead_attention_spec(
         )
 
     past_seq = 0
-    if has_past:
+    if past_key_name is not None and past_value_name is not None:
         if not kv_3d:
             raise UnsupportedOpError(
                 "MultiHeadAttention past is only supported with 3D key/value"
@@ -266,9 +266,9 @@ def resolve_multihead_attention_spec(
             f"got {output_shape}"
         )
 
-    scale = float(node.attrs.get("scale", 1.0 / math.sqrt(qk_head_size)))
-    unidirectional = bool(int(node.attrs.get("unidirectional", 0)))
-    mask_filter_value = float(node.attrs.get("mask_filter_value", -10000.0))
+    scale = node.attr_float("scale", 1.0 / math.sqrt(qk_head_size))
+    unidirectional = bool(node.attr_int("unidirectional", 0))
+    mask_filter_value = node.attr_float("mask_filter_value", -10000.0)
 
     return MultiHeadAttentionSpec(
         batch=batch,
@@ -295,7 +295,7 @@ def resolve_multihead_attention_spec(
     )
 
 
-@register_lowering("MultiHeadAttention")
+@register_lowering("MultiHeadAttention", domains=(MICROSOFT_DOMAIN,))
 def lower_multihead_attention(graph: Graph, node: Node) -> MultiHeadAttentionOp:
     """Lower com.microsoft::MultiHeadAttention contrib op."""
     query = node.inputs[0]

@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 3720fb3a0d777c66b99076482c85c54f204939279e0df5c08f7ffc7d86ef1a57
  * Model name: model
  * Graph name: test_reduce_prod_default_axes_keepdims_random
@@ -32,6 +37,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -39,12 +45,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -74,7 +83,7 @@ static inline float ref_scalar_f32_sqrt(float a) {
  * Attrs:
  *   keepdims: 1
  */
-EMX_NODE_FN void node0_reduceprod(const float input0[3][2][2], float output[1][1][1]) {
+EMX_NODE_FN void node0_reduceprod(const float input0[restrict 3][2][2], float output[restrict 1][1][1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         for (idx_t i1 = 0; i1 < 1; ++i1) {
             for (idx_t i2 = 0; i2 < 1; ++i2) {
@@ -95,6 +104,9 @@ EMX_NODE_FN void node0_reduceprod(const float input0[3][2][2], float output[1][1
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float data[restrict 3][2][2], float reduced[restrict 1][1][1]) {

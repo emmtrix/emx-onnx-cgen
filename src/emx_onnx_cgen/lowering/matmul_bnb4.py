@@ -7,19 +7,18 @@ from ..ir.model import Graph, Node
 from ..ir.ops import MatMulBnb4Op
 from .common import value_dtype as _value_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 _SUPPORTED_QUANT_TYPES = {0, 1}  # 0 = FP4, 1 = NF4
 
 
 def _int_attr(node: Node, name: str) -> int:
-    val = node.attrs.get(name)
-    if val is None:
+    if name not in node.attrs:
         raise UnsupportedOpError(f"MatMulBnb4 requires attribute '{name}'")
-    return int(val)
+    return node.attr_int(name)
 
 
-@register_lowering("MatMulBnb4")
+@register_lowering("MatMulBnb4", domains=(MICROSOFT_DOMAIN,))
 def lower_matmul_bnb4(graph: Graph, node: Node) -> MatMulBnb4Op:
     if len(node.inputs) != 3 or len(node.outputs) != 1:
         raise UnsupportedOpError(

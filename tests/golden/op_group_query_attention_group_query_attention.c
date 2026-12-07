@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 8 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 8 bytes
  * Model checksum (sha256): b274fac53b86be576d3c3ba70f0eddd1425a85aace97906d4887e5d8121a4f3a
  * Model name: model
  * Graph name: group_query_attention_graph
@@ -27,10 +32,13 @@
 
 #include <stdint.h>
 #include <math.h>
+#include <float.h>
+#include <limits.h>
 
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -38,12 +46,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -73,6 +84,34 @@ const EMX_UNUSED int32_t weight2_total_sequence_length[1] = {
     4
 };
 
+static inline float ref_scalar_f32_exp(float a) {
+    return expf(a);
+}
+
+static inline float ref_scalar_f32_tanh(float a) {
+    return tanhf(a);
+}
+
+static inline float ref_scalar_f32_maximum(float a, float b) {
+    return fmaxf(a, b);
+}
+
+static inline float ref_scalar_f32_minimum(float a, float b) {
+    return fminf(a, b);
+}
+
+static inline float ref_scalar_f32_nearbyint(float a) {
+    return nearbyintf(a);
+}
+
+static inline int32_t ref_scalar_i32_minimum(int32_t a, int32_t b) {
+    return a < b ? a : b;
+}
+
+static inline int32_t ref_scalar_i32_maximum(int32_t a, int32_t b) {
+    return a > b ? a : b;
+}
+
 /*
  * Node 0:
  * OpType: GroupQueryAttention
@@ -88,93 +127,97 @@ const EMX_UNUSED int32_t weight2_total_sequence_length[1] = {
  *   smooth_softmax: -1
  *   v_quant_type: NONE
  */
-EMX_NODE_FN void node0_groupqueryattention(const float query[1][1][16], const float key[1][1][8], const float value[1][1][8], const float past_key[1][1][4][8], const float past_value[1][1][4][8], const int32_t seqlens_k[1], const int32_t total_sequence_length[1], float output[1][1][16], float present_key[1][1][4][8], float present_value[1][1][4][8]) {
-    const float scale = 0.353553391f;
-
-    int max_total_seq = (int)total_sequence_length[0];
-    if (max_total_seq < 1) {
-        max_total_seq = 1;
+EMX_NODE_FN void node0_groupqueryattention(const float query[restrict 1][1][16], const float key[restrict 1][1][8], const float value[restrict 1][1][8], const float past_key[restrict 1][1][4][8], const float past_value[restrict 1][1][4][8], const int32_t seqlens_k[restrict 1], const int32_t total_sequence_length[restrict 1], float output[restrict 1][1][16], float present_key[restrict 1][1][4][8], float present_value[restrict 1][1][4][8]) {
+    const float scale_ = 0.353553391f;
+    /* A runtime present length of 0 leaves no key to attend to. */
+    if (4 < 1) {
+        for (idx_t b_ = 0; b_ < 1; ++b_) {
+            for (idx_t qi_ = 0; qi_ < 1; ++qi_) {
+                for (idx_t x_ = 0; x_ < 16; ++x_) {
+                    output[b_][qi_][x_] = 0.0f;
+                }
+            }
+        }
+        return;
     }
-    if (max_total_seq > 4) {
-        max_total_seq = 4;
-    }
-
-    for (int b = 0; b < 1; ++b) {
-        int cur_pos = (int)seqlens_k[b];
-        if (cur_pos < 0) {
-            cur_pos = 0;
-        }
-        if (cur_pos >= max_total_seq) {
-            cur_pos = max_total_seq - 1;
-        }
-        int total_seq = cur_pos + 1;
-
-        for (int h = 0; h < 1; ++h) {
-            for (int s = 0; s < 4; ++s) {
-                for (int d = 0; d < 8; ++d) {
-                    present_key[b][h][s][d] = past_key[b][h][s][d];
-                }
-                for (int d = 0; d < 8; ++d) {
-                    present_value[b][h][s][d] = past_value[b][h][s][d];
+    for (idx_t b_ = 0; b_ < 1; ++b_) {
+        int total_ = (int)seqlens_k[b_] + 1;
+        /* seqlens_k is a runtime value: keep every cache access in bounds. */
+        total_ = ref_scalar_i32_maximum(ref_scalar_i32_minimum(total_, 4), 0);
+        int past_len_ = ref_scalar_i32_minimum(ref_scalar_i32_maximum(total_ - 1, 0), 4);
+        for (idx_t h_ = 0; h_ < 1; ++h_) {
+            for (idx_t s_ = 0; s_ < 4; ++s_) {
+                for (idx_t d_ = 0; d_ < 8; ++d_) {
+                    present_key[b_][h_][s_][d_] = ((int)s_ < past_len_) ? past_key[b_][h_][s_][d_] : 0.0f;
                 }
             }
+
+            for (idx_t s_ = 0; s_ < 4; ++s_) {
+                for (idx_t d_ = 0; d_ < 8; ++d_) {
+                    present_value[b_][h_][s_][d_] = ((int)s_ < past_len_) ? past_value[b_][h_][s_][d_] : 0.0f;
+                }
+            }
+
+            for (idx_t i_ = 0; i_ < 1 && past_len_ + (int)i_ < 4; ++i_) {
+                float krow_[8];
+                float vrow_[8];
+                for (idx_t d_ = 0; d_ < 8; ++d_) {
+                    krow_[d_] = key[b_][i_][h_ * 8 + d_];
+                }
+                for (idx_t d_ = 0; d_ < 8; ++d_) {
+                    vrow_[d_] = value[b_][i_][h_ * 8 + d_];
+                }
+
+                for (idx_t d_ = 0; d_ < 8; ++d_) {
+                    present_key[b_][h_][past_len_ + i_][d_] = krow_[d_];
+                }
+
+                for (idx_t d_ = 0; d_ < 8; ++d_) {
+                    present_value[b_][h_][past_len_ + i_][d_] = vrow_[d_];
+                }
+
+            }
         }
-
-        for (int h = 0; h < 1; ++h) {
-            for (int d = 0; d < 8; ++d) {
-                present_key[b][h][cur_pos][d] = key[b][0][h * 8 + d];
-            }
-            for (int d = 0; d < 8; ++d) {
-                present_value[b][h][cur_pos][d] = value[b][0][h * 8 + d];
-            }
-            for (int s = total_seq; s < 4; ++s) {
-                for (int d = 0; d < 8; ++d) {
-                    present_key[b][h][s][d] = 0.0f;
-                }
-                for (int d = 0; d < 8; ++d) {
-                    present_value[b][h][s][d] = 0.0f;
-                }
-            }
-        }
-
-        for (int qi = 0; qi < 1; ++qi) {
-            for (int qh = 0; qh < 2; ++qh) {
-                int kv_head = qh / 2;
-
-                float q[8];
-                for (int d = 0; d < 8; ++d) {
-                    q[d] = query[b][qi][qh * 8 + d];
+        for (idx_t qi_ = 0; qi_ < 1; ++qi_) {
+            /* Causal: query qi_ sits at position total_ - q_seq + qi_. */
+            int pos_ = ref_scalar_i32_maximum(ref_scalar_i32_minimum(total_ - 1 + (int)qi_, 4 - 1), 0);
+            int first_ = 0;
+            for (idx_t qh_ = 0; qh_ < 2; ++qh_) {
+                idx_t kv_head_ = qh_ / 2;
+                float qrow_[8];
+                for (idx_t d_ = 0; d_ < 8; ++d_) {
+                    qrow_[d_] = query[b_][qi_][qh_ * 8 + d_];
                 }
 
-                float scores[4];
-                float max_score = -INFINITY;
-                for (int ki = 0; ki < total_seq; ++ki) {
-                    float score = 0.0f;
-                    for (int d = 0; d < 8; ++d) {
-                        score += q[d] * present_key[b][kv_head][ki][d];
+                float scores_[4];
+                float max_score_ = -INFINITY;
+                for (int ki_ = first_; ki_ <= pos_; ++ki_) {
+
+                    float score_ = 0.0f;
+                    for (idx_t d_ = 0; d_ < 8; ++d_) {
+                        score_ += qrow_[d_] * present_key[b_][kv_head_][ki_][d_];
                     }
-                    score *= scale;
-                    scores[ki] = score;
-                    if (score > max_score) {
-                        max_score = score;
+                    score_ *= scale_;
+                    scores_[ki_] = score_;
+                    max_score_ = ref_scalar_f32_maximum(max_score_, score_);
+                }
+                float sum_exp_ = 0.0f;
+                for (int ki_ = first_; ki_ <= pos_; ++ki_) {
+                    scores_[ki_] = ref_scalar_f32_exp(scores_[ki_] - max_score_);
+                    sum_exp_ += scores_[ki_];
+                }
+                float acc_[8];
+                for (idx_t d_ = 0; d_ < 8; ++d_) {
+                    acc_[d_] = 0.0f;
+                }
+                for (int ki_ = first_; ki_ <= pos_; ++ki_) {
+
+                    for (idx_t d_ = 0; d_ < 8; ++d_) {
+                        acc_[d_] += scores_[ki_] * present_value[b_][kv_head_][ki_][d_];
                     }
                 }
-
-                float sum_exp = 0.0f;
-                for (int ki = 0; ki < total_seq; ++ki) {
-                    scores[ki] = expf(scores[ki] - max_score);
-                    sum_exp += scores[ki];
-                }
-                for (int ki = 0; ki < total_seq; ++ki) {
-                    scores[ki] /= sum_exp;
-                }
-
-                for (int d = 0; d < 8; ++d) {
-                    float acc = 0.0f;
-                    for (int ki = 0; ki < total_seq; ++ki) {
-                        acc += scores[ki] * present_value[b][kv_head][ki][d];
-                    }
-                    output[b][qi][qh * 8 + d] = acc;
+                for (idx_t d_ = 0; d_ < 8; ++d_) {
+                    output[b_][qi_][qh_ * 8 + d_] = (acc_[d_] / sum_exp_);
                 }
             }
         }
@@ -184,6 +227,9 @@ EMX_NODE_FN void node0_groupqueryattention(const float query[1][1][16], const fl
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float query[restrict 1][1][16], const float key[restrict 1][1][8], const float value[restrict 1][1][8], const float past_key[restrict 1][1][4][8], const float past_value[restrict 1][1][4][8], float output[restrict 1][1][16], float present_key[restrict 1][1][4][8], float present_value[restrict 1][1][4][8]) {

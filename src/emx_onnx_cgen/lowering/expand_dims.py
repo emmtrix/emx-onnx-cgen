@@ -9,7 +9,7 @@ from ..ir.context import GraphContext
 from ..ir.model import Graph, Initializer, Node
 from ..ir.ops import ReshapeOp
 from ..lowering.common import value_dtype, value_has_dim_params, value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
 def _find_initializer(graph: Graph, name: str) -> Initializer | None:
@@ -41,7 +41,7 @@ def _normalize_axis(axis: int, output_rank: int) -> int | None:
     return axis
 
 
-@register_lowering("ExpandDims")
+@register_lowering("ExpandDims", domains=(MICROSOFT_DOMAIN,))
 def lower_expand_dims(graph: Graph, node: Node) -> ReshapeOp:
     if len(node.inputs) != 2 or len(node.outputs) != 1:
         raise UnsupportedOpError("ExpandDims must have 2 inputs and 1 output")

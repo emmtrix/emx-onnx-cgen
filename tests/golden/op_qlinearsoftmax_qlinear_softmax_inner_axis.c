@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 10 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 10 bytes
  * Model checksum (sha256): 6f2a79918d188e00800025476f693117393fa5ea69d4ad17fa773b9a3845b24c
  * Model name: model
  * Graph name: qlinear_softmax_graph
@@ -33,6 +38,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -40,12 +46,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -129,7 +138,7 @@ static inline float ref_scalar_f32_nearbyint(float a) {
  *   axis: 1
  *   opset: 13
  */
-EMX_NODE_FN void node0_qlinearsoftmax(const uint8_t input0[2][3][4], const float input_scale[1], const uint8_t input_zero_point[1], const float output_scale[1], const uint8_t output_zero_point[1], uint8_t output[2][3][4]) {
+EMX_NODE_FN void node0_qlinearsoftmax(const uint8_t input0[restrict 2][3][4], const float input_scale[restrict 1], const uint8_t input_zero_point[restrict 1], const float output_scale[restrict 1], const uint8_t output_zero_point[restrict 1], uint8_t output[restrict 2][3][4]) {
     const float input_scale_value = (float)input_scale[0];
     const float output_scale_value = (float)output_scale[0];
     const int32_t input_zero = (int32_t)input_zero_point[0];
@@ -165,6 +174,9 @@ EMX_NODE_FN void node0_qlinearsoftmax(const uint8_t input0[2][3][4], const float
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const uint8_t in0[restrict 2][3][4], uint8_t out[restrict 2][3][4]) {

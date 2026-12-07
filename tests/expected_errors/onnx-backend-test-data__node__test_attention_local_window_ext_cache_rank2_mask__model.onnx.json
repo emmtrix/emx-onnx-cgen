@@ -1,10 +1,10 @@
 {
-  "error": "OK (max ULP 0)",
+  "error": "OK (max ULP 3)",
   "command_line": "verify --model-base-dir onnx-backend-test-data/node/test_attention_local_window_ext_cache_rank2_mask model.onnx --test-data-dir test_data_set_0",
   "verification_mode": "Data/Data",
   "operators": [
     "Attention"
   ],
   "opset_version": 25,
-  "generated_checksum": "3ded06240f41aec049e29514f1803f298c3b4f678129ba156ad4ceb60ec45ce4"
+  "generated_checksum": "7658e94ded05f3cdddd2fbb91e362bac60986a09da93df248d9db74efe675c85"
 }

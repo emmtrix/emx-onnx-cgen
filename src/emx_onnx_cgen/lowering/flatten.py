@@ -19,7 +19,7 @@ def _flatten_output_shape(
     input_shape: tuple[int, ...],
     axis: int,
     expected_shape: tuple[int, ...] | None = None,
-) -> tuple[int, int]:
+) -> tuple[int, ...]:
     rank = len(input_shape)
     axis = _normalize_axis(axis, rank)
     if rank == 0:
@@ -49,7 +49,7 @@ def lower_flatten(graph: Graph, node: Node) -> ReshapeOp:
             "Flatten expects matching input/output dtypes, "
             f"got {input_dtype} and {output_dtype}"
         )
-    axis = int(node.attrs.get("axis", 1))
+    axis = node.attr_int("axis", 1)
     expected_shape = value_shape(graph, node.outputs[0], node)
     output_shape = _flatten_output_shape(
         input_shape,

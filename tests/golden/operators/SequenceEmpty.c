@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 16 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 18.0 KiB, stack 0 bytes
+ *   total: 18.0 KiB
  * Model checksum (sha256): 11639c28bae21950b128c70793f958f5bb79365513aa0d58a71f93ac11902f2a
  * Model name: model
  * Graph name: Sequence
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -80,7 +89,7 @@ const EMX_UNUSED int64_t weight2_pos_at[1] = {
  * Outputs: Seq_empty
  * Attrs: n/a
  */
-void node0_sequenceempty(int out_dim_0, float output_sequence[EMX_SEQUENCE_MAX_LEN][3][3][4], idx_t * output_sequence__count) {
+void node0_sequenceempty(int out_dim_0, float output_sequence[restrict EMX_SEQUENCE_MAX_LEN][3][3][4], idx_t * output_sequence__count) {
     (void)output_sequence;
     *output_sequence__count = 0;
 }
@@ -93,7 +102,7 @@ void node0_sequenceempty(int out_dim_0, float output_sequence[EMX_SEQUENCE_MAX_L
  * Outputs: Seq_1
  * Attrs: n/a
  */
-void node1_sequenceinsert(int out_dim_0, const float input_sequence[EMX_SEQUENCE_MAX_LEN][3][3][4], const idx_t input_sequence__count, const float tensor[2][3][4], float output_sequence[EMX_SEQUENCE_MAX_LEN][3][3][4], idx_t * output_sequence__count) {
+void node1_sequenceinsert(int out_dim_0, const float input_sequence[restrict EMX_SEQUENCE_MAX_LEN][3][3][4], const idx_t input_sequence__count, const float tensor[restrict 2][3][4], float output_sequence[restrict EMX_SEQUENCE_MAX_LEN][3][3][4], idx_t * output_sequence__count) {
     idx_t input_count = input_sequence__count;
     if (input_count >= EMX_SEQUENCE_MAX_LEN) {
         input_count = EMX_SEQUENCE_MAX_LEN - 1;
@@ -125,7 +134,7 @@ void node1_sequenceinsert(int out_dim_0, const float input_sequence[EMX_SEQUENCE
  * Outputs: Seq_2
  * Attrs: n/a
  */
-void node2_sequenceinsert(int out_dim_0, const float input_sequence[EMX_SEQUENCE_MAX_LEN][3][3][4], const idx_t input_sequence__count, const float tensor[1][3][4], float output_sequence[EMX_SEQUENCE_MAX_LEN][3][3][4], idx_t * output_sequence__count) {
+void node2_sequenceinsert(int out_dim_0, const float input_sequence[restrict EMX_SEQUENCE_MAX_LEN][3][3][4], const idx_t input_sequence__count, const float tensor[restrict 1][3][4], float output_sequence[restrict EMX_SEQUENCE_MAX_LEN][3][3][4], idx_t * output_sequence__count) {
     idx_t input_count = input_sequence__count;
     if (input_count >= EMX_SEQUENCE_MAX_LEN) {
         input_count = EMX_SEQUENCE_MAX_LEN - 1;
@@ -157,7 +166,7 @@ void node2_sequenceinsert(int out_dim_0, const float input_sequence[EMX_SEQUENCE
  * Outputs: Seq_3
  * Attrs: n/a
  */
-void node3_sequenceinsert(int out_dim_0, const float input_sequence[EMX_SEQUENCE_MAX_LEN][3][3][4], const idx_t input_sequence__count, const float tensor[3][3][4], const int64_t position[1], float output_sequence[EMX_SEQUENCE_MAX_LEN][3][3][4], idx_t * output_sequence__count) {
+void node3_sequenceinsert(int out_dim_0, const float input_sequence[restrict EMX_SEQUENCE_MAX_LEN][3][3][4], const idx_t input_sequence__count, const float tensor[restrict 3][3][4], const int64_t position[restrict 1], float output_sequence[restrict EMX_SEQUENCE_MAX_LEN][3][3][4], idx_t * output_sequence__count) {
     idx_t input_count = input_sequence__count;
     if (input_count >= EMX_SEQUENCE_MAX_LEN) {
         input_count = EMX_SEQUENCE_MAX_LEN - 1;
@@ -199,7 +208,7 @@ void node3_sequenceinsert(int out_dim_0, const float input_sequence[EMX_SEQUENCE
  * Outputs: out
  * Attrs: n/a
  */
-void node4_sequenceat(int out_dim_0, const float input_sequence[EMX_SEQUENCE_MAX_LEN][3][3][4], const idx_t input_sequence__count, const int64_t position[1], float output[out_dim_0][3][4]) {
+void node4_sequenceat(int out_dim_0, const float input_sequence[restrict EMX_SEQUENCE_MAX_LEN][3][3][4], const idx_t input_sequence__count, const int64_t position[restrict 1], float output[restrict out_dim_0][3][4]) {
     idx_t input_count = input_sequence__count;
     if (input_count > EMX_SEQUENCE_MAX_LEN) {
         input_count = EMX_SEQUENCE_MAX_LEN;
@@ -233,7 +242,13 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(int out_dim_0, const float X[restrict 2][3][4], const float Y[restrict 1][3][4], const float Z[restrict 3][3][4], float out[restrict out_dim_0][3][4]) {
+    if (out_dim_0 < 0) {
+        return;
+    }
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp0_Seq_empty[EMX_SEQUENCE_MAX_LEN][3][3][4];
 #else
@@ -258,6 +273,7 @@ void model(int out_dim_0, const float X[restrict 2][3][4], const float Y[restric
     static float tmp3_Seq_3[EMX_SEQUENCE_MAX_LEN][3][3][4];
 #endif
     idx_t tmp3_Seq_3__count = 0;
+
     node0_sequenceempty(out_dim_0, tmp0_Seq_empty, &tmp0_Seq_empty__count);
     node1_sequenceinsert(out_dim_0, tmp0_Seq_empty, tmp0_Seq_empty__count, X, tmp1_Seq_1, &tmp1_Seq_1__count);
     node2_sequenceinsert(out_dim_0, tmp1_Seq_1, tmp1_Seq_1__count, Y, tmp2_Seq_2, &tmp2_Seq_2__count);

@@ -13,7 +13,7 @@ from .common import (
     value_dtype as _value_dtype,
     value_shape as _value_shape,
 )
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 # Valid data dtypes for GatherBlockQuantized.
 # UINT8 with bits=4 is the "packed nibble" case (2 quantized values per byte).
@@ -55,17 +55,19 @@ def _normalize_quantize_axis(axis: int, rank: int) -> int:
     return axis
 
 
-@register_lowering("GatherBlockQuantized")
+@register_lowering("GatherBlockQuantized", domains=(MICROSOFT_DOMAIN,))
 def lower_gather_block_quantized(graph: Graph, node: Node) -> GatherBlockQuantizedOp:
     if len(node.inputs) not in {3, 4} or len(node.outputs) != 1:
         raise UnsupportedOpError(
             "GatherBlockQuantized must have 3 or 4 inputs and 1 output"
         )
 
-    bits = int(node.attrs.get("bits", 0))
-    block_size = int(node.attrs.get("block_size", 0))
-    gather_axis = int(node.attrs.get("gather_axis", 0))
-    quantize_axis = int(node.attrs.get("quantize_axis", 0))
+    # Defaults of the ORT schema (the typing rule in contrib_shape_inference
+    # uses the same).
+    bits = node.attr_int("bits", 4)
+    block_size = node.attr_int("block_size", 128)
+    gather_axis = node.attr_int("gather_axis", 0)
+    quantize_axis = node.attr_int("quantize_axis", 1)
 
     if bits <= 0:
         raise UnsupportedOpError(f"GatherBlockQuantized bits must be > 0, got {bits}")
@@ -104,9 +106,8 @@ def lower_gather_block_quantized(graph: Graph, node: Node) -> GatherBlockQuantiz
     # Determine whether data is packed: only UINT8 storing sub-byte values is
     # packed (2 nibbles per byte for bits=4).  All other integer types store
     # one quantized value per element regardless of bits.
-    data_bits = data_dtype.bits
-    packed = data_dtype == ScalarType.U8 and bits < data_bits
-    values_per_element = data_bits // bits if packed else 1
+    packed = data_dtype == ScalarType.U8 and bits < 8
+    values_per_element = 8 // bits if packed else 1
 
     # For packed UINT8 data, ORT always gathers on axis 0 regardless of the
     # model's gather_axis attribute.

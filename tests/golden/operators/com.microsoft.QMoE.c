@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): fee7d622194f72da6b21d7fb4ad23849e50f902e5617832af08b9a4ec48f6033
  * Model name: model
  * Graph name: test
@@ -31,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -38,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -65,12 +74,7 @@
  *   swiglu_fusion: 1
  *   use_sparse_mixer: 0
  */
-EMX_NODE_FN void node0_node1(const _Float16 input[2][16], const _Float16 router_probs[2][2], const uint8_t fc1_w[2][32][16], const float fc1_scales[2][32], const uint8_t fc2_w[2][16][16], const float fc2_scales[2][16], const _Float16 fc2_bias[2][16], const _Float16 router_weights[2][2], _Float16 output[2][16]) {
-    for (int b = 0; b < 2; ++b) {
-        for (int j = 0; j < 16; ++j) {
-            output[b][j] = 0.0f;
-        }
-    }
+EMX_NODE_FN void node0_node1(const _Float16 input[restrict 2][16], const _Float16 router_probs[restrict 2][2], const uint8_t fc1_w[restrict 2][32][16], const float fc1_scales[restrict 2][32], const uint8_t fc2_w[restrict 2][16][16], const float fc2_scales[restrict 2][16], const _Float16 fc2_bias[restrict 2][16], const _Float16 router_weights[restrict 2][2], _Float16 output[restrict 2][16]) {
     for (int b = 0; b < 2; ++b) {
         /* Select top-2 experts by router_probs */
         int selected_experts[2];
@@ -102,10 +106,13 @@ EMX_NODE_FN void node0_node1(const _Float16 input[2][16], const _Float16 router_
                 selected_weights[ki] = (float)router_weights[b][chosen[ki]];
             }
         }
-        /* Process each selected expert */
+        /* Routing-weighted sum of the expert outputs, written to the output once */
+        _Float16 out_sum[16];
+        for (int j = 0; j < 16; ++j) {
+            out_sum[j] = 0.0f;
+        }
         for (int ki = 0; ki < 2; ++ki) {
             int e = selected_experts[ki];
-            float rw = selected_weights[ki];
             /* fc1: input[b] @ dequant(fc1_w[e]) → fc1_out[fc1_out_size] */
             float fc1_out[32];
             for (int k2 = 0; k2 < 32; ++k2) {
@@ -124,7 +131,7 @@ EMX_NODE_FN void node0_node1(const _Float16 input[2][16], const _Float16 router_
                 float sig = (float)1.0f / ((float)1.0f + expf(-(float)gate));
                 swiglu[k2] = gate * sig * (value + 0.0f);
             }
-            /* fc2: swiglu @ dequant(fc2_w[e]) → fc2_out[model_dim] */
+            /* fc2: swiglu @ dequant(fc2_w[e]) -> fc2_out[model_dim] */
             for (int j = 0; j < 16; ++j) {
                 float acc = (float)0.0f;
                 for (int k2 = 0; k2 < 16; ++k2) {
@@ -132,8 +139,11 @@ EMX_NODE_FN void node0_node1(const _Float16 input[2][16], const _Float16 router_
                     acc += swiglu[k2] * w;
                 }
                 acc += (float)fc2_bias[e][j];
-                output[b][j] += (_Float16)(rw * acc);
+                out_sum[j] += (_Float16)(selected_weights[ki] * acc);
             }
+        }
+        for (int j = 0; j < 16; ++j) {
+            output[b][j] = out_sum[j];
         }
     }
 }
@@ -141,6 +151,9 @@ EMX_NODE_FN void node0_node1(const _Float16 input[2][16], const _Float16 router_
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const _Float16 input[restrict 2][16], const _Float16 router_probs[restrict 2][2], const uint8_t fc1_experts_weights[restrict 2][32][16], const float fc1_scales[restrict 2][32], const uint8_t fc2_experts_weights[restrict 2][16][16], const float fc2_scales[restrict 2][16], const _Float16 fc2_experts_bias[restrict 2][16], const _Float16 router_weights[restrict 2][2], _Float16 output[restrict 2][16]) {

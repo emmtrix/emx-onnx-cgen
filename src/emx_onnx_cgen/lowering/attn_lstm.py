@@ -12,10 +12,10 @@ from .lstm import (
     _resolve_activation_params,
 )
 from .recurrent_direction import resolve_direction
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("AttnLSTM")
+@register_lowering("AttnLSTM", domains=(MICROSOFT_DOMAIN,))
 def lower_attn_lstm(graph: Graph, node: Node) -> AttnLSTMOp:
     if len(node.inputs) < 14 or len(node.outputs) < 1:
         raise UnsupportedOpError("AttnLSTM expects 14 inputs and 1-3 outputs")
@@ -69,7 +69,7 @@ def lower_attn_lstm(graph: Graph, node: Node) -> AttnLSTMOp:
     num_directions = w_shape[0]
     if w_shape[1] % 4 != 0:
         raise UnsupportedOpError("AttnLSTM W second dim must be divisible by 4")
-    hidden_size_attr = node.attrs.get("hidden_size")
+    hidden_size_attr = node.optional_attr_int("hidden_size")
     if hidden_size_attr is None:
         hidden_size = w_shape[1] // 4
     else:
@@ -139,11 +139,9 @@ def lower_attn_lstm(graph: Graph, node: Node) -> AttnLSTMOp:
     direction = resolve_direction(node, num_directions)
 
     # Activations
-    activations_attr = node.attrs.get("activations")
-    if activations_attr is None:
-        activations = list(DEFAULT_ACTIVATIONS)
-    else:
-        activations = _normalize_activation_names(activations_attr)
+    activations = _normalize_activation_names(
+        node.attr_strs("activations", DEFAULT_ACTIVATIONS)
+    )
     if num_directions == 1:
         if len(activations) != 3:
             raise UnsupportedOpError(
@@ -155,13 +153,13 @@ def lower_attn_lstm(graph: Graph, node: Node) -> AttnLSTMOp:
         elif len(activations) != 6:
             raise UnsupportedOpError("AttnLSTM needs 6 activations for bidirectional")
 
-    activation_alpha = node.attrs.get("activation_alpha")
-    activation_beta = node.attrs.get("activation_beta")
+    activation_alpha = node.optional_attr_floats("activation_alpha")
+    activation_beta = node.optional_attr_floats("activation_beta")
     activation_kinds, activation_alphas, activation_betas = _resolve_activation_params(
         activations, activation_alpha, activation_beta
     )
 
-    input_forget = int(node.attrs.get("input_forget", 0))
+    input_forget = node.attr_int("input_forget", 0)
 
     # sequence_lens dtype
     sequence_lens_dtype = None

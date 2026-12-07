@@ -10,7 +10,7 @@ from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from .common import node_dtype as _node_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
 @dataclass(frozen=True)
@@ -41,10 +41,10 @@ def _resolve_nhwc_maxpool_spec(graph: Graph, node: Node) -> _NhwcMaxPoolSpec:
     }
     if set(node.attrs) - supported_attrs:
         raise UnsupportedOpError("NhwcMaxPool has unsupported attributes")
-    storage_order = int(node.attrs.get("storage_order", 0))
+    storage_order = node.attr_int("storage_order", 0)
     if storage_order != 0:
         raise UnsupportedOpError("NhwcMaxPool supports storage_order=0 only")
-    kernel_shape = node.attrs.get("kernel_shape")
+    kernel_shape = node.optional_attr_ints("kernel_shape")
     if kernel_shape is None:
         raise UnsupportedOpError("NhwcMaxPool requires kernel_shape")
     kernel_shape = tuple(int(value) for value in kernel_shape)
@@ -59,24 +59,16 @@ def _resolve_nhwc_maxpool_spec(graph: Graph, node: Node) -> _NhwcMaxPoolSpec:
             f"NhwcMaxPool kernel_shape must have {spatial_rank} dims, "
             f"got {kernel_shape}"
         )
-    strides = tuple(
-        int(value) for value in node.attrs.get("strides", (1,) * spatial_rank)
-    )
+    strides = node.attr_ints("strides", (1,) * spatial_rank)
     if len(strides) != spatial_rank:
         raise UnsupportedOpError("NhwcMaxPool stride rank mismatch")
-    dilations = tuple(
-        int(value) for value in node.attrs.get("dilations", (1,) * spatial_rank)
-    )
+    dilations = node.attr_ints("dilations", (1,) * spatial_rank)
     if len(dilations) != spatial_rank:
         raise UnsupportedOpError("NhwcMaxPool dilation rank mismatch")
-    pads = tuple(
-        int(value) for value in node.attrs.get("pads", (0,) * (2 * spatial_rank))
-    )
+    pads = node.attr_ints("pads", (0,) * (2 * spatial_rank))
     if len(pads) != 2 * spatial_rank:
         raise UnsupportedOpError("NhwcMaxPool pads rank mismatch")
-    auto_pad = node.attrs.get("auto_pad", b"NOTSET")
-    if isinstance(auto_pad, bytes):
-        auto_pad = auto_pad.decode("utf-8", errors="ignore")
+    auto_pad = node.attr_str("auto_pad", "NOTSET")
     batch = input_shape[0]
     channels = input_shape[-1]
     in_spatial = input_shape[1:-1]
@@ -105,7 +97,7 @@ def _resolve_nhwc_maxpool_spec(graph: Graph, node: Node) -> _NhwcMaxPoolSpec:
         pad_end = tuple(pad_end)
     else:
         raise UnsupportedOpError("NhwcMaxPool has unsupported auto_pad mode")
-    ceil_mode = int(node.attrs.get("ceil_mode", 0))
+    ceil_mode = node.attr_int("ceil_mode", 0)
     if ceil_mode not in (0, 1):
         raise UnsupportedOpError("NhwcMaxPool supports ceil_mode=0 or 1 only")
     out_spatial = []
@@ -145,7 +137,7 @@ def _resolve_nhwc_maxpool_spec(graph: Graph, node: Node) -> _NhwcMaxPoolSpec:
     )
 
 
-@register_lowering("NhwcMaxPool")
+@register_lowering("NhwcMaxPool", domains=(MICROSOFT_DOMAIN,))
 def lower_nhwc_maxpool(graph: Graph, node: Node) -> NhwcMaxPoolOp:
     if len(node.inputs) != 1 or len(node.outputs) != 1:
         raise UnsupportedOpError("NhwcMaxPool must have 1 input and 1 output")

@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 4 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 4 bytes
  * Model checksum (sha256): 56715f470b477824f5f605ccf47be9f3458f3a41613eb5bd6510def192e75785
  * Model name: model
  * Graph name: GradientOfAdd
@@ -33,6 +38,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -40,12 +46,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -75,35 +84,19 @@ static inline float ref_scalar_f32_add(float a, float b) {
  * Outputs: c
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_my_add(const float input0[1], const float input1[1], float output[1]) {
+EMX_NODE_FN void node0_my_add(const float input0[restrict 1], const float input1[restrict 1], float output[restrict 1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         output[i0] = ref_scalar_f32_add(input0[0], input1[0]);
     }
 }
 
 /*
- * Node 1:
+ * Shared by nodes 1, 2
+ * Named after node 1, the first of them
  * OpType: Identity
- * Name: __grad_out_1_dc_da
- * Inputs: __grad_seed_1_c
- * Outputs: dc_da
  * Attrs: n/a
  */
-EMX_NODE_FN void node1___grad_out_1_dc_da(const float input0[1], float output[1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = input0[i0];
-    }
-}
-
-/*
- * Node 2:
- * OpType: Identity
- * Name: __grad_out_1_dc_db
- * Inputs: __grad_seed_1_c
- * Outputs: dc_db
- * Attrs: n/a
- */
-EMX_NODE_FN void node2___grad_out_1_dc_db(const float input0[1], float output[1]) {
+EMX_NODE_FN void node1___grad_out_1_dc_da(const float input0[restrict 1], float output[restrict 1]) {
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         output[i0] = input0[i0];
     }
@@ -114,8 +107,13 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float a[restrict 1], const float b[restrict 1], float c[restrict 1], float dc_da[restrict 1], float dc_db[restrict 1]) {
     node0_my_add(a, b, c);
+    /* Node 1: Identity __grad_out_1_dc_da (__grad_seed_1_c -> dc_da) */
     node1___grad_out_1_dc_da(weight1___grad_seed_1_c, dc_da);
-    node2___grad_out_1_dc_db(weight1___grad_seed_1_c, dc_db);
+    /* Node 2: Identity __grad_out_1_dc_db (__grad_seed_1_c -> dc_db) */
+    node1___grad_out_1_dc_da(weight1___grad_seed_1_c, dc_db);
 }

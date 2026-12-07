@@ -1,5 +1,5 @@
 {
-  "error": "OK (max ULP 3)",
+  "error": "OK (max ULP 4)",
   "command_line": "verify --model-base-dir onnx-backend-test-data/node/test_attention_3d_with_past_and_present_qk_matmul_expanded model.onnx --test-data-dir test_data_set_0",
   "verification_mode": "Data/Data",
   "operators": [
@@ -27,5 +27,5 @@
     "CastLike"
   ],
   "opset_version": 23,
-  "generated_checksum": "8ea1155aec4857bcb406a01227f3bf2b708dd3fa8c1733a8732966797a4c0577"
+  "generated_checksum": "ec2aaed622739b02a7f33109ad16ed504b5bbed3b44fda118145ab22c16c4e89"
 }

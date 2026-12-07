@@ -26,12 +26,19 @@ The pass is deliberately conservative:
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
+import numpy as np
 import onnx
 import sympy
 from onnx import helper, numpy_helper
 
+from .dim_params import parse_dim_param
 
 _MAX_DEPTH = 256
+# Sizes a bounded dim is tried at to prove another dim constant.
+_MAX_RANGE_POINTS = 4096
 
 
 def _static_shape(value_info: onnx.ValueInfoProto) -> tuple[int, ...] | None:
@@ -58,8 +65,21 @@ def _has_dynamic_dims(graph: onnx.GraphProto) -> bool:
 
 
 class _SymbolicEvaluator:
-    def __init__(self, graph: onnx.GraphProto) -> None:
+    """Evaluate shape arithmetic over a graph with sympy.
+
+    With ``dim_param_symbols``, every declared dimension whose ``dim_param`` is a
+    key of the mapping evaluates to that symbolic expression, so shapes of
+    graphs with named dynamic dimensions (``past_sequence_length``) stay
+    expressible. Without it only concrete declared shapes are used.
+    """
+
+    def __init__(
+        self,
+        graph: onnx.GraphProto,
+        dim_param_symbols: dict[str, sympy.Expr] | None = None,
+    ) -> None:
         self._graph = graph
+        self._dim_param_symbols = dim_param_symbols or {}
         self._initializers = {
             init.name: numpy_helper.to_array(init) for init in graph.initializer
         }
@@ -74,6 +94,12 @@ class _SymbolicEvaluator:
             shape = _static_shape(value_info)
             if shape is not None:
                 self._static_shapes[value_info.name] = shape
+        self._declared_symbolic_shapes: dict[str, tuple] = {}
+        if self._dim_param_symbols:
+            for value_info in (*graph.input, *graph.value_info, *graph.output):
+                shape = _declared_symbolic_shape(value_info, self._dim_param_symbols)
+                if shape is not None:
+                    self._declared_symbolic_shapes[value_info.name] = shape
         self._val_cache: dict[str, list | None] = {}
         self._shape_cache: dict[str, tuple | None] = {}
         self._symbol_count = 0
@@ -81,7 +107,7 @@ class _SymbolicEvaluator:
 
     # -- helpers ---------------------------------------------------------
     @staticmethod
-    def _attrs(node: onnx.NodeProto) -> dict[str, object]:
+    def _attrs(node: onnx.NodeProto) -> dict[str, Any]:
         return {attr.name: helper.get_attribute_value(attr) for attr in node.attribute}
 
     def _fresh_symbol(self, tag: str):
@@ -181,7 +207,61 @@ class _SymbolicEvaluator:
             return self._eval_split(node, name, depth)
         if op in {"Add", "Sub", "Mul", "Div", "Mod", "Max", "Min"}:
             return self._eval_binary(op, node, depth)
+        if op in {"Equal", "Less", "Greater"}:
+            return self._eval_comparison(op, node, depth)
+        if op == "Where":
+            return self._eval_where(node, depth)
         return None
+
+    def _eval_comparison(
+        self, op: str, node: onnx.NodeProto, depth: int
+    ) -> list | None:
+        """Compare shape values; only decided (true/false) results are kept.
+
+        Exporters guard shape vectors with e.g. ``Where(Equal(shape, -1), 1,
+        shape)``; with non-negative dimension symbols such a comparison is
+        decidable.
+        """
+
+        left = self.eval_value(node.input[0], depth + 1)
+        right = self.eval_value(node.input[1], depth + 1)
+        if left is None or right is None:
+            return None
+        if len(left) == 1 and len(right) != 1:
+            left = left * len(right)
+        if len(right) == 1 and len(left) != 1:
+            right = right * len(left)
+        if len(left) != len(right):
+            return None
+        compare = {"Equal": sympy.Eq, "Less": sympy.Lt, "Greater": sympy.Gt}[op]
+        results = []
+        for a, b in zip(left, right):
+            result = compare(a, b)
+            if result not in (sympy.true, sympy.false):
+                return None
+            results.append(result)
+        return results
+
+    def _eval_where(self, node: onnx.NodeProto, depth: int) -> list | None:
+        condition = self.eval_value(node.input[0], depth + 1)
+        when_true = self.eval_value(node.input[1], depth + 1)
+        when_false = self.eval_value(node.input[2], depth + 1)
+        if condition is None or when_true is None or when_false is None:
+            return None
+        length = max(len(condition), len(when_true), len(when_false))
+        parts = []
+        for part in (condition, when_true, when_false):
+            if len(part) == 1:
+                part = part * length
+            if len(part) != length:
+                return None
+            parts.append(part)
+        if any(flag not in (sympy.true, sympy.false) for flag in parts[0]):
+            return None
+        return [
+            true_value if flag == sympy.true else false_value
+            for flag, true_value, false_value in zip(*parts)
+        ]
 
     def _eval_gather(self, node: onnx.NodeProto, depth: int) -> list | None:
         data = self.eval_value(node.input[0], depth + 1)
@@ -298,6 +378,8 @@ class _SymbolicEvaluator:
                 result = self._eval_shape_node(node, depth)
             elif name in self._static_shapes:
                 result = tuple(sympy.Integer(d) for d in self._static_shapes[name])
+        if result is None:
+            result = self._declared_symbolic_shapes.get(name)
         self._shape_cache[name] = result
         return result
 
@@ -354,6 +436,10 @@ class _SymbolicEvaluator:
             return self._eval_range_shape(node, depth)
         if op == "Expand":
             return self._eval_expand_shape(node, depth)
+        if op == "Tile":
+            return self._eval_tile_shape(node, depth)
+        if op == "Conv":
+            return self._eval_conv_shape(node, attrs, depth)
         if op in self._ELEMENTWISE_BINARY:
             return self._eval_broadcast_shape(node, depth)
         return None
@@ -376,6 +462,54 @@ class _SymbolicEvaluator:
         }
     )
 
+    def _eval_conv_shape(
+        self, node: onnx.NodeProto, attrs: dict, depth: int
+    ) -> tuple | None:
+        """Conv output shape; a runtime spatial length needs stride 1.
+
+        ``out = in + pad_begin + pad_end - dilation * (kernel - 1)`` for stride
+        1 (e.g. LFM2's short conv over past state ++ new tokens); a larger
+        stride divides with a floor, which no dim name can spell.
+        """
+
+        data = self.eval_shape(node.input[0], depth + 1)
+        weight = self.eval_shape(node.input[1], depth + 1)
+        if data is None or weight is None or len(data) != len(weight) or len(data) < 3:
+            return None
+        rank = len(data) - 2
+        auto_pad = attrs.get("auto_pad", b"NOTSET")
+        if isinstance(auto_pad, bytes):
+            auto_pad = auto_pad.decode()
+        if auto_pad not in ("NOTSET", "VALID", ""):
+            return None
+        strides = list(attrs.get("strides", [1] * rank))
+        dilations = list(attrs.get("dilations", [1] * rank))
+        pads = (
+            [0] * (2 * rank)
+            if auto_pad == "VALID"
+            else list(attrs.get("pads", [0] * (2 * rank)))
+        )
+        spatial = []
+        for axis in range(rank):
+            size, kernel = data[2 + axis], weight[2 + axis]
+            if not kernel.is_Integer:
+                return None
+            span = (
+                size
+                + pads[axis]
+                + pads[rank + axis]
+                - dilations[axis] * (int(kernel) - 1)
+                - 1
+            )
+            stride = int(strides[axis])
+            if stride == 1:
+                spatial.append(sympy.expand(span + 1))
+            elif span.is_Integer:
+                spatial.append(sympy.Integer(int(span) // stride + 1))
+            else:
+                return None
+        return (data[0], weight[0], *spatial)
+
     def _eval_range_shape(self, node: onnx.NodeProto, depth: int) -> tuple | None:
         start = self.eval_value(node.input[0], depth + 1)
         limit = self.eval_value(node.input[1], depth + 1)
@@ -383,8 +517,9 @@ class _SymbolicEvaluator:
         if not (start and limit and delta):
             return None
         start_v, limit_v, delta_v = start[0], limit[0], delta[0]
-        if delta_v == 1 and start_v == 0:
-            length = limit_v
+        if delta_v == 1:
+            # Also for a symbolic start: Range(past, past + seq) has length seq.
+            length = sympy.expand(limit_v - start_v)
         elif delta_v.is_Integer and start_v.is_Integer:
             length = sympy.ceiling((limit_v - start_v) / delta_v)
         else:
@@ -397,6 +532,13 @@ class _SymbolicEvaluator:
         if source is None or target is None:
             return None
         return self._broadcast(source, tuple(target))
+
+    def _eval_tile_shape(self, node: onnx.NodeProto, depth: int) -> tuple | None:
+        source = self.eval_shape(node.input[0], depth + 1)
+        repeats = self.eval_value(node.input[1], depth + 1)
+        if source is None or repeats is None or len(repeats) != len(source):
+            return None
+        return tuple(dim * repeat for dim, repeat in zip(source, repeats))
 
     def _eval_broadcast_shape(self, node: onnx.NodeProto, depth: int) -> tuple | None:
         result: tuple | None = ()
@@ -431,8 +573,12 @@ class _SymbolicEvaluator:
             return None
         source = self.eval_shape(node.input[0], depth + 1)
         dims = list(target)
+        copies_dims = not self._attrs(node).get("allowzero", 0)
         for index, dim in enumerate(dims):
-            if dim == 0 and source is not None and index < len(source):
+            if dim == 0 and copies_dims:
+                # 0 copies the input dim; without the input shape it is unknown.
+                if source is None or index >= len(source):
+                    return None
                 dims[index] = source[index]
         if any(dim == -1 for dim in dims):
             if source is None:
@@ -528,10 +674,51 @@ class _SymbolicEvaluator:
                 end_i = min(end_i, extent)
                 start_i = max(0, min(start_i, extent))
                 dims[axis] = sympy.Integer(max(0, end_i - start_i))
+            elif self._dim_param_symbols:
+                length = self._symbolic_slice_length(dim, start, end)
+                if length is None:
+                    return None
+                dims[axis] = length
             else:
                 # Symbolic crop: trust end - start (clamping is not modelled).
                 dims[axis] = sympy.simplify(end - start)
         return tuple(dims)
+
+    @staticmethod
+    def _symbolic_slice_length(dim, start, end):
+        """Length of ``dim[start:end]`` (step 1) for a symbolic ``dim``.
+
+        Bounds are clamped to ``[0, dim]`` like ONNX does; negative bounds count
+        from the end. Bounds beyond ``±2**62`` (models write ``INT64_MAX`` for
+        "to the end") mean the end or the start of the axis, since no real
+        dimension is that large. ``dim`` is a non-negative symbol, so sympy
+        decides the clamps it can prove and leaves the others as unevaluated
+        ``Min``/``Max``, which never match a dim_param and therefore keep the
+        dimension unknown. A symbolic bound that is never positive (``-s``)
+        counts from the end. ``None`` means a symbolic bound of unknown sign.
+        """
+
+        def clamp(bound):
+            if not bound.is_Integer:
+                if bound.is_nonnegative:
+                    return sympy.Min(bound, dim)
+                if (-bound).is_nonnegative:
+                    # x[-s:] counts from the end: dim - s, at least 0.
+                    return sympy.Max(sympy.Integer(0), dim + bound)
+                return None
+            if int(bound) >= 2**62:
+                return dim
+            if int(bound) <= -(2**62):
+                return sympy.Integer(0)
+            value = sympy.Integer(int(bound))
+            if value < 0:
+                value = dim + value
+            return sympy.Min(sympy.Max(sympy.Integer(0), value), dim)
+
+        start_n, end_n = clamp(start), clamp(end)
+        if start_n is None or end_n is None:
+            return None
+        return sympy.expand(sympy.Max(sympy.Integer(0), end_n - start_n))
 
     def _eval_pad_shape(self, node: onnx.NodeProto, depth: int) -> tuple | None:
         shape = self.eval_shape(node.input[0], depth + 1)
@@ -559,8 +746,11 @@ class _SymbolicEvaluator:
         return tuple(dims)
 
     def _eval_concat_shape(self, node, attrs, depth) -> tuple | None:
-        shapes = [self.eval_shape(input_name, depth + 1) for input_name in node.input]
-        if any(shape is None for shape in shapes):
+        evaluated = [
+            self.eval_shape(input_name, depth + 1) for input_name in node.input
+        ]
+        shapes = [shape for shape in evaluated if shape is not None]
+        if len(shapes) != len(evaluated):
             return None
         rank = len(shapes[0])
         axis = int(attrs.get("axis", 0))
@@ -672,3 +862,309 @@ def _maybe_set_dims(
             continue
         dim.ClearField("dim_param")
         dim.dim_value = value
+
+
+# -- named dynamic dimensions ------------------------------------------------
+
+
+def _declared_symbolic_shape(
+    value_info: onnx.ValueInfoProto, dim_param_symbols: dict[str, sympy.Expr]
+) -> tuple | None:
+    tensor_type = value_info.type.tensor_type
+    if not tensor_type.HasField("shape"):
+        return None
+    symbols = {
+        symbol
+        for expression in dim_param_symbols.values()
+        for symbol in expression.free_symbols
+    }
+    dims: list = []
+    for dim in tensor_type.shape.dim:
+        if dim.HasField("dim_value"):
+            dims.append(sympy.Integer(int(dim.dim_value)))
+        elif dim.dim_param in dim_param_symbols:
+            dims.append(dim_param_symbols[dim.dim_param])
+        else:
+            # An internal dim named by an expression of interface dims
+            # (16*sequence_length, see infer_dim_param_shapes).
+            expression = parse_dim_param(dim.dim_param) if dim.dim_param else None
+            if expression is None or not expression.free_symbols <= symbols:
+                return None
+            dims.append(expression)
+    return tuple(dims)
+
+
+def _interface_dim_params(graph: onnx.GraphProto) -> dict[str, sympy.Expr]:
+    params: dict[str, sympy.Expr] = {}
+    for value_info in (*graph.input, *graph.output):
+        tensor_type = value_info.type.tensor_type
+        if not tensor_type.HasField("shape"):
+            continue
+        for dim in tensor_type.shape.dim:
+            if dim.HasField("dim_value") or not dim.dim_param:
+                continue
+            expression = parse_dim_param(dim.dim_param)
+            if expression is not None:
+                params.setdefault(dim.dim_param, expression)
+    return params
+
+
+def infer_dim_param_shapes(
+    model: onnx.ModelProto,
+    *,
+    upper_bounds: Mapping[str, int] | None = None,
+    lower_bounds: Mapping[str, int] | None = None,
+) -> tuple[onnx.ModelProto, bool]:
+    """Name unknown internal dimensions after the graph's interface dim_params.
+
+    ONNX shape inference loses a named dimension as soon as it travels through
+    tensor *values*, e.g. ``Range(0, Shape(attention_mask)[1], 1)`` for an
+    ``attention_mask`` of length ``past_sequence_length + 1``. This pass
+    evaluates such shape arithmetic with the graph's input/output dim_params as
+    symbols. An internal dimension that is currently unknown is set to the
+    dim_param whose expression it provably equals; dimensions that match no
+    interface dim_param stay unknown. Concrete dimensions are never changed and
+    no symbol is ever solved for a number.
+
+    ``upper_bounds`` maps dim_param identifiers to their largest value
+    (``--input-dim NAME<=N``), ``lower_bounds`` to their smallest (``NAME>=N``,
+    default 0); with them, ``Min``/``Max`` terms such as the length of a
+    fixed-size table sliced to the current length, or ``x[:, -1:]`` of a
+    length of at least 1, can be decided.
+
+    Returns ``(model, changed)``.
+    """
+
+    graph = model.graph
+    dim_params = _interface_dim_params(graph)
+    if not dim_params:
+        return model, False
+    by_expression: dict[sympy.Expr, str] = {}
+    for name, expression in sorted(dim_params.items()):
+        by_expression.setdefault(sympy.expand(expression), name)
+    evaluator = _SymbolicEvaluator(graph, dim_param_symbols=dim_params)
+    # Identifiers among the interface dims (past_sequence_length, ...).
+    symbols = {
+        symbol
+        for expression in dim_params.values()
+        for symbol in expression.free_symbols
+        if isinstance(symbol, sympy.Symbol)
+    }
+    named = dict(dim_params)
+    bounds = {
+        sympy.Symbol(name, integer=True, nonnegative=True): int(bound)
+        for name, bound in (upper_bounds or {}).items()
+    }
+    lows = {
+        sympy.Symbol(name, integer=True, nonnegative=True): int(bound)
+        for name, bound in (lower_bounds or {}).items()
+    }
+    changed = False
+    for value_info in (*graph.value_info, *graph.output):
+        tensor_type = value_info.type.tensor_type
+        if not tensor_type.HasField("shape"):
+            continue
+        dims = tensor_type.shape.dim
+        unknown = [
+            index
+            for index, dim in enumerate(dims)
+            if not dim.HasField("dim_value") and dim.dim_param not in named
+        ]
+        if not unknown:
+            continue
+        inferred = evaluator.eval_shape(value_info.name)
+        if inferred is None or len(inferred) != len(dims):
+            continue
+        for index in unknown:
+            expression = sympy.expand(_decide_min_max(inferred[index], bounds, lows))
+            if not expression.is_Integer:
+                expression = _constant_over_range(expression, bounds, lows)
+            if expression.is_Integer:
+                # A dimension can become concrete once the shape values that
+                # sized it were folded to constants after an earlier inference.
+                if int(expression) >= 0:
+                    dims[index].ClearField("dim_param")
+                    dims[index].dim_value = int(expression)
+                    changed = True
+                continue
+            name = by_expression.get(expression)
+            if name is None and _is_dim_expression(expression, symbols):
+                # e.g. 16*sequence_length behind a Reshape(x, [0, -1, 128]):
+                # a polynomial of interface dims, spelled as a derived dim.
+                name = str(expression)
+                by_expression[expression] = name
+                named[name] = expression
+            if name is not None and dims[index].dim_param != name:
+                dims[index].ClearField("dim_value")
+                dims[index].dim_param = name
+                changed = True
+    if changed:
+        _drop_stale_internal_shapes(graph, named)
+    return model, changed
+
+
+def _is_dim_expression(expression: sympy.Expr, symbols: set[sympy.Symbol]) -> bool:
+    """Whether a dimension may be named by its expression of interface dims."""
+
+    if expression.is_Integer or not expression.free_symbols <= symbols:
+        return False
+    # Undecided Min/Max (e.g. Min(3, n + 1)) or a ceiling are no dims to name.
+    generators = sorted(symbols, key=str)
+    if not expression.is_polynomial(*generators):
+        return False
+    # Non-negative integer coefficients: the dim is >= 0 for every size
+    # (Range(p, s) has length s - p only if s >= p, ONNX clamps it to 0).
+    polynomial = sympy.Poly(expression, *generators)
+    return all(
+        coefficient.is_Integer and coefficient >= 0
+        for coefficient in polynomial.coeffs()
+    )
+
+
+def _drop_stale_internal_shapes(
+    graph: onnx.GraphProto, dim_params: dict[str, sympy.Expr]
+) -> None:
+    """Remove internal value_info that still carries unknown dimensions.
+
+    ONNX shape inference keeps an existing ``unk__N`` dimension instead of
+    replacing it with what it could infer now, so downstream tensors of a newly
+    named dimension would stay unknown. Dropping their value_info lets the next
+    inference pass recompute them; a dimension it still cannot infer becomes
+    ``unk__N`` again. Outputs of ops ONNX has no schema for (contrib or custom
+    ops) are kept, because inference could not recompute their type.
+    """
+
+    producers = {output: node for node in graph.node for output in node.output}
+    stale = []
+    for value_info in graph.value_info:
+        tensor_type = value_info.type.tensor_type
+        if not tensor_type.HasField("shape"):
+            continue
+        producer = producers.get(value_info.name)
+        if producer is None or not onnx.defs.has(
+            producer.op_type, producer.domain or ""
+        ):
+            continue
+        if any(
+            not dim.HasField("dim_value") and dim.dim_param not in dim_params
+            for dim in tensor_type.shape.dim
+        ):
+            stale.append(value_info)
+    for value_info in stale:
+        graph.value_info.remove(value_info)
+
+
+def _decide_min_max(
+    expression: sympy.Expr, bounds: dict, lows: dict | None = None
+) -> sympy.Expr:
+    """Resolve the ``Min``/``Max`` terms whose order the symbol ranges prove.
+
+    Every symbol is a non-negative dimension, bounded above by ``bounds`` and
+    below by ``lows`` where given. Terms whose order cannot be proven stay
+    unevaluated.
+    """
+
+    lows = lows or {}
+    if not expression.args:
+        return expression
+    args = [_decide_min_max(arg, bounds, lows) for arg in expression.args]
+    if isinstance(expression, (sympy.Min, sympy.Max)):
+        keep_smaller = isinstance(expression, sympy.Min)
+        remaining: list = []
+        for candidate in args:
+            dominated = False
+            for other in list(remaining):
+                low, high = _linear_range(candidate - other, bounds, lows)
+                if keep_smaller and low is not None and low >= 0:
+                    dominated = True  # candidate >= other: Min never picks it
+                elif keep_smaller and high is not None and high <= 0:
+                    remaining.remove(other)
+                elif not keep_smaller and high is not None and high <= 0:
+                    dominated = True  # candidate <= other: Max never picks it
+                elif not keep_smaller and low is not None and low >= 0:
+                    remaining.remove(other)
+                if dominated:
+                    break
+            if not dominated:
+                remaining.append(candidate)
+        if len(remaining) == 1:
+            return remaining[0]
+        return type(expression)(*remaining)
+    return expression.func(*args)
+
+
+def _constant_over_range(
+    expression: sympy.Expr, bounds: dict, lows: dict
+) -> sympy.Expr:
+    """The value a dim of one bounded symbol takes at every size, if the same.
+
+    A length padded to the next multiple of 256 is
+    ``s + Mod(256 - Mod(s, 256), 256)``, which is 256 for each ``1<=s<=256``
+    but no linear range argument shows (``Mod`` wraps at 256). Otherwise the
+    expression is returned unchanged.
+    """
+
+    symbols = list(expression.free_symbols)
+    if len(symbols) != 1 or symbols[0] not in bounds:
+        return expression
+    symbol = symbols[0]
+    low, high = int(lows.get(symbol, 0)), int(bounds[symbol])
+    if not 0 < high - low + 1 <= _MAX_RANGE_POINTS:
+        return expression
+    sizes = np.arange(low, high + 1, dtype=np.int64)
+    try:
+        # A size of 0 may divide by zero; the NaN it gives keeps the expression.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            values = np.broadcast_to(
+                sympy.lambdify(symbol, expression, "numpy")(sizes), sizes.shape
+            )
+    except (TypeError, ValueError, NameError, ZeroDivisionError):
+        return expression
+    first = values[0]
+    if not np.all(values == first) or first != np.round(first):
+        return expression
+    return sympy.Integer(int(first))
+
+
+def _linear_range(
+    expression: sympy.Expr, bounds: dict, lows: dict | None = None
+) -> tuple:
+    """``(low, high)`` of a linear expression over the symbol ranges.
+
+    Symbols range over ``[lows.get(symbol, 0), bounds.get(symbol, inf)]``;
+    ``None`` marks an unbounded or undecidable side (non-linear terms).
+    """
+
+    lows = lows or {}
+
+    expanded = sympy.expand(expression)
+    if expanded.is_Number:
+        return float(expanded), float(expanded)
+    try:
+        if not expanded.is_polynomial() or sympy.Poly(expanded).total_degree() > 1:
+            return None, None
+    except sympy.PolynomialError:
+        return None, None
+    low = high = 0.0
+    for term, coefficient in expanded.as_coefficients_dict().items():
+        if not coefficient.is_Number:
+            return None, None
+        value = float(coefficient)
+        if term == 1:
+            low += value
+            high += value
+            continue
+        if not isinstance(term, sympy.Symbol):
+            return None, None
+        upper = float(bounds[term]) if term in bounds else float("inf")
+        lower = float(lows.get(term, 0))
+        if value > 0:
+            high += value * upper
+            low += value * lower
+        else:
+            low += value * upper
+            high += value * lower
+    return (
+        None if low == float("-inf") else low,
+        None if high == float("inf") else high,
+    )

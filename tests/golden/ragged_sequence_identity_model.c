@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 172892217c3338264daaea2b88a264f20cf52c729aeaef90111106fe758dec0c
  * Model name: ragged_sequence_identity_model
  * Graph name: ragged_sequence_identity_graph
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -55,7 +64,7 @@
  * Outputs: seq_out
  * Attrs: n/a
  */
-void node0_identity(const float input_sequence[EMX_SEQUENCE_MAX_LEN][8], const idx_t input_sequence__count, float output_sequence[EMX_SEQUENCE_MAX_LEN][8], idx_t * output_sequence__count, const idx_t input_sequence_dim_0[EMX_SEQUENCE_MAX_LEN], idx_t output_sequence_dim_0[EMX_SEQUENCE_MAX_LEN]) {
+void node0_identity(const float input_sequence[restrict EMX_SEQUENCE_MAX_LEN][8], const idx_t input_sequence__count, float output_sequence[restrict EMX_SEQUENCE_MAX_LEN][8], idx_t * output_sequence__count, const idx_t input_sequence_dim_0[restrict EMX_SEQUENCE_MAX_LEN], idx_t output_sequence_dim_0[restrict EMX_SEQUENCE_MAX_LEN]) {
     idx_t input_count = input_sequence__count;
     if (input_count > EMX_SEQUENCE_MAX_LEN) {
         input_count = EMX_SEQUENCE_MAX_LEN;
@@ -75,6 +84,9 @@ void node0_identity(const float input_sequence[EMX_SEQUENCE_MAX_LEN][8], const i
 _Bool ragged_sequence_identity_model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void ragged_sequence_identity_model_unload(void) {
 }
 
 void ragged_sequence_identity_model(const float seq_in[EMX_SEQUENCE_MAX_LEN][8], idx_t seq_in__count, const idx_t seq_in__dim_0[EMX_SEQUENCE_MAX_LEN], float seq_out[EMX_SEQUENCE_MAX_LEN][8], idx_t *seq_out__count, idx_t seq_out__dim_0[EMX_SEQUENCE_MAX_LEN]) {

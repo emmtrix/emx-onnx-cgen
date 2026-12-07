@@ -1,10 +1,10 @@
 {
-  "error": "OK (max abs diff 0)",
+  "error": "OK (max ULP 0)",
   "command_line": "verify --model-base-dir onnx-backend-test-data/node/test_attention_4d_attn_mask_causal_bf16 model.onnx --test-data-dir test_data_set_0",
   "verification_mode": "Data/Data",
   "operators": [
     "Attention"
   ],
   "opset_version": 23,
-  "generated_checksum": "572fc8e3aa9a69d0bfc0c28f69cb17d886ac3228ea8f1ca68b94b09f70f70e24"
+  "generated_checksum": "5179108dd3ba89ea451a3ecf377eeb32e1388f383d1576fee9b7a2386b3184b3"
 }

@@ -13,134 +13,108 @@
 {{ indent }}{{ "    " * (depth - loop.index) }}{{ "}" }}
 {% endfor %}
 {% endmacro %}
-EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
-    idx_t unique_count = 0;
+{#- same(a, b): declares `same`, nonzero if the elements (slices) at input positions a and b are equal. -#}
+{% macro same(a, b, indent) %}
 {% if axis < 0 %}
-    /* Without an axis ONNX defines Unique on the flattened input. */
-    const {{ input_c_type }} *input_flat = (const {{ input_c_type }} *){{ input0 }};
-    for (idx_t i = 0; i < {{ flat_size }}; ++i) {
-        idx_t found = -1;
-        for (idx_t u = 0; u < unique_count; ++u) {
-            if ({{ y }}[u] == input_flat[i]) {
-                found = u;
-                break;
-            }
-        }
-        if (found >= 0) {
-            {{ inverse_indices }}[i] = found;
-            {{ counts }}[found] += 1;
-            continue;
-        }
-        {{ y }}[unique_count] = input_flat[i];
-{% if has_indices_output %}
-        {{ indices }}[unique_count] = i;
-{% endif %}
-        {{ counts }}[unique_count] = 1;
-        {{ inverse_indices }}[i] = unique_count;
-        unique_count += 1;
-    }
-{% if sorted_output %}
-    for (idx_t i = 0; i < unique_count; ++i) {
-        for (idx_t j = i + 1; j < unique_count; ++j) {
-            if ({{ y }}[j] < {{ y }}[i]) {
-                {{ input_c_type }} y_tmp = {{ y }}[i];
-                {{ y }}[i] = {{ y }}[j];
-                {{ y }}[j] = y_tmp;
-{% if has_indices_output %}
-                int64_t idx_tmp = {{ indices }}[i];
-                {{ indices }}[i] = {{ indices }}[j];
-                {{ indices }}[j] = idx_tmp;
-{% endif %}
-                int64_t count_tmp = {{ counts }}[i];
-                {{ counts }}[i] = {{ counts }}[j];
-                {{ counts }}[j] = count_tmp;
-            }
-        }
-    }
-    for (idx_t i = 0; i < {{ flat_size }}; ++i) {
-        for (idx_t u = 0; u < unique_count; ++u) {
-            if ({{ y }}[u] == input_flat[i]) {
-                {{ inverse_indices }}[i] = u;
-                break;
-            }
-        }
-    }
-{% endif %}
+{{ indent }}int same = input_flat[{{ a }}] == input_flat[{{ b }}];
 {% else %}
-    for (idx_t a = 0; a < {{ axis_dim }}; ++a) {
-        idx_t found = -1;
-        for (idx_t u = 0; found < 0 && u < unique_count; ++u) {
-            int same = 1;
-{% call slice_loop("same", "            ") %}
-if ({{ idx(input0, "a") }} != {{ idx(y, "u") }}) {
+{{ indent }}int same = 1;
+{% call slice_loop("same", indent) %}
+if ({{ idx(input0, a) }} != {{ idx(input0, b) }}) {
     same = 0;
 }
 {% endcall %}
-            if (same != 0) {
-                found = u;
-            }
-        }
-        if (found >= 0) {
-            {{ inverse_indices }}[a] = found;
-            {{ counts }}[found] += 1;
-            continue;
-        }
-{% call slice_loop("", "        ") %}
-{{ idx(y, "unique_count") }} = {{ idx(input0, "a") }};
-{% endcall %}
-{% if has_indices_output %}
-        {{ indices }}[unique_count] = a;
 {% endif %}
-        {{ counts }}[unique_count] = 1;
-        {{ inverse_indices }}[a] = unique_count;
-        unique_count += 1;
+{% endmacro %}
+{% set n = flat_size if axis < 0 else axis_dim %}
+EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
+{% if axis < 0 %}
+    /* Without an axis ONNX defines Unique on the flattened input. */
+    const {{ input_c_type }} *input_flat = (const {{ input_c_type }} *){{ input0 }};
+{% endif %}
+    /* Input position of each unique element (first occurrence); the outputs are written from it. */
+    idx_t unique_pos[{{ n }}];
+    idx_t unique_count = 0;
+    for (idx_t a = 0; a < {{ n }}; ++a) {
+        int found = 0;
+        for (idx_t u = 0; found == 0 && u < unique_count; ++u) {
+            const idx_t b = unique_pos[u];
+{{ same("a", "b", "            ") }}
+            found = same;
+        }
+        if (found == 0) {
+            unique_pos[unique_count] = a;
+            unique_count += 1;
+        }
     }
 {% if sorted_output %}
+{% if axis < 0 %}
+    for (idx_t i = 0; i < unique_count; ++i) {
+        for (idx_t j = i + 1; j < unique_count; ++j) {
+            if (input_flat[unique_pos[j]] < input_flat[unique_pos[i]]) {
+                const idx_t pos_tmp = unique_pos[i];
+                unique_pos[i] = unique_pos[j];
+                unique_pos[j] = pos_tmp;
+            }
+        }
+    }
+{% else %}
     /* Order the unique slices lexicographically (row-major over the slice). */
     for (idx_t i = 0; i < unique_count; ++i) {
         for (idx_t j = i + 1; j < unique_count; ++j) {
+            const idx_t pi = unique_pos[i];
+            const idx_t pj = unique_pos[j];
             int cmp = 0;
 {% call slice_loop("cmp == 0", "            ") %}
-if ({{ idx(y, "j") }} < {{ idx(y, "i") }}) {
+if ({{ idx(input0, "pj") }} < {{ idx(input0, "pi") }}) {
     cmp = -1;
-} else if ({{ idx(y, "j") }} > {{ idx(y, "i") }}) {
+} else if ({{ idx(input0, "pj") }} > {{ idx(input0, "pi") }}) {
     cmp = 1;
 }
 {% endcall %}
             if (cmp < 0) {
-{% call slice_loop("", "                ") %}
-{{ input_c_type }} y_tmp = {{ idx(y, "i") }};
-{{ idx(y, "i") }} = {{ idx(y, "j") }};
-{{ idx(y, "j") }} = y_tmp;
-{% endcall %}
-{% if has_indices_output %}
-                int64_t idx_tmp = {{ indices }}[i];
-                {{ indices }}[i] = {{ indices }}[j];
-                {{ indices }}[j] = idx_tmp;
-{% endif %}
-                int64_t count_tmp = {{ counts }}[i];
-                {{ counts }}[i] = {{ counts }}[j];
-                {{ counts }}[j] = count_tmp;
+                unique_pos[i] = pj;
+                unique_pos[j] = pi;
             }
         }
     }
-    for (idx_t a = 0; a < {{ axis_dim }}; ++a) {
+{% endif %}
+{% endif %}
+    for (idx_t u = 0; u < unique_count; ++u) {
+        const idx_t b = unique_pos[u];
+{% if axis < 0 %}
+        {{ y }}[u] = input_flat[b];
+{% else %}
+{% call slice_loop("", "        ") %}
+{{ idx(y, "u") }} = {{ idx(input0, "b") }};
+{% endcall %}
+{% endif %}
+{% if has_indices_output %}
+        {{ indices }}[u] = b;
+{% endif %}
+        /* An element equal to nothing (NaN) still counts itself. */
+        int64_t count = 0;
+        for (idx_t a = 0; a < {{ n }}; ++a) {
+{{ same("a", "b", "            ") }}
+            if (same != 0 || a == b) {
+                count += 1;
+            }
+        }
+        {{ counts }}[u] = count;
+    }
+    for (idx_t a = 0; a < {{ n }}; ++a) {
+        idx_t inverse = 0;
         int matched = 0;
         for (idx_t u = 0; matched == 0 && u < unique_count; ++u) {
-            int same = 1;
-{% call slice_loop("same", "            ") %}
-if ({{ idx(input0, "a") }} != {{ idx(y, "u") }}) {
-    same = 0;
-}
-{% endcall %}
-            if (same != 0) {
-                {{ inverse_indices }}[a] = u;
+            const idx_t b = unique_pos[u];
+{{ same("a", "b", "            ") }}
+            if (same != 0 || a == b) {
+                inverse = u;
                 matched = 1;
             }
         }
+        {{ inverse_indices }}[a] = inverse;
     }
-{% endif %}
-{% endif %}
 {% for runtime_dim in runtime_dims %}
     *{{ runtime_dim }} = unique_count;
 {% endfor %}

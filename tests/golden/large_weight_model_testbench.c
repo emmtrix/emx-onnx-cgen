@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 4
+ * Memory:
+ *   weights: 24 bytes (24 bytes from large_weight_model.bin)
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 24 bytes
  * Model checksum (sha256): 62592cc3778a960ae261e3348b338db2e9ec99d4eb485f7461a6b94fc6df5e3e
  * Model name: large_weight_model
  * Graph name: add_large_init_graph
@@ -33,6 +38,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -40,12 +46,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -73,7 +82,7 @@ static inline float ref_scalar_f32_add(float a, float b) {
  * Outputs: out
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_add(const float input0[2][3], const float input1[2][3], float output[2][3]) {
+EMX_NODE_FN void node0_add(const float input0[restrict 2][3], const float input1[restrict 2][3], float output[restrict 2][3]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             output[i0][i1] = ref_scalar_f32_add(input0[i0][i1], input1[i0][i1]);
@@ -94,12 +103,13 @@ _Bool large_weight_model_load(const char *path) {
     return ok;
 }
 
+void large_weight_model_unload(void) {
+}
+
 static _Bool large_weight_model_load_file(FILE *file) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
-        for (idx_t i1 = 0; i1 < 3; ++i1) {
-            if (fread(&weight1_weight_large[i0][i1], sizeof(weight1_weight_large[0][0]), 1, file) != 1) {
-                return 0;
-            }
+        if (fread(&weight1_weight_large[i0][0], sizeof(weight1_weight_large[0][0]), 3, file) != 3) {
+            return 0;
         }
     }
     return 1;
@@ -124,19 +134,15 @@ static float rng_next_float(void) {
     return (float)((double)rng_next_u64() * (1.0 / 18446744073709551616.0));
 }
 
-
-
-
 __attribute__((weak, noinline)) void timer_start(void) {}
 __attribute__((weak, noinline)) void timer_stop(void) {}
-
 
 static void testbench_init_constant_input(void) {
     (void)0;
 }
 
 static int testbench_read_input_file(
-const char *input_path, float in0[2][3]) {
+    const char *input_path, float in0[2][3]) {
     FILE *input_file = fopen(input_path, "rb");
     if (!input_file) {
         fprintf(stderr, "Failed to open input file: %s\n", input_path);
@@ -164,9 +170,8 @@ static void testbench_fill_random_input(float in0[2][3]) {
     }
 }
 
-
 static void testbench_print_json(
-float out[2][3]) {
+    float out[2][3]) {
     printf("{\n  \"outputs\": {\n");
     printf("    \"out\": {\"shape\": [2,3], \"data\":\n      ");
     printf("[");
@@ -188,7 +193,6 @@ float out[2][3]) {
 }
 
 static int testbench_run(const char *input_path) {
-
     float in0[2][3];
 
     testbench_init_constant_input();
@@ -211,6 +215,7 @@ static int testbench_run(const char *input_path) {
     timer_stop();
 
     testbench_print_json(out);
+    large_weight_model_unload();
     return 0;
 }
 

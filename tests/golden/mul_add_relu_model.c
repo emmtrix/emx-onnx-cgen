@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 48 bytes
+ *   total: 48 bytes
  * Model checksum (sha256): d19ee9aea204ee35f6b5ca51faed3d29c6389e076582f4b055db789490daa385
  * Model name: model
  * Graph name: mul_add_relu_graph
@@ -32,6 +37,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -39,12 +45,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -69,7 +78,7 @@ static inline float ref_scalar_f32_relu(float a) {
  * Outputs: mul_out
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_mul(const float input0[2][3], const float input1[2][3], float output[2][3]) {
+EMX_NODE_FN void node0_mul(const float input0[restrict 2][3], const float input1[restrict 2][3], float output[restrict 2][3]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             output[i0][i1] = ref_scalar_f32_mul(input0[i0][i1], input1[i0][i1]);
@@ -85,7 +94,7 @@ EMX_NODE_FN void node0_mul(const float input0[2][3], const float input1[2][3], f
  * Outputs: add_out
  * Attrs: n/a
  */
-EMX_NODE_FN void node1_add(const float input0[2][3], const float input1[2][3], float output[2][3]) {
+EMX_NODE_FN void node1_add(const float input0[restrict 2][3], const float input1[restrict 2][3], float output[restrict 2][3]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             output[i0][i1] = ref_scalar_f32_add(input0[i0][i1], input1[i0][i1]);
@@ -101,7 +110,7 @@ EMX_NODE_FN void node1_add(const float input0[2][3], const float input1[2][3], f
  * Outputs: out
  * Attrs: n/a
  */
-EMX_NODE_FN void node2_relu(const float input0[2][3], float output[2][3]) {
+EMX_NODE_FN void node2_relu(const float input0[restrict 2][3], float output[restrict 2][3]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             output[i0][i1] = ref_scalar_f32_relu(input0[i0][i1]);
@@ -114,9 +123,13 @@ _Bool model_load(const char *path) {
     return 1;
 }
 
+void model_unload(void) {
+}
+
 void model(const float a[restrict 2][3], const float b[restrict 2][3], const float c[restrict 2][3], float out[restrict 2][3]) {
     float tmp0_mul_out[2][3];
     float tmp1_add_out[2][3];
+
     node0_mul(a, b, tmp0_mul_out);
     node1_add(tmp0_mul_out, c, tmp1_add_out);
     node2_relu(tmp1_add_out, out);

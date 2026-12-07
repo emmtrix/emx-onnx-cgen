@@ -4,10 +4,10 @@ from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from ..ir.ops import UnfoldTensorOp
 from .common import node_dtype, value_shape
-from .registry import register_lowering
+from .registry import MICROSOFT_DOMAIN, register_lowering
 
 
-@register_lowering("UnfoldTensor")
+@register_lowering("UnfoldTensor", domains=(MICROSOFT_DOMAIN,))
 def lower_unfold_tensor(graph: Graph, node: Node) -> UnfoldTensorOp:
     if len(node.inputs) != 1 or len(node.outputs) != 1:
         raise UnsupportedOpError("UnfoldTensor must have exactly 1 input and 1 output")
@@ -16,9 +16,9 @@ def lower_unfold_tensor(graph: Graph, node: Node) -> UnfoldTensorOp:
     input_shape = value_shape(graph, node.inputs[0], node)
     ndim = len(input_shape)
 
-    dim = int(node.attrs.get("dim", 0))
-    size = int(node.attrs.get("size"))
-    step = int(node.attrs.get("step", 1))
+    dim = node.attr_int("dim", 0)
+    size = node.attr_int("size")
+    step = node.attr_int("step", 1)
 
     if dim < 0:
         dim += ndim

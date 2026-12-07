@@ -7,6 +7,7 @@ from ..ir.context import GraphContext
 from ..ir.model import Graph, Initializer, Node
 from ..ir.ops import ReshapeOp
 from .common import (
+    _shape_values_from_shape_node,
     resolve_int_list_from_value,
     value_dtype,
     value_shape as resolved_value_shape,
@@ -74,25 +75,6 @@ def _find_node_by_output(graph: Graph, name: str) -> Node | None:
     return None
 
 
-def _shape_values_from_shape_node(
-    graph: Graph, shape_node: Node, node: Node
-) -> list[int]:
-    if len(shape_node.inputs) != 1 or len(shape_node.outputs) != 1:
-        raise UnsupportedOpError("Shape must have 1 input and 1 output")
-    source_shape = _value_shape(graph, shape_node.inputs[0], node)
-    start = int(shape_node.attrs.get("start", 0))
-    end = int(shape_node.attrs.get("end", len(source_shape)))
-    if start < 0:
-        start += len(source_shape)
-    if end < 0:
-        end += len(source_shape)
-    start = max(start, 0)
-    end = min(end, len(source_shape))
-    if start > end:
-        return []
-    return list(source_shape[start:end])
-
-
 def _shape_values_from_initializer(
     graph: Graph,
     name: str,
@@ -130,7 +112,7 @@ def _shape_values_from_input(
         if source_node.op_type == "Shape":
             return _shape_values_from_shape_node(graph, source_node, node)
         if source_node.op_type == "Concat":
-            axis = int(source_node.attrs.get("axis", 0))
+            axis = source_node.attr_int("axis", 0)
             rank = len(_value_shape(graph, source_node.outputs[0], node))
             if axis < 0:
                 axis += rank
@@ -327,9 +309,12 @@ def _resolve_target_shape(
             output_dims[unknown_index] = 0
         else:
             if input_product is None:
-                if (
-                    _dynamic_dim_count(input_shape) == 1
-                    and _known_shape_product(input_shape) == known_product
+                # With one runtime input dim the -1 is that dim scaled by the
+                # known sizes (Reshape(x[1, s, 2048], [0, -1, 128]) has 16 * s
+                # rows, and back); symbolic shape inference names it.
+                known_input = _known_shape_product(input_shape)
+                if _dynamic_dim_count(input_shape) == 1 and (
+                    known_input % known_product == 0 or known_product % known_input == 0
                 ):
                     output_dims[unknown_index] = -1
                 else:
@@ -351,8 +336,18 @@ def _resolve_target_shape(
             "Reshape cannot preserve more than one dynamic dimension without "
             "explicit shape concretization"
         )
-    elif _known_shape_product(output_shape) != _known_shape_product(input_shape):
-        raise _reshape_mismatch_error(node, input_shape, output_shape)
+    else:
+        known_in = _known_shape_product(input_shape)
+        known_out = _known_shape_product(output_shape)
+        # A runtime dim inferred from -1 may absorb a factor of the static
+        # sizes on either side ([1, s, 2048] <-> [1, 16 * s, 128]); a copied
+        # (0) runtime dim keeps its size, so the static sizes must match.
+        derived = unknown_index is not None and output_shape[unknown_index] < 0
+        if derived:
+            if known_in % known_out != 0 and known_out % known_in != 0:
+                raise _reshape_mismatch_error(node, input_shape, output_shape)
+        elif known_in != known_out:
+            raise _reshape_mismatch_error(node, input_shape, output_shape)
     return output_shape
 
 
@@ -370,8 +365,8 @@ def lower_reshape(graph: Graph, node: Node) -> ReshapeOp:
         )
     output_value = graph.find_value(node.outputs[0])
     output_shape = resolved_value_shape(graph, node.outputs[0], node)
-    output_dim_params = output_value.type.dim_params
-    allowzero = int(node.attrs.get("allowzero", 0))
+    output_dim_params = output_value.tensor_type.dim_params
+    allowzero = node.attr_int("allowzero", 0)
     resolved_shape: tuple[int, ...] | None = None
     shape_values = resolve_int_list_from_value(graph, node.inputs[1], node)
     if shape_values is not None:

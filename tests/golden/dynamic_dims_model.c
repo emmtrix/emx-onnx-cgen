@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): e1230dbe10f508bb16efa3b5338183ee4082a095cf45c7c808c443438076df23
  * Model name: dynamic_dims_model
  * Graph name: relu_graph
@@ -32,6 +37,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -39,12 +45,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -61,7 +70,7 @@ static inline float ref_scalar_f32_relu(float a) {
  * Outputs: out
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_relu(int N, int C, const float input0[N][C], float output[N][C]) {
+EMX_NODE_FN void node0_relu(int N, int C, const float input0[restrict N][C], float output[restrict N][C]) {
     for (idx_t i0 = 0; i0 < N; ++i0) {
         for (idx_t i1 = 0; i1 < C; ++i1) {
             output[i0][i1] = ref_scalar_f32_relu(input0[i0][i1]);
@@ -74,6 +83,13 @@ _Bool dynamic_dims_model_load(const char *path) {
     return 1;
 }
 
+void dynamic_dims_model_unload(void) {
+}
+
 void dynamic_dims_model(int N, int C, const float x[restrict N][C], float out[restrict N][C]) {
+    if (N < 0 || C < 0) {
+        return;
+    }
+
     node0_relu(N, C, x, out);
 }

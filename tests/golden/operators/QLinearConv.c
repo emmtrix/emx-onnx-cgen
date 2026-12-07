@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 6ea0eb350703bf7430e036c0d9aebeb935ad90b94fc569b54a4f4425ad2e38a9
  * Model name: model
  * Graph name: test_qlinearconv
@@ -32,6 +37,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -39,12 +45,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -69,7 +78,7 @@ static inline float ref_scalar_f32_nearbyint(float a) {
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_qlinearconv(const uint8_t input0[1][1][7][7], const float input_scale[1], const uint8_t input_zero_point[1], const uint8_t weights[1][1][1][1], const float weight_scale[1], const uint8_t weight_zero_point[1], const float output_scale[1], const uint8_t output_zero_point[1], uint8_t output[1][1][7][7]) {
+EMX_NODE_FN void node0_qlinearconv(const uint8_t input0[restrict 1][1][7][7], const float input_scale[restrict 1], const uint8_t input_zero_point[restrict 1], const uint8_t weights[restrict 1][1][1][1], const float weight_scale[restrict 1], const uint8_t weight_zero_point[restrict 1], const float output_scale[restrict 1], const uint8_t output_zero_point[restrict 1], uint8_t output[restrict 1][1][7][7]) {
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t g = 0; g < 1; ++g) {
             for (idx_t oc = 0; oc < 1; ++oc) {
@@ -107,6 +116,9 @@ EMX_NODE_FN void node0_qlinearconv(const uint8_t input0[1][1][7][7], const float
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const uint8_t x[restrict 1][1][7][7], const float x_scale[restrict 1], const uint8_t x_zero_point[restrict 1], const uint8_t w[restrict 1][1][1][1], const float w_scale[restrict 1], const uint8_t w_zero_point[restrict 1], const float y_scale[restrict 1], const uint8_t y_zero_point[restrict 1], uint8_t y[restrict 1][1][7][7]) {

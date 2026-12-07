@@ -5,14 +5,14 @@ from dataclasses import dataclass
 
 from shared.scalar_types import ScalarType
 
-from ..ir.ops import AttentionOp
+from ..ir.ops import AttentionOp, MsAttentionOp
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from ..ir.model import Graph, Node
 from .common import node_dtype as _node_dtype
 from .common import optional_name as _optional_name
 from .common import value_dtype as _value_dtype
 from .common import value_shape as _value_shape
-from .registry import register_lowering
+from .registry import DEFAULT_DOMAIN, MICROSOFT_DOMAIN, register_lowering
 
 
 @dataclass(frozen=True)
@@ -87,12 +87,10 @@ def resolve_attention_spec(
     k_hidden_size = None
     v_hidden_size = None
     if q_rank == 3:
-        q_heads = node.attrs.get("q_num_heads")
-        kv_heads = node.attrs.get("kv_num_heads")
+        q_heads = node.optional_attr_int("q_num_heads")
+        kv_heads = node.optional_attr_int("kv_num_heads")
         if q_heads is None or kv_heads is None:
             raise UnsupportedOpError("Unsupported op Attention")
-        q_heads = int(q_heads)
-        kv_heads = int(kv_heads)
         q_seq = q_shape[1]
         kv_seq = k_shape[1]
         if kv_seq != v_shape[1]:
@@ -131,8 +129,8 @@ def resolve_attention_spec(
         v_head_size = v_shape[3]
         if qk_head_size != k_head_size:
             raise ShapeInferenceError("Attention Q/K head sizes must match")
-        attr_q_heads = node.attrs.get("q_num_heads")
-        attr_kv_heads = node.attrs.get("kv_num_heads")
+        attr_q_heads = node.optional_attr_int("q_num_heads")
+        attr_kv_heads = node.optional_attr_int("kv_num_heads")
         if attr_q_heads is not None and int(attr_q_heads) != q_heads:
             raise ShapeInferenceError(
                 "Attention q_num_heads must match query head dimension"
@@ -154,7 +152,7 @@ def resolve_attention_spec(
             "Attention expects both past_key and past_value if either is provided"
         )
     past_seq = 0
-    if has_past:
+    if past_key_name is not None and past_value_name is not None:
         past_key_shape = _value_shape(graph, past_key_name, node)
         past_value_shape = _value_shape(graph, past_value_name, node)
         if len(past_key_shape) != 4 or len(past_value_shape) != 4:
@@ -204,7 +202,7 @@ def resolve_attention_spec(
         raise UnsupportedOpError(
             "Attention present outputs require past key/value inputs"
         )
-    if has_present:
+    if present_key_name is not None and present_value_name is not None:
         present_key_shape = _value_shape(graph, present_key_name, node)
         present_value_shape = _value_shape(graph, present_value_name, node)
         expected_present_key = (batch, kv_heads, total_seq, qk_head_size)
@@ -262,12 +260,12 @@ def resolve_attention_spec(
         nonpad_dtype = _value_dtype(graph, nonpad_name, node)
         if nonpad_dtype != ScalarType.I64:
             raise UnsupportedOpError("Attention nonpad_kv_seqlen must be int64")
-    scale = float(node.attrs.get("scale", 1.0 / math.sqrt(qk_head_size)))
-    softcap = float(node.attrs.get("softcap", 0.0))
-    is_causal = int(node.attrs.get("is_causal", 0))
+    scale = node.attr_float("scale", 1.0 / math.sqrt(qk_head_size))
+    softcap = node.attr_float("softcap", 0.0)
+    is_causal = node.attr_int("is_causal", 0)
     if is_causal not in (0, 1):
         raise UnsupportedOpError("Unsupported op Attention")
-    qk_matmul_output_mode = int(node.attrs.get("qk_matmul_output_mode", 0))
+    qk_matmul_output_mode = node.attr_int("qk_matmul_output_mode", 0)
     if qk_matmul_output_mode not in {0, 1, 2, 3}:
         raise UnsupportedOpError("Unsupported op Attention")
     left_window_size = _window_size(node, "left_window_size")
@@ -331,7 +329,7 @@ def _validate_mask_shape(
 
 
 def _window_size(node: Node, name: str) -> int:
-    value = int(node.attrs.get(name, -1))
+    value = node.attr_int(name, -1)
     if value < -1:
         raise UnsupportedOpError(
             f"Attention {name} must be -1 or nonnegative, got {value}"
@@ -348,7 +346,7 @@ _SOFTMAX_PRECISION_DTYPES = {
 
 
 def _softmax_dtype(node: Node, dtype: ScalarType) -> ScalarType:
-    precision = node.attrs.get("softmax_precision")
+    precision = node.optional_attr_int("softmax_precision")
     if precision is None:
         return dtype
     softmax_dtype = _SOFTMAX_PRECISION_DTYPES.get(int(precision))
@@ -365,8 +363,14 @@ def _is_ms_attention(node: Node) -> bool:
     return "num_heads" in node.attrs and "q_num_heads" not in node.attrs
 
 
-@register_lowering("Attention")
-def lower_attention(graph: Graph, node: Node) -> AttentionOp:
+@register_lowering(
+    "Attention",
+    domains=(
+        DEFAULT_DOMAIN,
+        MICROSOFT_DOMAIN,
+    ),
+)
+def lower_attention(graph: Graph, node: Node) -> AttentionOp | MsAttentionOp:
     if _is_ms_attention(node):
         from .ms_attention import lower_ms_attention
 

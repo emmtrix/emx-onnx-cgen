@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): ef7ad6a1649c61dd99010deea4a13d38923197f959cbda921d7dc573fc29b353
  * Model name: model
  * Graph name: softmax_cross_entropy_loss_graph
@@ -32,6 +37,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -39,12 +45,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -70,7 +79,7 @@ static inline float ref_scalar_f32_log(float a) {
  * Attrs:
  *   reduction: mean
  */
-EMX_NODE_FN void node0_softmaxcrossentropyloss(const float input0[2][3], const int64_t target[2], float output[1], float log_prob[2][3]) {
+EMX_NODE_FN void node0_softmaxcrossentropyloss(const float input0[restrict 2][3], const int64_t target[restrict 2], float output[restrict 1], float log_prob[restrict 2][3]) {
     float loss_sum = 0.0f;
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         int64_t target_value = target[i0];
@@ -102,6 +111,9 @@ EMX_NODE_FN void node0_softmaxcrossentropyloss(const float input0[2][3], const i
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float scores[restrict 2][3], const int64_t labels[restrict 2], float loss[restrict 1], float log_prob[restrict 2][3]) {

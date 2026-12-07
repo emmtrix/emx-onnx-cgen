@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 16 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 16 bytes
  * Model checksum (sha256): 64d377b84cafa5584d133ba44f9aa688b5dc41c11bbe2d15d6284b672b511f77
  * Model name: model
  * Graph name: deform_conv_graph
@@ -32,6 +37,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -39,12 +45,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -85,7 +94,7 @@ static inline float ref_scalar_f32_floor(float a) {
  *   kernel_shape: [2, 2]
  *   pads: [0, 0, 0, 0]
  */
-EMX_NODE_FN void node0_deformconv(const float input0[1][1][3][3], const float weights[1][1][2][2], const float offset[1][8][2][2], float output[1][1][2][2]) {
+EMX_NODE_FN void node0_deformconv(const float input0[restrict 1][1][3][3], const float weights[restrict 1][1][2][2], const float offset[restrict 1][8][2][2], float output[restrict 1][1][2][2]) {
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t g = 0; g < 1; ++g) {
             for (idx_t oc = 0; oc < 1; ++oc) {
@@ -131,6 +140,9 @@ EMX_NODE_FN void node0_deformconv(const float input0[1][1][3][3], const float we
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float X[restrict 1][1][3][3], const float offset[restrict 1][8][2][2], float Y[restrict 1][1][2][2]) {

@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): fb9a00a4e545841b346f3f450c11bc95dbd5060ac0854f9abe78ebc9f6a317a2
  * Model name: model
  * Graph name: test_momentum
@@ -31,6 +36,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -38,12 +44,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -60,7 +69,7 @@
  *   mode: standard
  *   norm_coefficient: 0.0010000000474974513
  */
-EMX_NODE_FN void node0_momentum(const float rate[1], const int64_t timestep[1], const float input0[2], const float grad0[2], const float vel0[2], float output0[2], float vel_output0[2]) {
+EMX_NODE_FN void node0_momentum(const float rate[restrict 1], const int64_t timestep[restrict 1], const float input0[restrict 2], const float grad0[restrict 2], const float vel0[restrict 2], float output0[restrict 2], float vel_output0[restrict 2]) {
     const float r = rate[0];
     const int64_t t = timestep[0];
     const float beta_adjusted = (t > 0) ? 0.100000001f : 1.0f;
@@ -75,6 +84,9 @@ EMX_NODE_FN void node0_momentum(const float rate[1], const int64_t timestep[1], 
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float R[restrict 1], const int64_t T[restrict 1], const float X[restrict 2], const float G[restrict 2], const float V[restrict 2], float X_new[restrict 2], float V_new[restrict 2]) {

@@ -8,6 +8,11 @@
  *   fp16_accumulation_strategy: fp32
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
+ * Memory:
+ *   weights: 0 bytes
+ *   state: none
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 019661d0757ef79a07d3cf032ae3409d8c602a5f6f7c66d823be4224bdbdd7be
  * Model name: model
  * Graph name: test
@@ -30,6 +35,7 @@
 #ifndef idx_t
 #define idx_t int32_t
 #endif
+
 #ifndef EMX_UNUSED
 #if defined(__GNUC__) || defined(__clang__)
 #define EMX_UNUSED __attribute__((unused))
@@ -37,12 +43,15 @@
 #define EMX_UNUSED
 #endif
 #endif
+
 #ifndef EMX_NODE_FN
 #define EMX_NODE_FN static inline
 #endif
+
 #ifndef EMX_STRING_MAX_LEN
 #define EMX_STRING_MAX_LEN 256
 #endif
+
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
@@ -55,33 +64,61 @@
  * Outputs: uniques, idx, counts
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_node1(const float input0[2], float y[2], int64_t inverse_indices[2], int64_t counts[2]) {
-    idx_t unique_count = 0;
+EMX_NODE_FN void node0_node1(const float input0[restrict 2], float y[restrict 2], int64_t inverse_indices[restrict 2], int64_t counts[restrict 2]) {
     /* Without an axis ONNX defines Unique on the flattened input. */
     const float *input_flat = (const float *)input0;
-    for (idx_t i = 0; i < 2; ++i) {
-        idx_t found = -1;
-        for (idx_t u = 0; u < unique_count; ++u) {
-            if (y[u] == input_flat[i]) {
-                found = u;
-                break;
+    /* Input position of each unique element (first occurrence); the outputs are written from it. */
+    idx_t unique_pos[2];
+    idx_t unique_count = 0;
+    for (idx_t a = 0; a < 2; ++a) {
+        int found = 0;
+        for (idx_t u = 0; found == 0 && u < unique_count; ++u) {
+            const idx_t b = unique_pos[u];
+            int same = input_flat[a] == input_flat[b];
+
+            found = same;
+        }
+        if (found == 0) {
+            unique_pos[unique_count] = a;
+            unique_count += 1;
+        }
+    }
+    for (idx_t u = 0; u < unique_count; ++u) {
+        const idx_t b = unique_pos[u];
+        y[u] = input_flat[b];
+        /* An element equal to nothing (NaN) still counts itself. */
+        int64_t count = 0;
+        for (idx_t a = 0; a < 2; ++a) {
+            int same = input_flat[a] == input_flat[b];
+
+            if (same != 0 || a == b) {
+                count += 1;
             }
         }
-        if (found >= 0) {
-            inverse_indices[i] = found;
-            counts[found] += 1;
-            continue;
+        counts[u] = count;
+    }
+    for (idx_t a = 0; a < 2; ++a) {
+        idx_t inverse = 0;
+        int matched = 0;
+        for (idx_t u = 0; matched == 0 && u < unique_count; ++u) {
+            const idx_t b = unique_pos[u];
+            int same = input_flat[a] == input_flat[b];
+
+            if (same != 0 || a == b) {
+                inverse = u;
+                matched = 1;
+            }
         }
-        y[unique_count] = input_flat[i];
-        counts[unique_count] = 1;
-        inverse_indices[i] = unique_count;
-        unique_count += 1;
+        inverse_indices[a] = inverse;
     }
 }
 
 _Bool model_load(const char *path) {
     (void)path;
     return 1;
+}
+
+void model_unload(void) {
 }
 
 void model(const float x[restrict 2], float uniques[restrict 2], int64_t idx[restrict 2], int64_t counts[restrict 2]) {

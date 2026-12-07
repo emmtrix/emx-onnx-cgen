@@ -1,5 +1,5 @@
 {
-  "error": "OK (max abs diff 0)",
+  "error": "OK (max ULP 0)",
   "command_line": "verify --model-base-dir onnx-backend-test-data/node/test_range_bfloat16_type_positive_delta_expanded model.onnx --test-data-dir test_data_set_0",
   "verification_mode": "Data/Data",
   "operators": [
@@ -11,5 +11,5 @@
     "Loop"
   ],
   "opset_version": 27,
-  "generated_checksum": "5fb01249e10adb78103961e791a3db88a77d4235aeff4fbf257cd43749cbd3c8"
+  "generated_checksum": "f75980ef6249538b44bf45f8d3596879a2764a4c00df8f397eca872843161e08"
 }
