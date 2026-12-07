@@ -308,21 +308,57 @@ def write_chat_sources(
 
 
 def find_c_compiler(requested: str | None) -> str:
-    for candidate in (requested, os.environ.get("CC"), "gcc", "cc", "clang"):
-        if candidate and shutil.which(candidate):
+    """`requested` (``--cc``), else ``$CC``, else gcc, cc or clang."""
+    explicit = requested or os.environ.get("CC")
+    if explicit:
+        if shutil.which(explicit) is None:
+            raise ModelZooError(f"C compiler {explicit} not found")
+        return explicit
+    for candidate in ("gcc", "cc", "clang"):
+        if shutil.which(candidate):
             return candidate
     raise ModelZooError(
-        f"no C compiler {requested or 'gcc, cc or clang'} found; pass --cc or --no-build"
+        "no C compiler (gcc, cc or clang) found; pass --cc or --no-build"
     )
 
 
-def chat_build_command(cc: str, build_dir: Path) -> list[str]:
+def compiler_workaround_flags(version_text: str, gcc_version: str) -> list[str]:
+    """Flags for `cc`, given its ``--version`` and ``-dumpfullversion`` output.
+
+    gcc 13 miscompiles the generated model.c of qwen2.5-0.5b at -O2 and above
+    (wrong answers): ipa-modref mishandles an ipa-cp clone of a Concat kernel
+    whose arguments are all addresses in the temporary pool. ipa-modref exists
+    from gcc 11 on; clang has neither pass.
+    """
+    if "clang" in version_text.lower():
+        return []
+    try:
+        major = int(gcc_version.strip().split(".")[0])
+    except ValueError:
+        return []
+    return ["-fno-ipa-modref"] if major >= 11 else []
+
+
+def _compiler_flags(cc: str) -> list[str]:
+    def output(*args: str) -> str:
+        result = subprocess.run(
+            [cc, *args], capture_output=True, text=True, check=False
+        )
+        return result.stdout
+
+    return compiler_workaround_flags(output("--version"), output("-dumpfullversion"))
+
+
+def chat_build_command(
+    cc: str, build_dir: Path, extra_flags: Sequence[str] = ()
+) -> list[str]:
     """Builds ``chat`` in `build_dir` (run there: model.c is relative)."""
     return [
         cc,
         "-O3",
         "-march=native",
         "-std=gnu11",
+        *extra_flags,
         # forward slashes: Cygwin's gcc takes them in Windows paths
         f"-I{build_dir.resolve().as_posix()}",
         f"-I{chatgen.CHAT_DIR.as_posix()}",
@@ -543,8 +579,9 @@ def _make_chat(model: LlmModel, args: argparse.Namespace) -> None:
     if args.no_build:
         print(f"{model.name}: chat sources in {build_dir}")
         return
+    cc = find_c_compiler(args.cc)
     _build_chat(
-        chat_build_command(find_c_compiler(args.cc), build_dir), build_dir, print
+        chat_build_command(cc, build_dir, _compiler_flags(cc)), build_dir, print
     )
     print(f"{model.name}: start the chat with: cd {build_dir} && ./chat")
 

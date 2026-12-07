@@ -26,9 +26,9 @@ model like `llms.py run`, writes `tokenizer.c` and `model_api.h` and builds
 `chat` next to `model.bin` with `$CC` (else `gcc`, `cc` or `clang`;
 `--cc`, `--no-build`). `--context` sets the tokens the conversation can
 hold (default 2048). The chat needs a POSIX terminal; it was tested on
-Cygwin (gcc 14) and Linux (clang 18). gcc 13 miscompiles the generated
-`model.c` of `qwen2.5-0.5b` at `-O2` and above (the answers are garbage,
-`-fno-ipa-modref` avoids it): build with `--cc clang` there.
+Cygwin (gcc 14) and Linux (gcc 13, clang 18). gcc 13 miscompiles the
+generated `model.c` of `qwen2.5-0.5b` at `-O2` and above (ipa-modref with
+an ipa-cp clone), so gcc builds get `-fno-ipa-modref`.
 
 `model_api.h` is read from the model: the name, the sampling defaults and
 stop tokens of `generation_config.json` (greedy unless it sets

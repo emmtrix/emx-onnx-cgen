@@ -28,6 +28,8 @@
 #define CHAT_TEXT_CAP (256 * 1024)
 #define PROMPT_CAP (512 * 1024)
 #define LINE_CAP 16384
+/* Context kept free for an answer when old turns have to go. */
+#define ANSWER_RESERVE (MODEL_CONTEXT / 4 < 64 ? MODEL_CONTEXT / 4 : 64)
 
 struct options {
     const char *weights, *system, *prompt;
@@ -257,7 +259,7 @@ static bool answer(struct chat *ch)
             c->chat.n--;
             return false;
         }
-        if (n + (size_t)o->max_new_tokens <= MODEL_CONTEXT || n + 64 <= MODEL_CONTEXT)
+        if (n + (size_t)o->max_new_tokens <= MODEL_CONTEXT || n + ANSWER_RESERVE <= MODEL_CONTEXT)
             break;
         if (c->chat.n < first + 3) {
             con_note(ST_ERROR, "The message is too long for the %d-token context.",
@@ -451,8 +453,8 @@ static void cmd_max(struct chat *ch, const char *arg)
 {
     if (*arg) {
         int n = atoi(arg);
-        if (n < 1 || n > MODEL_CONTEXT - 64) {
-            con_note(ST_ERROR, "The limit must be in [1, %d].", MODEL_CONTEXT - 64);
+        if (n < 1 || n > MODEL_CONTEXT - ANSWER_RESERVE) {
+            con_note(ST_ERROR, "The limit must be in [1, %d].", MODEL_CONTEXT - ANSWER_RESERVE);
             return;
         }
         ch->o.max_new_tokens = n;
@@ -641,6 +643,8 @@ static bool parse_options(int argc, char **argv, struct options *o)
     }
     if (o->seed == 0)
         o->seed = 1;
+    if (o->max_new_tokens > MODEL_CONTEXT / 2)
+        o->max_new_tokens = MODEL_CONTEXT / 2;
     return true;
 }
 

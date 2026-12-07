@@ -53,7 +53,7 @@ executable without libraries.
 ```mermaid
 flowchart LR
     subgraph hf["Hugging Face (pinned revision)"]
-        onnx["model_int8.onnx"]
+        onnx["ONNX file (int8)"]
         tokjson["tokenizer.json"]
         tokcfg["tokenizer_config.json<br>(chat template)"]
         gencfg["generation_config.json"]
