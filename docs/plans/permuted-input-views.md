@@ -75,9 +75,13 @@ subscript per axis, as AGENTS.md requires.
 
 A consumer field can take a view only if its kernel renders all accesses to
 that field through the shared index helpers (`broadcast_index_expr`,
-`matmul_index_exprs` in `ir/op_base.py`). About 27 of the 173 templates
-already receive their subscripts this way. Other templates spell the
-subscripts out and stay excluded until they are converted.
+`matmul_index_exprs` in `ir/op_base.py`). Today these are the binary and
+variadic elementwise ops, `Clip`, `Where`, `QLinearAdd`/`QLinearMul`/
+`QLinearWhere`, `StringConcat` and the MatMul family (`MatMul`,
+`MatMulInteger`, `QLinearMatMul`, `FusedMatMul`). Other templates, among them
+the unary elementwise ops, `DequantizeLinear`, `Gather`, the reductions and
+`Softmax`, spell the subscripts out and stay excluded until they are
+converted.
 
 A new hook, modeled on `OpBase.in_place_input_fields`, makes the choice
 explicit:
@@ -92,8 +96,9 @@ The op also decides whether a permuted read is worth it. That depends on its
 access pattern, and only the op knows it:
 
 - Ops that read each input element a bounded number of times (elementwise,
-  `Where`, `Gather`, reductions, `Softmax`) gain from every fused view: the
-  copy disappears, and the consumer touches the same elements as before.
+  `Where`, and once converted `Gather`, reductions, `Softmax`) gain from every
+  fused view: the copy disappears, and the consumer touches the same elements
+  as before.
 - Ops that reuse an input (`MatMul`, `Gemm`, `Conv`) read it once per row of
   the other operand. A permuted read can turn a vectorizable inner loop into
   a strided dot product. In the Qwen LM head, the `b[j][k]` form cost about
@@ -122,7 +127,10 @@ the consumer that reuses the data, where the cost rule decides.
 ### Constraints of the pass
 
 - The transpose output stays materialized if any of its users does not take
-  the view, or if it is a graph output.
+  the view, or if it is a graph output. The same holds for every output a
+  view passes through: an elementwise op runs in the source layout, so its
+  output carries the view only if it is no graph output and all of its users
+  take the view; otherwise the view stops at that op.
 - Chains fold: `Transpose(Transpose(x, p), q)` composes into one permutation.
 - State buffers are excluded at first. A growing state is declared with its
   capacity and read up to its length (`docs/state-aliasing.md`); a permuted
@@ -164,8 +172,10 @@ bake in "the view source is the stored layout".
   head that is about 390 ms per token and a 136 MB int8 buffer. The
   dequantized float copy of the matrix (544 MB, about 42 ms) remains; reading
   the int8 weights directly in the MatMul is a separate step.
-- The intermediate tensor no longer exists. Local or segmented verification
-  reports it as not checked, as for other elided buffers.
+- The intermediate tensor no longer exists. Local and segmented verification
+  need to report the folded `Transpose` (and every op a view passed through)
+  as not checked, with the reason "folded into its consumer", instead of
+  looking for a buffer.
 - Kernel code for fused consumers changes, so their golden files change
   whenever a test model contains a foldable transpose.
 - Converting further templates to the shared index helpers becomes useful in
@@ -177,8 +187,10 @@ bake in "the view source is the stored layout".
 Each step is one PR:
 
 1. Pass, `view_input_fields` hook and permuted index helpers; opt in the
-   elementwise ops and `MatMul` (with its row threshold); let views pass
-   through unary elementwise ops and `DequantizeLinear`.
+   ops that already use the helpers, with the row threshold for the MatMul
+   family; convert the unary elementwise and `DequantizeLinear` templates to
+   the helpers and let views pass through them; report folded ops in local
+   and segmented verification.
 2. Layout choice for constants. Benchmark with the Qwen chatbot against the
    `pretranspose.py` workaround (9.9 tok/s, 617 MiB).
 3. `Squeeze`/`Unsqueeze`, and further consumers as their templates move to
