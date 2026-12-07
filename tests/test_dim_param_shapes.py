@@ -392,3 +392,25 @@ def test_padded_chunk_length_is_constant_within_the_bounds(tmp_path: Path) -> No
     # Without the upper bound the padded length is no constant.
     with pytest.raises(Exception, match="static shapes"):
         Compiler(CompilerOptions(dim_param_lower_bounds={"n": 1})).compile(model)
+
+
+def test_fused_matmul_takes_the_runtime_dims(tmp_path: Path) -> None:
+    # Call sites pass the runtime dims to every kernel; a FusedMatMul kernel
+    # without them in its signature failed to build.
+    x = helper.make_tensor_value_info("x", TensorProto.FLOAT, ["n", 5])
+    y = helper.make_tensor_value_info("y", TensorProto.FLOAT, ["n", 4])
+    weights = np.random.default_rng(0).normal(size=(4, 5)).astype(np.float32)
+    graph = helper.make_graph(
+        [
+            helper.make_node(
+                "FusedMatMul", ["x", "w"], ["y"], domain="com.microsoft", transB=1
+            )
+        ],
+        "fused_matmul_runtime_dims",
+        [x],
+        [y],
+        initializer=[numpy_helper.from_array(weights, "w")],
+    )
+    opsets = [helper.make_opsetid("", 21), helper.make_opsetid("com.microsoft", 1)]
+    model = helper.make_model(graph, opset_imports=opsets, ir_version=10)
+    verify_for_dims(model, tmp_path, [{"n": 1}, {"n": 4}], ["--input-dim=n<=4"])
