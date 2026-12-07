@@ -218,8 +218,8 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 | node/test_attention_4d_diff_heads_sizes_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_diff_heads_sizes_scaled/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_diff_heads_sizes_scaled_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
-| node/test_attention_4d_diff_heads_sizes_softcap/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 5) |
-| node/test_attention_4d_diff_heads_sizes_softcap_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 5) |
+| node/test_attention_4d_diff_heads_sizes_softcap/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
+| node/test_attention_4d_diff_heads_sizes_softcap_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_attention_4d_diff_heads_with_past_and_present/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 5) |
 | node/test_attention_4d_diff_heads_with_past_and_present_expanded/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 5) |
 | node/test_attention_4d_diff_heads_with_past_and_present_mask3d/model.onnx | 23 | Data/Data | ✅ | OK (max ULP 3) |
