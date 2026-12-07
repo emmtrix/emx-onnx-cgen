@@ -240,7 +240,6 @@ def _model_api(source: str = DECODE_STEP) -> str:
         state_truncates=True,
         sampling=chatgen.Sampling(0.7, 20, 0.8, 1.1),
         stop_ids=[2, 7],
-        system='Say "hi".',
     )
 
 
@@ -263,7 +262,6 @@ def test_model_api_calls_the_decode_step() -> None:
     assert "#define MODEL_VOCAB 32000" in header
     assert "#define MODEL_CONTEXT 256" in header
     assert "static const uint32_t model_stop_ids[] = {2u, 7u};" in header
-    assert '#define MODEL_SYSTEM_PROMPT "Say \\"hi\\"."' in header
     assert "static int64_t model_attention_mask[MODEL_CONTEXT];" in header
     assert (
         "    model((int)pos, input_ids, (const void *)model_attention_mask, "
@@ -304,25 +302,6 @@ def test_sampling_follows_hugging_face_defaults() -> None:
     )
     assert chatgen.stop_token_ids({"eos_token_id": [1, 106]}) == [1, 106]
     assert chatgen.stop_token_ids({"eos_token_id": 2}) == [2]
-
-
-def test_system_prompt_describes_the_model() -> None:
-    prompt = chatgen.system_prompt(
-        title="Qwen3-0.6B",
-        architecture="Qwen3 (QK norm, GroupQueryAttention)",
-        params="0.6B",
-        onnx_file="onnx/model_int8.onnx",
-        context=2048,
-    )
-    assert prompt.startswith(
-        "You are Qwen3-0.6B (Qwen3, 0.6B parameters, 8-bit weights), running"
-    )
-    assert "emx-onnx-cgen" in prompt and "emx-tokenizer-cgen" in prompt
-    assert "Context: 2048 tokens." in prompt
-    unknown = chatgen.system_prompt(
-        title="X", architecture="Llama", params="1B", onnx_file="x.onnx", context=8
-    )
-    assert unknown.startswith("You are X (Llama, 1B parameters), running")
 
 
 def test_chat_build_command_compiles_the_chat_sources(tmp_path: Path) -> None:

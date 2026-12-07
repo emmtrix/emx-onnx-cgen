@@ -13,7 +13,7 @@ import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 CHAT_DIR = Path(__file__).resolve().parent / "chat"
 CHAT_SOURCES = ("chat.c", "console.c")
@@ -166,37 +166,6 @@ def _call_arguments(parameters: Sequence[Parameter]) -> tuple[list[str], list[st
     return locals_, arguments
 
 
-# Weight formats of the ONNX file names on the Hugging Face hub
-# (onnx-community exports name the format in the file name).
-_WEIGHT_FORMATS = {
-    "model": "32-bit float",
-    "model_fp16": "16-bit float",
-    "model_int8": "8-bit",
-    "model_uint8": "8-bit",
-    "model_quantized": "8-bit",
-    "model_q4": "4-bit",
-    "model_q4f16": "4-bit",
-}
-
-
-def system_prompt(
-    *, title: str, architecture: str, params: str, onnx_file: str, context: int
-) -> str:
-    """The default system prompt: what the model is and how it runs.
-
-    Short on purpose: the chat feeds it at the speed of the decode step
-    (one token per call) before the first answer."""
-    facts = [architecture.split(" (")[0], f"{params} parameters"]
-    weights = _WEIGHT_FORMATS.get(PurePosixPath(onnx_file).stem)
-    if weights:
-        facts.append(f"{weights} weights")
-    return (
-        f"You are {title} ({', '.join(facts)}), running locally as plain C code: "
-        "emx-onnx-cgen by emmtrix generated the model, emx-tokenizer-cgen the "
-        f"tokenizer. Context: {context} tokens. Answer helpfully and concisely."
-    )
-
-
 def render_model_api(
     *,
     title: str,
@@ -205,7 +174,6 @@ def render_model_api(
     state_truncates: bool,
     sampling: Sampling,
     stop_ids: Sequence[int],
-    system: str,
 ) -> str:
     """``model_api.h`` for the generated `source` (the text of model.c)."""
     parameters = parse_prototype(source)
@@ -238,7 +206,6 @@ def render_model_api(
         "/* 1: the state holds only KV caches, a shorter past_sequence_length",
         " * drops the tokens after it. 0: recurrent states hold every token fed. */",
         f"#define MODEL_STATE_TRUNCATES {int(state_truncates)}",
-        f"#define MODEL_SYSTEM_PROMPT {json.dumps(system)}",
         "",
         "/* generation_config.json */",
         f"#define MODEL_TEMPERATURE {sampling.temperature!r}f",
