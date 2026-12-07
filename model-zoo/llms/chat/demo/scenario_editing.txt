@@ -1,0 +1,38 @@
+# Line editor and commands (short answers: CHAT_ARGS="--seed 7 -n 12").
+wait
+type Hello world
+key left
+key left
+key left
+key left
+key left
+key left
+type  wonderful
+key enter
+wait
+type /he
+key enter
+wait
+type /s
+key enter
+wait
+key up
+key up
+key up
+key enter
+wait
+type /undo
+key enter
+wait
+type Translate into French:
+key alt-enter
+type Good morning, how are you?
+key enter
+wait
+type /retry
+key enter
+wait
+type /temp 0
+key enter
+wait
+key ctrl-d

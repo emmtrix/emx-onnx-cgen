@@ -7,14 +7,18 @@
     python model-zoo/llms/llms.py run all --context max
     python model-zoo/llms/llms.py run tinyllama-1.1b -- --inline-node-functions always
     python model-zoo/llms/llms.py download all --verify
+    python model-zoo/llms/llms.py chat qwen2.5-0.5b
     python model-zoo/llms/llms.py markdown
 
 ``run`` downloads the ONNX files of a model from Hugging Face unless they are
 already in the download directory (pinned revision; downloads are checked
 against size and SHA-256, present files against their size, or also their
 SHA-256 with ``--verify``) and compiles them with emx-onnx-cgen. Arguments
-after ``--`` go to ``emx-onnx-cgen compile``. ``markdown`` regenerates
-``README.md`` from ``README.md.in`` and ``models.json``.
+after ``--`` go to ``emx-onnx-cgen compile``. ``chat`` does the same, also
+downloads the tokenizer files, generates the model's ``tokenizer.c`` and
+``model_api.h`` (``chatgen.py``) and builds the console chat of ``chat/``.
+``markdown`` regenerates ``README.md`` from ``README.md.in`` and
+``models.json``.
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ import hashlib
 import http.client
 import json
 import os
+import shutil
 import string
 import subprocess
 import sys
@@ -31,6 +36,8 @@ import urllib.request
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+
+import chatgen
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[1]
@@ -71,6 +78,8 @@ class LlmModel:
     revision: str
     files: tuple[ModelFile, ...]
     onnx_file: str
+    # Tokenizer and generation config, downloaded only for the chat
+    chat_files: tuple[ModelFile, ...]
     params: str
     architecture: str
     license: str
@@ -91,6 +100,7 @@ class LlmModel:
             revision=entry["revision"],
             files=tuple(ModelFile(**file) for file in entry["files"]),
             onnx_file=entry["onnx_file"],
+            chat_files=tuple(ModelFile(**file) for file in entry["chat_files"]),
             params=entry["params"],
             architecture=entry["architecture"],
             license=entry["license"],
@@ -121,6 +131,19 @@ class LlmModel:
     def kv_cache_bytes(self, context: int) -> int:
         """The KV cache for `context` tokens (fixed-size states not counted)."""
         return self.kv_cache_bytes_per_token * context
+
+    @property
+    def state_truncates(self) -> bool:
+        """Whether all states are KV caches, which a shorter past drops the
+        tail of; recurrent states (conv, SSM) hold every token fed."""
+        args = list(self.compile_args)
+        patterns = [
+            pair.split("=")[0]
+            for index, arg in enumerate(args[:-1])
+            if arg == "--state-pair"
+            for pair in args[index + 1].split(",")
+        ]
+        return all(pattern.startswith("past_key_values.") for pattern in patterns)
 
     def compile_arguments(self, context: int | str) -> list[str]:
         past_max = self.past_bound(self.resolve_context(context))
@@ -190,15 +213,17 @@ def ensure_files(
     url_template: str = HF_URL,
     log: Log = print,
     verify: bool = False,
+    chat: bool = False,
 ) -> Path:
-    """The local path of the model's ONNX file, downloading what is missing.
+    """The local path of the model's ONNX file, downloading what is missing
+    (with `chat` also the tokenizer files).
 
     A file counts as available when it exists with the expected size (with
     `verify` also the expected SHA-256); downloads are always checked against
     both.
     """
     model_dir = download_dir / model.name
-    for file in model.files:
+    for file in (*model.files, *(model.chat_files if chat else ())):
         dest = model_dir / file.path
         if dest.is_file() and dest.stat().st_size == file.size:
             if not verify or _sha256(dest) == file.sha256:
@@ -252,6 +277,104 @@ def _compile(
     result = subprocess.run(command, env=env, cwd=onnx_path.parent, check=False)
     if result.returncode != 0:
         raise ModelZooError("emx-onnx-cgen compile failed")
+
+
+def write_chat_sources(
+    model: LlmModel, model_dir: Path, out_dir: Path, context: int | str
+) -> Path:
+    """Writes ``tokenizer.c`` and ``model_api.h`` next to the compiled
+    ``model.c`` and returns that directory."""
+    source_path = output_path(model, out_dir)
+    generation_config = json.loads(
+        (model_dir / "generation_config.json").read_text(encoding="utf-8")
+    )
+    try:
+        model_api = chatgen.render_model_api(
+            title=model.title,
+            source=source_path.read_text(encoding="utf-8"),
+            # one token per call: the past may be full
+            context=model.past_bound(model.resolve_context(context)) + 1,
+            state_truncates=model.state_truncates,
+            sampling=chatgen.Sampling.from_generation_config(generation_config),
+            stop_ids=chatgen.stop_token_ids(generation_config),
+        )
+        tokenizer = chatgen.render_tokenizer(model_dir)
+    except chatgen.ChatGenError as error:
+        raise ModelZooError(str(error)) from error
+    build_dir = source_path.parent
+    (build_dir / "model_api.h").write_text(model_api, encoding="utf-8", newline="\n")
+    (build_dir / "tokenizer.c").write_text(tokenizer, encoding="utf-8", newline="\n")
+    return build_dir
+
+
+def find_c_compiler(requested: str | None) -> str:
+    """`requested` (``--cc``), else ``$CC``, else gcc, cc or clang."""
+    explicit = requested or os.environ.get("CC")
+    if explicit:
+        if shutil.which(explicit) is None:
+            raise ModelZooError(f"C compiler {explicit} not found")
+        return explicit
+    for candidate in ("gcc", "cc", "clang"):
+        if shutil.which(candidate):
+            return candidate
+    raise ModelZooError(
+        "no C compiler (gcc, cc or clang) found; pass --cc or --no-build"
+    )
+
+
+def compiler_workaround_flags(version_text: str, gcc_version: str) -> list[str]:
+    """Flags for `cc`, given its ``--version`` and ``-dumpfullversion`` output.
+
+    gcc 13 miscompiles the generated model.c of qwen2.5-0.5b at -O2 and above
+    (wrong answers): ipa-modref mishandles an ipa-cp clone of a Concat kernel
+    whose arguments are all addresses in the temporary pool. ipa-modref exists
+    from gcc 11 on; clang has neither pass.
+    """
+    if "clang" in version_text.lower():
+        return []
+    try:
+        major = int(gcc_version.strip().split(".")[0])
+    except ValueError:
+        return []
+    return ["-fno-ipa-modref"] if major >= 11 else []
+
+
+def _compiler_flags(cc: str) -> list[str]:
+    def output(*args: str) -> str:
+        result = subprocess.run(
+            [cc, *args], capture_output=True, text=True, check=False
+        )
+        return result.stdout
+
+    return compiler_workaround_flags(output("--version"), output("-dumpfullversion"))
+
+
+def chat_build_command(
+    cc: str, build_dir: Path, extra_flags: Sequence[str] = ()
+) -> list[str]:
+    """Builds ``chat`` in `build_dir` (run there: model.c is relative)."""
+    return [
+        cc,
+        "-O3",
+        "-march=native",
+        "-std=gnu11",
+        *extra_flags,
+        # forward slashes: Cygwin's gcc takes them in Windows paths
+        f"-I{build_dir.resolve().as_posix()}",
+        f"-I{chatgen.CHAT_DIR.as_posix()}",
+        *((chatgen.CHAT_DIR / name).as_posix() for name in chatgen.CHAT_SOURCES),
+        "model.c",
+        "-o",
+        "chat",
+        "-lm",
+    ]
+
+
+def _build_chat(command: list[str], build_dir: Path, log: Log) -> None:
+    log(" ".join(command))
+    result = subprocess.run(command, cwd=build_dir, check=False)
+    if result.returncode != 0:
+        raise ModelZooError(f"{command[0]} failed to build the chat")
 
 
 def _format_bytes(size: int) -> str:
@@ -346,6 +469,10 @@ def _build_parser() -> argparse.ArgumentParser:
     for name, help_text in (
         ("download", "Download the ONNX files of models"),
         ("run", "Download (if needed) and compile models"),
+        (
+            "chat",
+            "Download (if needed) and compile models and build their console chat",
+        ),
     ):
         command = commands.add_parser(name, help=help_text)
         command.add_argument("models", nargs="+", help="Model names or 'all'")
@@ -355,7 +482,7 @@ def _build_parser() -> argparse.ArgumentParser:
             action="store_true",
             help="Also check the SHA-256 of files that are already there",
         )
-        if name == "run":
+        if name in ("run", "chat"):
             command.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
             command.add_argument(
                 "--context",
@@ -365,6 +492,15 @@ def _build_parser() -> argparse.ArgumentParser:
                     "Tokens the KV cache holds, or max for the model's context "
                     f"(default: {DEFAULT_CONTEXT})"
                 ),
+            )
+        if name == "chat":
+            command.add_argument(
+                "--cc", help="C compiler (default: $CC, else gcc, cc or clang)"
+            )
+            command.add_argument(
+                "--no-build",
+                action="store_true",
+                help="Only write the sources, do not run the C compiler",
             )
     markdown = commands.add_parser("markdown", help="Regenerate README.md")
     markdown.add_argument(
@@ -376,8 +512,8 @@ def _build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     own_args, extra_args = _split_extra_args(sys.argv[1:] if argv is None else argv)
     args = _build_parser().parse_args(own_args)
-    if extra_args and args.command != "run":
-        raise SystemExit("Arguments after -- are only accepted by run")
+    if extra_args and args.command not in ("run", "chat"):
+        raise SystemExit("Arguments after -- are only accepted by run and chat")
     models = load_models()
     try:
         if args.command == "list":
@@ -411,8 +547,11 @@ def _download_and_compile(
     failed: list[str] = []
     for model in models:
         try:
-            onnx_path = ensure_files(model, args.download_dir, verify=args.verify)
-            if args.command == "run":
+            chat = args.command == "chat"
+            onnx_path = ensure_files(
+                model, args.download_dir, verify=args.verify, chat=chat
+            )
+            if args.command in ("run", "chat"):
                 _compile(
                     model,
                     compile_command(
@@ -422,6 +561,8 @@ def _download_and_compile(
                     output_path(model, args.out_dir),
                     print,
                 )
+            if chat:
+                _make_chat(model, args)
         except (ModelZooError, OSError) as error:
             print(f"error: {model.name}: {error}", file=sys.stderr)
             failed.append(model.name)
@@ -429,6 +570,20 @@ def _download_and_compile(
         print(f"failed: {', '.join(failed)}", file=sys.stderr)
         return 1
     return 0
+
+
+def _make_chat(model: LlmModel, args: argparse.Namespace) -> None:
+    build_dir = write_chat_sources(
+        model, args.download_dir / model.name, args.out_dir, args.context
+    )
+    if args.no_build:
+        print(f"{model.name}: chat sources in {build_dir}")
+        return
+    cc = find_c_compiler(args.cc)
+    _build_chat(
+        chat_build_command(cc, build_dir, _compiler_flags(cc)), build_dir, print
+    )
+    print(f"{model.name}: start the chat with: cd {build_dir} && ./chat")
 
 
 if __name__ == "__main__":

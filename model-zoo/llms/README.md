@@ -37,6 +37,52 @@ recurrent states) on the heap by itself (`--weight-storage auto` and
 `--state-storage auto`, the defaults), allocated by `<model>_load()`,
 since static data above 2 GB does not link on Windows.
 
+## Chat
+
+```bash
+python model-zoo/llms/llms.py chat qwen2.5-0.5b
+cd model-zoo/llms/out/qwen2.5-0.5b && ./chat
+```
+
+`chat` builds a console chat for a model: everything it runs is C, from
+two generators and a little hand-written glue code, linked into one
+executable without libraries.
+
+```mermaid
+flowchart LR
+    subgraph hf["Hugging Face (pinned revision)"]
+        onnx["ONNX file (int8)"]
+        tokjson["tokenizer.json"]
+        tokcfg["tokenizer_config.json<br>(chat template)"]
+        gencfg["generation_config.json"]
+    end
+    subgraph generated["generated C"]
+        modelc["model.c + model.bin<br>decode step, KV cache"]
+        tokc["tokenizer.c<br>encode, decode, chat template"]
+        api["model_api.h<br>sampling defaults, stop tokens,<br>call of model()"]
+    end
+    subgraph glue["hand-written glue code (chat/)"]
+        chatc["chat.c<br>chat loop, sampling"]
+        consolec["console.c<br>line editor, Markdown"]
+    end
+    onnx --> onnxcgen(["emx-onnx-cgen"]) --> modelc
+    tokjson --> tokcgen(["emx-tokenizer-cgen"])
+    tokcfg --> tokcgen
+    tokcgen --> tokc
+    gencfg --> chatgen(["chatgen.py"])
+    modelc -. "prototype of model()" .-> chatgen
+    chatgen --> api
+    modelc --> cc(["C compiler"])
+    tokc --> cc
+    api --> cc
+    chatc --> cc
+    consolec --> cc
+    cc --> chat["chat"]
+```
+
+[`chat/README.md`](chat/README.md) describes the build, the keys and
+commands, and the models it was tested with.
+
 ## Models
 
 | Model | Hugging Face | Params | Architecture | License | Context | KV cache at full context | Tokens per call | Download | emx-onnx-cgen arguments (full context) |

@@ -10,6 +10,10 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "model-zoo" / "llms" / "llms.py"
+# llms.py imports its neighbour chatgen.py
+sys.path.insert(0, str(SCRIPT.parent))
+
+import chatgen  # noqa: E402
 
 
 def _load_script():
@@ -183,3 +187,148 @@ def test_download_with_a_wrong_hash_leaves_no_file(tmp_path: Path) -> None:
     with pytest.raises(llms.ModelZooError, match="SHA-256"):
         llms.ensure_files(model, downloads, url_template=url, log=lambda _: None)
     assert not any(path.is_file() for path in downloads.rglob("*"))
+
+
+def test_every_model_pins_its_chat_files() -> None:
+    for model in llms.load_models():
+        paths = {file.path for file in model.chat_files}
+        assert paths == {
+            "tokenizer.json",
+            "tokenizer_config.json",
+            "generation_config.json",
+        }
+        assert all(len(file.sha256) == 64 for file in model.chat_files)
+
+
+def test_chat_downloads_the_tokenizer_files(tmp_path: Path) -> None:
+    model, url = _fake_model(tmp_path / "hub", b"onnx bytes")
+    config = b'{"eos_token_id": 2}'
+    (tmp_path / "hub" / "generation_config.json").write_bytes(config)
+    chat_file = llms.ModelFile(
+        "generation_config.json", len(config), hashlib.sha256(config).hexdigest()
+    )
+    model = dataclasses.replace(model, chat_files=(chat_file,))
+    downloads = tmp_path / "downloads"
+    llms.ensure_files(model, downloads, url_template=url, log=print)
+    assert not (downloads / "fake" / "generation_config.json").exists()
+    llms.ensure_files(model, downloads, url_template=url, log=print, chat=True)
+    assert (downloads / "fake" / "generation_config.json").read_bytes() == config
+
+
+def test_only_kv_cache_states_can_be_truncated() -> None:
+    assert _model("qwen2.5-0.5b").state_truncates
+    assert not _model("lfm2-350m").state_truncates
+    assert not _model("granite4-h-350m").state_truncates
+
+
+DECODE_STEP = (
+    "void model(int past_sequence_length, const int64_t input_ids[restrict 1][1], "
+    "const int64_t attention_mask[restrict 1][(past_sequence_length + 1)], "
+    "const int64_t position_ids[restrict 1][1], "
+    "float logits[restrict 1][1][32000]) {\n"
+    "_Bool model_load(const char *path) {\n"
+    "void model_unload(void) {\n"
+    "void model_state_reset(void) {\n"
+)
+
+
+def _model_api(source: str = DECODE_STEP) -> str:
+    return chatgen.render_model_api(
+        title="Tiny",
+        source=source,
+        context=256,
+        state_truncates=True,
+        sampling=chatgen.Sampling(0.7, 20, 0.8, 1.1),
+        stop_ids=[2, 7],
+    )
+
+
+def test_prototype_parameters_are_read() -> None:
+    parameters = chatgen.parse_prototype(DECODE_STEP)
+    assert [p.name for p in parameters] == [
+        "past_sequence_length",
+        "input_ids",
+        "attention_mask",
+        "position_ids",
+        "logits",
+    ]
+    assert parameters[0].element_type is None
+    assert parameters[1].element_type == "int64_t"
+    assert [p.is_output for p in parameters] == [False] * 4 + [True]
+
+
+def test_model_api_calls_the_decode_step() -> None:
+    header = _model_api()
+    assert "#define MODEL_VOCAB 32000" in header
+    assert "#define MODEL_CONTEXT 256" in header
+    assert "static const uint32_t model_stop_ids[] = {2u, 7u};" in header
+    assert "static int64_t model_attention_mask[MODEL_CONTEXT];" in header
+    assert (
+        "    model((int)pos, input_ids, (const void *)model_attention_mask, "
+        "position_ids, (void *)out_logits);"
+    ) in header
+
+
+def test_model_api_fills_the_total_sequence_length() -> None:
+    source = DECODE_STEP.replace(
+        "int past_sequence_length,",
+        "int past_sequence_length, int total_sequence_length,",
+    )
+    assert "model((int)pos, (int)pos + 1, input_ids" in _model_api(source)
+
+
+def test_unknown_input_of_the_decode_step_is_rejected() -> None:
+    source = DECODE_STEP.replace(
+        "float logits", "const float pixel_values[restrict 1][3], float logits"
+    )
+    with pytest.raises(chatgen.ChatGenError, match="pixel_values"):
+        _model_api(source)
+
+
+def test_kv_cache_outputs_need_state_pairs() -> None:
+    source = DECODE_STEP.replace(
+        "float logits[restrict 1][1][32000])",
+        "float logits[restrict 1][1][32000], float present_0_key[restrict 1][2])",
+    )
+    with pytest.raises(chatgen.ChatGenError, match="--state-pair"):
+        _model_api(source)
+
+
+def test_sampling_follows_hugging_face_defaults() -> None:
+    sampling = chatgen.Sampling.from_generation_config
+    assert sampling({"eos_token_id": 2}).temperature == 0.0
+    assert sampling({"do_sample": True, "top_p": 0.9}) == chatgen.Sampling(
+        1.0, 50, 0.9, 1.0
+    )
+    assert chatgen.stop_token_ids({"eos_token_id": [1, 106]}) == [1, 106]
+    assert chatgen.stop_token_ids({"eos_token_id": 2}) == [2]
+
+
+def test_chat_build_command_compiles_the_chat_sources(tmp_path: Path) -> None:
+    command = llms.chat_build_command("gcc", tmp_path)
+    assert command[0] == "gcc"
+    assert f"-I{tmp_path.resolve().as_posix()}" in command
+    assert (chatgen.CHAT_DIR / "chat.c").as_posix() in command
+    assert command[-4:] == ["model.c", "-o", "chat", "-lm"]
+
+
+def test_requested_compiler_that_is_missing_is_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("CC", raising=False)
+    with pytest.raises(llms.ModelZooError, match="no-such-cc not found"):
+        llms.find_c_compiler("no-such-cc")
+    monkeypatch.setenv("CC", "no-such-cc")
+    with pytest.raises(llms.ModelZooError, match="no-such-cc not found"):
+        llms.find_c_compiler(None)
+
+
+def test_gcc_builds_without_ipa_modref() -> None:
+    gcc = "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nCopyright (C) 2023 Free Software Foundation"
+    assert llms.compiler_workaround_flags(gcc, "13.3.0\n") == ["-fno-ipa-modref"]
+    assert llms.compiler_workaround_flags(gcc, "9.4.0\n") == []
+    clang = "Ubuntu clang version 18.1.3 (1ubuntu1)"
+    assert llms.compiler_workaround_flags(clang, "18.1.3\n") == []
+    assert llms.chat_build_command("gcc", Path("out"), ["-fno-ipa-modref"])[4] == (
+        "-fno-ipa-modref"
+    )
