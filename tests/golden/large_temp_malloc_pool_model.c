@@ -79,10 +79,8 @@ static inline float ref_scalar_f32_add(float a, float b) {
  * Attrs: n/a
  */
 EMX_NODE_FN void node0_relu(const float input0[restrict 1][257], float output[restrict 1][257]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        for (idx_t i1 = 0; i1 < 257; ++i1) {
-            output[i0][i1] = ref_scalar_f32_relu(input0[i0][i1]);
-        }
+    for (idx_t i1 = 0; i1 < 257; ++i1) {
+        output[0][i1] = ref_scalar_f32_relu(input0[0][i1]);
     }
 }
 
@@ -95,10 +93,8 @@ EMX_NODE_FN void node0_relu(const float input0[restrict 1][257], float output[re
  * Attrs: n/a
  */
 EMX_NODE_FN void node1_neg(const float input0[restrict 1][257], float output[restrict 1][257]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        for (idx_t i1 = 0; i1 < 257; ++i1) {
-            output[i0][i1] = ref_scalar_f32_neg(input0[i0][i1]);
-        }
+    for (idx_t i1 = 0; i1 < 257; ++i1) {
+        output[0][i1] = ref_scalar_f32_neg(input0[0][i1]);
     }
 }
 
@@ -111,10 +107,8 @@ EMX_NODE_FN void node1_neg(const float input0[restrict 1][257], float output[res
  * Attrs: n/a
  */
 EMX_NODE_FN void node2_add(const float input0[restrict 1][257], const float input1[restrict 1][257], float output[restrict 1][257]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        for (idx_t i1 = 0; i1 < 257; ++i1) {
-            output[i0][i1] = ref_scalar_f32_add(input0[0][i1], input1[0][i1]);
-        }
+    for (idx_t i1 = 0; i1 < 257; ++i1) {
+        output[0][i1] = ref_scalar_f32_add(input0[0][i1], input1[0][i1]);
     }
 }
 
