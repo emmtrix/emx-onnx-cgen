@@ -149,6 +149,11 @@ after intentional changes, set `UPDATE_REFS=1` when running tests:
 UPDATE_REFS=1 pytest -q --maxfail=10
 ```
 
+Every golden C file says in its header what it tests: the model's doc string is
+the description. A golden test has a docstring and passes the model through
+`describe(model, golden_description)` (`tests/golden_utils.py`, fixture in
+`tests/conftest.py`); `assert_golden` rejects a C file without a description.
+
 ### Test execution policy
 
 Prefer running targeted single tests while working (e.g., a specific test module or

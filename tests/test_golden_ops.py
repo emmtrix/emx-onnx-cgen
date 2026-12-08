@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import inspect
 from pathlib import Path
 from typing import Callable
 
 import onnx
 from onnx import TensorProto, helper
 
-from golden_utils import assert_golden
+from golden_utils import assert_golden, describe
 from emx_onnx_cgen import Compiler
 from emx_onnx_cgen.compiler import CompilerOptions
 from test_ops import (
@@ -761,39 +762,47 @@ def _compile_and_assert_golden(
 
 
 def _make_test_case(
-    model_fn: Callable[[], onnx.ModelProto], filename: str, test_name: str
+    model_fn: Callable[[], onnx.ModelProto],
+    filename: str,
+    test_name: str,
+    description: str,
 ) -> Callable[[], None]:
     def _test() -> None:
-        _compile_and_assert_golden(model_fn(), filename)
+        _compile_and_assert_golden(describe(model_fn(), description), filename)
 
     _test.__name__ = test_name
     return _test
 
 
-def test_codegen_golden_conv_simple_accumulation() -> None:
+def test_codegen_golden_conv_simple_accumulation(golden_description: str) -> None:
+    """Conv with simple float32 accumulation (`--fp32-accumulation-strategy simple`)."""
     model = _make_conv_model()
     options = CompilerOptions(fp32_accumulation_strategy="simple")
     _compile_and_assert_golden(
-        model,
+        describe(model, golden_description),
         "op_conv_conv_simple.c",
         options=options,
     )
 
 
-def test_codegen_golden_causal_conv_with_state() -> None:
+def test_codegen_golden_causal_conv_with_state(golden_description: str) -> None:
+    """CausalConvWithState with bias, past state and SiLU activation."""
     model = _make_causal_conv_with_state_model(
         with_bias=True,
         with_past_state=True,
         activation="silu",
     )
-    _compile_and_assert_golden(model, "op_causal_conv_with_state.c")
+    _compile_and_assert_golden(
+        describe(model, golden_description), "op_causal_conv_with_state.c"
+    )
 
 
-def test_codegen_golden_matmul_fp64_accumulation() -> None:
+def test_codegen_golden_matmul_fp64_accumulation(golden_description: str) -> None:
+    """MatMul with float64 accumulation (`--fp32-accumulation-strategy fp64`)."""
     model = _make_matmul_model()
     options = CompilerOptions(fp32_accumulation_strategy="fp64")
     _compile_and_assert_golden(
-        model,
+        describe(model, golden_description),
         "op_matmul_matmul_fp64.c",
         options=options,
     )
@@ -1095,8 +1104,17 @@ OP_GOLDEN_CASES = [
     ),
 ]
 
+
+def _case_description(op_class: str, op_name: str, model_fn: Callable) -> str:
+    description = f"Hand-written golden case {op_name!r} of the {op_class} kernel."
+    model_doc = inspect.getdoc(model_fn)
+    return f"{description}\n{model_doc}" if model_doc else description
+
+
 for op_class, op_name, model_fn in OP_GOLDEN_CASES:
     test_name = f"test_op_{op_class}_{op_name}"
     filename = f"op_{op_class}_{op_name}.c"
-    test_fn = _make_test_case(model_fn, filename, test_name)
+    test_fn = _make_test_case(
+        model_fn, filename, test_name, _case_description(op_class, op_name, model_fn)
+    )
     globals()[test_name] = test_fn

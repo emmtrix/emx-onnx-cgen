@@ -31,7 +31,7 @@ import pytest
 from emx_onnx_cgen import Compiler
 from emx_onnx_cgen.compiler import CompilerOptions
 from emx_onnx_cgen.sequence_shape_hints import parse_sequence_element_shape_hints
-from golden_utils import assert_golden
+from golden_utils import assert_golden, describe
 from test_golden_ops import OP_GOLDEN_CASES
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -165,7 +165,9 @@ def _write_manifest(entries: dict[str, dict]) -> None:
     MANIFEST_PATH.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
-def compile_golden_case(entry: dict, model: onnx.ModelProto | None = None) -> str:
+def compile_golden_case(
+    operator: str, entry: dict, model: onnx.ModelProto | None = None
+) -> str:
     if model is None:
         model = onnx.load(str(REPO_ROOT / entry["model"]))
     hints = entry.get("sequence_element_shapes")
@@ -174,7 +176,18 @@ def compile_golden_case(entry: dict, model: onnx.ModelProto | None = None) -> st
             parse_sequence_element_shape_hints(hints) if hints else None
         )
     )
-    return Compiler(options).compile(model)
+    return Compiler(options).compile(
+        describe(model, _golden_case_description(operator, entry, model))
+    )
+
+
+def _golden_case_description(operator: str, entry: dict, model: onnx.ModelProto) -> str:
+    description = (
+        f"Golden C file of the {operator} operator, compiled from {entry['model']}."
+    )
+    if model.doc_string:
+        description += f"\n{model.doc_string}"
+    return description
 
 
 def _regenerate(required: set[str]) -> None:
@@ -194,7 +207,7 @@ def _regenerate(required: set[str]) -> None:
         if path.stem not in entries:
             path.unlink()
     for operator, entry in entries.items():
-        assert_golden(compile_golden_case(entry), golden_path(operator))
+        assert_golden(compile_golden_case(operator, entry), golden_path(operator))
 
 
 def test_every_supported_operator_has_a_golden_c_file() -> None:
@@ -233,4 +246,4 @@ def test_operator_golden(operator: str) -> None:
     assert operator in model_operators(model), (
         f"{entry['model']} no longer contains {operator}. {REGENERATE_HINT}"
     )
-    assert_golden(compile_golden_case(entry, model), golden_path(operator))
+    assert_golden(compile_golden_case(operator, entry, model), golden_path(operator))

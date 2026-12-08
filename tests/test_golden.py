@@ -22,7 +22,7 @@ from emx_onnx_cgen.codegen.memory_report import without_memory_section
 from emx_onnx_cgen.compiler import CompilerOptions
 from emx_onnx_cgen.sequence_shape_hints import parse_sequence_element_shape_hints
 from dynamic_dim_verify import verify_for_dims
-from golden_utils import assert_golden
+from golden_utils import assert_golden, describe
 from ort_utils import run_ort
 
 
@@ -447,31 +447,37 @@ def _mark_dynamic_dims(
     return model
 
 
-def test_codegen_golden_tanh() -> None:
+def test_codegen_golden_tanh(golden_description: str) -> None:
+    """Tanh of a 2x3 float tensor: one unary elementwise kernel."""
     model = _make_tanh_model()
     compiler = Compiler()
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "tanh_model.c"
     assert_golden(generated, golden_path)
 
 
-def test_codegen_golden_relu() -> None:
+def test_codegen_golden_relu(golden_description: str) -> None:
+    """Relu of a 2x3 float tensor: one unary elementwise kernel."""
     model = _make_relu_model()
     compiler = Compiler()
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "relu_model.c"
     assert_golden(generated, golden_path)
 
 
-def test_codegen_golden_sequence_io() -> None:
+def test_codegen_golden_sequence_io(golden_description: str) -> None:
+    """A tensor sequence as graph input and output, copied by Identity."""
     model = _make_sequence_io_model()
     compiler = Compiler(CompilerOptions(model_name="sequence_io_model"))
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "sequence_io_model.c"
     assert_golden(generated, golden_path)
 
 
-def test_codegen_golden_ragged_sequence_identity() -> None:
+def test_codegen_golden_ragged_sequence_identity(golden_description: str) -> None:
+    """Identity of a sequence whose elements have different lengths (at most 8,
+    `--sequence-element-shape`).
+    """
     model = _make_ragged_sequence_identity_model()
     compiler = Compiler(
         CompilerOptions(
@@ -481,12 +487,15 @@ def test_codegen_golden_ragged_sequence_identity() -> None:
             ),
         )
     )
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "ragged_sequence_identity_model.c"
     assert_golden(generated, golden_path)
 
 
-def test_codegen_golden_dynamic_dims() -> None:
+def test_codegen_golden_dynamic_dims(golden_description: str) -> None:
+    """Relu with the dynamic dims N and C: runtime dims as parameters of the model and the
+    kernel.
+    """
     model = _mark_dynamic_dims(
         _make_relu_model(),
         input_dim_params=["N", "C"],
@@ -497,7 +506,7 @@ def test_codegen_golden_dynamic_dims() -> None:
             model_name="dynamic_dims_model",
         )
     )
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "dynamic_dims_model.c"
     assert_golden(generated, golden_path)
 
@@ -528,31 +537,37 @@ def test_relu_matches_onnxruntime() -> None:
     np.testing.assert_allclose(reference_outputs["out"], ort_out, rtol=1e-4, atol=1e-5)
 
 
-def test_codegen_golden_add() -> None:
+def test_codegen_golden_add(golden_description: str) -> None:
+    """Add of two 2x3 float tensors."""
     model = _make_add_model()
     compiler = Compiler()
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "add_model.c"
     assert_golden(generated, golden_path)
 
 
-def test_codegen_golden_add_no_restrict() -> None:
+def test_codegen_golden_add_no_restrict(golden_description: str) -> None:
+    """Add of two 2x3 float tensors without `restrict` on the array parameters."""
     model = _make_add_model()
     compiler = Compiler(CompilerOptions(restrict_arrays=False))
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "add_model_no_restrict.c"
     assert_golden(generated, golden_path)
 
 
-def test_codegen_golden_add_initializer() -> None:
+def test_codegen_golden_add_initializer(golden_description: str) -> None:
+    """Add of a 2x3 input and a 2x3 weight: the weight as a static initializer."""
     model = _make_add_initializer_model()
     compiler = Compiler()
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "add_initializer_model.c"
     assert_golden(generated, golden_path)
 
 
-def test_codegen_golden_large_weight_loader() -> None:
+def test_codegen_golden_large_weight_loader(golden_description: str) -> None:
+    """Add with a weight above the large weight threshold: the weight is read from a file
+    by the generated loader, with testbench.
+    """
     model = _make_large_weight_initializer_model()
     compiler = Compiler(
         CompilerOptions(
@@ -561,7 +576,7 @@ def test_codegen_golden_large_weight_loader() -> None:
             emit_testbench=True,
         )
     )
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "large_weight_model_testbench.c"
     assert_golden(generated, golden_path)
 
@@ -580,10 +595,11 @@ def test_add_matches_onnxruntime() -> None:
     np.testing.assert_allclose(reference_outputs["out"], ort_out, rtol=1e-4, atol=1e-5)
 
 
-def test_codegen_golden_mul() -> None:
+def test_codegen_golden_mul(golden_description: str) -> None:
+    """Mul of two 2x3 float tensors."""
     model = _make_mul_model()
     compiler = Compiler()
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "mul_model.c"
     assert_golden(generated, golden_path)
 
@@ -654,18 +670,20 @@ def test_mod_matches_numpy() -> None:
     np.testing.assert_allclose(reference_outputs["out"], expected, rtol=1e-4, atol=1e-5)
 
 
-def test_codegen_golden_mul_add() -> None:
+def test_codegen_golden_mul_add(golden_description: str) -> None:
+    """Mul followed by Add on 2x3 float tensors: a temporary between two kernels."""
     model = _make_mul_add_model()
     compiler = Compiler()
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "mul_add_model.c"
     assert_golden(generated, golden_path)
 
 
-def test_codegen_golden_mul_add_relu() -> None:
+def test_codegen_golden_mul_add_relu(golden_description: str) -> None:
+    """Mul, Add and Relu on 2x3 float tensors: a chain of temporaries."""
     model = _make_mul_add_relu_model()
     compiler = Compiler()
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "mul_add_relu_model.c"
     assert_golden(generated, golden_path)
 
@@ -674,19 +692,30 @@ def test_codegen_golden_mul_add_relu() -> None:
     "storage",
     ["auto-pool", "static", "static-pool", "malloc", "malloc-scoped", "malloc-pool"],
 )
-def test_codegen_golden_large_temp_storage(storage: str) -> None:
+def test_codegen_golden_large_temp_storage(
+    storage: str, golden_description: str
+) -> None:
+    """A chain of large temporaries (a -> t1 -> t2 -> t3 -> out) in one storage mode for
+    large temporaries (`--large-temp-storage`).
+    """
     # One model for every storage, so the goldens can be compared side by side.
     model_name = f"large_temp_{storage.replace('-', '_')}_model"
     compiler = Compiler(
         CompilerOptions(model_name=model_name, large_temp_storage=storage)
     )
-    generated = compiler.compile(_make_large_temp_chain_model(1))
+    generated = compiler.compile(
+        describe(_make_large_temp_chain_model(1), golden_description)
+    )
     assert_golden(generated, Path(__file__).parent / "golden" / f"{model_name}.c")
 
 
 @pytest.mark.parametrize("storage", ["static-pool", "malloc-pool"])
-def test_codegen_golden_bounded_runtime_temps_in_pool(storage: str) -> None:
-    # A fixed-size temporary and one of N rows with N<=4 share the pool.
+def test_codegen_golden_bounded_runtime_temps_in_pool(
+    storage: str, golden_description: str
+) -> None:
+    """A fixed-size large temporary and one of N rows (N <= 4) that share the temporary
+    pool.
+    """
     model_name = f"large_temp_{storage.replace('-', '_')}_bounded_model"
     compiler = Compiler(
         CompilerOptions(
@@ -695,7 +724,9 @@ def test_codegen_golden_bounded_runtime_temps_in_pool(storage: str) -> None:
             dim_param_upper_bounds={"N": 4},
         )
     )
-    generated = compiler.compile(_make_mixed_size_large_temp_model())
+    generated = compiler.compile(
+        describe(_make_mixed_size_large_temp_model(), golden_description)
+    )
     assert_golden(generated, Path(__file__).parent / "golden" / f"{model_name}.c")
 
 
@@ -1598,44 +1629,51 @@ def test_mul_add_relu_matches_onnxruntime() -> None:
     np.testing.assert_allclose(reference_outputs["out"], ort_out, rtol=1e-4, atol=1e-5)
 
 
-def test_codegen_golden_identity_string() -> None:
+def test_codegen_golden_identity_string(golden_description: str) -> None:
+    """Identity of a string tensor: strings as fixed-size char arrays."""
     model = _make_identity_string_model()
     compiler = Compiler(CompilerOptions(model_name="identity_string_model"))
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "identity_string_model.c"
     assert_golden(generated, golden_path)
 
 
-def test_codegen_golden_string_normalizer() -> None:
+def test_codegen_golden_string_normalizer(golden_description: str) -> None:
+    """StringNormalizer on a string tensor."""
     model = _make_string_normalizer_model()
     compiler = Compiler(CompilerOptions(model_name="string_normalizer_model"))
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "string_normalizer_model.c"
     assert_golden(generated, golden_path)
 
 
-def test_codegen_golden_string_concat() -> None:
+def test_codegen_golden_string_concat(golden_description: str) -> None:
+    """StringConcat of a string tensor and a broadcast string."""
     model = _make_string_concat_model()
     compiler = Compiler(CompilerOptions(model_name="string_concat_model"))
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "string_concat_model.c"
     assert_golden(generated, golden_path)
 
 
-def test_codegen_golden_constant_string() -> None:
+def test_codegen_golden_constant_string(golden_description: str) -> None:
+    """A string Constant copied to the output by Identity."""
     model = _make_constant_string_model()
     compiler = Compiler(CompilerOptions(model_name="constant_string_model"))
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "constant_string_model.c"
     assert_golden(generated, golden_path)
 
 
-def test_codegen_golden_loop_range_official_model() -> None:
+def test_codegen_golden_loop_range_official_model(golden_description: str) -> None:
+    """The official ONNX backend test model test_range_float_type_positive_delta_expanded:
+    Range expanded into a Loop.
+    """
     model = _load_official_onnx_model(
         "onnx-backend-test-data/node/test_range_float_type_positive_delta_expanded/model.onnx"
     )
     compiler = Compiler(CompilerOptions(model_name="loop_range_float_model"))
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "loop_range_float_model.c"
     assert_golden(generated, golden_path)
 
@@ -1677,19 +1715,21 @@ def test_codegen_loop_sequence_map_uses_runtime_tensor_shape_for_copy() -> None:
     )
 
 
-def test_codegen_golden_matmul() -> None:
+def test_codegen_golden_matmul(golden_description: str) -> None:
+    """MatMul of a 2x3 and a 3x4 float tensor."""
     model = _make_matmul_model()
     compiler = Compiler()
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "matmul_model.c"
     assert_golden(generated, golden_path)
 
 
-def test_codegen_includes_testbench() -> None:
+def test_codegen_includes_testbench(golden_description: str) -> None:
+    """Add of two 2x3 float tensors with the testbench in the same file."""
     model = _make_add_model()
     options = CompilerOptions(emit_testbench=True)
     compiler = Compiler(options)
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "add_model_testbench.c"
     assert_golden(generated, golden_path)
 
@@ -1703,22 +1743,28 @@ def test_codegen_testbench_output_format_defaults_to_json() -> None:
     assert "testbench_print_json(out);" in generated
 
 
-def test_codegen_testbench_output_format_txt() -> None:
+def test_codegen_testbench_output_format_txt(golden_description: str) -> None:
+    """Add of two 2x3 float tensors with a testbench that prints its outputs as text
+    (`--testbench-output-format txt`).
+    """
     model = _make_add_model()
     options = CompilerOptions(emit_testbench=True, testbench_output_format="txt")
     compiler = Compiler(options)
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "add_model_testbench_txt.c"
     assert_golden(generated, golden_path)
 
 
-def test_codegen_testbench_output_format_txt_emmtrix() -> None:
+def test_codegen_testbench_output_format_txt_emmtrix(golden_description: str) -> None:
+    """Add of two 2x3 float tensors with a testbench that prints its outputs in the emmtrix
+    text format (`--testbench-output-format txt-emmtrix`).
+    """
     model = _make_add_model()
     options = CompilerOptions(
         emit_testbench=True, testbench_output_format="txt-emmtrix"
     )
     compiler = Compiler(options)
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "add_model_testbench_txt_emmtrix.c"
     assert_golden(generated, golden_path)
 
@@ -1782,11 +1828,12 @@ def test_codegen_testbench_uses_large_temp_threshold_for_io_buffers() -> None:
     assert "    float out[2][3][4];" in stack_generated
 
 
-def test_codegen_separate_testbench_source() -> None:
+def test_codegen_separate_testbench_source(golden_description: str) -> None:
+    """Add of two 2x3 float tensors with the testbench in a separate source file."""
     model = _make_add_model()
     compiler = Compiler(CompilerOptions(emit_testbench=False))
-    testbench = compiler.compile_testbench(model)
-    decls = compiler.compile_testbench_declarations(model)
+    testbench = compiler.compile_testbench(describe(model, golden_description))
+    decls = compiler.compile_testbench_declarations(describe(model, golden_description))
     from emx_onnx_cgen.cli import _wrap_separate_testbench_source
 
     rendered = _wrap_separate_testbench_source(decls, testbench)
@@ -1839,17 +1886,19 @@ def _make_cast_f8e4m3fn_to_float_model() -> onnx.ModelProto:
     return model
 
 
-def test_codegen_golden_cast_float_to_f8e4m3fn() -> None:
+def test_codegen_golden_cast_float_to_f8e4m3fn(golden_description: str) -> None:
+    """Cast from float to float8e4m3fn."""
     model = _make_cast_float_to_f8e4m3fn_model()
     compiler = Compiler()
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "cast_float_to_f8e4m3fn.c"
     assert_golden(generated, golden_path)
 
 
-def test_codegen_golden_cast_f8e4m3fn_to_float() -> None:
+def test_codegen_golden_cast_f8e4m3fn_to_float(golden_description: str) -> None:
+    """Cast from float8e4m3fn to float."""
     model = _make_cast_f8e4m3fn_to_float_model()
     compiler = Compiler()
-    generated = compiler.compile(model)
+    generated = compiler.compile(describe(model, golden_description))
     golden_path = Path(__file__).parent / "golden" / "cast_f8e4m3fn_to_float.c"
     assert_golden(generated, golden_path)
