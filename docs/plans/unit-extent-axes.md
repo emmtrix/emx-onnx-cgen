@@ -7,7 +7,10 @@ to `ElementLoopNest`/`AxisLoopNest` when they are changed (AGENTS.md). The
 scalars are started: the kernels that read rank-0 tensors in `qwen2.5-0.5b`
 (Binary, Unary, Where, Gather, DequantizeLinear, MatMulInteger, Range) take
 them as C scalars (`TensorParam`, `ir/tensor_param.py`), opted in with
-`OpBase.__scalar_rank0__`; the buffers are still one-element arrays.
+`OpBase.__scalar_rank0__`. Rank-0 temporaries on the stack and inline
+weights are C scalar variables; the call passes the value to a scalar
+parameter and the address to every other (`_call_arg`,
+`codegen/c_emitter.py`). Left: option 3 below.
 
 ## Problem
 
@@ -105,22 +108,19 @@ Loops: option 1. Scalars: option 1, option 3 later.
 
 ## Steps
 
-1. Rank-0 temporaries and weights as C scalar variables (`float tmp;`,
-   `static const float weight = 2.0f;`): the call passes `tmp` to a scalar
-   input, `&tmp` to a scalar output and to the array parameter of a kernel
-   that has not opted in. Check each weight storage mode (static
-   initializer, loaded from `model.bin`, on the heap).
+1. Decide on option 3 (constant scalars as literals in the kernel) and how
+   it interacts with `--share-node-functions`.
 
-## Open questions
+Decided:
 
-- How is a rank-0 weight declared in each weight storage mode (static
-  initializer, loaded from `model.bin`, on the heap), and is a scalar
-  variable worth a special case next to the array there? In `qwen2.5-0.5b`
-  all one-element weights are static initializers.
-
-Decided: graph inputs and outputs of rank 0 stay `[1]` in `model.h`, so the
-public API does not change; only the kernels and the model's internal
-buffers use scalars.
+- Graph inputs and outputs of rank 0 stay `[1]` in `model.h`, so the
+  public API does not change; only the kernels and the model's internal
+  buffers use scalars.
+- Only buffers that need no special case elsewhere are scalars: temporaries
+  on the stack and inline weights (also in the separate data file). Large
+  temporaries (static, pool, heap), weights from `model.bin` (static or
+  heap), states and sequences stay one-element arrays, since the loader,
+  `malloc`/`free` and the pool address them as arrays.
 
 ## References
 

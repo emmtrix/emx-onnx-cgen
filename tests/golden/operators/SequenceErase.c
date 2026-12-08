@@ -56,8 +56,8 @@
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
 
-extern const int64_t weight1_pos_erase[1];
-extern const int64_t weight2_pos_at[1];
+extern const int64_t weight1_pos_erase;
+extern const int64_t weight2_pos_at;
 
 /*
  * Weight 1:
@@ -66,9 +66,7 @@ extern const int64_t weight2_pos_at[1];
  * Elements: 1
  * Dtype: int64
  */
-const EMX_UNUSED int64_t weight1_pos_erase[1] = {
-    1LL
-};
+const EMX_UNUSED int64_t weight1_pos_erase = 1LL;
 
 /*
  * Weight 2:
@@ -77,9 +75,7 @@ const EMX_UNUSED int64_t weight1_pos_erase[1] = {
  * Elements: 1
  * Dtype: int64
  */
-const EMX_UNUSED int64_t weight2_pos_at[1] = {
-    1LL
-};
+const EMX_UNUSED int64_t weight2_pos_at = 1LL;
 
 /*
  * Node 0:
@@ -219,6 +215,6 @@ void model(const float X[restrict 2][3][4], const float Y[restrict 2][3][4], con
     idx_t tmp1_seq_2__count = 0;
 
     node0_sequenceconstruct(X, Y, Z, tmp0_seq_1, &tmp0_seq_1__count);
-    node1_sequenceerase(tmp0_seq_1, tmp0_seq_1__count, weight1_pos_erase, tmp1_seq_2, &tmp1_seq_2__count);
-    node2_sequenceat(tmp1_seq_2, tmp1_seq_2__count, weight2_pos_at, out);
+    node1_sequenceerase(tmp0_seq_1, tmp0_seq_1__count, &weight1_pos_erase, tmp1_seq_2, &tmp1_seq_2__count);
+    node2_sequenceat(tmp1_seq_2, tmp1_seq_2__count, &weight2_pos_at, out);
 }

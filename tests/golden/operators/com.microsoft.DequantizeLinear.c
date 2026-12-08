@@ -56,8 +56,8 @@
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
 
-extern const float weight1_scale[1];
-extern const int16_t weight2_zero_point[1];
+extern const float weight1_scale;
+extern const int16_t weight2_zero_point;
 
 /*
  * Weight 1:
@@ -66,9 +66,7 @@ extern const int16_t weight2_zero_point[1];
  * Elements: 1
  * Dtype: float
  */
-const EMX_UNUSED float weight1_scale[1] = {
-    0x1.000000p+1f
-};
+const EMX_UNUSED float weight1_scale = 0x1.000000p+1f;
 
 /*
  * Weight 2:
@@ -77,9 +75,7 @@ const EMX_UNUSED float weight1_scale[1] = {
  * Elements: 1
  * Dtype: int16
  */
-const EMX_UNUSED int16_t weight2_zero_point[1] = {
-    -1024
-};
+const EMX_UNUSED int16_t weight2_zero_point = -1024;
 
 /*
  * Node 0:
@@ -105,5 +101,5 @@ void model_unload(void) {
 }
 
 void model(const int16_t x[restrict 4], float y[restrict 4]) {
-    node0_node1(x, weight1_scale[0], weight2_zero_point[0], y);
+    node0_node1(x, weight1_scale, weight2_zero_point, y);
 }

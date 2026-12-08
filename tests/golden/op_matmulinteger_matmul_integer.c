@@ -57,8 +57,8 @@
 #endif
 
 extern const uint8_t weight1_in1[3][4];
-extern const uint8_t weight2_a_zero_point[1];
-extern const uint8_t weight3_b_zero_point[1];
+extern const uint8_t weight2_a_zero_point;
+extern const uint8_t weight3_b_zero_point;
 
 /*
  * Weight 1:
@@ -86,9 +86,7 @@ const EMX_UNUSED uint8_t weight1_in1[3][4] = {
  * Elements: 1
  * Dtype: uint8
  */
-const EMX_UNUSED uint8_t weight2_a_zero_point[1] = {
-    1
-};
+const EMX_UNUSED uint8_t weight2_a_zero_point = 1;
 
 /*
  * Weight 3:
@@ -97,9 +95,7 @@ const EMX_UNUSED uint8_t weight2_a_zero_point[1] = {
  * Elements: 1
  * Dtype: uint8
  */
-const EMX_UNUSED uint8_t weight3_b_zero_point[1] = {
-    2
-};
+const EMX_UNUSED uint8_t weight3_b_zero_point = 2;
 
 /*
  * Node 0:
@@ -132,5 +128,5 @@ void model_unload(void) {
 }
 
 void model(const uint8_t in0[restrict 2][3], int32_t out[restrict 2][4]) {
-    node0_matmulinteger(in0, weight1_in1, weight2_a_zero_point[0], weight3_b_zero_point[0], out);
+    node0_matmulinteger(in0, weight1_in1, weight2_a_zero_point, weight3_b_zero_point, out);
 }

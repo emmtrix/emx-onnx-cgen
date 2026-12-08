@@ -56,9 +56,9 @@
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
 
-extern const int64_t weight1_start[1];
-extern const int64_t weight2_limit[1];
-extern const int64_t weight3_delta[1];
+extern const int64_t weight1_start;
+extern const int64_t weight2_limit;
+extern const int64_t weight3_delta;
 
 /*
  * Weight 1:
@@ -67,9 +67,7 @@ extern const int64_t weight3_delta[1];
  * Elements: 1
  * Dtype: int64
  */
-const EMX_UNUSED int64_t weight1_start[1] = {
-    0LL
-};
+const EMX_UNUSED int64_t weight1_start = 0LL;
 
 /*
  * Weight 2:
@@ -78,9 +76,7 @@ const EMX_UNUSED int64_t weight1_start[1] = {
  * Elements: 1
  * Dtype: int64
  */
-const EMX_UNUSED int64_t weight2_limit[1] = {
-    4LL
-};
+const EMX_UNUSED int64_t weight2_limit = 4LL;
 
 /*
  * Weight 3:
@@ -89,9 +85,7 @@ const EMX_UNUSED int64_t weight2_limit[1] = {
  * Elements: 1
  * Dtype: int64
  */
-const EMX_UNUSED int64_t weight3_delta[1] = {
-    1LL
-};
+const EMX_UNUSED int64_t weight3_delta = 1LL;
 
 /*
  * Node 0:
@@ -119,5 +113,5 @@ void model_unload(void) {
 }
 
 void model(int64_t output[restrict 4]) {
-    node0_range(weight1_start[0], weight2_limit[0], weight3_delta[0], output);
+    node0_range(weight1_start, weight2_limit, weight3_delta, output);
 }

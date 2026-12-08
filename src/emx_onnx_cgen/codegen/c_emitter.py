@@ -10,6 +10,7 @@ import re
 import struct
 from types import CodeType
 from typing import (
+    AbstractSet,
     Any,
     Callable,
     Iterable,
@@ -3043,6 +3044,12 @@ class CEmitter:
             "static-pool",
         )
         deferred_heap_temps: dict[str, tuple[TempBuffer, str]] = {}
+        # Buffers declared as C scalars: rank-0 inline weights and stack temps.
+        scalar_buffers = {
+            const.name
+            for const in self._partition_constants(model.constants)[0]
+            if self._is_scalar_buffer(const)
+        }
         calls: list[tuple[str, list[str]]] = []
         # Bytes by storage, for the memory report (None: unbounded).
         stack_sizes: list[int | None] = []
@@ -3106,6 +3113,10 @@ class CEmitter:
                         )
                     )
                     static_bytes += self._report_bytes(temp.shape, temp.dtype)
+                elif self._is_scalar_buffer(temp):
+                    lines.append(f"    {c_type} {temp.name};")
+                    scalar_buffers.add(temp.name)
+                    stack_sizes.append(self._worst_case_bytes(temp))
                 else:
                     lines.append(f"    {declaration}")
                     # A VLA if runtime-sized (no heap below the threshold).
@@ -3118,7 +3129,10 @@ class CEmitter:
             op_args = list(args[len(dim_order) :])
             rendered_args = [
                 *args[: len(dim_order)],
-                *(self._call_arg(resolved_ops[index], arg) for arg in op_args),
+                *(
+                    self._call_arg(resolved_ops[index], arg, scalar_buffers)
+                    for arg in op_args
+                ),
             ]
             call = f"    {call_names[index]}({', '.join(rendered_args)});"
             if index in call_comments:
@@ -4354,11 +4368,25 @@ class CEmitter:
             and not (tensor in op.input_names and tensor in op.output_names)
         )
 
-    def _call_arg(self, op: OpBase, arg: str) -> str:
-        """`arg` as the call passes it: the value of a scalar input parameter."""
-        if arg in op.input_names and self._is_scalar_param(op, arg):
-            return f"{arg}[0]"
-        return arg
+    def _call_arg(self, op: OpBase, arg: str, scalar_buffers: AbstractSet[str]) -> str:
+        """`arg` as the call passes it.
+
+        A scalar input parameter gets the value, any other parameter the
+        address. A buffer declared as a C scalar (`scalar_buffers`) has the
+        type the one-element array of every other buffer decays to.
+        """
+        by_value = arg in op.input_names and self._is_scalar_param(op, arg)
+        if arg in scalar_buffers:
+            return arg if by_value else f"&{arg}"
+        return f"{arg}[0]" if by_value else arg
+
+    @staticmethod
+    def _is_scalar_buffer(buffer: TempBuffer | ConstTensor) -> bool:
+        """Whether a rank-0 buffer can be a C scalar variable instead of `[1]`.
+
+        Not a sequence temp: that has a declaration of its own.
+        """
+        return not buffer.shape and buffer.dtype != ScalarType.STRING
 
     def accumulation_dtype(self, dtype: ScalarType) -> ScalarType:
         return self._accumulation_dtype(dtype)
@@ -6402,6 +6430,12 @@ class CEmitter:
             values = [
                 self._format_weight_value(value, const.dtype) for value in const.data
             ]
+            if self._is_scalar_buffer(const):
+                lines.append(
+                    f"{storage_prefix} EMX_UNUSED {c_type} {const.name} = {values[0]};"
+                )
+                lines.append("")
+                continue
             lines.append(
                 f"{storage_prefix} EMX_UNUSED {c_type} {const.name}{array_suffix} = {{"
             )
@@ -6428,7 +6462,11 @@ class CEmitter:
         lines = []
         for index, const in enumerate(constants, start=1):
             c_type = const.dtype.c_type
-            array_suffix = self._array_suffix(const.shape, const.dtype)
+            array_suffix = (
+                ""
+                if self._is_scalar_buffer(const)
+                else self._array_suffix(const.shape, const.dtype)
+            )
             lines.append(f"extern const {c_type} {const.name}{array_suffix};")
         return "\n".join(lines)
 

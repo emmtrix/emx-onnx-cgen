@@ -57,10 +57,10 @@
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
 
-extern const float weight1_x_scale[1];
-extern const int8_t weight2_x_zero_point[1];
-extern const float weight3_y_scale[1];
-extern const int8_t weight4_y_zero_point[1];
+extern const float weight1_x_scale;
+extern const int8_t weight2_x_zero_point;
+extern const float weight3_y_scale;
+extern const int8_t weight4_y_zero_point;
 
 /*
  * Weight 1:
@@ -69,9 +69,7 @@ extern const int8_t weight4_y_zero_point[1];
  * Elements: 1
  * Dtype: float
  */
-const EMX_UNUSED float weight1_x_scale[1] = {
-    0x1.010102p-8f
-};
+const EMX_UNUSED float weight1_x_scale = 0x1.010102p-8f;
 
 /*
  * Weight 2:
@@ -80,9 +78,7 @@ const EMX_UNUSED float weight1_x_scale[1] = {
  * Elements: 1
  * Dtype: int8
  */
-const EMX_UNUSED int8_t weight2_x_zero_point[1] = {
-    -3
-};
+const EMX_UNUSED int8_t weight2_x_zero_point = -3;
 
 /*
  * Weight 3:
@@ -91,9 +87,7 @@ const EMX_UNUSED int8_t weight2_x_zero_point[1] = {
  * Elements: 1
  * Dtype: float
  */
-const EMX_UNUSED float weight3_y_scale[1] = {
-    0x1.010102p-8f
-};
+const EMX_UNUSED float weight3_y_scale = 0x1.010102p-8f;
 
 /*
  * Weight 4:
@@ -102,9 +96,7 @@ const EMX_UNUSED float weight3_y_scale[1] = {
  * Elements: 1
  * Dtype: int8
  */
-const EMX_UNUSED int8_t weight4_y_zero_point[1] = {
-    4
-};
+const EMX_UNUSED int8_t weight4_y_zero_point = 4;
 
 /*
  * Node 0:
@@ -159,5 +151,5 @@ void model_unload(void) {
 }
 
 void model(const int8_t X[restrict 1][1][5], int8_t Y[restrict 1][1][6]) {
-    node0_node1(X, weight1_x_scale, weight2_x_zero_point, weight3_y_scale, weight4_y_zero_point, Y);
+    node0_node1(X, &weight1_x_scale, &weight2_x_zero_point, &weight3_y_scale, &weight4_y_zero_point, Y);
 }

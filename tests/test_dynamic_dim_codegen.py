@@ -10,6 +10,7 @@ sizes.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import numpy as np
@@ -646,8 +647,10 @@ _MODELS = {
 def test_generated_code_has_no_placeholder_dims(case: str) -> None:
     builder, _ = _MODELS[case]
     generated = Compiler(CompilerOptions()).compile(builder())
+    # A rank-0 weight is defined as a scalar and may have the value -1.
+    code = re.sub(r"^const EMX_UNUSED .*$", "", generated, flags=re.MULTILINE)
     for placeholder in ("< -1;", "[-1]", "= -1LL;", "[dim_", " dim_0"):
-        assert placeholder not in generated, placeholder
+        assert placeholder not in code, placeholder
 
 
 @pytest.mark.parametrize("case", sorted(_MODELS))

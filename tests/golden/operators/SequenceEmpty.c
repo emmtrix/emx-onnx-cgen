@@ -56,8 +56,8 @@
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
 
-extern const int64_t weight1_pos[1];
-extern const int64_t weight2_pos_at[1];
+extern const int64_t weight1_pos;
+extern const int64_t weight2_pos_at;
 
 /*
  * Weight 1:
@@ -66,9 +66,7 @@ extern const int64_t weight2_pos_at[1];
  * Elements: 1
  * Dtype: int64
  */
-const EMX_UNUSED int64_t weight1_pos[1] = {
-    1LL
-};
+const EMX_UNUSED int64_t weight1_pos = 1LL;
 
 /*
  * Weight 2:
@@ -77,9 +75,7 @@ const EMX_UNUSED int64_t weight1_pos[1] = {
  * Elements: 1
  * Dtype: int64
  */
-const EMX_UNUSED int64_t weight2_pos_at[1] = {
-    2LL
-};
+const EMX_UNUSED int64_t weight2_pos_at = 2LL;
 
 /*
  * Node 0:
@@ -277,6 +273,6 @@ void model(int out_dim_0, const float X[restrict 2][3][4], const float Y[restric
     node0_sequenceempty(out_dim_0, tmp0_Seq_empty, &tmp0_Seq_empty__count);
     node1_sequenceinsert(out_dim_0, tmp0_Seq_empty, tmp0_Seq_empty__count, X, tmp1_Seq_1, &tmp1_Seq_1__count);
     node2_sequenceinsert(out_dim_0, tmp1_Seq_1, tmp1_Seq_1__count, Y, tmp2_Seq_2, &tmp2_Seq_2__count);
-    node3_sequenceinsert(out_dim_0, tmp2_Seq_2, tmp2_Seq_2__count, Z, weight1_pos, tmp3_Seq_3, &tmp3_Seq_3__count);
-    node4_sequenceat(out_dim_0, tmp3_Seq_3, tmp3_Seq_3__count, weight2_pos_at, out);
+    node3_sequenceinsert(out_dim_0, tmp2_Seq_2, tmp2_Seq_2__count, Z, &weight1_pos, tmp3_Seq_3, &tmp3_Seq_3__count);
+    node4_sequenceat(out_dim_0, tmp3_Seq_3, tmp3_Seq_3__count, &weight2_pos_at, out);
 }

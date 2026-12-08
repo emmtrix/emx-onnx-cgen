@@ -59,7 +59,7 @@
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
 
-extern const float weight1___grad_seed_1_c[1];
+extern const float weight1___grad_seed_1_c;
 
 /*
  * Weight 1:
@@ -68,9 +68,7 @@ extern const float weight1___grad_seed_1_c[1];
  * Elements: 1
  * Dtype: float
  */
-const EMX_UNUSED float weight1___grad_seed_1_c[1] = {
-    0x1.000000p+0f
-};
+const EMX_UNUSED float weight1___grad_seed_1_c = 0x1.000000p+0f;
 
 static inline float ref_scalar_f32_add(float a, float b) {
     return a + b;
@@ -109,7 +107,7 @@ void model_unload(void) {
 void model(const float a[restrict 1], const float b[restrict 1], float c[restrict 1], float dc_da[restrict 1], float dc_db[restrict 1]) {
     node0_my_add(a[0], b[0], c);
     /* Node 1: Identity __grad_out_1_dc_da (__grad_seed_1_c -> dc_da) */
-    node1___grad_out_1_dc_da(weight1___grad_seed_1_c, dc_da);
+    node1___grad_out_1_dc_da(&weight1___grad_seed_1_c, dc_da);
     /* Node 2: Identity __grad_out_1_dc_db (__grad_seed_1_c -> dc_db) */
-    node1___grad_out_1_dc_da(weight1___grad_seed_1_c, dc_db);
+    node1___grad_out_1_dc_da(&weight1___grad_seed_1_c, dc_db);
 }

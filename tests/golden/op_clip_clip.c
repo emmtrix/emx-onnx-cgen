@@ -58,8 +58,8 @@
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
 
-extern const float weight1_min[1];
-extern const float weight2_max[1];
+extern const float weight1_min;
+extern const float weight2_max;
 
 /*
  * Weight 1:
@@ -68,9 +68,7 @@ extern const float weight2_max[1];
  * Elements: 1
  * Dtype: float
  */
-const EMX_UNUSED float weight1_min[1] = {
-    0x0.0p+0f
-};
+const EMX_UNUSED float weight1_min = 0x0.0p+0f;
 
 /*
  * Weight 2:
@@ -79,9 +77,7 @@ const EMX_UNUSED float weight1_min[1] = {
  * Elements: 1
  * Dtype: float
  */
-const EMX_UNUSED float weight2_max[1] = {
-    0x1.800000p+2f
-};
+const EMX_UNUSED float weight2_max = 0x1.800000p+2f;
 
 static inline float ref_scalar_f32_maximum(float a, float b) {
     return fmaxf(a, b);
@@ -121,5 +117,5 @@ void model_unload(void) {
 }
 
 void model(const float input[restrict 2][3], float output[restrict 2][3]) {
-    node0_clip(input, weight1_min, weight2_max, output);
+    node0_clip(input, &weight1_min, &weight2_max, output);
 }
