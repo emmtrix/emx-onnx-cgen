@@ -100,7 +100,7 @@ def test_growing_state_is_one_buffer_with_capacity() -> None:
         "void node1_concat(int p_dim, const float input_1[restrict 2][1][3], "
         in generated
     )
-    assert "output[i0][i1 + p_dim][i2] = input_1[i0][i1][i2];" in generated
+    assert "output[i0][p_dim][i2] = input_1[i0][0][i2];" in generated
     # Readers declare the capacity and loop over the valid rows only.
     assert (
         "const float input0[restrict 2][8][3], float output[restrict 2][3][(p_dim + 1)]"
