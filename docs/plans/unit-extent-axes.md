@@ -4,9 +4,10 @@
 the kernels of `qwen2.5-0.5b` have none left except Slice (runtime bounds),
 Range and Trilu (the loop variable is part of the value); other kernels move
 to `ElementLoopNest`/`AxisLoopNest` when they are changed (AGENTS.md). The
-scalars are started: the elementwise kernels (Binary, Unary, Where) take
-rank-0 tensors as C scalars (`TensorParam`, `ir/tensor_param.py`), opted in
-with `OpBase.__scalar_rank0__`; the buffers are still one-element arrays.
+scalars are started: the kernels that read rank-0 tensors in `qwen2.5-0.5b`
+(Binary, Unary, Where, Gather, DequantizeLinear, MatMulInteger, Range) take
+them as C scalars (`TensorParam`, `ir/tensor_param.py`), opted in with
+`OpBase.__scalar_rank0__`; the buffers are still one-element arrays.
 
 ## Problem
 
@@ -104,10 +105,7 @@ Loops: option 1. Scalars: option 1, option 3 later.
 
 ## Steps
 
-1. Opt in the other kernels that read rank-0 tensors in `qwen2.5-0.5b`:
-   Gather (indices), MatMulInteger (zero points), DequantizeLinear (scale,
-   zero point), Range (start, limit, delta).
-2. Rank-0 temporaries and weights as C scalar variables (`float tmp;`,
+1. Rank-0 temporaries and weights as C scalar variables (`float tmp;`,
    `static const float weight = 2.0f;`): the call passes `tmp` to a scalar
    input, `&tmp` to a scalar output and to the array parameter of a kernel
    that has not opted in. Check each weight storage mode (static

@@ -101,10 +101,10 @@ const EMX_UNUSED int64_t weight3_delta[1] = {
  * Outputs: output
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_range(const int64_t start[restrict 1], const int64_t limit[restrict 1], const int64_t delta[restrict 1], int64_t output[restrict 4]) {
+EMX_NODE_FN void node0_range(const int64_t start, const int64_t limit, const int64_t delta, int64_t output[restrict 4]) {
     (void)limit;
-    const int64_t start_value = start[0];
-    const int64_t delta_value = delta[0];
+    const int64_t start_value = start;
+    const int64_t delta_value = delta;
     for (idx_t idx = 0; idx < 4; ++idx) {
         output[idx] = start_value + ((int64_t)idx * delta_value);
     }
@@ -119,5 +119,5 @@ void model_unload(void) {
 }
 
 void model(int64_t output[restrict 4]) {
-    node0_range(weight1_start, weight2_limit, weight3_delta, output);
+    node0_range(weight1_start[0], weight2_limit[0], weight3_delta[0], output);
 }

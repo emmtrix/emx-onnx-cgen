@@ -1,10 +1,10 @@
 {% import "axis_loops.c.j2" as axis_loops %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% call axis_loops.loops(loop_nest.loop_vars, loop_nest.loop_sizes) %}
-idx_t gather_index = {{ indices }}{% for var in indices_indices %}[{{ var }}]{% endfor %};
+idx_t gather_index = {{ indices_expr }};
 if (gather_index < 0) {
     gather_index += {{ axis_dim }};
 }
-{{ output }}{{ loop_nest.index }} = {{ data }}{% for idx in data_indices %}[{{ idx }}]{% endfor %};
+{{ output_expr }} = {{ data }}{% for idx in data_indices %}[{{ idx }}]{% endfor %};
 {% endcall %}
 }

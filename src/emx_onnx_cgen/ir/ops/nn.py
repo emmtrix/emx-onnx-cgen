@@ -761,6 +761,7 @@ class QLinearMatMulOp(MatMulLikeOpBase):
 
 @dataclass(frozen=True)
 class MatMulIntegerOp(MatMulLikeOpBase):
+    __scalar_rank0__ = True
     __io_inputs__ = (
         "input0",
         "input1",
@@ -810,7 +811,10 @@ class MatMulIntegerOp(MatMulLikeOpBase):
             for dim in CEmitterCompat.shape_dim_exprs(self.output_shape, output_dims)
         )
         loop_nest = ElementLoopNest.over(output_shape)
-        output_index_expr = f"{params['output']}{loop_nest.index}"
+        output_param = emitter.tensor_param(
+            self, self.output, params["output"], is_output=True
+        )
+        output_index_expr = output_param.ref(loop_nest.index)
         batch_rank = len(self.batch_shape)
         batch_vars, row_var, col_var = _matmul_output_vars(
             loop_nest, batch_rank, self.left_vector, self.right_vector
@@ -835,41 +839,29 @@ class MatMulIntegerOp(MatMulLikeOpBase):
         input1_suffix = emitter.param_array_suffix(
             self.input1_shape, emitter.dim_names_for(self.input1)
         )
-        input0_zero_suffix = emitter.param_array_suffix(self.input0_zero_shape or ())
-        input1_zero_suffix = emitter.param_array_suffix(self.input1_zero_shape or ())
-        output_suffix = emitter.param_array_suffix(self.output_shape, output_dims)
+        # The zero points are scalars or of shape [1] (lowering).
+        zero_points = [
+            emitter.tensor_param(self, tensor, params[field], is_output=False)
+            if tensor is not None and params[field]
+            else None
+            for field, tensor in (
+                ("input0_zero_point", self.input0_zero_point),
+                ("input1_zero_point", self.input1_zero_point),
+            )
+        ]
         param_decls = emitter.build_param_decls(
             [
                 (params["input0"], self.input0_dtype.c_type, input0_suffix, True),
                 (params["input1"], self.input1_dtype.c_type, input1_suffix, True),
-                (
-                    (
-                        params["input0_zero_point"],
-                        self.input0_dtype.c_type,
-                        input0_zero_suffix,
-                        True,
-                    )
-                    if params["input0_zero_point"]
-                    else (None, "", "", True)
+                *(
+                    param.decl_spec() if param is not None else (None, "", "", True)
+                    for param in zero_points
                 ),
-                (
-                    (
-                        params["input1_zero_point"],
-                        self.input1_dtype.c_type,
-                        input1_zero_suffix,
-                        True,
-                    )
-                    if params["input1_zero_point"]
-                    else (None, "", "", True)
-                ),
-                (params["output"], self.dtype.c_type, output_suffix, False),
+                output_param.decl_spec(),
             ]
         )
-        input0_zero_expr = (
-            f"{params['input0_zero_point']}[0]" if params["input0_zero_point"] else "0"
-        )
-        input1_zero_expr = (
-            f"{params['input1_zero_point']}[0]" if params["input1_zero_point"] else "0"
+        input0_zero_expr, input1_zero_expr = (
+            param.ref("[0]") if param is not None else "0" for param in zero_points
         )
         rendered = (
             state.templates["matmul_integer"]

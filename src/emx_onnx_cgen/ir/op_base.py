@@ -470,6 +470,8 @@ class ElementwiseOpBase(RenderableOpBase):
 
 
 class GatherLikeOpBase(RenderableOpBase):
+    __scalar_rank0__ = True
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -511,16 +513,17 @@ class GatherLikeOpBase(RenderableOpBase):
         data_shape = emitter.ctx_shape(self._gather_data())
         data_dims = emitter.dim_names_for(self._gather_data())
         data_suffix = emitter.param_array_suffix(data_shape, data_dims)
-        indices_suffix = emitter.param_array_suffix(
-            indices_shape, emitter.dim_names_for(self._gather_indices())
+        indices_param = emitter.tensor_param(
+            self, self._gather_indices(), params["indices"], is_output=False
         )
-        output_suffix = emitter.param_array_suffix(output_shape_raw, output_dims)
-        indices_dtype = emitter.ctx_dtype(self._gather_indices())
+        output_param = emitter.tensor_param(
+            self, self._gather_output(), params["output"], is_output=True
+        )
         param_decls = emitter.build_param_decls(
             [
                 (params["data"], c_type, data_suffix, True),
-                (params["indices"], indices_dtype.c_type, indices_suffix, True),
-                (params["output"], c_type, output_suffix, False),
+                indices_param.decl_spec(),
+                output_param.decl_spec(),
             ]
         )
         rendered = (
@@ -529,16 +532,12 @@ class GatherLikeOpBase(RenderableOpBase):
                 model_name=model.name,
                 op_name=op_name,
                 data=params["data"],
-                indices=params["indices"],
-                output=params["output"],
                 params=param_decls,
-                c_type=c_type,
-                indices_c_type=indices_dtype.c_type,
-                data_suffix=data_suffix,
-                indices_suffix=indices_suffix,
-                output_suffix=output_suffix,
                 loop_nest=loop_nest,
-                indices_indices=indices_indices,
+                indices_expr=indices_param.ref(
+                    "".join(f"[{var}]" for var in indices_indices)
+                ),
+                output_expr=output_param.ref(loop_nest.index),
                 data_indices=data_indices,
                 # A negative index counts from the end of a runtime axis too.
                 axis_dim=CEmitterCompat.shape_dim_exprs(data_shape, data_dims)[axis],
