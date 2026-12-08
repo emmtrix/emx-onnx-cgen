@@ -84,21 +84,15 @@ static inline float ref_scalar_f32_sqrt(float a) {
  *   keepdims: 1
  */
 EMX_NODE_FN void node0_reducemax(const float input0[restrict 3][2][2], float output[restrict 1][1][1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        for (idx_t i1 = 0; i1 < 1; ++i1) {
-            for (idx_t i2 = 0; i2 < 1; ++i2) {
-                float acc = -INFINITY;
-                for (idx_t r0 = 0; r0 < 3; ++r0) {
-                    for (idx_t r1 = 0; r1 < 2; ++r1) {
-                        for (idx_t r2 = 0; r2 < 2; ++r2) {
-                            if (input0[r0][r1][r2] > acc) acc = input0[r0][r1][r2];
-                        }
-                    }
-                }
-                output[i0][i1][i2] = acc;
+    float acc = -INFINITY;
+    for (idx_t r0 = 0; r0 < 3; ++r0) {
+        for (idx_t r1 = 0; r1 < 2; ++r1) {
+            for (idx_t r2 = 0; r2 < 2; ++r2) {
+                if (input0[r0][r1][r2] > acc) acc = input0[r0][r1][r2];
             }
         }
     }
+    output[0][0][0] = acc;
 }
 
 _Bool model_load(const char *path) {

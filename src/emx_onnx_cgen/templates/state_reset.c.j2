@@ -1,3 +1,4 @@
+{% import "axis_loops.c.j2" as axis_loops %}
 void {{ reset_name }}(void) {
 {% if heap %}
 if ({{ members[0].name }} == NULL) {
@@ -5,12 +6,8 @@ return;
 }
 {% endif %}
 {% for member in members %}
-{% for dim in member.shape %}
-for (idx_t {{ member.loop_vars[loop.index0] }} = 0; {{ member.loop_vars[loop.index0] }} < {{ dim }}; ++{{ member.loop_vars[loop.index0] }}) {
-{% endfor %}
-{{ member.name }}{% for var in member.loop_vars %}[{{ var }}]{% endfor %} = {{ member.zero }};
-{% for _ in member.shape %}
-}
-{% endfor %}
+{% call axis_loops.loops(member.loop_nest.loop_vars, member.loop_nest.loop_sizes) %}
+{{ member.name }}{{ member.loop_nest.index }} = {{ member.zero }};
+{% endcall %}
 {% endfor %}
 }

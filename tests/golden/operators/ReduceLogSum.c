@@ -83,21 +83,15 @@ static inline float ref_scalar_f32_sqrt(float a) {
  * Attrs: n/a
  */
 EMX_NODE_FN void node0_reducelogsum(const float input0[restrict 3][4][5], float output[restrict 1][1][1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        for (idx_t i1 = 0; i1 < 1; ++i1) {
-            for (idx_t i2 = 0; i2 < 1; ++i2) {
-                float acc = 0.0f;
-                for (idx_t r0 = 0; r0 < 3; ++r0) {
-                    for (idx_t r1 = 0; r1 < 4; ++r1) {
-                        for (idx_t r2 = 0; r2 < 5; ++r2) {
-                            acc += input0[r0][r1][r2];
-                        }
-                    }
-                }
-                output[i0][i1][i2] = ref_scalar_f32_log(acc);
+    float acc = 0.0f;
+    for (idx_t r0 = 0; r0 < 3; ++r0) {
+        for (idx_t r1 = 0; r1 < 4; ++r1) {
+            for (idx_t r2 = 0; r2 < 5; ++r2) {
+                acc += input0[r0][r1][r2];
             }
         }
     }
+    output[0][0][0] = ref_scalar_f32_log(acc);
 }
 
 _Bool model_load(const char *path) {

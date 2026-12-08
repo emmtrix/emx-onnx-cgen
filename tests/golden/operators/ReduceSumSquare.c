@@ -85,14 +85,12 @@ static inline float ref_scalar_f32_sqrt(float a) {
  */
 EMX_NODE_FN void node0_reducesumsquare(const float input0[restrict 2][1][4], float output[restrict 2][1][4]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
-        for (idx_t i1 = 0; i1 < 1; ++i1) {
-            for (idx_t i2 = 0; i2 < 4; ++i2) {
-                float acc = 0.0f;
-                for (idx_t r0 = 0; r0 < 0; ++r0) {
-                    acc += input0[i0][r0][i2] * input0[i0][r0][i2];
-                }
-                output[i0][i1][i2] = acc;
+        for (idx_t i2 = 0; i2 < 4; ++i2) {
+            float acc = 0.0f;
+            for (idx_t r0 = 0; r0 < 0; ++r0) {
+                acc += input0[i0][r0][i2] * input0[i0][r0][i2];
             }
+            output[i0][0][i2] = acc;
         }
     }
 }

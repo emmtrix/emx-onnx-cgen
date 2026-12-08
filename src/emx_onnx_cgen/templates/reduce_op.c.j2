@@ -1,7 +1,6 @@
+{% import "axis_loops.c.j2" as axis_loops %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
-{% for dim in output_shape %}
-for (idx_t {{ output_loop_vars[loop.index0] }} = 0; {{ output_loop_vars[loop.index0] }} < {{ dim }}; ++{{ output_loop_vars[loop.index0] }}) {
-{% endfor %}
+{% call axis_loops.loops(loop_nest.loop_vars, loop_nest.loop_sizes) %}
 {{ acc_type }} acc = {{ init_literal }};
 {% if use_kahan %}
 {{ acc_type }} acc_comp = {{ acc_zero_literal }};
@@ -22,7 +21,5 @@ acc = kahan_t;
 }
 {% endfor %}
 {{ output }}{{ output_index_expr }} = {{ final_expr }};
-{% for _ in output_shape %}
-}
-{% endfor %}
+{% endcall %}
 }
