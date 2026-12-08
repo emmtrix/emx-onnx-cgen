@@ -4290,12 +4290,17 @@ class CEmitter:
 
     @staticmethod
     def _node_call_comment(model: LoweredModel, index: int) -> str:
-        """``/* Node 2: Mul name (in -> out) */`` in front of a shared call."""
+        """``/* Node 2: Mul name (in -> out) */`` in front of a shared call.
+
+        The notes of the node follow, since the shared function's comment
+        cannot name the tensors of each node.
+        """
         node_info = model.node_infos[index]
         name = f" {node_info.name}" if node_info.name else ""
         inputs = ", ".join(node_info.inputs) or "n/a"
         outputs = ", ".join(node_info.outputs) or "n/a"
         text = f"Node {index}: {node_info.op_type}{name} ({inputs} -> {outputs})"
+        text = "; ".join((text, *node_info.notes))
         return "/* " + text.replace("*/", "* /") + " */"
 
     def require_emit_state(self) -> _EmitState:

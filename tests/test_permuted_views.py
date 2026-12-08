@@ -60,6 +60,48 @@ def test_transpose_folds_into_add(tmp_path: Path) -> None:
     verify_for_dims(model, tmp_path, [{}])
 
 
+def test_viewed_input_is_not_computed_in_place(tmp_path: Path) -> None:
+    # r dies at the Add and has the output's shape, so without the view the
+    # Add could write into r's buffer while it still reads r transposed.
+    model = _model(
+        [
+            helper.make_node("Relu", ["x"], ["r"]),
+            helper.make_node("Transpose", ["r"], ["t"], perm=[1, 0]),
+            helper.make_node("Add", ["t", "y"], ["z"]),
+        ],
+        [
+            helper.make_tensor_value_info("x", FLOAT, [3, 3]),
+            helper.make_tensor_value_info("y", FLOAT, [3, 3]),
+        ],
+        [helper.make_tensor_value_info("z", FLOAT, [3, 3])],
+    )
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert not _has_transpose_kernel(generated)
+    verify_for_dims(model, tmp_path, [{}])
+
+
+def test_shared_folded_consumers_note_the_view_per_call() -> None:
+    model = _model(
+        [
+            helper.make_node("Transpose", ["x"], ["t1"], perm=[1, 0]),
+            helper.make_node("Mul", ["t1", "y"], ["z1"]),
+            helper.make_node("Transpose", ["z1"], ["t2"], perm=[1, 0]),
+            helper.make_node("Mul", ["t2", "x"], ["z2"]),
+        ],
+        [
+            helper.make_tensor_value_info("x", FLOAT, [2, 2]),
+            helper.make_tensor_value_info("y", FLOAT, [2, 2]),
+        ],
+        [helper.make_tensor_value_info("z2", FLOAT, [2, 2])],
+    )
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert "Shared by nodes 0, 1" in generated
+    assert (
+        "/* Node 1: Mul (t2, x -> z2); Reads t2 as z1 with the axes permuted "
+        "[1, 0] (Transpose folded into this node) */"
+    ) in generated
+
+
 def test_folded_consumer_has_no_origin_and_a_view() -> None:
     lowered = Compiler(CompilerOptions()).lower(_transpose_add_model()).lowered
     assert not any(isinstance(op, TransposeOp) for op in lowered.ops)
