@@ -311,7 +311,9 @@ for (idx_t idx = 0; idx < N * 3 * 5; ++idx)
   with `Emitter.tensor_param` (`TensorParam`, `src/emx_onnx_cgen/ir/tensor_param.py`), refer
   to elements with `TensorParam.ref`, and set `OpBase.__scalar_rank0__`. Kernels that build
   their declarations with `param_array_suffix` keep rank 0 as `[1]` and are legacy: convert
-  one when you change it.
+  one when you change it. Rank-0 temporaries on the stack and inline weights are C
+  scalar variables too; the model function passes their value to a scalar parameter and
+  their address (`&tmp`) to an array parameter, the type the `[1]` array decays to.
 * Exceptions only where ONNX itself defines a flattened view (e.g. the input of Reshape,
   Compress/Unique without `axis`) or for sequence/string storage. Keep such a cast local and
   comment why it is needed.

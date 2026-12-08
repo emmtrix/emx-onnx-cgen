@@ -59,8 +59,8 @@
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
 
-extern const float weight1_x_scale0[1];
-extern const int8_t weight2_x_zero_point0[1];
+extern const float weight1_x_scale0;
+extern const int8_t weight2_x_zero_point0;
 
 /*
  * Weight 1:
@@ -69,9 +69,7 @@ extern const int8_t weight2_x_zero_point0[1];
  * Elements: 1
  * Dtype: float
  */
-const EMX_UNUSED float weight1_x_scale0[1] = {
-    0x1.000000p+0f
-};
+const EMX_UNUSED float weight1_x_scale0 = 0x1.000000p+0f;
 
 /*
  * Weight 2:
@@ -80,9 +78,7 @@ const EMX_UNUSED float weight1_x_scale0[1] = {
  * Elements: 1
  * Dtype: int8
  */
-const EMX_UNUSED int8_t weight2_x_zero_point0[1] = {
-    0
-};
+const EMX_UNUSED int8_t weight2_x_zero_point0 = 0;
 
 static inline float ref_scalar_f32_nearbyint(float a) {
     return nearbyintf(a);
@@ -129,5 +125,5 @@ void model_unload(void) {
 }
 
 void model(const float y_scale[restrict 1], const int8_t y_zero_point[restrict 1], const int8_t X0[restrict 2][1][3], int8_t Y[restrict 2][1][3]) {
-    node0_node1(y_scale, y_zero_point, X0, weight1_x_scale0, weight2_x_zero_point0, Y);
+    node0_node1(y_scale, y_zero_point, X0, &weight1_x_scale0, &weight2_x_zero_point0, Y);
 }

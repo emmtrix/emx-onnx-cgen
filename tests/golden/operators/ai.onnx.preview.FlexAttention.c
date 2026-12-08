@@ -75,8 +75,8 @@
 
 extern const int64_t weight1__flexattn_0_kexpanded_folded_input_1[5];
 extern const int64_t weight2__flexattn_0_vexpanded_folded_input_1[5];
-extern const int64_t weight3__flexattn_0_idx3head[1];
-extern const float weight4__flexattn_0_onef[1];
+extern const int64_t weight3__flexattn_0_idx3head;
+extern const float weight4__flexattn_0_onef;
 
 /*
  * Weight 1:
@@ -107,9 +107,7 @@ const EMX_UNUSED int64_t weight2__flexattn_0_vexpanded_folded_input_1[5] = {
  * Elements: 1
  * Dtype: int64
  */
-const EMX_UNUSED int64_t weight3__flexattn_0_idx3head[1] = {
-    3LL
-};
+const EMX_UNUSED int64_t weight3__flexattn_0_idx3head = 3LL;
 
 /*
  * Weight 4:
@@ -118,9 +116,7 @@ const EMX_UNUSED int64_t weight3__flexattn_0_idx3head[1] = {
  * Elements: 1
  * Dtype: float
  */
-const EMX_UNUSED float weight4__flexattn_0_onef[1] = {
-    0x1.000000p+0f
-};
+const EMX_UNUSED float weight4__flexattn_0_onef = 0x1.000000p+0f;
 
 static inline float ref_scalar_f32_sqrt(float a) {
     return sqrtf(a);
@@ -479,13 +475,13 @@ void model_unload(void) {
 
 void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][16], const float V[restrict 2][4][6][16], float Y[restrict 2][4][8][16]) {
     int64_t tmp6__flexattn_0_QShapeAll[4];
-    int64_t tmp7__flexattn_0_QKHeadSize[1];
-    float tmp8__flexattn_0_QKHeadSizeF[1];
-    float tmp9__flexattn_0_SqrtHeadSize[1];
-    float tmp10__flexattn_0_CalculatedScale[1];
-    float tmp11__flexattn_0_ScaleFactorF32[1];
-    float tmp12__flexattn_0_ScaleFactorSqrtF32[1];
-    float tmp13__flexattn_0_ScaleFactorSqrt[1];
+    int64_t tmp7__flexattn_0_QKHeadSize;
+    float tmp8__flexattn_0_QKHeadSizeF;
+    float tmp9__flexattn_0_SqrtHeadSize;
+    float tmp10__flexattn_0_CalculatedScale;
+    float tmp11__flexattn_0_ScaleFactorF32;
+    float tmp12__flexattn_0_ScaleFactorSqrtF32;
+    float tmp13__flexattn_0_ScaleFactorSqrt;
 
 #ifndef EMX_LARGE_TEMPS_ON_STACK
     /* pool: 15360 bytes for 14 temporaries, 36352 without sharing */
@@ -540,29 +536,29 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
     /* Node 5: Reshape (_flexattn_0_VExpanded, _flexattn_0_VAlignedShape -> _flexattn_0_VAligned) */
     node2_reshape(tmp4__flexattn_0_VExpanded, tmp5__flexattn_0_VAligned);
     node6_shape(Q, tmp6__flexattn_0_QShapeAll);
-    node7_gather(tmp6__flexattn_0_QShapeAll, weight3__flexattn_0_idx3head[0], tmp7__flexattn_0_QKHeadSize);
-    node8_cast(tmp7__flexattn_0_QKHeadSize, tmp8__flexattn_0_QKHeadSizeF);
+    node7_gather(tmp6__flexattn_0_QShapeAll, weight3__flexattn_0_idx3head, &tmp7__flexattn_0_QKHeadSize);
+    node8_cast(&tmp7__flexattn_0_QKHeadSize, &tmp8__flexattn_0_QKHeadSizeF);
     /* Node 9: Sqrt (_flexattn_0_QKHeadSizeF -> _flexattn_0_SqrtHeadSize) */
-    node9_sqrt(tmp8__flexattn_0_QKHeadSizeF[0], tmp9__flexattn_0_SqrtHeadSize);
-    node10_div(weight4__flexattn_0_onef[0], tmp9__flexattn_0_SqrtHeadSize[0], tmp10__flexattn_0_CalculatedScale);
-    node11_identity(tmp10__flexattn_0_CalculatedScale, tmp11__flexattn_0_ScaleFactorF32);
+    node9_sqrt(tmp8__flexattn_0_QKHeadSizeF, &tmp9__flexattn_0_SqrtHeadSize);
+    node10_div(weight4__flexattn_0_onef, tmp9__flexattn_0_SqrtHeadSize, &tmp10__flexattn_0_CalculatedScale);
+    node11_identity(&tmp10__flexattn_0_CalculatedScale, &tmp11__flexattn_0_ScaleFactorF32);
     /* Node 12: Sqrt (_flexattn_0_ScaleFactorF32 -> _flexattn_0_ScaleFactorSqrtF32) */
-    node9_sqrt(tmp11__flexattn_0_ScaleFactorF32[0], tmp12__flexattn_0_ScaleFactorSqrtF32);
-    node13_cast(tmp12__flexattn_0_ScaleFactorSqrtF32, tmp13__flexattn_0_ScaleFactorSqrt);
+    node9_sqrt(tmp11__flexattn_0_ScaleFactorF32, &tmp12__flexattn_0_ScaleFactorSqrtF32);
+    node13_cast(&tmp12__flexattn_0_ScaleFactorSqrtF32, &tmp13__flexattn_0_ScaleFactorSqrt);
 
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp14__flexattn_0_QScaled[2][4][8][16];
 #else
     float (*tmp14__flexattn_0_QScaled)[4][8][16] = (void *)(tmp_pool + 0);
 #endif
-    node14_mul(Q, tmp13__flexattn_0_ScaleFactorSqrt[0], tmp14__flexattn_0_QScaled);
+    node14_mul(Q, tmp13__flexattn_0_ScaleFactorSqrt, tmp14__flexattn_0_QScaled);
 
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp15__flexattn_0_KScaled[2][4][6][16];
 #else
     float (*tmp15__flexattn_0_KScaled)[4][6][16] = (void *)(tmp_pool + 12288);
 #endif
-    node15_mul(tmp2__flexattn_0_KAligned, tmp13__flexattn_0_ScaleFactorSqrt[0], tmp15__flexattn_0_KScaled);
+    node15_mul(tmp2__flexattn_0_KAligned, tmp13__flexattn_0_ScaleFactorSqrt, tmp15__flexattn_0_KScaled);
 
 #ifdef EMX_LARGE_TEMPS_ON_STACK
     float tmp16__flexattn_0_KTranspose[2][4][16][6];

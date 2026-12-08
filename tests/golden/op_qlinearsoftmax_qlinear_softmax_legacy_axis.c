@@ -59,10 +59,10 @@
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
 
-extern const float weight1_x_scale[1];
-extern const uint8_t weight2_x_zero_point[1];
-extern const float weight3_y_scale[1];
-extern const uint8_t weight4_y_zero_point[1];
+extern const float weight1_x_scale;
+extern const uint8_t weight2_x_zero_point;
+extern const float weight3_y_scale;
+extern const uint8_t weight4_y_zero_point;
 
 /*
  * Weight 1:
@@ -71,9 +71,7 @@ extern const uint8_t weight4_y_zero_point[1];
  * Elements: 1
  * Dtype: float
  */
-const EMX_UNUSED float weight1_x_scale[1] = {
-    0x1.000000p-3f
-};
+const EMX_UNUSED float weight1_x_scale = 0x1.000000p-3f;
 
 /*
  * Weight 2:
@@ -82,9 +80,7 @@ const EMX_UNUSED float weight1_x_scale[1] = {
  * Elements: 1
  * Dtype: uint8
  */
-const EMX_UNUSED uint8_t weight2_x_zero_point[1] = {
-    3
-};
+const EMX_UNUSED uint8_t weight2_x_zero_point = 3;
 
 /*
  * Weight 3:
@@ -93,9 +89,7 @@ const EMX_UNUSED uint8_t weight2_x_zero_point[1] = {
  * Elements: 1
  * Dtype: float
  */
-const EMX_UNUSED float weight3_y_scale[1] = {
-    0x1.000000p-8f
-};
+const EMX_UNUSED float weight3_y_scale = 0x1.000000p-8f;
 
 /*
  * Weight 4:
@@ -104,9 +98,7 @@ const EMX_UNUSED float weight3_y_scale[1] = {
  * Elements: 1
  * Dtype: uint8
  */
-const EMX_UNUSED uint8_t weight4_y_zero_point[1] = {
-    0
-};
+const EMX_UNUSED uint8_t weight4_y_zero_point = 0;
 
 static inline float ref_scalar_f32_floor(float a) {
     return floorf(a);
@@ -184,5 +176,5 @@ void model_unload(void) {
 }
 
 void model(const uint8_t in0[restrict 2][3][4], uint8_t out[restrict 2][3][4]) {
-    node0_qlinearsoftmax(in0, weight1_x_scale, weight2_x_zero_point, weight3_y_scale, weight4_y_zero_point, out);
+    node0_qlinearsoftmax(in0, &weight1_x_scale, &weight2_x_zero_point, &weight3_y_scale, &weight4_y_zero_point, out);
 }

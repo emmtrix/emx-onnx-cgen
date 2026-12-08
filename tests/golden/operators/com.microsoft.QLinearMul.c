@@ -59,13 +59,13 @@
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
 
-extern const float weight1_a_scale[1];
-extern const int8_t weight2_a_zero_point[1];
+extern const float weight1_a_scale;
+extern const int8_t weight2_a_zero_point;
 extern const int8_t weight3_b[1];
-extern const float weight4_b_scale[1];
-extern const int8_t weight5_b_zero_point[1];
-extern const float weight6_c_scale[1];
-extern const int8_t weight7_c_zero_point[1];
+extern const float weight4_b_scale;
+extern const int8_t weight5_b_zero_point;
+extern const float weight6_c_scale;
+extern const int8_t weight7_c_zero_point;
 
 /*
  * Weight 1:
@@ -74,9 +74,7 @@ extern const int8_t weight7_c_zero_point[1];
  * Elements: 1
  * Dtype: float
  */
-const EMX_UNUSED float weight1_a_scale[1] = {
-    0x1.000000p-5f
-};
+const EMX_UNUSED float weight1_a_scale = 0x1.000000p-5f;
 
 /*
  * Weight 2:
@@ -85,9 +83,7 @@ const EMX_UNUSED float weight1_a_scale[1] = {
  * Elements: 1
  * Dtype: int8
  */
-const EMX_UNUSED int8_t weight2_a_zero_point[1] = {
-    0
-};
+const EMX_UNUSED int8_t weight2_a_zero_point = 0;
 
 /*
  * Weight 3:
@@ -107,9 +103,7 @@ const EMX_UNUSED int8_t weight3_b[1] = {
  * Elements: 1
  * Dtype: float
  */
-const EMX_UNUSED float weight4_b_scale[1] = {
-    0x1.000000p-7f
-};
+const EMX_UNUSED float weight4_b_scale = 0x1.000000p-7f;
 
 /*
  * Weight 5:
@@ -118,9 +112,7 @@ const EMX_UNUSED float weight4_b_scale[1] = {
  * Elements: 1
  * Dtype: int8
  */
-const EMX_UNUSED int8_t weight5_b_zero_point[1] = {
-    16
-};
+const EMX_UNUSED int8_t weight5_b_zero_point = 16;
 
 /*
  * Weight 6:
@@ -129,9 +121,7 @@ const EMX_UNUSED int8_t weight5_b_zero_point[1] = {
  * Elements: 1
  * Dtype: float
  */
-const EMX_UNUSED float weight6_c_scale[1] = {
-    0x1.000000p-5f
-};
+const EMX_UNUSED float weight6_c_scale = 0x1.000000p-5f;
 
 /*
  * Weight 7:
@@ -140,9 +130,7 @@ const EMX_UNUSED float weight6_c_scale[1] = {
  * Elements: 1
  * Dtype: int8
  */
-const EMX_UNUSED int8_t weight7_c_zero_point[1] = {
-    10
-};
+const EMX_UNUSED int8_t weight7_c_zero_point = 10;
 
 static inline float ref_scalar_f32_nearbyint(float a) {
     return nearbyintf(a);
@@ -188,5 +176,5 @@ void model_unload(void) {
 }
 
 void model(const int8_t A[restrict 63], int8_t C[restrict 63]) {
-    node0_node1(A, weight1_a_scale, weight2_a_zero_point, weight3_b, weight4_b_scale, weight5_b_zero_point, weight6_c_scale, weight7_c_zero_point, C);
+    node0_node1(A, &weight1_a_scale, &weight2_a_zero_point, weight3_b, &weight4_b_scale, &weight5_b_zero_point, &weight6_c_scale, &weight7_c_zero_point, C);
 }
