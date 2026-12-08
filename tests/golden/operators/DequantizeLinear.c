@@ -76,9 +76,9 @@ static inline float ref_scalar_f8e5m2_to_f32(emx_float8e5m2_t v) {
  * Attrs:
  *   axis: 0
  */
-EMX_NODE_FN void node0_dequantizelinear(const emx_float8e5m2_t input0[restrict 5], const float scale[restrict 1], float output[restrict 5]) {
+EMX_NODE_FN void node0_dequantizelinear(const emx_float8e5m2_t input0[restrict 5], const float scale, float output[restrict 5]) {
     for (idx_t i0 = 0; i0 < 5; ++i0) {
-        float dequantized = (ref_scalar_f8e5m2_to_f32(input0[i0]) - ref_scalar_f8e5m2_to_f32(0)) * (float)scale[0];
+        float dequantized = (ref_scalar_f8e5m2_to_f32(input0[i0]) - ref_scalar_f8e5m2_to_f32(0)) * (float)scale;
         output[i0] = (float)dequantized;
     }
 }
@@ -92,5 +92,5 @@ void model_unload(void) {
 }
 
 void model(const emx_float8e5m2_t x[restrict 5], const float x_scale[restrict 1], float y[restrict 5]) {
-    node0_dequantizelinear(x, x_scale, y);
+    node0_dequantizelinear(x, x_scale[0], y);
 }
