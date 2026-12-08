@@ -2,8 +2,7 @@
 
 `emx-onnx-cgen verify` compiles a model together with a testbench, builds and
 runs it, and compares what the generated code computes with a reference
-runtime (ONNX Runtime by default, `--runtime onnx-reference` for the ONNX
-reference implementation). The steps are listed in the README
+runtime (see "Reference runtime" below). The steps are listed in the README
 (["How verification works"](../README.md#verify)).
 
 There are three verification modes:
@@ -12,6 +11,48 @@ There are three verification modes:
 - `--verification segmented` compares the model outputs, but the reference
   takes the generated code's values behind every rounding-sensitive node.
 - `--verification local` checks every node on its own inputs.
+
+## Reference runtime
+
+`--runtime` selects what computes the reference outputs when the test data
+provides none:
+
+- `auto` (default) uses the ONNX reference implementation (`onnx.reference`)
+  if every operator the model uses belongs to a domain that ONNX defines
+  (`ai.onnx`, `ai.onnx.ml`, `ai.onnx.preview.training`), and ONNX Runtime
+  otherwise. ONNX defines its own operators, and its backend test outputs
+  come from the reference implementation; operators of other domains, such as
+  `com.microsoft`, are defined by ONNX Runtime. Operators in subgraphs and in
+  the bodies of model-local functions count; an opset that is imported but
+  not used does not.
+- `onnxruntime` always uses ONNX Runtime.
+- `onnx-reference` uses the reference implementation, and ONNX Runtime for
+  models with operators outside the ONNX domains.
+
+The expectation records the runtime that ran (`ORT` or `ONNXRef` in
+`verification_mode`).
+
+### Models pinned to ONNX Runtime
+
+The reference implementation of the pinned onnx version (`requirements-ci.txt`)
+computes some operators of old opsets wrongly or lacks them. Models that hit
+such a bug pin `--runtime onnxruntime` in `extra_cli_args` of their
+expectation:
+
+| Bug in `onnx.reference` (onnx 1.23.2) | Upstream | Models |
+| --- | --- | --- |
+| `LRN` sums over the batch axis instead of the channels | fixed on main (onnx/onnx#8331) | `light_bvlc_alexnet`, `light_inception_v1`, `light_vgg19`, `light_zfnet512` |
+| `BatchNormalization`-9 always uses the batch statistics | onnx/onnx#8442 | `light_densenet121`, `light_resnet50` |
+| `Softmax`/`Hardmax` before opset 13 ignore the coercion to 2D and the default `axis=1` | onnx/onnx#8607 | `light_squeezenet`, `hardmax_legacy_axis_dynamic_batch` |
+| `DequantizeLinear` has no implementation before opset 19 | onnx/onnx#8970 | `micro_kws_m_qdq`, `micro_kws_m_static_qdq` |
+
+`light_resnet50` may stay pinned after the fix: its constant weights make all
+1000 logits equal at about 1e19, and the reference's float32 `Gemm` (numpy
+with OpenBLAS) rounds some of them differently, which the final `Softmax`
+amplifies.
+
+When the onnx pin is raised, run these models without the pin and remove the
+pins whose bug is fixed, together with their table rows.
 
 ## Comparing values
 
@@ -85,8 +126,8 @@ model outputs like the global one.
 
 - it exposes every intermediate tensor of the generated code (as
   `--per-node-accuracy` does) and runs the model once;
-- it runs each top-level ONNX node in ONNX Runtime as a model of its own (also
-  with `--runtime onnx-reference`, which only selects the global reference). Its
+- it runs each top-level ONNX node in ONNX Runtime as a model of its own
+  (`--runtime` only selects the global reference). Its
   inputs are the generated code's values; inputs the generated code does not
   compute (folded constants such as a `Shape`) come from the local run of
   their producer, initializers stay initializers, and the free variables of

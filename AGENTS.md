@@ -133,6 +133,13 @@ Do not rely on `--test-data-dir` to change generated code; it is for verificatio
 I/O only. Models that need representative inputs to resolve dynamic shapes must
 instead be exported with static shapes.
 
+`verify` takes its reference outputs from `onnx.reference` for models with only
+ONNX operators (`--runtime auto`, the default). Where `onnx.reference` is wrong,
+the expectation pins `--runtime onnxruntime` in `extra_cli_args`; each pin is
+listed with its upstream bug in `docs/verification.md` ("Models pinned to ONNX
+Runtime"). When you raise the `onnx==` pin in `requirements-ci.txt`, run these
+models without the pin and remove every pin whose bug the new version fixes.
+
 ### Golden reference updates
 
 Golden tests compare generated code against reference files. To refresh references

@@ -6,7 +6,7 @@
     "--atol-eps",
     "16"
   ],
-  "verification_mode": "Data/ORT",
+  "verification_mode": "Data/ONNXRef",
   "operators": [
     "LayerNormalization"
   ],

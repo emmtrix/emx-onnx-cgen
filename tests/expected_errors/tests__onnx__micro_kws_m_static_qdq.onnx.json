@@ -1,6 +1,10 @@
 {
   "error": "OK (max ULP 0)",
-  "command_line": "verify --model-base-dir tests/onnx micro_kws_m_static_qdq.onnx",
+  "command_line": "verify --model-base-dir tests/onnx micro_kws_m_static_qdq.onnx --runtime onnxruntime",
+  "extra_cli_args": [
+    "--runtime",
+    "onnxruntime"
+  ],
   "verification_mode": "Random/ORT",
   "operators": [
     "DequantizeLinear",

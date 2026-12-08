@@ -25,15 +25,15 @@ Coverage 2033 / 2033 ONNX files (100.0%).
 
 | File | Opset | Verification | Supported | Error |
 | --- | --- | --- | --- | --- |
-| light/light_bvlc_alexnet.onnx | 9 | Random/ORT | ✅ | OK (max ULP 0) |
-| light/light_densenet121.onnx | 9 | Random/ORT | ✅ | OK (max ULP 71) |
-| light/light_inception_v1.onnx | 9 | Random/ORT | ✅ | OK (max ULP 0) |
-| light/light_inception_v2.onnx | 9 | Random/ORT | ✅ | OK (max ULP 0) |
-| light/light_resnet50.onnx | 9 | Random/ORT | ✅ | OK (max ULP 0) |
-| light/light_shufflenet.onnx | 9 | Random/ORT | ✅ | OK (max ULP 0) |
-| light/light_squeezenet.onnx | 9 | Random/ORT | ✅ | OK (max ULP 0) |
-| light/light_vgg19.onnx | 9 | Random/ORT | ✅ | OK (max ULP 0) |
-| light/light_zfnet512.onnx | 9 | Random/ORT | ✅ | OK (max ULP 0) |
+| light/light_bvlc_alexnet.onnx (--runtime onnxruntime) | 9 | Random/ORT | ✅ | OK (max ULP 0) |
+| light/light_densenet121.onnx (--runtime onnxruntime) | 9 | Random/ORT | ✅ | OK (max ULP 71) |
+| light/light_inception_v1.onnx (--runtime onnxruntime) | 9 | Random/ORT | ✅ | OK (max ULP 0) |
+| light/light_inception_v2.onnx | 9 | Random/ONNXRef | ✅ | OK (max ULP 0) |
+| light/light_resnet50.onnx (--runtime onnxruntime) | 9 | Random/ORT | ✅ | OK (max ULP 0) |
+| light/light_shufflenet.onnx | 9 | Random/ONNXRef | ✅ | OK (max ULP 0) |
+| light/light_squeezenet.onnx (--runtime onnxruntime) | 9 | Random/ORT | ✅ | OK (max ULP 0) |
+| light/light_vgg19.onnx (--runtime onnxruntime) | 9 | Random/ORT | ✅ | OK (max ULP 0) |
+| light/light_zfnet512.onnx (--runtime onnxruntime) | 9 | Random/ORT | ✅ | OK (max ULP 0) |
 | node/test_abs/model.onnx | 13 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_acos/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
 | node/test_acos_example/model.onnx | 22 | Data/Data | ✅ | OK (max ULP 0) |
@@ -2803,23 +2803,23 @@ Coverage 4372 / 4373 ONNX files (100.0%).
 | test/contrib_ops/inverse_test/two_by_two_double_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/inverse_test/two_by_two_float16_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/inverse_test/two_by_two_float_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/layer_norm_op_test/BERTLayerNorm_NoBias_run0/model.onnx (--test-data-inputs-only --atol-eps 16) | 17 | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/layer_norm_op_test/BERTLayerNorm_NoBias_run0/model.onnx (--test-data-inputs-only --atol-eps 16) | 17 | Data/ONNXRef | ✅ | OK (max ULP 0) |
 | test/contrib_ops/layer_norm_op_test/BERTLayerNorm_run0/model.onnx (--atol-eps 16) | 17 | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/layer_norm_op_test/LayerNorm17_double_run0/model.onnx (--test-data-inputs-only) | 17 | Data/ORT | ✅ | OK (max ULP 0) |
-| test/contrib_ops/layer_norm_op_test/LayerNorm17_opset_run0/model.onnx (--test-data-inputs-only) | 17 | Data/ORT | ✅ | OK (max ULP 0) |
-| test/contrib_ops/layer_norm_op_test/LayerNorm17_opset_run1/model.onnx (--test-data-inputs-only) | 17 | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/layer_norm_op_test/LayerNorm17_double_run0/model.onnx (--test-data-inputs-only) | 17 | Data/ONNXRef | ✅ | OK (max ULP 0) |
+| test/contrib_ops/layer_norm_op_test/LayerNorm17_opset_run0/model.onnx (--test-data-inputs-only) | 17 | Data/ONNXRef | ✅ | OK (max ULP 0) |
+| test/contrib_ops/layer_norm_op_test/LayerNorm17_opset_run1/model.onnx (--test-data-inputs-only) | 17 | Data/ONNXRef | ✅ | OK (max ULP 0) |
 | test/contrib_ops/layer_norm_op_test/LayerNorm_ConstantWeights_LargeInput_run0/model.onnx | 17 | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/layer_norm_op_test/LayerNorm_LargeValues_NoNaN_run0/model.onnx | 17 | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/layer_norm_op_test/LayerNorm_NormSize1_NoBias_run0/model.onnx | 17 | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/layer_norm_op_test/LayerNorm_NormSize1_Valid_run0/model.onnx | 7 | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/layer_norm_op_test/LayerNorm_NormSize1_WithBiasScale_run0/model.onnx | 17 | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_4D_OuterInnerBroadcast_Axis3_run0/model.onnx (--test-data-inputs-only) | 17 | Data/ORT | ✅ | OK (max ULP 0) |
-| test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_4D_OuterInnerBroadcast_run0/model.onnx (--test-data-inputs-only) | 17 | Data/ORT | ✅ | OK (max ULP 0) |
-| test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_Axis2_run0/model.onnx (--test-data-inputs-only) | 17 | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_4D_OuterInnerBroadcast_Axis3_run0/model.onnx (--test-data-inputs-only) | 17 | Data/ONNXRef | ✅ | OK (max ULP 0) |
+| test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_4D_OuterInnerBroadcast_run0/model.onnx (--test-data-inputs-only) | 17 | Data/ONNXRef | ✅ | OK (max ULP 0) |
+| test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_Axis2_run0/model.onnx (--test-data-inputs-only) | 17 | Data/ONNXRef | ✅ | OK (max ULP 0) |
 | test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_Broadcast_Dim0_Fp16_run0/model.onnx | 7 | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_Broadcast_Dim0_run0/model.onnx (--test-data-inputs-only) | 7 | Data/ORT | ✅ | OK (max ULP 1) |
+| test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_Broadcast_Dim0_run0/model.onnx (--test-data-inputs-only) | 7 | Data/ONNXRef | ✅ | OK (max ULP 0) |
 | test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_Broadcast_Dim1_Fp16_run0/model.onnx | 7 | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_Broadcast_Dim1_run0/model.onnx (--test-data-inputs-only) | 7 | Data/ORT | ✅ | OK (max ULP 1) |
+| test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_Broadcast_Dim1_run0/model.onnx (--test-data-inputs-only) | 7 | Data/ONNXRef | ✅ | OK (max ULP 0) |
 | test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_Broadcast_Fp16_run0/model.onnx | 7 | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_Broadcast_Fp16_run1/model.onnx | 7 | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_Float16InputScaleBiasOutput_Initializers_run0/model.onnx | 7 | Data/Data | ✅ | OK (max ULP 0) |
@@ -2827,20 +2827,20 @@ Coverage 4372 / 4373 ONNX files (100.0%).
 | test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_Float16InputScaleBiasOutput_run1/model.onnx | 7 | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_NoBroadcast_Fp16_run0/model.onnx | 7 | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_NoBroadcast_run0/model.onnx | 7 | Data/Data | ✅ | OK (max ULP 30) |
-| test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_PerLastDim_run0/model.onnx (--test-data-inputs-only) | 17 | Data/ORT | ✅ | OK (max ULP 0) |
-| test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_Scalar_Axis2_run0/model.onnx (--test-data-inputs-only) | 17 | Data/ORT | ✅ | OK (max ULP 0) |
-| test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_Scalar_run0/model.onnx (--test-data-inputs-only) | 17 | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_PerLastDim_run0/model.onnx (--test-data-inputs-only) | 17 | Data/ONNXRef | ✅ | OK (max ULP 0) |
+| test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_Scalar_Axis2_run0/model.onnx (--test-data-inputs-only) | 17 | Data/ONNXRef | ✅ | OK (max ULP 0) |
+| test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_Scalar_run0/model.onnx (--test-data-inputs-only) | 17 | Data/ONNXRef | ✅ | OK (max ULP 0) |
 | test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Bias_run0/model.onnx (--max-ulp 12000) | 7 | Data/Data | ✅ | OK (max ULP 10874) |
 | test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Broadcast_Inner_Mixed_run0/model.onnx | 17 | Data/Data | ✅ | OK (max ULP 21) |
 | test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Float16InputScaleOutput_Initializers_run0/model.onnx | 7 | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Float16InputScaleOutput_run0/model.onnx | 7 | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Scalar_NoBias_Axis2_run0/model.onnx (--test-data-inputs-only) | 17 | Data/ORT | ✅ | OK (max ULP 0) |
-| test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Scalar_NoBias_run0/model.onnx (--test-data-inputs-only) | 17 | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Scalar_NoBias_Axis2_run0/model.onnx (--test-data-inputs-only) | 17 | Data/ONNXRef | ✅ | OK (max ULP 0) |
+| test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_Scalar_NoBias_run0/model.onnx (--test-data-inputs-only) | 17 | Data/ONNXRef | ✅ | OK (max ULP 0) |
 | test/contrib_ops/layer_norm_op_test/LayerNorm_Scale_run0/model.onnx | 7 | Data/Data | ✅ | OK (max ULP 3) |
 | test/contrib_ops/layer_norm_op_test/LayerNorm_ValidScaleBias_Broadcast_run0/model.onnx | 7 | Data/Data | ✅ | OK (max ULP 80) |
 | test/contrib_ops/layer_norm_op_test/LayerNorm_VeryLargeValues_NoNaN_run0/model.onnx | 17 | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/layer_norm_op_test/LayerNorm_ZeroVariance_run0/model.onnx | 17 | Data/Data | ✅ | OK (max ULP 0) |
-| test/contrib_ops/layer_norm_op_test/LayerNorm_run0/model.onnx (--test-data-inputs-only) | 7 | Data/ORT | ✅ | OK (max ULP 0) |
+| test/contrib_ops/layer_norm_op_test/LayerNorm_run0/model.onnx (--test-data-inputs-only) | 7 | Data/ONNXRef | ✅ | OK (max ULP 0) |
 | test/contrib_ops/linear_attention_op_test/DeltaRule_MultiToken_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/linear_attention_op_test/DeltaRule_SingleToken_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
 | test/contrib_ops/linear_attention_op_test/GatedDeltaRule_BroadcastDecay_run0/model.onnx |  | Data/Data | ✅ | OK (max ULP 0) |
@@ -6449,18 +6449,18 @@ Coverage 15 / 15 ONNX files (100.0%).
 
 | File | Opset | Verification | Supported | Error |
 | --- | --- | --- | --- | --- |
-| depth_space_loss_dynamic_batch.onnx | 13 | Random/ORT | ✅ | OK (max ULP 2) |
-| hardmax_legacy_axis_dynamic_batch.onnx | 11 | Random/ORT | ✅ | OK (max ULP 0) |
-| micro_kws_m_qdq.onnx | 15 | Random/ORT | ✅ | OK (max ULP 0) |
+| depth_space_loss_dynamic_batch.onnx | 13 | Random/ONNXRef | ✅ | OK (max ULP 3) |
+| hardmax_legacy_axis_dynamic_batch.onnx (--runtime onnxruntime) | 11 | Random/ORT | ✅ | OK (max ULP 0) |
+| micro_kws_m_qdq.onnx (--runtime onnxruntime) | 15 | Random/ORT | ✅ | OK (max ULP 0) |
 | micro_kws_m_qoperator_add_shape.onnx (--replicate-ort-bugs) | 15 | Random/ORT | ✅ | OK (max ULP 0) |
 | micro_kws_m_qoperator_avg_pool.onnx (--replicate-ort-bugs) | 15 | Random/ORT | ✅ | OK (max ULP 0) |
 | micro_kws_m_qoperator_softmax.onnx (--replicate-ort-bugs) | 15 | Random/ORT | ✅ | OK (max ULP 0) |
-| micro_kws_m_static_fp32.onnx | 15 | Random/ORT | ✅ | OK (max ULP 6) |
-| micro_kws_m_static_qdq.onnx | 15 | Random/ORT | ✅ | OK (max ULP 0) |
+| micro_kws_m_static_fp32.onnx | 15 | Random/ONNXRef | ✅ | OK (max ULP 4) |
+| micro_kws_m_static_qdq.onnx (--runtime onnxruntime) | 15 | Random/ORT | ✅ | OK (max ULP 0) |
 | micro_kws_m_static_qoperator.onnx (--replicate-ort-bugs) | 15 | Random/ORT | ✅ | OK (max ULP 0) |
-| mixed_ops_dynamic_batch.onnx | 9 | Random/ORT | ✅ | OK (max ULP 0) |
+| mixed_ops_dynamic_batch.onnx | 9 | Random/ONNXRef | ✅ | OK (max ULP 0) |
 | ms_qdq_in_if_branch.onnx | 13 | Random/ORT | ✅ | OK (max ULP 0) |
 | ms_qdq_untyped_intermediates.onnx | 13 | Random/ORT | ✅ | OK (max ULP 0) |
-| sequence_scalar_elements.onnx | 18 | Random/ORT | ✅ | OK (max ULP 0) |
-| slice_dynamic_batch.onnx | 9 | Random/ORT | ✅ | OK (max ULP 0) |
-| trilu_dynamic_batch.onnx | 14 | Random/ORT | ✅ | OK (max ULP 0) |
+| sequence_scalar_elements.onnx | 18 | Random/ONNXRef | ✅ | OK (max ULP 0) |
+| slice_dynamic_batch.onnx | 9 | Random/ONNXRef | ✅ | OK (max ULP 0) |
+| trilu_dynamic_batch.onnx | 14 | Random/ONNXRef | ✅ | OK (max ULP 0) |
