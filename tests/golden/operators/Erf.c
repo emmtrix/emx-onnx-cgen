@@ -71,12 +71,10 @@ static inline float ref_scalar_f32_erf(float a) {
  * Attrs: n/a
  */
 EMX_NODE_FN void node0_erf(const float input0[restrict 1][3][32][32], float output[restrict 1][3][32][32]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        for (idx_t i1 = 0; i1 < 3; ++i1) {
-            for (idx_t i2 = 0; i2 < 32; ++i2) {
-                for (idx_t i3 = 0; i3 < 32; ++i3) {
-                    output[i0][i1][i2][i3] = ref_scalar_f32_erf(input0[i0][i1][i2][i3]);
-                }
+    for (idx_t i1 = 0; i1 < 3; ++i1) {
+        for (idx_t i2 = 0; i2 < 32; ++i2) {
+            for (idx_t i3 = 0; i3 < 32; ++i3) {
+                output[0][i1][i2][i3] = ref_scalar_f32_erf(input0[0][i1][i2][i3]);
             }
         }
     }
