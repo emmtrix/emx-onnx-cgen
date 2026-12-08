@@ -1848,11 +1848,6 @@ class CEmitter:
             model,
             resolved_ops,
             tuple(temp_buffers.values()),
-            scalar_constants=frozenset(
-                const.name
-                for const in inline_constants
-                if self._is_scalar_buffer(const)
-            ),
             call_args=call_args,
             call_names=call_names,
             call_comments=call_comments,
@@ -2229,11 +2224,6 @@ class CEmitter:
             model,
             resolved_ops,
             tuple(temp_buffers.values()),
-            scalar_constants=frozenset(
-                const.name
-                for const in inline_constants
-                if self._is_scalar_buffer(const)
-            ),
             call_args=call_args,
             call_names=call_names,
             call_comments=call_comments,
@@ -2996,7 +2986,6 @@ class CEmitter:
         resolved_ops: Sequence[OpBase],
         temp_buffers: tuple[TempBuffer, ...],
         *,
-        scalar_constants: frozenset[str],
         call_args: Sequence[Sequence[str]],
         call_names: Sequence[str],
         call_comments: Mapping[int, str],
@@ -3044,7 +3033,11 @@ class CEmitter:
         )
         deferred_heap_temps: dict[str, tuple[TempBuffer, str]] = {}
         # Buffers declared as C scalars: rank-0 inline weights and stack temps.
-        scalar_buffers = set(scalar_constants)
+        scalar_buffers = {
+            const.name
+            for const in self._partition_constants(model.constants)[0]
+            if self._is_scalar_buffer(const)
+        }
         calls: list[tuple[str, list[str]]] = []
         # Bytes by storage, for the memory report (None: unbounded).
         stack_sizes: list[int | None] = []
