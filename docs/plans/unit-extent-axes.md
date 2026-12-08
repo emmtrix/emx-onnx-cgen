@@ -112,7 +112,6 @@ Loops: option 1. Scalars: option 1, option 3 later.
    input, `&tmp` to a scalar output and to the array parameter of a kernel
    that has not opted in. Check each weight storage mode (static
    initializer, loaded from `model.bin`, on the heap).
-3. Extend the rule in AGENTS.md: rank 0 is a scalar.
 
 ## Open questions
 

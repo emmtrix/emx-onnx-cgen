@@ -9,6 +9,7 @@ from onnx import TensorProto, helper
 
 from dynamic_dim_verify import verify_for_dims
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
+from emx_onnx_cgen.ir.state import StatePair
 
 
 def _rank0_model() -> onnx.ModelProto:
@@ -60,3 +61,26 @@ def test_rank0_inputs_by_value_and_outputs_through_pointers(tmp_path: Path) -> N
 def test_rank0_output_pointer_without_restrict() -> None:
     generated = Compiler(CompilerOptions(restrict_arrays=False)).compile(_rank0_model())
     assert "void node1_sqrt(const float input0, float * output) {" in generated
+
+
+def test_rank0_state_updated_in_place_stays_an_array() -> None:
+    """After state aliasing the op reads and writes one buffer: no copy by value."""
+    float_type = TensorProto.FLOAT
+    graph = helper.make_graph(
+        [helper.make_node("Add", ["count_in", "one"], ["count_out"])],
+        "rank0_state",
+        [helper.make_tensor_value_info("count_in", float_type, [])],
+        [helper.make_tensor_value_info("count_out", float_type, [])],
+        initializer=[helper.make_tensor("one", float_type, [], [1.0])],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 13)])
+    model.ir_version = 8
+    options = CompilerOptions(state_pairs=(StatePair("count_in", "count_out"),))
+    generated = Compiler(options).compile(model)
+    assert (
+        "void node0_add(const float input0[1], const float input1, float output[1]) {"
+        in generated
+    )
+    assert "node0_add(model_state_count_in, weight1_one[0], model_state_count_in);" in (
+        generated
+    )

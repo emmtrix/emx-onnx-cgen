@@ -295,6 +295,12 @@ for (idx_t idx = 0; idx < N * 3 * 5; ++idx)
   axis keeps its loop. Concat and Split copy their parts with `ConcatPart`, which does the
   same. Kernels with their own loop code are legacy: convert one to these helpers when you
   change it.
+* A rank-0 tensor is a C scalar: the kernel takes an input by value (`const float scale`)
+  and writes an output through a pointer (`*output = ...`). Declare the tensor parameters
+  with `Emitter.tensor_param` (`TensorParam`, `src/emx_onnx_cgen/ir/tensor_param.py`), refer
+  to elements with `TensorParam.ref`, and set `OpBase.__scalar_rank0__`. Kernels that build
+  their declarations with `param_array_suffix` keep rank 0 as `[1]` and are legacy: convert
+  one when you change it.
 * Exceptions only where ONNX itself defines a flattened view (e.g. the input of Reshape,
   Compress/Unique without `axis`) or for sequence/string storage. Keep such a cast local and
   comment why it is needed.
