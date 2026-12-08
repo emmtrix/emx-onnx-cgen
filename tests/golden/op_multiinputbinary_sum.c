@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): f22a31b149d824e630819b6ef3781f0b2496b1bea7d71f947dbf62c0ab687ec4
+ * Model checksum (sha256): 74f29a604becf5924e8df2ddf2a964f9a30ab7d8e3b412f2e2582ccbadb7a940
  * Model name: model
  * Graph name: sum_graph
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'sum' of the multiinputbinary kernel.
+ *   Sum of three float[2,3] tensors: the variadic elementwise kernel.
  * Graph description:
  *   n/a
  * Metadata:

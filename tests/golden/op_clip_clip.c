@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 8 bytes
- * Model checksum (sha256): 33c9dcdb7f0f8b1a538ea6c00dfacc553755d4631a3b07ac64c19d96b8de89bc
+ * Model checksum (sha256): d14d0db28eff83f422a79d27c79932cbc13ebb3b9d9de9e4fa29ede8465dd8ee
  * Model name: model
  * Graph name: clip_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 2
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'clip' of the clip kernel.
+ *   Clip of a float[2,3] tensor to [0, 6], with min and max as rank-0 initializers.
  * Graph description:
  *   n/a
  * Metadata:

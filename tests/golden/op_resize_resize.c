@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 32 bytes
- * Model checksum (sha256): 51e2579941dadef557b615a2a97cf6f41e24ee4dcbaceb5bd6d503ca87b2781d
+ * Model checksum (sha256): a555f4c2c4a1a1a497a1e61c397a61e9f7ed5b556cc88262017065ea14ef7bf6
  * Model name: model
  * Graph name: resize_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'resize' of the resize kernel.
+ *   Resize (nearest, asymmetric, floor) of a float[1,1,2,2] tensor to the constant sizes [1,1,4,4].
  * Graph description:
  *   n/a
  * Metadata:

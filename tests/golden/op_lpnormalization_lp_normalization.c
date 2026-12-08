@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): c50a74795973f8a4c2d452b06a5bf53692059196365c22fe42b5674ae2fbdedc
+ * Model checksum (sha256): 682056e4fa06f0d98ba6603de33913d793e2859c24e9831e46790be85aaa3834
  * Model name: model
  * Graph name: lpnormalization_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   Hand-written golden case 'lp_normalization' of the lpnormalization kernel.
+ *   LpNormalization with p = 1 over the last axis of a float[2,3] tensor.
  * Graph description:
  *   n/a
  * Metadata:

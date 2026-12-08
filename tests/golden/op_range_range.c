@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 24 bytes
- * Model checksum (sha256): 3e4b9c580180f5fded0c369a7cac77fc48152925d8624f875fe9a91c2e648e8d
+ * Model checksum (sha256): cfc07dc09c85914299107d352086588f8c69fa68a4785f54931f56483fa7768c
  * Model name: model
  * Graph name: range_graph
  * Inputs: 0 Outputs: 1 Nodes: 1 Initializers: 3
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=11
  * Description:
- *   Hand-written golden case 'range' of the range kernel.
+ *   Range from 0 to 4 with step 1 (int64), all three inputs constant.
  * Graph description:
  *   n/a
  * Metadata:

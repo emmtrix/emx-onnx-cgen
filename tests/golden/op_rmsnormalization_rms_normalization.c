@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): ced165f5ebc929dd93e624f431e1bdecd48b9364ba3fadf68dcf4c6fcb4150f8
+ * Model checksum (sha256): 8676b487f85ac2ee223600839f5764a177495fa310c2aceedc23c2743dd54337
  * Model name: model
  * Graph name: rmsnormalization_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=23
  * Description:
- *   Hand-written golden case 'rms_normalization' of the rmsnormalization kernel.
+ *   RMSNormalization (opset 23) over the last axis of a float[2,3,4] tensor.
  * Graph description:
  *   n/a
  * Metadata:

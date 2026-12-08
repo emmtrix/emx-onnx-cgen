@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 24 bytes
- * Model checksum (sha256): 7aa32efb4391eab5d7867b3f0d222a05f5b977224080ef77a0c3d783fe5bc825
+ * Model checksum (sha256): b25c4855b10c413c3e280f6d870e2d03541e4dfc0547b00375d0cb8a67177a5b
  * Model name: model
  * Graph name: constant_of_shape_graph
  * Inputs: 0 Outputs: 1 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'constant_of_shape' of the constantofshape kernel.
+ *   ConstantOfShape with the value 1.0 and the constant shape [2, 3, 4].
  * Graph description:
  *   n/a
  * Metadata:

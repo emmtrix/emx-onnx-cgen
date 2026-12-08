@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): df3d0ae4e06fb56d09c16d8ca1a2c7abd1817358af222153d56accd51af49b4b
+ * Model checksum (sha256): e53802f09f953224ed2db303b0d8d945558c0ec8d41c2310e655f8f406049f87
  * Model name: model
  * Graph name: identity_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'identity' of the identity kernel.
+ *   Identity of a float[2,3] tensor.
  * Graph description:
  *   n/a
  * Metadata:

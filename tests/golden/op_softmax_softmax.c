@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 63f43ccc37648752e839a4a02e0d3abdc547ea674c5472911af43d01de401e1a
+ * Model checksum (sha256): 73713a8e8c8994fdf2c3921a174edc46e440736770ab239d966d32ba129c161b
  * Model name: model
  * Graph name: softmax_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'softmax' of the softmax kernel.
+ *   Softmax over the last axis of a float[2,3] tensor.
  * Graph description:
  *   n/a
  * Metadata:

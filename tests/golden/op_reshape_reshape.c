@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): afd5ec9c46e419d2fcc0d3aacf2f7ba0179f4d90cc14bceeafc586ca0370f9fa
+ * Model checksum (sha256): 1ca743298f50d22d7b60dfd523df7269ae80e2d7eb291a7710b4db41fb589190
  * Model name: model
  * Graph name: reshape_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'reshape' of the reshape kernel.
+ *   Reshape of a float[2,3,4] tensor with the constant shape [0, -1] to [2,12].
  * Graph description:
  *   n/a
  * Metadata:

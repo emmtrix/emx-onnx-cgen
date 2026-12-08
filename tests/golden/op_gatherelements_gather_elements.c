@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 66de4af410529c2d9f4043d4e00ff77b31007e803954a19b8a7fcba3f47846b2
+ * Model checksum (sha256): 88593aca21d80e39360fd0346977db94db5c79434810de4f2a7c55bff97151d2
  * Model name: model
  * Graph name: gather_elements_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'gather_elements' of the gatherelements kernel.
+ *   GatherElements along axis 0 of a float[2,3] tensor with int64[2,3] indices.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 54f316fbe43426faa59d97bd0654676abd9c05ceb4561dc7ff63d56577382b0c
+ * Model checksum (sha256): 155dde56f465b108ae27fcc07f38a26bb8ef3342f637978635c1b28bcd705a58
  * Model name: model
  * Graph name: optional_has_element_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   Hand-written golden case 'optional_has_element' of the optionalhaselement kernel.
+ *   OptionalHasElement of an optional tensor graph input.
  * Graph description:
  *   n/a
  * Metadata:

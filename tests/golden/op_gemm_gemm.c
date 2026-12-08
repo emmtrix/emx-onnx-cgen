@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 86fbb89c6c4a9fe1ac63b802698013b778a20d3dc560e74917c68ca2fd8409a6
+ * Model checksum (sha256): 8a5d50a8bd6a8f52ab53fc29ce80486c1124ef6720321a5c3e2403071085972b
  * Model name: model
  * Graph name: gemm_graph
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'gemm' of the gemm kernel.
+ *   Gemm of float[2,3] and float[3,4] plus a float[2,4] C, with alpha = beta = 1.
  * Graph description:
  *   n/a
  * Metadata:

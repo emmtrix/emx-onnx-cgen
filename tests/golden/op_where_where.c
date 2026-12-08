@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 088856e9aff61a723878dc7620cfdc95e0adf29183b7b1f31665db68d1753b4d
+ * Model checksum (sha256): d079abe9381e08ec47670e54a7071bc1c7be678435ecc411649ff6ca23bced84
  * Model name: model
  * Graph name: where_graph
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'where' of the where kernel.
+ *   Where of two float[2,3] tensors with a bool[2,3] condition.
  * Graph description:
  *   n/a
  * Metadata:

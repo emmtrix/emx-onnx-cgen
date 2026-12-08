@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 098b09090ae6e2e2984db7a0ab4b03a2bc30e8b6a1d2b2c7da826bfe3de7d025
+ * Model checksum (sha256): 7a2411d39d4b3064c2a26490feaa52595e3d17057cf0b3176359adf5468ef426
  * Model name: model
  * Graph name: gridsample_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   Hand-written golden case 'grid_sample' of the gridsample kernel.
+ *   GridSample (linear, zero padding) of a float[1,1,2,2] tensor on a [1,2,2,2] grid.
  * Graph description:
  *   n/a
  * Metadata:

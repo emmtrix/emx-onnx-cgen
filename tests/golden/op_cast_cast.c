@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 44e17798a7f02afc8f33d88bb50bbd7f444ee1c36cfaef1d685341b0539f3cbb
+ * Model checksum (sha256): 8853d1813bfd537495905de5bd3b89ef0c401a0a190a328c5e72802598ca7660
  * Model name: model
  * Graph name: cast_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'cast' of the cast kernel.
+ *   Cast of a float[2,3] tensor to int32.
  * Graph description:
  *   n/a
  * Metadata:

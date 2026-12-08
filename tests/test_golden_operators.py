@@ -74,7 +74,7 @@ def model_operators(model: onnx.ModelProto) -> set[str]:
 
 def hand_written_operators() -> set[str]:
     operators: set[str] = set()
-    for _, _, model_fn in OP_GOLDEN_CASES:
+    for _, _, model_fn, _ in OP_GOLDEN_CASES:
         operators |= model_operators(model_fn())
     return operators
 

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 03bcf907b3250af563bbc51ba1dfd684e807e7e693d68a90a8a0a1bdb36dc3f7
+ * Model checksum (sha256): b7cb8b327368d8ba83fc2b251c2d8cc16176c90cfb21945f9ca551ed340fef34
  * Model name: model
  * Graph name: layernormalization_graph
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=17
  * Description:
- *   Hand-written golden case 'layer_normalization' of the layernormalization kernel.
+ *   LayerNormalization over the axes 1 and 2 of a float[2,3,4] tensor.
  * Graph description:
  *   n/a
  * Metadata:

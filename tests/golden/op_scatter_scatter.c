@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 48 bytes
- * Model checksum (sha256): e925d20f66e08f12c29b90dd1300e63aa02f042b3c584ec3413b67c910dc7bfb
+ * Model checksum (sha256): aeb602951b26bf254597c7524014fccb48f8ce19b9702cf9c1f513fd02af6f7d
  * Model name: model
  * Graph name: scatter_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=10
  * Description:
- *   Hand-written golden case 'scatter' of the scatter kernel.
+ *   Scatter (opset 10) along axis 1 of a float[2,3] tensor with constant indices.
  * Graph description:
  *   n/a
  * Metadata:

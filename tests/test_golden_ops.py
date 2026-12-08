@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import inspect
 from pathlib import Path
 from typing import Callable
 
@@ -808,43 +807,103 @@ def test_codegen_golden_matmul_fp64_accumulation(golden_description: str) -> Non
     )
 
 
-# Each entry is (class_name, op_name, model_factory). class_name must be a single
+# Each entry is (class_name, op_name, model_factory, description); the description
+# goes into the header of the golden file. class_name must be a single
 # token without underscores; filenames and test names are generated as:
 #   test_op_<class_name>_<op_name> and op_<class_name>_<op_name>.c
 OP_GOLDEN_CASES = [
-    ("binary", "mul", _make_binary_mul_model),
-    ("multiinputbinary", "sum", _make_multi_input_sum_model),
-    ("where", "where", _make_where_model),
-    ("unary", "tanh", _make_unary_tanh_model),
-    ("binarizer", "binarizer", _make_binarizer_golden_model),
-    ("clip", "clip", _make_clip_model),
-    ("cast", "cast", _make_cast_model),
-    ("matmul", "matmul", _make_matmul_model),
-    ("matmulinteger", "matmul_integer", _make_matmulinteger_model),
-    ("optionalhaselement", "optional_has_element", _make_optional_has_element_model),
+    (
+        "binary",
+        "mul",
+        _make_binary_mul_model,
+        "Mul of two float[2,3] tensors: the binary elementwise kernel.",
+    ),
+    (
+        "multiinputbinary",
+        "sum",
+        _make_multi_input_sum_model,
+        "Sum of three float[2,3] tensors: the variadic elementwise kernel.",
+    ),
+    (
+        "where",
+        "where",
+        _make_where_model,
+        "Where of two float[2,3] tensors with a bool[2,3] condition.",
+    ),
+    (
+        "unary",
+        "tanh",
+        _make_unary_tanh_model,
+        "Tanh of a float[2,3] tensor: the unary elementwise kernel.",
+    ),
+    (
+        "binarizer",
+        "binarizer",
+        _make_binarizer_golden_model,
+        "ai.onnx.ml Binarizer with the threshold 0.25 on a float[2,3] tensor.",
+    ),
+    (
+        "clip",
+        "clip",
+        _make_clip_model,
+        "Clip of a float[2,3] tensor to [0, 6], with min and max as rank-0 initializers.",
+    ),
+    ("cast", "cast", _make_cast_model, "Cast of a float[2,3] tensor to int32."),
+    ("matmul", "matmul", _make_matmul_model, "MatMul of float[2,3] and float[3,4]."),
+    (
+        "matmulinteger",
+        "matmul_integer",
+        _make_matmulinteger_model,
+        "MatMulInteger of a uint8[2,3] input and a constant [3,4] weight with rank-0 zero points, accumulated in int32.",
+    ),
+    (
+        "optionalhaselement",
+        "optional_has_element",
+        _make_optional_has_element_model,
+        "OptionalHasElement of an optional tensor graph input.",
+    ),
     (
         "optionalhaselement",
         "optional_has_element_no_input",
         _make_optional_has_element_no_input_model,
+        "OptionalHasElement without an input: the result is false.",
     ),
-    ("optionalgetelement", "optional_get_element", _make_optional_get_element_model),
+    (
+        "optionalgetelement",
+        "optional_get_element",
+        _make_optional_get_element_model,
+        "OptionalGetElement of an optional float[4] graph input.",
+    ),
     (
         "optionalgetelement",
         "optional_get_element_tensor",
         _make_optional_get_element_tensor_model,
+        "OptionalGetElement of a plain float[4] tensor, which passes it through.",
     ),
     (
         "optionalgetelement",
         "optional_get_element_sequence",
         _make_optional_get_element_sequence_model,
+        "OptionalGetElement of a tensor sequence, which passes it through.",
     ),
     (
         "optionalgetelement",
         "optional_get_element_optional_sequence",
         _make_optional_get_element_optional_sequence_model,
+        "OptionalGetElement of an optional tensor sequence.",
     ),
-    ("gemm", "gemm", _make_gemm_model),
-    ("attention", "attention", _make_attention_model),
+    (
+        "gemm",
+        "gemm",
+        _make_gemm_model,
+        "Gemm of float[2,3] and float[3,4] plus a float[2,4] C, with alpha = beta = 1.",
+    ),
+    (
+        "attention",
+        "attention",
+        _make_attention_model,
+        "Attention (opset 23) with 2 heads: 3 query and 5 key/value positions of size 4.",
+    ),
     (
         "linear_attention",
         "linear_attention",
@@ -858,87 +917,157 @@ OP_GOLDEN_CASES = [
             decay_last_dim=2,
             beta_last_dim=2,
         ),
+        "com.microsoft LinearAttention with the gated delta update rule: 4 query and 2 key/value heads, 2 positions, past and present state.",
     ),
-    ("ms_attention", "ms_attention", _make_ms_attention_model),
-    ("multihead_attention", "multihead_attention", _make_multihead_attention_model),
+    (
+        "ms_attention",
+        "ms_attention",
+        _make_ms_attention_model,
+        "com.microsoft Attention with 2 heads: a packed QKV weight [4,12] with bias on a float[1,2,4] input.",
+    ),
+    (
+        "multihead_attention",
+        "multihead_attention",
+        _make_multihead_attention_model,
+        "com.microsoft MultiHeadAttention with 2 heads: 2 query and 3 key/value positions, with QKV bias.",
+    ),
     (
         "group_query_attention",
         "group_query_attention",
         _make_group_query_attention_model,
+        "com.microsoft GroupQueryAttention with 2 query heads and 1 key/value head: one new token, past and present KV cache of the same capacity 4 (shared buffer).",
     ),
-    ("conv", "conv", _make_conv_model),
-    ("deformconv", "deform_conv", _make_deform_conv_model),
-    ("averagepool", "average_pool", _make_average_pool_model),
-    ("softmax", "softmax", _make_softmax_model),
-    ("softmax", "softmax_inner_axis", _make_softmax_inner_axis_model),
-    ("softmax", "softmax_legacy_axis", _make_softmax_legacy_axis_model),
+    (
+        "conv",
+        "conv",
+        _make_conv_model,
+        "Conv of a float[1,1,4,4] input with a 3x3 kernel and bias, padding 1, stride 1.",
+    ),
+    (
+        "deformconv",
+        "deform_conv",
+        _make_deform_conv_model,
+        "DeformConv (opset 19) with a 2x2 kernel on a float[1,1,3,3] input and per-position offsets.",
+    ),
+    (
+        "averagepool",
+        "average_pool",
+        _make_average_pool_model,
+        "AveragePool with a 2x2 kernel and stride 2 on a float[1,1,4,4] input.",
+    ),
+    (
+        "softmax",
+        "softmax",
+        _make_softmax_model,
+        "Softmax over the last axis of a float[2,3] tensor.",
+    ),
+    (
+        "softmax",
+        "softmax_inner_axis",
+        _make_softmax_inner_axis_model,
+        "Softmax over the inner axis 1 of a float[2,3,4] tensor (opset 13).",
+    ),
+    (
+        "softmax",
+        "softmax_legacy_axis",
+        _make_softmax_legacy_axis_model,
+        "Softmax with axis 1 on a float[2,3,4] tensor in opset 11: over the axes 1 and 2 together.",
+    ),
     (
         "qlinearsoftmax",
         "qlinear_softmax_inner_axis",
         lambda: _make_qlinear_softmax_model(opset=13),
+        "com.microsoft QLinearSoftmax over the inner axis 1 of a uint8[2,3,4] tensor (opset 13 semantics).",
     ),
     (
         "qlinearsoftmax",
         "qlinear_softmax_legacy_axis",
         lambda: _make_qlinear_softmax_model(opset=11),
+        "com.microsoft QLinearSoftmax with axis 1 on a uint8[2,3,4] tensor in opset 11 semantics: over the axes 1 and 2 together.",
     ),
-    ("logsoftmax", "logsoftmax", _make_logsoftmax_model),
+    (
+        "logsoftmax",
+        "logsoftmax",
+        _make_logsoftmax_model,
+        "LogSoftmax over the last axis of a float[2,3] tensor.",
+    ),
     (
         "logsoftmax",
         "logsoftmax_inner_axis",
         lambda: _make_axis_op_model("LogSoftmax", opset=13),
+        "LogSoftmax over the inner axis 1 of a float[2,3,4] tensor (opset 13).",
     ),
     (
         "logsoftmax",
         "logsoftmax_legacy_axis",
         lambda: _make_axis_op_model("LogSoftmax", opset=11),
+        "LogSoftmax with axis 1 on a float[2,3,4] tensor in opset 11: over the axes 1 and 2 together.",
     ),
-    ("hardmax", "hardmax", _make_hardmax_model),
+    (
+        "hardmax",
+        "hardmax",
+        _make_hardmax_model,
+        "Hardmax over the last axis of a float[2,3] tensor.",
+    ),
     (
         "hardmax",
         "hardmax_inner_axis",
         lambda: _make_axis_op_model("Hardmax", opset=13),
+        "Hardmax over the inner axis 1 of a float[2,3,4] tensor (opset 13).",
     ),
     (
         "hardmax",
         "hardmax_legacy_axis",
         lambda: _make_axis_op_model("Hardmax", opset=11),
+        "Hardmax with axis 1 on a float[2,3,4] tensor in opset 11: over the axes 1 and 2 together.",
     ),
     (
         "negativeloglikelihoodloss",
         "negative_log_likelihood_loss",
         _make_negative_log_likelihood_loss_model,
+        "NegativeLogLikelihoodLoss with mean reduction: float[2,3] input, int64[2] targets, a rank-0 loss.",
     ),
     (
         "softmaxcrossentropyloss",
         "softmax_cross_entropy_loss",
         _make_softmax_cross_entropy_loss_model,
+        "SoftmaxCrossEntropyLoss with mean reduction: a rank-0 loss and the float[2,3] log probabilities.",
     ),
-    ("batchnorm", "batch_normalization", lambda: _make_batchnorm_model()[0]),
+    (
+        "batchnorm",
+        "batch_normalization",
+        lambda: _make_batchnorm_model()[0],
+        "BatchNormalization (inference) of a float[2,3,2,2] tensor with constant scale, bias, mean and variance.",
+    ),
     (
         "lpnormalization",
         "lp_normalization",
         lambda: _make_lp_normalization_model(input_shape=[2, 3], axis=-1, p=1),
+        "LpNormalization with p = 1 over the last axis of a float[2,3] tensor.",
     ),
     (
         "lpnormalization",
         "lp_normalization_inner_axis",
         lambda: _make_lp_normalization_model(input_shape=[2, 3, 4], axis=1, p=2),
+        "LpNormalization with p = 2 over the inner axis 1 of a float[2,3,4] tensor.",
     ),
     (
         "instancenormalization",
         "instance_normalization",
         lambda: _make_instance_normalization_model(input_shape=[1, 3, 2, 2]),
+        "InstanceNormalization of a float[1,3,2,2] tensor.",
     ),
     (
         "groupnormalization",
         "group_normalization",
         lambda: _make_group_normalization_model(input_shape=[1, 4, 2, 2], num_groups=2),
+        "GroupNormalization with 2 groups of a float[1,4,2,2] tensor.",
     ),
     (
         "layernormalization",
         "layer_normalization",
         lambda: _make_layer_normalization_model(input_shape=[2, 3, 4], axis=1),
+        "LayerNormalization over the axes 1 and 2 of a float[2,3,4] tensor.",
     ),
     (
         "meanvariancenormalization",
@@ -946,15 +1075,32 @@ OP_GOLDEN_CASES = [
         lambda: _make_mean_variance_normalization_model(
             input_shape=[2, 3, 4], axes=[-1]
         ),
+        "MeanVarianceNormalization over the last axis of a float[2,3,4] tensor.",
     ),
     (
         "rmsnormalization",
         "rms_normalization",
         lambda: _make_rms_normalization_model(input_shape=[2, 3, 4], axis=-1),
+        "RMSNormalization (opset 23) over the last axis of a float[2,3,4] tensor.",
     ),
-    ("lrn", "lrn", _make_lrn_model),
-    ("lstm", "lstm", _make_lstm_golden_model),
-    ("rnn", "rnn", _make_rnn_golden_model),
+    (
+        "lrn",
+        "lrn",
+        _make_lrn_model,
+        "LRN with size 3 across the channels of a float[1,3,4,4] tensor.",
+    ),
+    (
+        "lstm",
+        "lstm",
+        _make_lstm_golden_model,
+        "LSTM with hidden size 3: one step of one sequence with input size 2, outputs Y, Y_h and Y_c.",
+    ),
+    (
+        "rnn",
+        "rnn",
+        _make_rnn_golden_model,
+        "RNN with hidden size 3: one step of one sequence with input size 2, outputs Y and Y_h.",
+    ),
     (
         "maxpool",
         "maxpool",
@@ -965,20 +1111,33 @@ OP_GOLDEN_CASES = [
             pads=[0, 0, 0, 0],
             ceil_mode=0,
         ),
+        "MaxPool with a 2x2 kernel and stride 2 on a float[1,1,4,4] input.",
     ),
-    ("globalmaxpool", "global_max_pool", _make_global_max_pool_model),
-    ("concat", "concat", _make_concat_model),
+    (
+        "globalmaxpool",
+        "global_max_pool",
+        _make_global_max_pool_model,
+        "GlobalMaxPool of a float[1,2,4,3] tensor.",
+    ),
+    (
+        "concat",
+        "concat",
+        _make_concat_model,
+        "Concat along axis 2 of float[1,2,3] and float[1,2,1].",
+    ),
     (
         "gatherelements",
         "gather_elements",
         lambda: _make_gather_elements_model(
             data_shape=[2, 3], indices_shape=[2, 3], axis=0
         ),
+        "GatherElements along axis 0 of a float[2,3] tensor with int64[2,3] indices.",
     ),
     (
         "gather",
         "gather",
         lambda: _make_gather_model(data_shape=[3, 2], indices_shape=[2], axis=0),
+        "Gather along axis 0 of a float[3,2] tensor with int64[2] indices.",
     ),
     (
         "scatter",
@@ -986,15 +1145,32 @@ OP_GOLDEN_CASES = [
         lambda: _make_scatter_model(
             data_shape=[2, 3], indices_shape=[2, 3], axis=1, dtype=TensorProto.FLOAT
         ),
+        "Scatter (opset 10) along axis 1 of a float[2,3] tensor with constant indices.",
     ),
-    ("transpose", "transpose", _make_transpose_model),
-    ("reshape", "reshape", _make_reshape_model),
-    ("identity", "identity", _make_identity_model),
-    ("regexfullmatch", "regex_full_match", _make_regex_full_match_golden_model),
+    (
+        "transpose",
+        "transpose",
+        _make_transpose_model,
+        "Transpose of a float[2,3,4] tensor with perm [2, 0, 1].",
+    ),
+    (
+        "reshape",
+        "reshape",
+        _make_reshape_model,
+        "Reshape of a float[2,3,4] tensor with the constant shape [0, -1] to [2,12].",
+    ),
+    ("identity", "identity", _make_identity_model, "Identity of a float[2,3] tensor."),
+    (
+        "regexfullmatch",
+        "regex_full_match",
+        _make_regex_full_match_golden_model,
+        "RegexFullMatch of a string[2] tensor against the pattern 'ab'.",
+    ),
     (
         "eyelike",
         "eye_like",
         lambda: _make_eye_like_model(input_shape=[3, 3], dtype=TensorProto.FLOAT),
+        "EyeLike of a float[3,3] tensor with k = 0.",
     ),
     (
         "tile",
@@ -1002,6 +1178,7 @@ OP_GOLDEN_CASES = [
         lambda: _make_tile_model(
             input_shape=[2, 3], repeats=[2, 1], dtype=TensorProto.FLOAT
         ),
+        "Tile of a float[2,3] tensor with the repeats [2, 1].",
     ),
     (
         "pad",
@@ -1009,11 +1186,32 @@ OP_GOLDEN_CASES = [
         lambda: _make_pad_model(
             input_shape=[2, 3], pads=[0, 1, 0, 1], value=0.0, dtype=TensorProto.FLOAT
         ),
+        "Constant Pad of a float[2,3] tensor by one column on each side, to [2,5].",
     ),
-    ("depthtospace", "depth_to_space", _make_depth_to_space_model),
-    ("spacetodepth", "space_to_depth", _make_space_to_depth_model),
-    ("slice", "slice", _make_slice_model),
-    ("resize", "resize", _make_resize_model),
+    (
+        "depthtospace",
+        "depth_to_space",
+        _make_depth_to_space_model,
+        "DepthToSpace (DCR) with block size 2: float[1,4,2,2] to [1,1,4,4].",
+    ),
+    (
+        "spacetodepth",
+        "space_to_depth",
+        _make_space_to_depth_model,
+        "SpaceToDepth with block size 2: float[1,1,4,4] to [1,4,2,2].",
+    ),
+    (
+        "slice",
+        "slice",
+        _make_slice_model,
+        "Slice of a float[2,3,4] tensor on the axes 0 and 2, the latter with step 2, to [2,3,1].",
+    ),
+    (
+        "resize",
+        "resize",
+        _make_resize_model,
+        "Resize (nearest, asymmetric, floor) of a float[1,1,2,2] tensor to the constant sizes [1,1,4,4].",
+    ),
     (
         "gridsample",
         "grid_sample",
@@ -1022,6 +1220,7 @@ OP_GOLDEN_CASES = [
             grid_shape=[1, 2, 2, 2],
             output_shape=[1, 1, 2, 2],
         ),
+        "GridSample (linear, zero padding) of a float[1,1,2,2] tensor on a [1,2,2,2] grid.",
     ),
     (
         "affinegrid",
@@ -1031,17 +1230,25 @@ OP_GOLDEN_CASES = [
             size=[2, 3, 5, 6],
             grid_shape=[2, 5, 6, 2],
         ),
+        "AffineGrid (opset 20) of 2D float[2,2,3] thetas for a 5x6 output.",
     ),
-    ("reduce", "reduce_mean", _make_reduce_mean_model),
+    (
+        "reduce",
+        "reduce_mean",
+        _make_reduce_mean_model,
+        "ReduceMean over axis 1 of a float[2,3,4] tensor with keepdims = 1 and constant axes.",
+    ),
     (
         "groupqueryattention",
         "group_query_attention_separate_buffers",
         lambda: _make_gqa_separate_buffers_model(batch=1, seq=1, past=4, present=5),
+        "com.microsoft GroupQueryAttention with 4 query and 2 key/value heads: one new token, the present KV cache (5 positions) one longer than the past (4), separate buffers.",
     ),
     (
         "rmsnormalization",
         "simplified_layer_normalization",
         lambda: _make_simplified_layer_normalization_model(input_shape=[2, 3, 4]),
+        "SimplifiedLayerNormalization (RMS normalization of ONNX Runtime exports) over the last axis of a float[2,3,4] tensor.",
     ),
     (
         "skiplayernormalization",
@@ -1054,17 +1261,39 @@ OP_GOLDEN_CASES = [
             with_skip_output=True,
             simplified=True,
         ),
+        "com.microsoft SkipSimplifiedLayerNormalization: input + skip + bias, RMS-normalized; also outputs the sum.",
     ),
-    ("argreduce", "arg_max", _make_argmax_model),
-    ("constantofshape", "constant_of_shape", _make_constant_of_shape_model),
-    ("shape", "shape", lambda: _make_shape_model(input_shape=[2, 3, 4])),
-    ("size", "size", lambda: _make_size_model(input_shape=[2, 3, 4])),
+    (
+        "argreduce",
+        "arg_max",
+        _make_argmax_model,
+        "ArgMax over axis 1 of a float[2,3,4] tensor with keepdims = 1.",
+    ),
+    (
+        "constantofshape",
+        "constant_of_shape",
+        _make_constant_of_shape_model,
+        "ConstantOfShape with the value 1.0 and the constant shape [2, 3, 4].",
+    ),
+    (
+        "shape",
+        "shape",
+        lambda: _make_shape_model(input_shape=[2, 3, 4]),
+        "Shape of a float[2,3,4] tensor.",
+    ),
+    (
+        "size",
+        "size",
+        lambda: _make_size_model(input_shape=[2, 3, 4]),
+        "Size of a float[2,3,4] tensor: a rank-0 int64 output.",
+    ),
     (
         "expand",
         "expand",
         lambda: _make_expand_model(
             input_shape=[1, 3], target_shape=[2, 3], dtype=TensorProto.FLOAT
         ),
+        "Expand of a float[1,3] tensor to [2,3].",
     ),
     (
         "cumprod",
@@ -1072,12 +1301,19 @@ OP_GOLDEN_CASES = [
         lambda: _make_cumprod_model(
             input_shape=[2, 3], axis=1, dtype=TensorProto.FLOAT
         ),
+        "CumProd along axis 1 of a float[2,3] tensor.",
     ),
-    ("cumprod", "cumprod_runtime_axis", _make_cumprod_runtime_axis_model),
+    (
+        "cumprod",
+        "cumprod_runtime_axis",
+        _make_cumprod_runtime_axis_model,
+        "Exclusive, reverse CumProd of a float[2,3,4] tensor along an axis that is a graph input.",
+    ),
     (
         "cumsum",
         "cumsum",
         lambda: _make_cumsum_model(input_shape=[2, 3], axis=1, dtype=TensorProto.FLOAT),
+        "CumSum along axis 1 of a float[2,3] tensor.",
     ),
     (
         "dft",
@@ -1088,33 +1324,28 @@ OP_GOLDEN_CASES = [
             dtype=TensorProto.FLOAT,
             dft_length=8,
         ),
+        "DFT of length 8 over axis 1 of a complex float[1,8,2] tensor: the Stockham FFT.",
     ),
     (
         "range",
         "range",
         lambda: _make_range_model(start=0, limit=4, delta=1, dtype=TensorProto.INT64),
+        "Range from 0 to 4 with step 1 (int64), all three inputs constant.",
     ),
-    ("mish", "mish", _make_mish_model),
+    ("mish", "mish", _make_mish_model, "Mish of a float[2,3] tensor."),
     (
         "split",
         "split",
         lambda: _make_split_model(
             input_shape=[2, 6], split_sizes=[2, 2, 2], axis=1, dtype=TensorProto.FLOAT
         ),
+        "Split of a float[2,6] tensor along axis 1 into three [2,2] parts.",
     ),
 ]
 
 
-def _case_description(op_class: str, op_name: str, model_fn: Callable) -> str:
-    description = f"Hand-written golden case {op_name!r} of the {op_class} kernel."
-    model_doc = inspect.getdoc(model_fn)
-    return f"{description}\n{model_doc}" if model_doc else description
-
-
-for op_class, op_name, model_fn in OP_GOLDEN_CASES:
+for op_class, op_name, model_fn, description in OP_GOLDEN_CASES:
     test_name = f"test_op_{op_class}_{op_name}"
     filename = f"op_{op_class}_{op_name}.c"
-    test_fn = _make_test_case(
-        model_fn, filename, test_name, _case_description(op_class, op_name, model_fn)
-    )
+    test_fn = _make_test_case(model_fn, filename, test_name, description)
     globals()[test_name] = test_fn

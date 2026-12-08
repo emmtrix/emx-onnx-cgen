@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 8 bytes
- * Model checksum (sha256): 6e467f143f3171a2bdb316210c85e886776e66cd6cf42cbcf85db6db9f23fb78
+ * Model checksum (sha256): b05dbf550a46f7514f0e9365f10817be506fa0e2c40851c86ea734cda040270c
  * Model name: model
  * Graph name: group_query_attention_graph
  * Inputs: 5 Outputs: 3 Nodes: 1 Initializers: 2
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13, com.microsoft=1
  * Description:
- *   Hand-written golden case 'group_query_attention' of the group_query_attention kernel.
+ *   com.microsoft GroupQueryAttention with 2 query heads and 1 key/value head: one new token, past and present KV cache of the same capacity 4 (shared buffer).
  * Graph description:
  *   n/a
  * Metadata:

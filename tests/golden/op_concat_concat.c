@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): d98156edec58d22433a43042417f5692b6464133d90bbc7a2fa0b5e5b10e2c62
+ * Model checksum (sha256): c5c6e6d90e68ab6e1a4a777d6a88d45067ee9eb4cad6ccc24da74a4caca45bd9
  * Model name: model
  * Graph name: concat_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'concat' of the concat kernel.
+ *   Concat along axis 2 of float[1,2,3] and float[1,2,1].
  * Graph description:
  *   n/a
  * Metadata:

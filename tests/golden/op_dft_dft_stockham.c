@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): a14d46551bfccae521430975e30c7089540f857f8922122a443bdb1da1d53381
+ * Model checksum (sha256): f41363cbeac576aa647cc00abfc515a9715495b387aa30236d68be5ae3b8799a
  * Model name: model
  * Graph name: dft_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 2
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=20
  * Description:
- *   Hand-written golden case 'dft_stockham' of the dft kernel.
+ *   DFT of length 8 over axis 1 of a complex float[1,8,2] tensor: the Stockham FFT.
  * Graph description:
  *   n/a
  * Metadata:

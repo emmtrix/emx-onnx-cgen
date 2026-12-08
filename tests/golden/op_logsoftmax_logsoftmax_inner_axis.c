@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): ca1d156faf8245352634b28c9eed9a3a44d7b745e85c51b307391bb2ae9cf5e4
+ * Model checksum (sha256): 255dec81699355aff2219f256ee1ffe66a2a6f98d85a739548ddad8a500df418
  * Model name: model
  * Graph name: logsoftmax_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'logsoftmax_inner_axis' of the logsoftmax kernel.
+ *   LogSoftmax over the inner axis 1 of a float[2,3,4] tensor (opset 13).
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): faef70bc994b14dbe66c66ec2f6149c51e9c77a54235945ff539e05325e9c87a
+ * Model checksum (sha256): 6e397f51663b99c71806369fa7b45a7411961b9969de9402219d658d0ac95c06
  * Model name: model
  * Graph name: eye_like_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'eye_like' of the eyelike kernel.
+ *   EyeLike of a float[3,3] tensor with k = 0.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): be5299adcc67ca7cd0f97247661045bdbeecf450e51acbdc3bca0d1537575115
+ * Model checksum (sha256): 78fe0a0b9ed3d7c4ba54a6c4ae47bc480d955e7e96b48ad59a1ccf629e7ceb3d
  * Model name: model
  * Graph name: gqa_separate_buffers
  * Inputs: 7 Outputs: 3 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: ai.onnx=17, com.microsoft=1
  * Description:
- *   Hand-written golden case 'group_query_attention_separate_buffers' of the groupqueryattention kernel.
+ *   com.microsoft GroupQueryAttention with 4 query and 2 key/value heads: one new token, the present KV cache (5 positions) one longer than the past (4), separate buffers.
  * Graph description:
  *   n/a
  * Metadata:

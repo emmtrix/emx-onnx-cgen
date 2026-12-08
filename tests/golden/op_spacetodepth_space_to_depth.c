@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 2b38fc052f50c9d4a90bbc221b055849811f1334cbd4de8dcea78ab48133703b
+ * Model checksum (sha256): 05cb08815319263e109aa0346acdae207658acff150c38c9140919d650f7511a
  * Model name: model
  * Graph name: spacetodepth_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'space_to_depth' of the spacetodepth kernel.
+ *   SpaceToDepth with block size 2: float[1,1,4,4] to [1,4,2,2].
  * Graph description:
  *   n/a
  * Metadata:

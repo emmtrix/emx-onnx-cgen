@@ -565,7 +565,8 @@ When adding support for a new operator:
 6. **Reference updates:** refresh `tests/expected_errors/**.json` and regenerate `OFFICIAL_ONNX_FILE_SUPPORT*.md` via `UPDATE_REFS=1 pytest -q`.
 7. **Golden C file:** every operator marked ✅ in `SUPPORT_OPS.md` needs one;
    `tests/test_golden_operators.py` fails otherwise. Either add a hand-written case
-   to `OP_GOLDEN_CASES` in `tests/test_golden_ops.py`, or run
+   to `OP_GOLDEN_CASES` in `tests/test_golden_ops.py` (with a description of
+   the model for the header of the golden file), or run
    `UPDATE_REFS=1 pytest -q tests/test_golden_operators.py`. That picks a verified
    ONNX file for the operator (`tests/golden/operators/manifest.json`) and writes
    `tests/golden/operators/<operator>.c`.

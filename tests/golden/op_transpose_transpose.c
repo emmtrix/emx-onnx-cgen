@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): a8f4c2a623a5cd3008a1f6fbd198dd88cbd831f11c7aa526f4aa34b517c8ccd3
+ * Model checksum (sha256): 32ba35289176429101862812a5716cbf919ad2407b63af7c125e92b57539dfc8
  * Model name: model
  * Graph name: transpose_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'transpose' of the transpose kernel.
+ *   Transpose of a float[2,3,4] tensor with perm [2, 0, 1].
  * Graph description:
  *   n/a
  * Metadata:

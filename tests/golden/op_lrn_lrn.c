@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): bc3c4ebf0bd38bbaaa9a896fd4236eaeb53238b027ce67cff113ce3d43b2c642
+ * Model checksum (sha256): fe8c2c1df6eb9e059dea0dcaa84ea45f340624e2fa18580489308c8e8f801e5f
  * Model name: model
  * Graph name: lrn_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'lrn' of the lrn kernel.
+ *   LRN with size 3 across the channels of a float[1,3,4,4] tensor.
  * Graph description:
  *   n/a
  * Metadata:

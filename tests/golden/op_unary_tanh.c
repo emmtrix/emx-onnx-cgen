@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): f850ab0475d195d22c949ff5ede2edb5ff10c019d6128f059e009782fbb53289
+ * Model checksum (sha256): 3797c8ad7e9899d43a564af5cd685dfa61fefbcbfeaf41728c0e87d9e0322608
  * Model name: model
  * Graph name: tanh_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'tanh' of the unary kernel.
+ *   Tanh of a float[2,3] tensor: the unary elementwise kernel.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 857791176bb2d881005a618cdaaa811d457db1447672d89fb58f3b45649cebf4
+ * Model checksum (sha256): e22d00f78936cecfc889a1e312dcdbe5d7584376b2bbb50ba9a1eea288b01523
  * Model name: model
  * Graph name: matmul_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'matmul' of the matmul kernel.
+ *   MatMul of float[2,3] and float[3,4].
  * Graph description:
  *   n/a
  * Metadata:

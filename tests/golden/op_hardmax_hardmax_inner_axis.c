@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 4805a554898e028ae98c557cd2934714a8a5e4111d62b7f88c61d03d5a6191b2
+ * Model checksum (sha256): 49e03c792396f227283b4c51e9a55059e2442aaa58df4da90348c3c526904916
  * Model name: model
  * Graph name: hardmax_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'hardmax_inner_axis' of the hardmax kernel.
+ *   Hardmax over the inner axis 1 of a float[2,3,4] tensor (opset 13).
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 696f9ddeed4c4ecfba0fc34ef44ee4b4aacb826d94256f9f13dd4ae73e2d2a29
+ * Model checksum (sha256): 2bbed132ef07403f7f48342581c8a4b857b5ac23be15fabee632b7c4743a8936
  * Model name: model
  * Graph name: affine_grid_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=20
  * Description:
- *   Hand-written golden case 'affine_grid' of the affinegrid kernel.
+ *   AffineGrid (opset 20) of 2D float[2,2,3] thetas for a 5x6 output.
  * Graph description:
  *   n/a
  * Metadata:

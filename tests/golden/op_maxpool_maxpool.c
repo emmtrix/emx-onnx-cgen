@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): aad878316bc21cba8e77f2242977a77933e89f0b3597f5ac2d4c51a9e4601e95
+ * Model checksum (sha256): b1d52069c423cc76542a0a8258e8c81205829cea2301e61800207a9da53b1f9a
  * Model name: model
  * Graph name: maxpool_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'maxpool' of the maxpool kernel.
+ *   MaxPool with a 2x2 kernel and stride 2 on a float[1,1,4,4] input.
  * Graph description:
  *   n/a
  * Metadata:

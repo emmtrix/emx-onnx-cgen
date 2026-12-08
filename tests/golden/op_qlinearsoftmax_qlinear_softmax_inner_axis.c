@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 10 bytes
- * Model checksum (sha256): 381f40f2363146156d6ded2238398f226c4ee97cfd0f134285ab096da9a4d548
+ * Model checksum (sha256): b1783c0d546a3db386bec5645096084a65046bf94a661b08ff4b29ee54e472b2
  * Model name: model
  * Graph name: qlinear_softmax_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 4
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=15, com.microsoft=1
  * Description:
- *   Hand-written golden case 'qlinear_softmax_inner_axis' of the qlinearsoftmax kernel.
+ *   com.microsoft QLinearSoftmax over the inner axis 1 of a uint8[2,3,4] tensor (opset 13 semantics).
  * Graph description:
  *   n/a
  * Metadata:

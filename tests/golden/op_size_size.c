@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 95cb2c0a7814397f6981614d14dddea4e3f12e146a9eb451f0443b4cf2c076b7
+ * Model checksum (sha256): 30c6c347e3287ecf7107641d5364935ac195bca97a0b9cdf0096f8e7c3a07bb5
  * Model name: model
  * Graph name: size_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   Hand-written golden case 'size' of the size kernel.
+ *   Size of a float[2,3,4] tensor: a rank-0 int64 output.
  * Graph description:
  *   n/a
  * Metadata:
