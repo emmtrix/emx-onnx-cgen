@@ -1,8 +1,8 @@
 # Scalars, axes of extent 1 and dead constants in the generated code
 
-**Status**: in progress; step 1 (elementwise kernels, `ElementLoopNest`) and
-the copy ops of step 2 are implemented, the other steps and the dead
-constant elimination are open.
+**Status**: in progress; the elementwise and copy kernels have no loops
+over static axes of extent 1 (`ElementLoopNest`, AGENTS.md). The steps below
+and the dead constant elimination are open.
 
 Two topics with their own steps and PRs: scalars and axes of extent 1
 (below), and the dead constants found while counting them
@@ -104,26 +104,18 @@ Loops: option 1. Scalars: option 1, option 3 later.
 
 ## Steps
 
-1. Done: `ElementLoopNest` (`ir/axis_loops.py`) for the elementwise kernels
-   (templates `binary_op`, `multi_input_op`, `unary_op`, `where_op`,
-   `clip_op`, `cast_op`, `identity_op`, `broadcast_copy_op` for Expand and
-   Tile). A static axis of extent 1 has no loop and the subscript `0` in
-   every access, output included; the templates render the loops with the
-   `loops` macro of `axis_loops.c.j2`.
-2. The same for the ops with the most loops over extent 1 in the LLMs.
-   Done: the copy ops (Concat, Split, QLinearConcat through `ConcatPart`;
-   Reshape, Unsqueeze, Squeeze, Transpose, Gather). Open: MatMul family
-   (MatMul, MatMulInteger), DynamicQuantizeLinear, ScatterND, and the
-   state reset in `model_state_reset` (one loop nest per KV cache buffer). One PR
-   per group, like the conversion of flat pointers (AGENTS.md, "Generated
+1. `ElementLoopNest` (`ir/axis_loops.py`) for the other kernels with loops
+   over extent 1 in the LLMs: MatMul family (MatMul, MatMulInteger),
+   DynamicQuantizeLinear, ScatterND, and the state reset in
+   `model_state_reset` (one loop nest per KV cache buffer). One PR per
+   group, like the conversion of flat pointers (AGENTS.md, "Generated
    kernels: index arrays directly"). Slice keeps its loops: with runtime
    `starts`/`ends` its loop bounds are runtime values even for an output
    axis of extent 1, and its `< 1` loop runs over the `axes` list.
-3. Rank-0 parameters and buffers as C scalars: one place that maps a rank-0
+2. Rank-0 parameters and buffers as C scalars: one place that maps a rank-0
    tensor to its declaration, parameter and access (replacing the copies of
    `_codegen_shape`), then the templates that index rank-0 tensors.
-4. Add a rule to AGENTS.md: no loops over static axes of extent 1, rank 0 is
-   a scalar.
+3. Extend the rule in AGENTS.md: rank 0 is a scalar.
 
 ## Open questions
 
