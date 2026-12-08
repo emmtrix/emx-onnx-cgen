@@ -452,6 +452,10 @@ A rank-0 tensor (a scalar in ONNX) is a C scalar inside the model:
 
 - A kernel takes a rank-0 input by value (`const float scale`) and writes a
   rank-0 output through a pointer (`float *restrict output`, `*output = ...`).
+  This holds for the kernels that set `OpBase.__scalar_rank0__`
+  (unary and binary elementwise ops, Where, Gather, DequantizeLinear,
+  MatMulInteger, Range);
+  the others still declare such a tensor as `[1]`.
 - Rank-0 temporaries on the stack and inline weights (also in the separate
   data file of `--emit-data-file`) are scalar variables (`float tmp0_m;`,
   `const float weight1_s = ...;`). The model function passes the value to a
@@ -524,7 +528,9 @@ Conventions:
   access (`output[0][i1]`). A dynamic axis keeps its loop, since it may be 1
   only at run time. The axis stays in the declaration: dropping it would
   change the axis numbering that lowerings rely on and need casts at the
-  call sites.
+  call sites. This holds for the kernels built on `ElementLoopNest`,
+  `AxisLoopNest` and `ConcatPart` (`ir/axis_loops.py`); kernels with their
+  own loop code (e.g. Slice, Trilu) may still loop over such an axis.
 - The innermost loop performs the elementwise operation or accumulation step.
 
 This makes control flow deterministic and easy to inspect, and it avoids hidden

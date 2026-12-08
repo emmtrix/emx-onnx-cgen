@@ -96,10 +96,10 @@ Nests and Indexing") make the inlined model function harder for gcc at
 The time goes into the late dominator optimization and VRP (`dom3`, `vrp2`)
 and grows faster than linearly with the number of kernels whose static loops
 lost their outer loops of extent 1; the kernels that lost all their loops cost
-nothing. `-O3` already took that time before, since it unrolls such loops
-early. The code that runs is not slower: gcc vectorizes 1233 instead of 359
-loops at `-O2`, and the chat decodes at the same 2.8 tokens/s with the same
-answer. If `always` with `-O2` takes too long, compile with
+nothing. `-O3` already took that time before, probably because it unrolls
+such loops early. The code that runs is not slower: gcc vectorizes 1233
+instead of 359 loops at `-O2`, and the chat built with `always` at `-O2`
+decodes at the same 2.8 tokens/s with the same answer (64 greedy tokens). If `always` with `-O2` takes too long, compile with
 `-fno-tree-dominator-opts -fno-tree-vrp` (21 s; the effect on the run time
 was not measured) or use `noinline`.
 
