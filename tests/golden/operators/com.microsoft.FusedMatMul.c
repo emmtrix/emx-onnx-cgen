@@ -70,13 +70,11 @@
  *   transBatchB: 0
  */
 EMX_NODE_FN void node0_node1(const double input0[restrict 3], const double input1[restrict 3], double output[restrict 1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        double acc = 0.0;
-        for (idx_t k = 0; k < 3; ++k) {
-            acc += input0[k] * input1[k];
-        }
-        output[i0] = acc;
+    double acc = 0.0;
+    for (idx_t k = 0; k < 3; ++k) {
+        acc += input0[k] * input1[k];
     }
+    output[0] = acc;
 }
 
 _Bool model_load(const char *path) {
