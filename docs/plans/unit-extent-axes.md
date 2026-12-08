@@ -4,7 +4,9 @@
 the kernels of `qwen2.5-0.5b` have none left except Slice (runtime bounds),
 Range and Trilu (the loop variable is part of the value); other kernels move
 to `ElementLoopNest`/`AxisLoopNest` when they are changed (AGENTS.md). The
-scalars are open.
+scalars are started: the elementwise kernels (Binary, Unary, Where) take
+rank-0 tensors as C scalars (`TensorParam`, `ir/tensor_param.py`), opted in
+with `OpBase.__scalar_rank0__`; the buffers are still one-element arrays.
 
 ## Problem
 
@@ -102,10 +104,15 @@ Loops: option 1. Scalars: option 1, option 3 later.
 
 ## Steps
 
-1. Rank-0 parameters and buffers as C scalars: one place that maps a rank-0
-   tensor to its declaration, parameter and access (replacing the copies of
-   `_codegen_shape`), then the templates that index rank-0 tensors.
-2. Extend the rule in AGENTS.md: rank 0 is a scalar.
+1. Opt in the other kernels that read rank-0 tensors in `qwen2.5-0.5b`:
+   Gather (indices), MatMulInteger (zero points), DequantizeLinear (scale,
+   zero point), Range (start, limit, delta).
+2. Rank-0 temporaries and weights as C scalar variables (`float tmp;`,
+   `static const float weight = 2.0f;`): the call passes `tmp` to a scalar
+   input, `&tmp` to a scalar output and to the array parameter of a kernel
+   that has not opted in. Check each weight storage mode (static
+   initializer, loaded from `model.bin`, on the heap).
+3. Extend the rule in AGENTS.md: rank 0 is a scalar.
 
 ## Open questions
 
@@ -113,9 +120,10 @@ Loops: option 1. Scalars: option 1, option 3 later.
   initializer, loaded from `model.bin`, on the heap), and is a scalar
   variable worth a special case next to the array there? In `qwen2.5-0.5b`
   all one-element weights are static initializers.
-- Does a rank-0 output parameter as a pointer change the public API in
-  `model.h` (graph outputs of rank 0)? Possibly keep `[1]` for graph inputs
-  and outputs and use scalars only inside.
+
+Decided: graph inputs and outputs of rank 0 stay `[1]` in `model.h`, so the
+public API does not change; only the kernels and the model's internal
+buffers use scalars.
 
 ## References
 

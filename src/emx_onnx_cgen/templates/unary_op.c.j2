@@ -2,19 +2,19 @@
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% call axis_loops.loops(loop_nest.loop_vars, loop_nest.loop_sizes) %}
 {% if operator == "relu" %}
-{{ output }}{{ loop_nest.index }} = {{ input0 }}{{ loop_nest.index }} < {{ zero_literal }} ? {{ zero_literal }} : {{ input0 }}{{ loop_nest.index }};
+{{ output_expr }} = {{ input_expr }} < {{ zero_literal }} ? {{ zero_literal }} : {{ input_expr }};
 {% elif operator == "neg" %}
-{{ output }}{{ loop_nest.index }} = -{{ input0 }}{{ loop_nest.index }};
+{{ output_expr }} = -{{ input_expr }};
 {% elif operator == "identity" %}
-{{ output }}{{ loop_nest.index }} = {{ input0 }}{{ loop_nest.index }};
+{{ output_expr }} = {{ input_expr }};
 {% elif operator == "zero" %}
-{{ output }}{{ loop_nest.index }} = {{ zero_literal }};
+{{ output_expr }} = {{ zero_literal }};
 {% elif operator == "isneginf" %}
-{{ output }}{{ loop_nest.index }} = isinf({{ input0 }}{{ loop_nest.index }}) && signbit({{ input0 }}{{ loop_nest.index }});
+{{ output_expr }} = isinf({{ input_expr }}) && signbit({{ input_expr }});
 {% elif operator == "isposinf" %}
-{{ output }}{{ loop_nest.index }} = isinf({{ input0 }}{{ loop_nest.index }}) && !signbit({{ input0 }}{{ loop_nest.index }});
+{{ output_expr }} = isinf({{ input_expr }}) && !signbit({{ input_expr }});
 {% else %}
-{{ output }}{{ loop_nest.index }} = {{ operator }}({{ input0 }}{{ loop_nest.index }});
+{{ output_expr }} = {{ operator }}({{ input_expr }});
 {% endif %}
 {% endcall %}
 }

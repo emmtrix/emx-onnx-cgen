@@ -17,12 +17,14 @@ from ..op_base import (
     VariadicLikeOpBase,
 )
 from ..axis_loops import ElementLoopNest
+from ..tensor_param import TensorParam
 from ..op_context import OpContext
 
 
 @dataclass(frozen=True)
 class BinaryOp(ElementwiseOpBase):
     __io_inputs__ = ("input0", "input1")
+    __scalar_rank0__ = True
     input0: str
     input1: str
     output: str
@@ -80,9 +82,6 @@ class BinaryOp(ElementwiseOpBase):
         input1_shape = emitter.ctx_shape(self.input1)
         output_shape = emitter.ctx_shape(self.output)
         input_dtype = emitter.ctx_dtype(self.input0)
-        input1_dtype = (
-            emitter.ctx_dtype(self.input1) if isinstance(self, PowOp) else input_dtype
-        )
         output_dtype = emitter.ctx_dtype(self.output)
         params = emitter.shared_param_map(
             [
@@ -107,41 +106,37 @@ class BinaryOp(ElementwiseOpBase):
         shape = CEmitterCompat.shape_dim_exprs(output_shape, output_dim_names)
         loop_nest = ElementLoopNest.over(shape)
         index_vars = loop_nest.index_vars
-        output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
-        input0_suffix = emitter.param_array_suffix(
-            input0_shape, emitter.dim_names_for(self.input0), dtype=input_dtype
+        input0_param = emitter.tensor_param(
+            self, self.input0, params["input0"], is_output=False
         )
-        input1_suffix = emitter.param_array_suffix(
-            input1_shape, emitter.dim_names_for(self.input1), dtype=input1_dtype
+        input1_param = emitter.tensor_param(
+            self, self.input1, params["input1"], is_output=False
         )
-        input_c_type = input_dtype.c_type
-        input1_c_type = input1_dtype.c_type
-        output_c_type = output_dtype.c_type
+        output_param = emitter.tensor_param(
+            self, self.output, params["output"], is_output=True
+        )
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], input_c_type, input0_suffix, True),
-                (params["input1"], input1_c_type, input1_suffix, True),
-                (params["output"], output_c_type, output_suffix, False),
+                input0_param.decl_spec(),
+                input1_param.decl_spec(),
+                output_param.decl_spec(),
             ]
         )
         common = {
             "model_name": model.name,
             "op_name": op_name,
             "element_count": CEmitterCompat.element_count_expr(shape),
-            "array_suffix": output_suffix,
             "shape": shape,
             "loop_nest": loop_nest,
-            "input_c_type": input_c_type,
-            "output_c_type": output_c_type,
+            "output_expr": output_param.ref(loop_nest.index),
+            "input_c_type": input_dtype.c_type,
+            "output_c_type": output_dtype.c_type,
             "zero_literal": zero_literal,
             "dim_args": dim_args,
             "params": param_decls,
         }
-        left_expr = CEmitterCompat.broadcast_index_expr(
-            params["input0"],
-            input0_shape,
-            output_shape,
-            index_vars,
+        left_expr = input0_param.ref(
+            CEmitterCompat.broadcast_index(input0_shape, output_shape, index_vars)
         )
         prelu_axis = None
         if self.function == ScalarFunction.PRELU:
@@ -149,11 +144,8 @@ class BinaryOp(ElementwiseOpBase):
             if isinstance(derived_axis, int):
                 prelu_axis = derived_axis
         if prelu_axis is None:
-            right_expr = CEmitterCompat.broadcast_index_expr(
-                params["input1"],
-                input1_shape,
-                output_shape,
-                index_vars,
+            right_expr = input1_param.ref(
+                CEmitterCompat.broadcast_index(input1_shape, output_shape, index_vars)
             )
         else:
             right_expr = f"{params['input1']}[{index_vars[prelu_axis]}]"
@@ -427,6 +419,7 @@ class MultiInputBinaryOp(VariadicOp):
 @dataclass(frozen=True)
 class WhereOp(ElementwiseOpBase):
     __io_inputs__ = ("condition", "input_x", "input_y")
+    __scalar_rank0__ = True
     condition: str
     input_x: str
     input_y: str
@@ -450,7 +443,6 @@ class WhereOp(ElementwiseOpBase):
         condition_shape = emitter.ctx_shape(self.condition)
         x_shape = emitter.ctx_shape(self.input_x)
         y_shape = emitter.ctx_shape(self.input_y)
-        output_dtype = emitter.ctx_dtype(self.output)
         params = emitter.shared_param_map(
             [
                 ("condition", self.condition),
@@ -465,47 +457,30 @@ class WhereOp(ElementwiseOpBase):
         )
         loop_nest = ElementLoopNest.over(output_shape)
         index_vars = loop_nest.index_vars
-        output_array_suffix = emitter.param_array_suffix(
-            output_shape_raw, output_dim_names
+        condition_param = emitter.tensor_param(
+            self, self.condition, params["condition"], is_output=False
         )
-        condition_array_suffix = emitter.param_array_suffix(
-            condition_shape, emitter.dim_names_for(self.condition)
+        x_param = emitter.tensor_param(
+            self, self.input_x, params["input_x"], is_output=False
         )
-        x_array_suffix = emitter.param_array_suffix(
-            x_shape, emitter.dim_names_for(self.input_x)
+        y_param = emitter.tensor_param(
+            self, self.input_y, params["input_y"], is_output=False
         )
-        y_array_suffix = emitter.param_array_suffix(
-            y_shape, emitter.dim_names_for(self.input_y)
+        output_param = emitter.tensor_param(
+            self, self.output, params["output"], is_output=True
         )
-        condition_expr = CEmitterCompat.broadcast_index_expr(
-            params["condition"],
-            condition_shape,
-            output_shape_raw,
-            index_vars,
-        )
-        x_expr = CEmitterCompat.broadcast_index_expr(
-            params["input_x"], x_shape, output_shape_raw, index_vars
-        )
-        y_expr = CEmitterCompat.broadcast_index_expr(
-            params["input_y"], y_shape, output_shape_raw, index_vars
-        )
-        output_expr = f"{params['output']}" + loop_nest.index
+
+        def input_expr(param: TensorParam, shape: tuple[int, ...]) -> str:
+            return param.ref(
+                CEmitterCompat.broadcast_index(shape, output_shape_raw, index_vars)
+            )
+
         param_decls = emitter.build_param_decls(
             [
-                (
-                    params["condition"],
-                    ScalarType.BOOL.c_type,
-                    condition_array_suffix,
-                    True,
-                ),
-                (params["input_x"], output_dtype.c_type, x_array_suffix, True),
-                (params["input_y"], output_dtype.c_type, y_array_suffix, True),
-                (
-                    params["output"],
-                    output_dtype.c_type,
-                    output_array_suffix,
-                    False,
-                ),
+                condition_param.decl_spec(),
+                x_param.decl_spec(),
+                y_param.decl_spec(),
+                output_param.decl_spec(),
             ]
         )
         rendered = (
@@ -515,21 +490,10 @@ class WhereOp(ElementwiseOpBase):
                 op_name=op_name,
                 output_shape=output_shape,
                 loop_nest=loop_nest,
-                condition=params["condition"],
-                input_x=params["input_x"],
-                input_y=params["input_y"],
-                output=params["output"],
-                condition_array_suffix=condition_array_suffix,
-                x_array_suffix=x_array_suffix,
-                y_array_suffix=y_array_suffix,
-                output_array_suffix=output_array_suffix,
-                condition_expr=condition_expr,
-                x_expr=x_expr,
-                y_expr=y_expr,
-                output_expr=output_expr,
-                input_c_type=output_dtype.c_type,
-                output_c_type=output_dtype.c_type,
-                condition_c_type=ScalarType.BOOL.c_type,
+                condition_expr=input_expr(condition_param, condition_shape),
+                x_expr=input_expr(x_param, x_shape),
+                y_expr=input_expr(y_param, y_shape),
+                output_expr=output_param.ref(loop_nest.index),
                 dim_args=dim_args,
                 params=param_decls,
             )
@@ -541,6 +505,7 @@ class WhereOp(ElementwiseOpBase):
 @dataclass(frozen=True)
 class UnaryOp(ElementwiseOpBase):
     __io_inputs__ = ("input0",)
+    __scalar_rank0__ = True
     input0: str
     output: str
     function: ScalarFunction
@@ -609,12 +574,14 @@ class UnaryOp(ElementwiseOpBase):
         output_dim_names = emitter.dim_names_for(self.output)
         shape = CEmitterCompat.shape_dim_exprs(output_shape_raw, output_dim_names)
         loop_nest = ElementLoopNest.over(shape)
-        array_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
+        input_param = emitter.tensor_param(
+            self, self.input0, params["input0"], is_output=False
+        )
+        output_param = emitter.tensor_param(
+            self, self.output, params["output"], is_output=True
+        )
         param_decls = emitter.build_param_decls(
-            [
-                (params["input0"], input_dtype.c_type, array_suffix, True),
-                (params["output"], output_dtype.c_type, array_suffix, False),
-            ]
+            [input_param.decl_spec(), output_param.decl_spec()]
         )
         operator_symbol = unary_op_symbol(self.function, dtype=output_dtype)
         if self.function == ScalarFunction.ISINF and len(self.params) == 2:
@@ -641,7 +608,6 @@ class UnaryOp(ElementwiseOpBase):
             "model_name": model.name,
             "op_name": op_name,
             "element_count": CEmitterCompat.element_count_expr(shape),
-            "array_suffix": array_suffix,
             "shape": shape,
             "loop_nest": loop_nest,
             "input_c_type": input_dtype.c_type,
@@ -654,8 +620,8 @@ class UnaryOp(ElementwiseOpBase):
             state.templates["unary"]
             .render(
                 **common,
-                input0=params["input0"],
-                output=params["output"],
+                input_expr=input_param.ref(loop_nest.index),
+                output_expr=output_param.ref(loop_nest.index),
                 operator=scalar_operator or operator_symbol,
             )
             .rstrip()
@@ -731,7 +697,7 @@ class SwiGLUOp(ElementwiseOpBase):
                 params=param_decls,
                 shape=shape,
                 loop_nest=loop_nest,
-                output=params["output"],
+                output_expr=f"{params['output']}{index}",
                 operator_kind=OperatorKind.EXPR.value,
                 operator_expr=operator_expr,
             )

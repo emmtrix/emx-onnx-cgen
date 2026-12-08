@@ -47,6 +47,7 @@ from ..ir.op_base import (
     runtime_dim_name,
 )
 from ..ir.axis_loops import ElementLoopNest
+from ..ir.tensor_param import TensorParam
 from ..ir.op_context import OpContext
 from ..ir.model import SequenceType, TensorType, ValueType
 from ..ir.state import StateBinding, index_input_bounds
@@ -2975,7 +2976,11 @@ class CEmitter:
         )
         for index, args in enumerate(call_args):
             op_args = list(args[len(dim_order) :])
-            call = f"    {call_names[index]}({', '.join(args)});"
+            rendered_args = [
+                *args[: len(dim_order)],
+                *(self._call_arg(resolved_ops[index], arg) for arg in op_args),
+            ]
+            call = f"    {call_names[index]}({', '.join(rendered_args)});"
             if index in call_comments:
                 call = f"    {call_comments[index]}\n{call}"
             calls.append((call, op_args))
@@ -4174,6 +4179,38 @@ class CEmitter:
         params: list[tuple[str | None, str, str, bool]],
     ) -> list[str]:
         return self._build_param_decls(params)
+
+    def tensor_param(
+        self, op: OpBase, tensor: str, param: str, *, is_output: bool
+    ) -> TensorParam:
+        dtype = self._ctx_dtype(tensor)
+        if self._is_scalar_param(op, tensor):
+            return TensorParam(
+                param, dtype.c_type, "", is_output, restrict=self._restrict_arrays
+            )
+        suffix = self._param_array_suffix(
+            self._ctx_shape(tensor), self.dim_names_for(tensor), dtype=dtype
+        )
+        return TensorParam(param, dtype.c_type, suffix, is_output)
+
+    def _is_scalar_param(self, op: OpBase, tensor: str) -> bool:
+        """Whether `op`'s kernel takes `tensor` as a C scalar (`TensorParam`).
+
+        Not a tensor that the op both reads and writes: the kernel would need it as
+        a pointer for the read too.
+        """
+        return (
+            type(op).__scalar_rank0__
+            and not self._ctx_shape(tensor)
+            and self._ctx_dtype(tensor) != ScalarType.STRING
+            and not (tensor in op.input_names and tensor in op.output_names)
+        )
+
+    def _call_arg(self, op: OpBase, arg: str) -> str:
+        """`arg` as the call passes it: the value of a scalar input parameter."""
+        if arg in op.input_names and self._is_scalar_param(op, arg):
+            return f"{arg}[0]"
+        return arg
 
     def accumulation_dtype(self, dtype: ScalarType) -> ScalarType:
         return self._accumulation_dtype(dtype)
