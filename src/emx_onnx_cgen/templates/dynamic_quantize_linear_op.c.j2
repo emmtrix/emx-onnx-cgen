@@ -1,15 +1,12 @@
+{% import "axis_loops.c.j2" as axis_loops %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     {{ compute_type }} input_min = ({{ compute_type }})0;
     {{ compute_type }} input_max = ({{ compute_type }})0;
-{% for dim in shape %}
-for (idx_t {{ loop_vars[loop.index0] }} = 0; {{ loop_vars[loop.index0] }} < {{ dim }}; ++{{ loop_vars[loop.index0] }}) {
-{% endfor %}
+{% call axis_loops.loops(loop_nest.loop_vars, loop_nest.loop_sizes) %}
     {{ compute_type }} value = ({{ compute_type }}){{ input_expr }};
     input_min = {{ scalar_fn(SF.MINIMUM, compute_dtype) }}(input_min, value);
     input_max = {{ scalar_fn(SF.MAXIMUM, compute_dtype) }}(input_max, value);
-{% for _ in shape %}
-}
-{% endfor %}
+{% endcall %}
 
     {{ compute_type }} scale_value = (input_max - input_min) / ({{ compute_type }})255.0;
     {{ scale_expr }} = ({{ scale_c_type }})scale_value;
@@ -20,15 +17,11 @@ for (idx_t {{ loop_vars[loop.index0] }} = 0; {{ loop_vars[loop.index0] }} < {{ d
     zero_point_value = {{ scalar_fn(SF.MINIMUM, compute_dtype) }}(zero_point_value, ({{ compute_type }})255);
     {{ zero_point_expr }} = ({{ zero_point_c_type }})zero_point_value;
 
-{% for dim in shape %}
-for (idx_t {{ loop_vars[loop.index0] }} = 0; {{ loop_vars[loop.index0] }} < {{ dim }}; ++{{ loop_vars[loop.index0] }}) {
-{% endfor %}
+{% call axis_loops.loops(loop_nest.loop_vars, loop_nest.loop_sizes) %}
     {{ compute_type }} scaled = ({{ compute_type }}){{ input_expr }} / scale_value;
     {{ compute_type }} rounded = {{ scalar_fn(SF.NEARBYINT, compute_dtype) }}(scaled) + zero_point_value;
     rounded = {{ scalar_fn(SF.MAXIMUM, compute_dtype) }}(rounded, ({{ compute_type }})0);
     rounded = {{ scalar_fn(SF.MINIMUM, compute_dtype) }}(rounded, ({{ compute_type }})255);
     {{ output_expr }} = ({{ output_c_type }})rounded;
-{% for _ in shape %}
-}
-{% endfor %}
+{% endcall %}
 }

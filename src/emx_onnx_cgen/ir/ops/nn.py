@@ -9,7 +9,7 @@ from shared.scalar_functions import ScalarFunction
 from shared.scalar_types import ScalarType
 
 from ...errors import CodegenError, ShapeInferenceError, UnsupportedOpError
-from ..axis_loops import AxisLoopNest
+from ..axis_loops import AxisLoopNest, ElementLoopNest
 from ..op_base import (
     CEmitterCompat,
     ConvLikeOpBase,
@@ -174,13 +174,11 @@ class MatMulOp(MatMulLikeOpBase):
         output_shape = CEmitterCompat.shape_dim_exprs(
             output_shape_raw, output_dim_names
         )
-        output_loop_vars = CEmitterCompat.loop_vars(output_shape)
-        output_index_expr = f"{params['output']}" + "".join(
-            f"[{var}]" for var in output_loop_vars
-        )
+        loop_nest = ElementLoopNest.over(output_shape)
+        output_index_expr = f"{params['output']}{loop_nest.index}"
         batch_shape = emitter.derived(self, "batch_shape")
         batch_rank = len(batch_shape)
-        batch_vars = output_loop_vars[:batch_rank]
+        batch_vars = loop_nest.index_vars[:batch_rank]
         left_vector = bool(emitter.derived(self, "left_vector"))
         right_vector = bool(emitter.derived(self, "right_vector"))
         if left_vector and right_vector:
@@ -188,13 +186,13 @@ class MatMulOp(MatMulLikeOpBase):
             col_var = None
         elif left_vector:
             row_var = None
-            col_var = output_loop_vars[-1]
+            col_var = loop_nest.index_vars[-1]
         elif right_vector:
-            row_var = output_loop_vars[-1]
+            row_var = loop_nest.index_vars[-1]
             col_var = None
         else:
-            row_var = output_loop_vars[-2]
-            col_var = output_loop_vars[-1]
+            row_var = loop_nest.index_vars[-2]
+            col_var = loop_nest.index_vars[-1]
         input0_batch_shape = emitter.derived(self, "input0_batch_shape")
         input1_batch_shape = emitter.derived(self, "input1_batch_shape")
         input0_index_expr, input1_index_expr = CEmitterCompat.matmul_index_exprs(
@@ -250,8 +248,7 @@ class MatMulOp(MatMulLikeOpBase):
                 input0_suffix=input0_suffix,
                 input1_suffix=input1_suffix,
                 output_suffix=output_suffix,
-                output_loop_vars=output_loop_vars,
-                output_loop_bounds=output_shape,
+                loop_nest=loop_nest,
                 output_index_expr=output_index_expr,
                 input0_index_expr=input0_index_expr,
                 input1_index_expr=input1_index_expr,
@@ -464,13 +461,11 @@ class FusedMatMulOp(MatMulLikeOpBase):
         output_shape = CEmitterCompat.shape_dim_exprs(
             output_shape_raw, output_dim_names
         )
-        output_loop_vars = CEmitterCompat.loop_vars(output_shape)
-        output_index_expr = f"{params['output']}" + "".join(
-            f"[{var}]" for var in output_loop_vars
-        )
+        loop_nest = ElementLoopNest.over(output_shape)
+        output_index_expr = f"{params['output']}{loop_nest.index}"
         batch_shape = emitter.derived(self, "batch_shape")
         batch_rank = len(batch_shape)
-        batch_vars = output_loop_vars[:batch_rank]
+        batch_vars = loop_nest.index_vars[:batch_rank]
         left_vector = bool(emitter.derived(self, "left_vector"))
         right_vector = bool(emitter.derived(self, "right_vector"))
         if left_vector and right_vector:
@@ -478,13 +473,13 @@ class FusedMatMulOp(MatMulLikeOpBase):
             col_var = None
         elif left_vector:
             row_var = None
-            col_var = output_loop_vars[-1]
+            col_var = loop_nest.index_vars[-1]
         elif right_vector:
-            row_var = output_loop_vars[-1]
+            row_var = loop_nest.index_vars[-1]
             col_var = None
         else:
-            row_var = output_loop_vars[-2]
-            col_var = output_loop_vars[-1]
+            row_var = loop_nest.index_vars[-2]
+            col_var = loop_nest.index_vars[-1]
         input0_batch_shape = emitter.derived(self, "input0_batch_shape")
         input1_batch_shape = emitter.derived(self, "input1_batch_shape")
         input0_index_expr, input1_index_expr = self._fused_matmul_index_exprs(
@@ -527,8 +522,7 @@ class FusedMatMulOp(MatMulLikeOpBase):
                 c_type=c_type,
                 acc_type=acc_dtype.c_type,
                 zero_literal=acc_zero_literal,
-                output_loop_vars=output_loop_vars,
-                output_loop_bounds=output_shape,
+                loop_nest=loop_nest,
                 output_index_expr=output_index_expr,
                 input0_index_expr=input0_index_expr,
                 input1_index_expr=input1_index_expr,
@@ -612,24 +606,22 @@ class QLinearMatMulOp(MatMulLikeOpBase):
             ]
         )
         output_shape = CEmitterCompat.codegen_shape(self.output_shape)
-        output_loop_vars = CEmitterCompat.loop_vars(output_shape)
-        output_index_expr = f"{params['output']}" + "".join(
-            f"[{var}]" for var in output_loop_vars
-        )
+        loop_nest = ElementLoopNest.over(output_shape)
+        output_index_expr = f"{params['output']}{loop_nest.index}"
         batch_rank = len(self.batch_shape)
-        batch_vars = output_loop_vars[:batch_rank]
+        batch_vars = loop_nest.index_vars[:batch_rank]
         if self.left_vector and self.right_vector:
             row_var = None
             col_var = None
         elif self.left_vector:
             row_var = None
-            col_var = output_loop_vars[-1]
+            col_var = loop_nest.index_vars[-1]
         elif self.right_vector:
-            row_var = output_loop_vars[-1]
+            row_var = loop_nest.index_vars[-1]
             col_var = None
         else:
-            row_var = output_loop_vars[-2]
-            col_var = output_loop_vars[-1]
+            row_var = loop_nest.index_vars[-2]
+            col_var = loop_nest.index_vars[-1]
         input0_index_expr, input1_index_expr = CEmitterCompat.matmul_index_exprs(
             batch_vars,
             row_var,
@@ -761,8 +753,7 @@ class QLinearMatMulOp(MatMulLikeOpBase):
                 input0_zero_expr=f"{params['input0_zero_point']}[{scale_index}]",
                 input1_zero_expr=f"{params['input1_zero_point']}[{scale_index}]",
                 output_zero_expr=f"{params['output_zero_point']}[{scale_index}]",
-                output_loop_vars=output_loop_vars,
-                output_loop_bounds=output_shape,
+                loop_nest=loop_nest,
                 output_index_expr=output_index_expr,
                 k=self.k,
                 compute_dtype=compute_dtype,
@@ -832,24 +823,22 @@ class MatMulIntegerOp(MatMulLikeOpBase):
             str(dim) if not isinstance(dim, int) else max(dim, 1)
             for dim in CEmitterCompat.shape_dim_exprs(self.output_shape, output_dims)
         )
-        output_loop_vars = CEmitterCompat.loop_vars(output_shape)
-        output_index_expr = f"{params['output']}" + "".join(
-            f"[{var}]" for var in output_loop_vars
-        )
+        loop_nest = ElementLoopNest.over(output_shape)
+        output_index_expr = f"{params['output']}{loop_nest.index}"
         batch_rank = len(self.batch_shape)
-        batch_vars = output_loop_vars[:batch_rank]
+        batch_vars = loop_nest.index_vars[:batch_rank]
         if self.left_vector and self.right_vector:
             row_var = None
             col_var = None
         elif self.left_vector:
             row_var = None
-            col_var = output_loop_vars[-1]
+            col_var = loop_nest.index_vars[-1]
         elif self.right_vector:
-            row_var = output_loop_vars[-1]
+            row_var = loop_nest.index_vars[-1]
             col_var = None
         else:
-            row_var = output_loop_vars[-2]
-            col_var = output_loop_vars[-1]
+            row_var = loop_nest.index_vars[-2]
+            col_var = loop_nest.index_vars[-1]
         input0_index_expr, input1_index_expr = CEmitterCompat.matmul_index_exprs(
             batch_vars,
             row_var,
@@ -920,8 +909,7 @@ class MatMulIntegerOp(MatMulLikeOpBase):
                 output_c_type=self.dtype.c_type,
                 input0_zero_expr=input0_zero_expr,
                 input1_zero_expr=input1_zero_expr,
-                output_loop_vars=output_loop_vars,
-                output_loop_bounds=output_shape,
+                loop_nest=loop_nest,
                 output_index_expr=output_index_expr,
                 input0_index_expr=input0_index_expr,
                 input1_index_expr=input1_index_expr,
@@ -976,24 +964,22 @@ class MatMulInteger16Op(MatMulLikeOpBase):
             ]
         )
         output_shape = CEmitterCompat.codegen_shape(self.output_shape)
-        output_loop_vars = CEmitterCompat.loop_vars(output_shape)
-        output_index_expr = f"{params['output']}" + "".join(
-            f"[{var}]" for var in output_loop_vars
-        )
+        loop_nest = ElementLoopNest.over(output_shape)
+        output_index_expr = f"{params['output']}{loop_nest.index}"
         batch_rank = len(self.batch_shape)
-        batch_vars = output_loop_vars[:batch_rank]
+        batch_vars = loop_nest.index_vars[:batch_rank]
         if self.left_vector and self.right_vector:
             row_var = None
             col_var = None
         elif self.left_vector:
             row_var = None
-            col_var = output_loop_vars[-1]
+            col_var = loop_nest.index_vars[-1]
         elif self.right_vector:
-            row_var = output_loop_vars[-1]
+            row_var = loop_nest.index_vars[-1]
             col_var = None
         else:
-            row_var = output_loop_vars[-2]
-            col_var = output_loop_vars[-1]
+            row_var = loop_nest.index_vars[-2]
+            col_var = loop_nest.index_vars[-1]
         input0_index_expr, input1_index_expr = CEmitterCompat.matmul_index_exprs(
             batch_vars,
             row_var,
@@ -1028,8 +1014,7 @@ class MatMulInteger16Op(MatMulLikeOpBase):
                 output=params["output"],
                 params=param_decls,
                 output_c_type=self.dtype.c_type,
-                output_loop_vars=output_loop_vars,
-                output_loop_bounds=output_shape,
+                loop_nest=loop_nest,
                 output_index_expr=output_index_expr,
                 input0_index_expr=input0_index_expr,
                 input1_index_expr=input1_index_expr,
