@@ -1,0 +1,522 @@
+{
+  "current_version": "1.0",
+  "project": "conv_explicit_padding",
+  "versions": {
+    "1.0": {
+      "creator": {
+        "program": "emx-onnx-cgen",
+        "version": "<version>"
+      },
+      "needs": {
+        "IF-CONV_EXPLICIT_PADDING-API-X": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Graph input x.\nNo range: the model specifies none (com.emmtrix.spec.range of the graph input).",
+          "element": "x",
+          "function": "conv_explicit_padding",
+          "id": "IF-CONV_EXPLICIT_PADDING-API-X",
+          "links": [
+            "REQ-CONV_EXPLICIT_PADDING-API-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "x",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "conv_explicit_padding.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "conv_explicit_padding: x value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-CONV_EXPLICIT_PADDING-LOAD-PATH": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Path of the weight file; unused, the model has no weight file.",
+          "element": "path",
+          "function": "conv_explicit_padding_load",
+          "id": "IF-CONV_EXPLICIT_PADDING-LOAD-PATH",
+          "links": [
+            "REQ-CONV_EXPLICIT_PADDING-LOAD-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "conv_explicit_padding.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "conv_explicit_padding_load: path value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-CONV_EXPLICIT_PADDING-NODE0-X": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Graph input x.\nNo range: the model specifies none (com.emmtrix.spec.range of the graph input).",
+          "element": "x",
+          "function": "node0_conv_explicit_pad",
+          "id": "IF-CONV_EXPLICIT_PADDING-NODE0-X",
+          "links": [
+            "REQ-CONV_EXPLICIT_PADDING-NODE0-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "x",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "conv_explicit_padding.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node0_conv_explicit_pad: x value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-CONV_EXPLICIT_PADDING-NODE1-INPUT0": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Intermediate tensor x_padded.\nNo range: an intermediate tensor gets one from calibration data, which the spec does not support yet.",
+          "element": "input0",
+          "function": "node1_conv",
+          "id": "IF-CONV_EXPLICIT_PADDING-NODE1-INPUT0",
+          "links": [
+            "REQ-CONV_EXPLICIT_PADDING-NODE1-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "x_padded",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "conv_explicit_padding.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node1_conv: input0 value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-CONV_EXPLICIT_PADDING-NODE1-WEIGHTS": {
+          "class_names": null,
+          "constraint": "Range: [-1.33..1.14] Units: weight",
+          "content": "Constant initializer w of the model; in the integrated model node1_conv always receives these values.\nRange: min/max of the 9 values of w.",
+          "element": "weights",
+          "function": "node1_conv",
+          "id": "IF-CONV_EXPLICIT_PADDING-NODE1-WEIGHTS",
+          "links": [
+            "REQ-CONV_EXPLICIT_PADDING-NODE1-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "w",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": "initializer",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "conv_explicit_padding.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node1_conv: weights value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "REQ-CONV_EXPLICIT_PADDING-API-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "conv_explicit_padding shall compute the outputs y of the ONNX graph conv (opsets ai.onnx 17) from the inputs x, as the ONNX operator definitions specify. It calls the node functions node0_conv_explicit_pad, node1_conv in this order.",
+          "element": null,
+          "function": "conv_explicit_padding",
+          "id": "REQ-CONV_EXPLICIT_PADDING-API-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "onnx",
+          "source_model": "conv_explicit_padding.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Model inference",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-CONV_EXPLICIT_PADDING-LOAD-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "conv_explicit_padding_load shall return 1 (true) for every path, including NULL, and have no other effect: all weights are compiled into the translation unit.",
+          "element": null,
+          "function": "conv_explicit_padding_load",
+          "id": "REQ-CONV_EXPLICIT_PADDING-LOAD-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": "return value == 1",
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "emx",
+          "source_model": "conv_explicit_padding.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Load the model",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-CONV_EXPLICIT_PADDING-NODE0-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "node0_conv_explicit_pad computes Pad for a node that emx-onnx-cgen created while importing or lowering the model (for example a Pad of --explicit-padding or a step of an unrolled loop). The model has no such node, so this requirement comes from the lowering and is not independent of the generated code.\n\nParameters: x = x (input 0), tmp0_x_padded = x_padded (output 0).",
+          "element": null,
+          "function": "node0_conv_explicit_pad",
+          "id": "REQ-CONV_EXPLICIT_PADDING-NODE0-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": "Pad",
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "lowering",
+          "source_model": "conv_explicit_padding.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen",
+            "generic-template"
+          ],
+          "title": "Pad (no ONNX node)",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-CONV_EXPLICIT_PADDING-NODE1-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "node1_conv computes Conv for a node that emx-onnx-cgen created while importing or lowering the model (for example a Pad of --explicit-padding or a step of an unrolled loop). The model has no such node, so this requirement comes from the lowering and is not independent of the generated code.\n\nParameters: input0 = x_padded (input 0), weights = w (input 1), output = y (output 0).",
+          "element": null,
+          "function": "node1_conv",
+          "id": "REQ-CONV_EXPLICIT_PADDING-NODE1-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": "Conv",
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "lowering",
+          "source_model": "conv_explicit_padding.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen",
+            "generic-template"
+          ],
+          "title": "Conv (no ONNX node)",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-CONV_EXPLICIT_PADDING-UNLOAD-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "conv_explicit_padding_unload shall have no effect: conv_explicit_padding_load allocates nothing.",
+          "element": null,
+          "function": "conv_explicit_padding_unload",
+          "id": "REQ-CONV_EXPLICIT_PADDING-UNLOAD-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "emx",
+          "source_model": "conv_explicit_padding.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Unload the model",
+          "type": "req",
+          "type_name": "Requirement"
+        }
+      },
+      "needs_amount": 10,
+      "needs_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "class_names": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "constraint": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "content": {
+            "default": "",
+            "description": "The main content of the need.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "element": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "function": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "ID of the data.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "links": {
+            "default": [],
+            "description": "Link field",
+            "field_type": "links",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "onnx_attributes": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_inputs": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_node": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_op": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_outputs": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_tensor": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "postcondition": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "range_sound": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "range_source": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "satisfies": {
+            "default": [],
+            "description": "Link field",
+            "field_type": "links",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "semantics_source": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_model": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "default": null,
+            "description": "Status of the need.",
+            "field_type": "core",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "default": [],
+            "description": "List of tags.",
+            "field_type": "core",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "Title of the need.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "type": {
+            "default": "",
+            "description": "Type of the need.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "type_name": {
+            "default": "",
+            "description": "Name of the type.",
+            "field_type": "core",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    }
+  }
+}

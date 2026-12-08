@@ -1,0 +1,362 @@
+"""Stage 1 of the unit specification: what the ONNX model says.
+
+Built from the ``ModelProto`` alone, before and independent of the lowering:
+the nodes with their attributes (schema defaults filled in), the tensors
+with type and shape from ONNX shape inference, the values of constant
+tensors from the ONNX reference implementation, and the spec metadata.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass
+from typing import Literal, Mapping
+
+import numpy as np
+import onnx
+from onnx import helper, numpy_helper
+
+from ..node_paths import iter_node_paths
+from .metadata import MODEL_KEYS, VALUE_KEYS, ValueMetadata, spec_props
+from .ranges import ValueRange, exact_range, specified_range
+
+_LOGGER = logging.getLogger(__name__)
+
+TensorKind = Literal["input", "output", "initializer", "constant", "intermediate"]
+
+# Ops whose output differs between runs: never constant.
+_NONDETERMINISTIC_OPS = frozenset(
+    {
+        "Bernoulli",
+        "Multinomial",
+        "RandomNormal",
+        "RandomNormalLike",
+        "RandomUniform",
+        "RandomUniformLike",
+    }
+)
+# Tensor attributes with more elements are summarized (dtype and shape).
+_MAX_LISTED_TENSOR_ELEMENTS = 16
+_SUBGRAPH_ATTRS = (onnx.AttributeProto.GRAPH, onnx.AttributeProto.GRAPHS)
+
+
+@dataclass(frozen=True)
+class OnnxNode:
+    path: str
+    name: str
+    op_type: str
+    domain: str
+    opset: int | None
+    # Every attribute ONNX defines for the node, the schema defaults filled
+    # in, as JSON-compatible values.
+    attributes: Mapping[str, object]
+    inputs: tuple[str, ...]
+    outputs: tuple[str, ...]
+
+    @property
+    def qualified_op(self) -> str:
+        domain = self.domain or "ai.onnx"
+        name = self.op_type if domain == "ai.onnx" else f"{domain}.{self.op_type}"
+        return name if self.opset is None else f"{name}-{self.opset}"
+
+    def attributes_json(self) -> str:
+        return json.dumps(self.attributes, sort_keys=True)
+
+
+@dataclass(frozen=True)
+class OnnxTensor:
+    name: str
+    kind: TensorKind
+    elem_type: str | None
+    shape: tuple[int | str | None, ...] | None
+    doc: str
+    metadata: ValueMetadata
+    # Exact min/max of a constant, or the specified range of a graph input.
+    value_range: ValueRange | None
+    value_count: int | None = None
+    # The node that computes a constant or intermediate tensor.
+    producer: str | None = None
+
+
+@dataclass(frozen=True)
+class OnnxSpec:
+    graph_name: str
+    doc: str
+    ir_version: int
+    opsets: tuple[tuple[str, int], ...]
+    model_metadata: Mapping[str, str]
+    nodes: Mapping[str, OnnxNode]
+    tensors: Mapping[str, OnnxTensor]
+    graph_inputs: tuple[str, ...]
+    graph_outputs: tuple[str, ...]
+
+    def tensor(self, name: str) -> OnnxTensor | None:
+        return self.tensors.get(name)
+
+    @property
+    def has_value_metadata(self) -> bool:
+        """Whether graph inputs and outputs can carry metadata (IR >= 10)."""
+        return self.ir_version >= 10
+
+
+def build_onnx_spec(model: onnx.ModelProto) -> OnnxSpec:
+    inferred = _infer_shapes(model)
+    graph = inferred.graph
+    opsets = {opset.domain or "": opset.version for opset in model.opset_import}
+    nodes = {
+        path: _onnx_node(path, node, opsets)
+        for path, node in iter_node_paths(model.graph.node, model.functions)
+    }
+    value_infos = _value_infos(graph)
+    initializer_names = {init.name for init in graph.initializer}
+    input_names = tuple(
+        value.name for value in graph.input if value.name not in initializer_names
+    )
+    # An initializer that is also a graph input is a default the caller can
+    # override: an input, not a constant.
+    overridable = {value.name for value in graph.input} & initializer_names
+    output_names = tuple(value.name for value in graph.output)
+    constants = _constant_values(model, overridable)
+    producers = {
+        output: path
+        for path, node in iter_node_paths(model.graph.node)
+        for output in node.output
+        if output
+    }
+    tensors: dict[str, OnnxTensor] = {}
+    for value in graph.input:
+        if value.name in initializer_names and value.name not in overridable:
+            continue
+        tensors[value.name] = _graph_value(value, "input")
+    for value in graph.output:
+        tensors.setdefault(value.name, _graph_value(value, "output"))
+    for name, (values, kind) in constants.items():
+        if name in tensors:
+            continue
+        info = value_infos.get(name)
+        tensors[name] = OnnxTensor(
+            name=name,
+            kind=kind,
+            elem_type=_elem_type_name(
+                onnx.helper.np_dtype_to_tensor_dtype(values.dtype)
+            )
+            if values.dtype != object
+            else "string",
+            shape=tuple(values.shape),
+            doc=info.doc_string if info is not None else "",
+            metadata=ValueMetadata(),
+            value_range=exact_range(values, source="initializer"),
+            value_count=int(values.size),
+            producer=producers.get(name),
+        )
+    for name, info in value_infos.items():
+        if name not in tensors:
+            tensors[name] = _value_tensor(info, "intermediate", producers.get(name))
+    return OnnxSpec(
+        graph_name=model.graph.name,
+        doc=model.doc_string or model.graph.doc_string,
+        ir_version=model.ir_version,
+        opsets=tuple(sorted(opsets.items())),
+        model_metadata=spec_props(model.metadata_props, MODEL_KEYS, "the model"),
+        nodes=nodes,
+        tensors=tensors,
+        graph_inputs=input_names,
+        graph_outputs=output_names,
+    )
+
+
+def _infer_shapes(model: onnx.ModelProto) -> onnx.ModelProto:
+    try:
+        return onnx.shape_inference.infer_shapes(model, strict_mode=False)
+    except Exception as exc:  # noqa: BLE001 - best effort, as in the import
+        _LOGGER.debug("unit spec: ONNX shape inference failed: %s", exc)
+        return model
+
+
+def _value_infos(graph: onnx.GraphProto) -> dict[str, onnx.ValueInfoProto]:
+    infos = {info.name: info for info in graph.value_info}
+    for info in (*graph.input, *graph.output):
+        infos[info.name] = info
+    return infos
+
+
+def _graph_value(info: onnx.ValueInfoProto, kind: TensorKind) -> OnnxTensor:
+    owner = f"graph {kind} {info.name!r}"
+    metadata = ValueMetadata.from_props(
+        spec_props(info.metadata_props, VALUE_KEYS, owner), owner
+    )
+    tensor = _value_tensor(info, kind, None)
+    value_range = (
+        specified_range(metadata.value_range, metadata.classes)
+        if metadata.value_range is not None
+        else None
+    )
+    return OnnxTensor(
+        name=tensor.name,
+        kind=kind,
+        elem_type=tensor.elem_type,
+        shape=tensor.shape,
+        doc=tensor.doc,
+        metadata=metadata,
+        value_range=value_range,
+    )
+
+
+def _value_tensor(
+    info: onnx.ValueInfoProto, kind: TensorKind, producer: str | None
+) -> OnnxTensor:
+    elem_type: str | None = None
+    shape: tuple[int | str | None, ...] | None = None
+    if info.type.HasField("tensor_type"):
+        tensor_type = info.type.tensor_type
+        if tensor_type.elem_type:
+            elem_type = _elem_type_name(tensor_type.elem_type)
+        if tensor_type.HasField("shape"):
+            shape = tuple(
+                dim.dim_value if dim.HasField("dim_value") else (dim.dim_param or None)
+                for dim in tensor_type.shape.dim
+            )
+    return OnnxTensor(
+        name=info.name,
+        kind=kind,
+        elem_type=elem_type,
+        shape=shape,
+        doc=info.doc_string,
+        metadata=ValueMetadata(),
+        value_range=None,
+        producer=producer,
+    )
+
+
+def _elem_type_name(elem_type: int) -> str:
+    return onnx.TensorProto.DataType.Name(elem_type).lower()
+
+
+def _onnx_node(
+    path: str,
+    node: onnx.NodeProto,
+    model_opsets: Mapping[str, int],
+) -> OnnxNode:
+    domain = "" if node.domain in ("", "ai.onnx") else node.domain
+    opset = model_opsets.get(domain)
+    if opset is None and domain == "":
+        opset = model_opsets.get("ai.onnx")
+    return OnnxNode(
+        path=path,
+        name=node.name,
+        op_type=node.op_type,
+        domain=domain,
+        opset=opset,
+        attributes=_attributes(node, domain, opset),
+        inputs=tuple(node.input),
+        outputs=tuple(node.output),
+    )
+
+
+def _attributes(
+    node: onnx.NodeProto, domain: str, opset: int | None
+) -> dict[str, object]:
+    """The node's attributes, completed with the defaults of its schema.
+
+    Attributes without a schema default (e.g. Conv pads) appear only when
+    the node sets them.
+    """
+    values: dict[str, object] = {}
+    try:
+        schema = (
+            onnx.defs.get_schema(node.op_type, opset, domain)
+            if opset is not None
+            else onnx.defs.get_schema(node.op_type, domain)
+        )
+    except onnx.defs.SchemaError:
+        schema = None
+    if schema is not None:
+        for name, attr in schema.attributes.items():
+            default = attr.default_value
+            if default.type != onnx.AttributeProto.UNDEFINED:
+                values[name] = _json_value(helper.get_attribute_value(default))
+    for attr in node.attribute:
+        values[attr.name] = _json_value(helper.get_attribute_value(attr))
+    return dict(sorted(values.items()))
+
+
+def _json_value(value: object) -> object:
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    if isinstance(value, float):
+        # ONNX float attributes are float32: the shortest float32 spelling.
+        return float(str(np.float32(value)))
+    if isinstance(value, onnx.TensorProto):
+        array = numpy_helper.to_array(value)
+        if array.size > _MAX_LISTED_TENSOR_ELEMENTS:
+            return {
+                "tensor": {
+                    "dtype": _elem_type_name(value.data_type),
+                    "shape": list(array.shape),
+                }
+            }
+        return _json_value(array.tolist())
+    if isinstance(value, onnx.GraphProto):
+        return {"graph": value.name}
+    if isinstance(value, (list, tuple)):
+        return [_json_value(item) for item in value]
+    if isinstance(value, (onnx.SparseTensorProto, onnx.TypeProto)):
+        return {"value": type(value).__name__}
+    return value
+
+
+def _constant_values(
+    model: onnx.ModelProto, overridable: set[str]
+) -> dict[str, tuple[np.ndarray, TensorKind]]:
+    """Initializers and the tensors computed from constants only.
+
+    The computed ones (e.g. a Transpose or DequantizeLinear of a weight) are
+    evaluated with ``onnx.reference``, not with emx's constant folding.
+    """
+    graph = model.graph
+    values: dict[str, tuple[np.ndarray, TensorKind]] = {}
+    for init in graph.initializer:
+        if init.name in overridable:
+            continue
+        values[init.name] = (numpy_helper.to_array(init), "initializer")
+    constant_nodes: list[onnx.NodeProto] = []
+    known = set(values)
+    for node in graph.node:
+        if not node.output or node.op_type in _NONDETERMINISTIC_OPS:
+            continue
+        if any(attr.type in _SUBGRAPH_ATTRS for attr in node.attribute):
+            continue
+        if all(not name or name in known for name in node.input):
+            constant_nodes.append(node)
+            known.update(name for name in node.output if name)
+    if not constant_nodes:
+        return values
+    outputs = [name for node in constant_nodes for name in node.output if name]
+    try:
+        from onnx.reference import ReferenceEvaluator
+
+        sub_model = helper.make_model(
+            helper.make_graph(
+                constant_nodes,
+                "constants",
+                [],
+                [helper.make_empty_tensor_value_info(name) for name in outputs],
+                [init for init in graph.initializer if init.name not in overridable],
+            ),
+            opset_imports=list(model.opset_import),
+            functions=list(model.functions),
+            ir_version=model.ir_version,
+        )
+        results = ReferenceEvaluator(sub_model).run(None, {})
+    except Exception as exc:  # noqa: BLE001 - ranges of constants are optional
+        _LOGGER.warning(
+            "unit spec: cannot evaluate the constant tensors with onnx.reference "
+            "(%s); they get no range",
+            exc,
+        )
+        return values
+    for name, result in zip(outputs, results):
+        if isinstance(result, np.ndarray):
+            values[name] = (result, "constant")
+    return values

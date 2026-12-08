@@ -1,0 +1,523 @@
+{
+  "current_version": "1.0",
+  "project": "dims",
+  "versions": {
+    "1.0": {
+      "creator": {
+        "program": "emx-onnx-cgen",
+        "version": "<version>"
+      },
+      "needs": {
+        "IF-DIMS-API-N": {
+          "class_names": null,
+          "constraint": "Range: [1..4]",
+          "content": "Runtime extent of the dynamic dimension N. Range: the bounds of --input-dim.",
+          "element": "N",
+          "function": "dims",
+          "id": "IF-DIMS-API-N",
+          "links": [
+            "REQ-DIMS-API-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": "specified",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "dims.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "dims: N value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-DIMS-API-X": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Graph input x.\nNo range: the model specifies none (com.emmtrix.spec.range of the graph input).",
+          "element": "x",
+          "function": "dims",
+          "id": "IF-DIMS-API-X",
+          "links": [
+            "REQ-DIMS-API-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "x",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "dims.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "dims: x value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-DIMS-LOAD-PATH": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Path of the weight file; unused, the model has no weight file.",
+          "element": "path",
+          "function": "dims_load",
+          "id": "IF-DIMS-LOAD-PATH",
+          "links": [
+            "REQ-DIMS-LOAD-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "dims.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "dims_load: path value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-DIMS-NODE0-INPUT0": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Graph input x.\nNo range: the model specifies none (com.emmtrix.spec.range of the graph input).",
+          "element": "input0",
+          "function": "node0_scale",
+          "id": "IF-DIMS-NODE0-INPUT0",
+          "links": [
+            "REQ-DIMS-NODE0-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "x",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "dims.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node0_scale: input0 value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-DIMS-NODE0-INPUT1": {
+          "class_names": null,
+          "constraint": "Range: [0.5..0.5] Units: weight",
+          "content": "Constant initializer scale of the model; in the integrated model node0_scale always receives these values.\nRange: min/max of the 3 values of scale.",
+          "element": "input1",
+          "function": "node0_scale",
+          "id": "IF-DIMS-NODE0-INPUT1",
+          "links": [
+            "REQ-DIMS-NODE0-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "scale",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": "initializer",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "dims.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node0_scale: input1 value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-DIMS-NODE0-N": {
+          "class_names": null,
+          "constraint": "Range: [1..4]",
+          "content": "Runtime extent of the dynamic dimension N. Range: the bounds of --input-dim.",
+          "element": "N",
+          "function": "node0_scale",
+          "id": "IF-DIMS-NODE0-N",
+          "links": [
+            "REQ-DIMS-NODE0-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": "specified",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "dims.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node0_scale: N value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "REQ-DIMS-API-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "dims shall compute the outputs y of the ONNX graph dims (opsets ai.onnx 17) from the inputs x, as the ONNX operator definitions specify. It calls the node functions node0_scale in this order.",
+          "element": null,
+          "function": "dims",
+          "id": "REQ-DIMS-API-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "onnx",
+          "source_model": "dims.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Model inference",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-DIMS-LOAD-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "dims_load shall return 1 (true) for every path, including NULL, and have no other effect: all weights are compiled into the translation unit.",
+          "element": null,
+          "function": "dims_load",
+          "id": "REQ-DIMS-LOAD-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": "return value == 1",
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "emx",
+          "source_model": "dims.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Load the model",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-DIMS-NODE0-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "node0_scale shall compute the ONNX operator Mul-17 as node scale of the model does, with the attributes in onnx_attributes.\n\nParameters: input0 = x (input 0), input1 = scale (input 1), output = y (output 0).",
+          "element": null,
+          "function": "node0_scale",
+          "id": "REQ-DIMS-NODE0-001",
+          "links": [],
+          "onnx_attributes": "{}",
+          "onnx_inputs": "input0, input1",
+          "onnx_node": "scale",
+          "onnx_op": "Mul",
+          "onnx_outputs": "output",
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "onnx",
+          "source_model": "dims.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen",
+            "generic-template"
+          ],
+          "title": "Mul scale",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-DIMS-UNLOAD-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "dims_unload shall have no effect: dims_load allocates nothing.",
+          "element": null,
+          "function": "dims_unload",
+          "id": "REQ-DIMS-UNLOAD-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "emx",
+          "source_model": "dims.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Unload the model",
+          "type": "req",
+          "type_name": "Requirement"
+        }
+      },
+      "needs_amount": 10,
+      "needs_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "class_names": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "constraint": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "content": {
+            "default": "",
+            "description": "The main content of the need.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "element": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "function": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "ID of the data.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "links": {
+            "default": [],
+            "description": "Link field",
+            "field_type": "links",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "onnx_attributes": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_inputs": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_node": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_op": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_outputs": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_tensor": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "postcondition": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "range_sound": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "range_source": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "satisfies": {
+            "default": [],
+            "description": "Link field",
+            "field_type": "links",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "semantics_source": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_model": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "default": null,
+            "description": "Status of the need.",
+            "field_type": "core",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "default": [],
+            "description": "List of tags.",
+            "field_type": "core",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "Title of the need.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "type": {
+            "default": "",
+            "description": "Type of the need.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "type_name": {
+            "default": "",
+            "description": "Name of the type.",
+            "field_type": "core",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    }
+  }
+}

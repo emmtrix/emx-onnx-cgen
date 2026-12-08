@@ -21,3 +21,7 @@ class ShapeInferenceError(CompilerError):
 
 class CodegenError(CompilerError):
     """Raised when C code generation fails."""
+
+
+class UnitSpecError(CompilerError):
+    """Raised when the unit specification (--spec-out) cannot be written."""

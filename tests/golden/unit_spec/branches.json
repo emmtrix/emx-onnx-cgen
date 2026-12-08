@@ -1,0 +1,676 @@
+{
+  "current_version": "1.0",
+  "project": "branches",
+  "versions": {
+    "1.0": {
+      "creator": {
+        "program": "emx-onnx-cgen",
+        "version": "<version>"
+      },
+      "needs": {
+        "IF-BRANCHES-API-FLAG": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Graph input flag.\nNo range: the model specifies none (com.emmtrix.spec.range of the graph input).",
+          "element": "flag",
+          "function": "branches",
+          "id": "IF-BRANCHES-API-FLAG",
+          "links": [
+            "REQ-BRANCHES-API-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "flag",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "branches.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "branches: flag value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-BRANCHES-API-X": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Graph input x.\nNo range: the model specifies none (com.emmtrix.spec.range of the graph input).",
+          "element": "x",
+          "function": "branches",
+          "id": "IF-BRANCHES-API-X",
+          "links": [
+            "REQ-BRANCHES-API-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "x",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "branches.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "branches: x value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-BRANCHES-LOAD-PATH": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Path of the weight file; unused, the model has no weight file.",
+          "element": "path",
+          "function": "branches_load",
+          "id": "IF-BRANCHES-LOAD-PATH",
+          "links": [
+            "REQ-BRANCHES-LOAD-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "branches.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "branches_load: path value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-BRANCHES-NODE0-INPUT0": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Graph input x.\nNo range: the model specifies none (com.emmtrix.spec.range of the graph input).",
+          "element": "input0",
+          "function": "node0_choose_then_double",
+          "id": "IF-BRANCHES-NODE0-INPUT0",
+          "links": [
+            "REQ-BRANCHES-NODE0-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "x",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "branches.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node0_choose_then_double: input0 value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-BRANCHES-NODE0-INPUT1": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Graph input x.\nNo range: the model specifies none (com.emmtrix.spec.range of the graph input).",
+          "element": "input1",
+          "function": "node0_choose_then_double",
+          "id": "IF-BRANCHES-NODE0-INPUT1",
+          "links": [
+            "REQ-BRANCHES-NODE0-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "x",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "branches.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node0_choose_then_double: input1 value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-BRANCHES-NODE1-INPUT0": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Graph input x.\nNo range: the model specifies none (com.emmtrix.spec.range of the graph input).",
+          "element": "input0",
+          "function": "node1_choose_else_node_0",
+          "id": "IF-BRANCHES-NODE1-INPUT0",
+          "links": [
+            "REQ-BRANCHES-NODE1-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "x",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "branches.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node1_choose_else_node_0: input0 value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-BRANCHES-NODE2-CONDITION": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Graph input flag.\nNo range: the model specifies none (com.emmtrix.spec.range of the graph input).",
+          "element": "condition",
+          "function": "node2_choose_select_0",
+          "id": "IF-BRANCHES-NODE2-CONDITION",
+          "links": [
+            "REQ-BRANCHES-NODE2-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "flag",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "branches.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node2_choose_select_0: condition value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-BRANCHES-NODE2-INPUT_X": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Intermediate tensor choose_then_value_0_0.\nNo range: an intermediate tensor gets one from calibration data, which the spec does not support yet.",
+          "element": "input_x",
+          "function": "node2_choose_select_0",
+          "id": "IF-BRANCHES-NODE2-INPUT_X",
+          "links": [
+            "REQ-BRANCHES-NODE2-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "choose_then_value_0_0",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "branches.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node2_choose_select_0: input_x value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-BRANCHES-NODE2-INPUT_Y": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Intermediate tensor choose_else_value_0_0.\nNo range: an intermediate tensor gets one from calibration data, which the spec does not support yet.",
+          "element": "input_y",
+          "function": "node2_choose_select_0",
+          "id": "IF-BRANCHES-NODE2-INPUT_Y",
+          "links": [
+            "REQ-BRANCHES-NODE2-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "choose_else_value_0_0",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "branches.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node2_choose_select_0: input_y value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "REQ-BRANCHES-API-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "branches shall compute the outputs y of the ONNX graph branches (opsets ai.onnx 17) from the inputs flag, x, as the ONNX operator definitions specify. It calls the node functions node0_choose_then_double, node1_choose_else_node_0, node2_choose_select_0 in this order.",
+          "element": null,
+          "function": "branches",
+          "id": "REQ-BRANCHES-API-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "onnx",
+          "source_model": "branches.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Model inference",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-BRANCHES-LOAD-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "branches_load shall return 1 (true) for every path, including NULL, and have no other effect: all weights are compiled into the translation unit.",
+          "element": null,
+          "function": "branches_load",
+          "id": "REQ-BRANCHES-LOAD-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": "return value == 1",
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "emx",
+          "source_model": "branches.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Load the model",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-BRANCHES-NODE0-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "node0_choose_then_double shall compute the ONNX operator Add-17 as node choose/then_branch/double of the model does, with the attributes in onnx_attributes.\n\nParameters: input0 = x (input 0), input1 = x (input 1), output = t (output 0).",
+          "element": null,
+          "function": "node0_choose_then_double",
+          "id": "REQ-BRANCHES-NODE0-001",
+          "links": [],
+          "onnx_attributes": "{}",
+          "onnx_inputs": "input0, input1",
+          "onnx_node": "choose/then_branch/double",
+          "onnx_op": "Add",
+          "onnx_outputs": "output",
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "onnx",
+          "source_model": "branches.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen",
+            "generic-template"
+          ],
+          "title": "Add choose/then_branch/double",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-BRANCHES-NODE1-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "node1_choose_else_node_0 shall compute the ONNX operator Neg-17 as node choose/else_branch/Neg#0 of the model does, with the attributes in onnx_attributes.\n\nParameters: input0 = x (input 0), output = e (output 0).",
+          "element": null,
+          "function": "node1_choose_else_node_0",
+          "id": "REQ-BRANCHES-NODE1-001",
+          "links": [],
+          "onnx_attributes": "{}",
+          "onnx_inputs": "input0",
+          "onnx_node": "choose/else_branch/Neg#0",
+          "onnx_op": "Neg",
+          "onnx_outputs": "output",
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "onnx",
+          "source_model": "branches.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen",
+            "generic-template"
+          ],
+          "title": "Neg choose/else_branch/Neg#0",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-BRANCHES-NODE2-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "node2_choose_select_0 computes Where for a node that emx-onnx-cgen created while importing or lowering the model (for example a Pad of --explicit-padding or a step of an unrolled loop). The model has no such node, so this requirement comes from the lowering and is not independent of the generated code.\n\nParameters: condition = flag (input 0), input_x = choose_then_value_0_0 (input 1), input_y = choose_else_value_0_0 (input 2), output = y (output 0).",
+          "element": null,
+          "function": "node2_choose_select_0",
+          "id": "REQ-BRANCHES-NODE2-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": "Where",
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "lowering",
+          "source_model": "branches.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen",
+            "generic-template"
+          ],
+          "title": "Where (no ONNX node)",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-BRANCHES-UNLOAD-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "branches_unload shall have no effect: branches_load allocates nothing.",
+          "element": null,
+          "function": "branches_unload",
+          "id": "REQ-BRANCHES-UNLOAD-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "emx",
+          "source_model": "branches.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Unload the model",
+          "type": "req",
+          "type_name": "Requirement"
+        }
+      },
+      "needs_amount": 15,
+      "needs_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "class_names": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "constraint": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "content": {
+            "default": "",
+            "description": "The main content of the need.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "element": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "function": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "ID of the data.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "links": {
+            "default": [],
+            "description": "Link field",
+            "field_type": "links",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "onnx_attributes": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_inputs": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_node": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_op": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_outputs": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_tensor": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "postcondition": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "range_sound": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "range_source": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "satisfies": {
+            "default": [],
+            "description": "Link field",
+            "field_type": "links",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "semantics_source": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_model": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "default": null,
+            "description": "Status of the need.",
+            "field_type": "core",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "default": [],
+            "description": "List of tags.",
+            "field_type": "core",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "Title of the need.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "type": {
+            "default": "",
+            "description": "Type of the need.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "type_name": {
+            "default": "",
+            "description": "Name of the type.",
+            "field_type": "core",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    }
+  }
+}

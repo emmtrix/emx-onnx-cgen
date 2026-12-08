@@ -24,6 +24,8 @@ import numpy as np
 import onnx
 from onnx import helper, numpy_helper
 
+from .node_paths import clear_node_path
+
 # off: keep all padding; internal: not for graph inputs; all: every padded Conv
 EXPLICIT_PADDING_MODES = ("off", "internal", "all")
 DEFAULT_EXPLICIT_PADDING = "off"
@@ -321,6 +323,8 @@ class ExplicitPaddingPass:
         node.input[0] = pad_node.output[0]
         _set_attribute(node, "pads", [0] * len(pads))
         _set_attribute(node, "auto_pad", "NOTSET")
+        # The node no longer computes the model's node on its input.
+        clear_node_path(node)
         return pad_node
 
     def run(self) -> int:

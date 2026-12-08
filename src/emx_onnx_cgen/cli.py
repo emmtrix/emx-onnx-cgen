@@ -53,7 +53,13 @@ from .codegen.image_decoder_libs import (
     resolve_image_decoder_plan,
     support_header_text,
 )
-from .errors import CodegenError, ShapeInferenceError, UnsupportedOpError
+from .binding_manifest import BindingManifest
+from .errors import (
+    CodegenError,
+    ShapeInferenceError,
+    UnitSpecError,
+    UnsupportedOpError,
+)
 from .ir.model import SequenceType, TensorType
 from .onnx_import import import_onnx, prepare_onnx_model
 from .determinism import deterministic_reference_runtime
@@ -66,6 +72,7 @@ from .input_dim_overrides import (
     parse_input_dim_overrides,
 )
 from .onnxruntime_utils import make_deterministic_session_options
+from .unit_spec import SpecOptions, UnitSpec, build_unit_spec
 from .verification_runtime import (
     AUTO,
     ONNX_REFERENCE,
@@ -1253,6 +1260,28 @@ def _build_parser() -> argparse.ArgumentParser:
             ),
         )
 
+    def add_spec_flags(subparser: argparse.ArgumentParser) -> None:
+        subparser.add_argument(
+            "--spec-out",
+            type=Path,
+            default=None,
+            metavar="BASE",
+            help=(
+                "Write the unit specification of the generated functions to "
+                "BASE.json (Sphinx-Needs needs.json) and BASE.rst "
+                "(Sphinx-Needs RST); see docs/unit-spec.md"
+            ),
+        )
+        subparser.add_argument(
+            "--spec-id-prefix",
+            type=str,
+            default=None,
+            help=(
+                "Prefix of the need IDs (default: the model metadata "
+                "com.emmtrix.spec.id_prefix, else the model name in upper case)"
+            ),
+        )
+
     def add_state_pair_flags(subparser: argparse.ArgumentParser) -> None:
         state_group = subparser.add_mutually_exclusive_group()
         state_group.add_argument(
@@ -1456,6 +1485,7 @@ def _build_parser() -> argparse.ArgumentParser:
     add_input_dim_flag(compile_parser)
     add_image_decoder_libs_flag(compile_parser)
     add_state_pair_flags(compile_parser)
+    add_spec_flags(compile_parser)
 
     verify_parser = subparsers.add_parser(
         "verify",
@@ -1651,6 +1681,7 @@ def _build_parser() -> argparse.ArgumentParser:
     add_input_dim_flag(verify_parser)
     add_image_decoder_libs_flag(verify_parser)
     add_state_pair_flags(verify_parser)
+    add_spec_flags(verify_parser)
     return parser
 
 
@@ -1765,6 +1796,8 @@ def _handle_compile(args: argparse.Namespace) -> int:
     if compile_result.support_files:
         for header, text in sorted(compile_result.support_files.items()):
             output_path.with_name(header).write_text(text, encoding="utf-8")
+    if compile_result.unit_spec is not None:
+        _write_unit_spec(args.spec_out, compile_result.unit_spec)
     if compile_result.shape_inference_json is not None:
         shape_json_path: Path = args.shape_inference_json
         shape_json_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1782,6 +1815,7 @@ class _CompileModelResult:
     weight_data: bytes | None = None
     support_files: dict[str, str] | None = None
     shape_inference_json: str | None = None
+    unit_spec: UnitSpec | None = None
     error: str | None = None
 
 
@@ -1854,9 +1888,23 @@ def _compile_model(
             timings=timings,
         )
         compiler = Compiler(options)
+        unit_spec = None
         if args.emit_data_file:
+            if args.spec_out is not None:
+                raise UnitSpecError(
+                    "--spec-out does not support --emit-data-file yet. "
+                    "Hint: compile without --emit-data-file"
+                )
             generated, data_source, weight_data = (
                 compiler.compile_with_data_file_and_weight_data(model)
+            )
+        elif args.spec_out is not None:
+            generated, weight_data, binding = (
+                compiler.compile_with_weight_data_and_binding(model)
+            )
+            data_source = None
+            unit_spec = _build_unit_spec(
+                args, model, binding, model_name, model_path, model_checksum
             )
         else:
             generated, weight_data = compiler.compile_with_weight_data(model)
@@ -1871,9 +1919,17 @@ def _compile_model(
         active_reporter.step_ok(codegen_started)
         if args.verbose:
             _report_codegen_timings(active_reporter, timings=timings)
-    except (CodegenError, ShapeInferenceError, UnsupportedOpError) as exc:
+    except (
+        CodegenError,
+        ShapeInferenceError,
+        UnsupportedOpError,
+        UnitSpecError,
+    ) as exc:
         active_reporter.step_fail(str(exc))
         return _CompileModelResult(error=str(exc))
+    if unit_spec is not None:
+        for warning in unit_spec.warnings:
+            active_reporter.note(f"Unit spec: {warning}")
     support_files: dict[str, str] | None = None
     if model_uses_image_decoder(model):
         plan = resolve_image_decoder_plan(args.image_decoder_libs)
@@ -1916,6 +1972,9 @@ def _compile_model(
         artifacts.append(
             (str(args.shape_inference_json), len(shape_inference_json.encode("utf-8")))
         )
+    if unit_spec is not None:
+        for path, text in _unit_spec_files(args.spec_out, unit_spec):
+            artifacts.append((str(path), len(text.encode("utf-8"))))
     _report_generated_artifacts(active_reporter, artifacts=artifacts)
     _report_memory(active_reporter, generated)
     active_reporter.info(
@@ -1928,7 +1987,41 @@ def _compile_model(
         weight_data=weight_data,
         support_files=support_files,
         shape_inference_json=shape_inference_json,
+        unit_spec=unit_spec,
     )
+
+
+def _build_unit_spec(
+    args: argparse.Namespace,
+    model: onnx.ModelProto,
+    binding: BindingManifest,
+    model_name: str,
+    model_path: Path,
+    model_checksum: str,
+) -> UnitSpec:
+    """The unit spec (--spec-out) of the model as compiled."""
+    return build_unit_spec(
+        model,
+        binding,
+        SpecOptions(
+            model_name=model_name,
+            source_model=f"{model_path.name} sha256:{model_checksum}",
+            id_prefix=args.spec_id_prefix,
+        ),
+    )
+
+
+def _unit_spec_files(base: Path, unit_spec: UnitSpec) -> tuple[tuple[Path, str], ...]:
+    return (
+        (base.with_name(base.name + ".json"), unit_spec.to_json()),
+        (base.with_name(base.name + ".rst"), unit_spec.to_rst()),
+    )
+
+
+def _write_unit_spec(base: Path, unit_spec: UnitSpec) -> None:
+    base.parent.mkdir(parents=True, exist_ok=True)
+    for path, text in _unit_spec_files(base, unit_spec):
+        path.write_text(text, encoding="utf-8")
 
 
 def _compile_testbench_declarations(
@@ -2871,9 +2964,22 @@ def _verify_model(
                 testbench_optional_inputs=testbench_optional_inputs,
             )
         compiler = Compiler(options)
-        generated, weight_data = compiler.compile_with_weight_data(
-            model, context=compile_ctx
-        )
+        if args.spec_out is not None:
+            generated, weight_data, binding = (
+                compiler.compile_with_weight_data_and_binding(
+                    model, context=compile_ctx
+                )
+            )
+            unit_spec = _build_unit_spec(
+                args, model, binding, model_name, model_path, model_checksum
+            )
+            for warning in unit_spec.warnings:
+                active_reporter.note(f"Unit spec: {warning}")
+            _write_unit_spec(args.spec_out, unit_spec)
+        else:
+            generated, weight_data = compiler.compile_with_weight_data(
+                model, context=compile_ctx
+            )
         if testbench_inputs is not None:
             lowered_sequence_input_shapes = {}
             for name, shape, value_type in zip(
@@ -2930,7 +3036,12 @@ def _verify_model(
             artifacts.append((f"{model_name}.bin", len(weight_data)))
         _report_generated_artifacts(active_reporter, artifacts=artifacts)
         _report_memory(active_reporter, generated)
-    except (CodegenError, ShapeInferenceError, UnsupportedOpError) as exc:
+    except (
+        CodegenError,
+        ShapeInferenceError,
+        UnsupportedOpError,
+        UnitSpecError,
+    ) as exc:
         active_reporter.step_fail(str(exc))
         return None, str(exc), operators, opset_version, None
     generated_checksum = _generated_checksum(generated)
