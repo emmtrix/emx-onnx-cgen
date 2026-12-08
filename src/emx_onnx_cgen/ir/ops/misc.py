@@ -231,6 +231,13 @@ class BitCastOp(RenderableOpBase):
         return emitter.with_node_comment(model, ctx.op_index, rendered)
 
 
+def _block_index(index: str, block_size: int) -> str:
+    """Subscript of the block of a blockwise-quantized axis that holds `index`."""
+    if index == "0":
+        return "0"
+    return f"({index}) / {block_size}"
+
+
 @dataclass(frozen=True)
 class QuantizeLinearOp(RenderableOpBase):
     __io_inputs__ = ("input0", "scale", "zero_point")
@@ -267,7 +274,8 @@ class QuantizeLinearOp(RenderableOpBase):
         input_dtype = emitter.ctx_dtype(self.input0)
         scale_dtype = emitter.ctx_dtype(self.scale)
         shape = CEmitterCompat.shape_dim_exprs(input_shape, output_dim_names)
-        loop_vars = CEmitterCompat.loop_vars(input_shape)
+        loop_nest = ElementLoopNest.over(shape)
+        loop_vars = loop_nest.index_vars
         input_suffix = emitter.param_array_suffix(
             input_shape, emitter.dim_names_for(self.input0)
         )
@@ -309,7 +317,9 @@ class QuantizeLinearOp(RenderableOpBase):
             scale_expr = f"{params['scale']}[0]"
         elif self.block_size:
             scale_indices = list(loop_vars)
-            scale_indices[self.axis] = f"({loop_vars[self.axis]}) / {self.block_size}"
+            scale_indices[self.axis] = _block_index(
+                loop_vars[self.axis], self.block_size
+            )
             scale_expr = f"{params['scale']}" + "".join(
                 f"[{index}]" for index in scale_indices
             )
@@ -321,8 +331,8 @@ class QuantizeLinearOp(RenderableOpBase):
                 zero_expr = f"{params['zero_point']}[0]"
             elif self.block_size:
                 scale_indices = list(loop_vars)
-                scale_indices[self.axis] = (
-                    f"({loop_vars[self.axis]}) / {self.block_size}"
+                scale_indices[self.axis] = _block_index(
+                    loop_vars[self.axis], self.block_size
                 )
                 zero_expr = f"{params['zero_point']}" + "".join(
                     f"[{index}]" for index in scale_indices
@@ -363,8 +373,7 @@ class QuantizeLinearOp(RenderableOpBase):
                 compute_type=compute_type,
                 input_c_type=input_dtype.c_type,
                 output_c_type=output_dtype.c_type,
-                shape=shape,
-                loop_vars=loop_vars,
+                loop_nest=loop_nest,
                 input_expr=input_expr,
                 scale_expr=scale_expr,
                 zero_expr=zero_expr,
@@ -520,7 +529,8 @@ class DequantizeLinearOp(RenderableOpBase):
         input_dtype = emitter.ctx_dtype(self.input0)
         scale_dtype = emitter.ctx_dtype(self.scale)
         shape = CEmitterCompat.shape_dim_exprs(input_shape, output_dim_names)
-        loop_vars = CEmitterCompat.loop_vars(input_shape)
+        loop_nest = ElementLoopNest.over(shape)
+        loop_vars = loop_nest.index_vars
         input_suffix = emitter.param_array_suffix(
             input_shape, emitter.dim_names_for(self.input0)
         )
@@ -562,7 +572,9 @@ class DequantizeLinearOp(RenderableOpBase):
             scale_expr = f"{params['scale']}[0]"
         elif self.block_size:
             scale_indices = list(loop_vars)
-            scale_indices[self.axis] = f"({loop_vars[self.axis]}) / {self.block_size}"
+            scale_indices[self.axis] = _block_index(
+                loop_vars[self.axis], self.block_size
+            )
             scale_expr = f"{params['scale']}" + "".join(
                 f"[{index}]" for index in scale_indices
             )
@@ -574,8 +586,8 @@ class DequantizeLinearOp(RenderableOpBase):
                 zero_expr = f"{params['zero_point']}[0]"
             elif self.block_size:
                 scale_indices = list(loop_vars)
-                scale_indices[self.axis] = (
-                    f"({loop_vars[self.axis]}) / {self.block_size}"
+                scale_indices[self.axis] = _block_index(
+                    loop_vars[self.axis], self.block_size
                 )
                 zero_expr = f"{params['zero_point']}" + "".join(
                     f"[{index}]" for index in scale_indices
@@ -609,8 +621,7 @@ class DequantizeLinearOp(RenderableOpBase):
                 compute_type=compute_type,
                 input_c_type=input_dtype.c_type,
                 output_c_type=output_dtype.c_type,
-                shape=shape,
-                loop_vars=loop_vars,
+                loop_nest=loop_nest,
                 input_expr=input_expr,
                 scale_expr=scale_expr,
                 zero_expr=zero_expr,
@@ -1528,25 +1539,19 @@ class ScatterNDOp(RenderableOpBase):
         indices_shape = CEmitterCompat.shape_dim_exprs(
             indices_shape_raw, indices_dim_names
         )
-        output_loop_vars = CEmitterCompat.loop_vars(output_shape_raw)
-        indices_prefix_shape = indices_shape[:-1]
-        indices_prefix_loop_vars = (
-            CEmitterCompat.loop_vars(indices_shape_raw[:-1])
-            if indices_shape_raw[:-1]
-            else ()
-        )
+        copy_nest = ElementLoopNest.over(output_shape)
+        # One update per index tuple (the prefix of `indices`), each a slice of the output
+        # (the tail axes after the indexed ones).
+        prefix_nest = ElementLoopNest.over(indices_shape[:-1])
         index_depth = indices_shape_raw[-1]
-        tail_shape = output_shape[index_depth:]
-        tail_loop_vars = (
-            tuple(f"t{index}" for index in range(len(output_shape_raw[index_depth:])))
-            if output_shape_raw[index_depth:]
-            else ()
-        )
+        tail_nest = ElementLoopNest.over(output_shape[index_depth:], var_prefix="t")
         index_vars = tuple(f"index{idx}" for idx in range(index_depth))
-        output_index_expr = f"{params['output']}" + "".join(
-            f"[{var}]" for var in (*index_vars, *tail_loop_vars)
+        output_index_expr = (
+            f"{params['output']}"
+            + "".join(f"[{var}]" for var in index_vars)
+            + tail_nest.index
         )
-        updates_index_vars = (*indices_prefix_loop_vars, *tail_loop_vars)
+        updates_index_vars = (*prefix_nest.index_vars, *tail_nest.index_vars)
         if not updates_shape_raw:
             updates_index_expr = f"{params['updates']}[0]"
         else:
@@ -1585,14 +1590,11 @@ class ScatterNDOp(RenderableOpBase):
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
-                output_shape=output_shape,
-                output_loop_vars=output_loop_vars,
-                indices_prefix_shape=indices_prefix_shape,
-                indices_prefix_loop_vars=indices_prefix_loop_vars,
+                copy_nest=copy_nest,
+                prefix_nest=prefix_nest,
                 index_depth=index_depth,
                 data_shape=data_shape,
-                tail_shape=tail_shape,
-                tail_loop_vars=tail_loop_vars,
+                tail_nest=tail_nest,
                 output_index_expr=output_index_expr,
                 updates_index_expr=updates_index_expr,
                 reduction=self.reduction,
@@ -3718,7 +3720,7 @@ class ConstantOfShapeOp(RenderableOpBase):
         output_dtype = emitter.ctx_dtype(self.output)
         output_dim_names = emitter.dim_names_for(self.output)
         shape = CEmitterCompat.shape_dim_exprs(output_shape_raw, output_dim_names)
-        loop_vars = CEmitterCompat.loop_vars(output_shape_raw)
+        loop_nest = ElementLoopNest.over(shape)
         array_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
         input_suffix = emitter.param_array_suffix(input_shape)
         param_decls = emitter.build_param_decls(
@@ -3739,8 +3741,7 @@ class ConstantOfShapeOp(RenderableOpBase):
                 c_type=output_dtype.c_type,
                 input_suffix=input_suffix,
                 array_suffix=array_suffix,
-                shape=shape,
-                loop_vars=loop_vars,
+                loop_nest=loop_nest,
                 value_literal=emitter.format_literal(output_dtype, self.value),
             )
             .rstrip()

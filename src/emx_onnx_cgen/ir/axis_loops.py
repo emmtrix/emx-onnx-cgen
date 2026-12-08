@@ -12,7 +12,8 @@ class AxisLoopNest:
 
     The kept axes become the outer loops, the reduced axes the inner reduction loops. Every
     axis has its own loop variable `i<axis>`, so that the kernel indexes the arrays directly
-    (`x[i0][i1][i2]`) instead of through a flat pointer and a computed offset.
+    (`x[i0][i1][i2]`) instead of through a flat pointer and a computed offset. A kept axis of
+    static extent 1 gets no loop and is indexed with `0` (see `ElementLoopNest`).
     """
 
     loop_vars: tuple[str, ...]
@@ -37,15 +38,20 @@ class AxisLoopNest:
         def reduced(dim: int) -> bool:
             return reduce_begin <= dim < reduce_end
 
-        kept = [dim for dim in range(rank) if not reduced(dim)]
+        def var(dim: int) -> str:
+            if not reduced(dim) and _is_unit_extent(shape_exprs[dim]):
+                return "0"
+            return f"i{dim}"
+
+        kept = [dim for dim in range(rank) if not reduced(dim) and var(dim) != "0"]
         return AxisLoopNest(
             loop_vars=tuple(f"i{dim}" for dim in kept),
             loop_sizes=tuple(shape_exprs[dim] for dim in kept),
             reduce_vars=tuple(f"i{dim}" for dim in range(reduce_begin, reduce_end)),
             reduce_sizes=tuple(shape_exprs[reduce_begin:reduce_end]),
-            index="".join(f"[i{dim}]" for dim in range(rank)),
+            index="".join(f"[{var(dim)}]" for dim in range(rank)),
             first_index="".join(
-                f"[{0 if reduced(dim) else f'i{dim}'}]" for dim in range(rank)
+                f"[{0 if reduced(dim) else var(dim)}]" for dim in range(rank)
             ),
         )
 
@@ -77,9 +83,9 @@ class AxisLoopNest:
 class ElementLoopNest:
     """The loops of a kernel that visits every element of its output once.
 
-    Every axis has a loop variable `i<axis>`, except a static axis of extent 1: it gets no
-    loop and is indexed with `0` (`output[i0][0][i2]`). A dynamic axis keeps its loop, since
-    it may have the extent 1 only at run time.
+    Every axis has a loop variable `i<axis>` (`var_prefix`), except a static axis of extent 1:
+    it gets no loop and is indexed with `0` (`output[i0][0][i2]`). A dynamic axis keeps its
+    loop, since it may have the extent 1 only at run time.
     """
 
     # Subscript of each axis: its loop variable, or `0`
@@ -88,9 +94,11 @@ class ElementLoopNest:
     loop_sizes: tuple[str | int, ...]
 
     @staticmethod
-    def over(shape_exprs: Sequence[str | int]) -> "ElementLoopNest":
+    def over(
+        shape_exprs: Sequence[str | int], var_prefix: str = "i"
+    ) -> "ElementLoopNest":
         index_vars = tuple(
-            "0" if _is_unit_extent(dim) else f"i{axis}"
+            "0" if _is_unit_extent(dim) else f"{var_prefix}{axis}"
             for axis, dim in enumerate(shape_exprs)
         )
         looped = [(var, dim) for var, dim in zip(index_vars, shape_exprs) if var != "0"]

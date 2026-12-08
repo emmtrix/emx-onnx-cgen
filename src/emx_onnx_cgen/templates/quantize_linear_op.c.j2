@@ -1,7 +1,6 @@
+{% import "axis_loops.c.j2" as axis_loops %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
-{% for dim in shape %}
-for (idx_t {{ loop_vars[loop.index0] }} = 0; {{ loop_vars[loop.index0] }} < {{ dim }}; ++{{ loop_vars[loop.index0] }}) {
-{% endfor %}
+{% call axis_loops.loops(loop_nest.loop_vars, loop_nest.loop_sizes) %}
 {% if output_is_typedef_float %}
     {{ compute_type }} scaled = (({{ compute_type }}){{ input_expr }} / ({{ compute_type }}){{ scale_expr }}) + ({{ compute_type }}){{ to_f32_fn }}({{ zero_expr }});
     {{ output_expr }} = {{ from_f32_fn }}(scaled);
@@ -11,7 +10,5 @@ for (idx_t {{ loop_vars[loop.index0] }} = 0; {{ loop_vars[loop.index0] }} < {{ d
     scaled = {{ scalar_fn(SF.MINIMUM, compute_dtype) }}(scaled, ({{ compute_type }})({{ max_literal }} - (int32_t){{ zero_expr }}));
     {{ output_expr }} = ({{ output_c_type }})((int32_t){{ scalar_fn(SF.NEARBYINT, compute_dtype) }}(scaled) + (int32_t){{ zero_expr }});
 {% endif %}
-{% for _ in shape %}
-}
-{% endfor %}
+{% endcall %}
 }
