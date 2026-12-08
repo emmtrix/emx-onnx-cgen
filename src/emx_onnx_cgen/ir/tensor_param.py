@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+
+from .tensor_view import PermutedView
 
 
 @dataclass(frozen=True)
@@ -13,6 +16,9 @@ class TensorParam:
     an input is passed by value (`const float scale`), an output through a pointer
     (`float *restrict output`, written as `*output`). Every other tensor is an array
     (`suffix`), indexed with one subscript per axis.
+
+    An input with a `view` is declared with the shape of the view's source and
+    read through the view (`ref_at`).
     """
 
     name: str
@@ -21,6 +27,7 @@ class TensorParam:
     suffix: str
     is_output: bool
     restrict: bool = False
+    view: PermutedView | None = None
 
     @property
     def is_scalar(self) -> bool:
@@ -31,6 +38,12 @@ class TensorParam:
         if not self.is_scalar:
             return f"{self.name}{index}"
         return f"*{self.name}" if self.is_output else self.name
+
+    def ref_at(self, subscripts: Sequence[str]) -> str:
+        """The element at `subscripts` (one per axis of the tensor the op sees)."""
+        if self.view is not None:
+            subscripts = self.view.source_subscripts(subscripts)
+        return self.ref("".join(f"[{subscript}]" for subscript in subscripts))
 
     def decl_spec(self) -> tuple[str, str, str, bool]:
         """`(name, c_type, suffix, is_const)` for `Emitter.build_param_decls`."""

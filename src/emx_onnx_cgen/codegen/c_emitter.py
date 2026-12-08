@@ -69,6 +69,7 @@ from ..ir.op_base import (
 )
 from ..ir.axis_loops import ElementLoopNest
 from ..ir.tensor_param import TensorParam
+from ..ir.tensor_view import PermutedView
 from ..ir.op_context import OpContext
 from ..ir.model import SequenceType, TensorType, ValueType
 from ..ir.state import StateBinding, index_input_bounds
@@ -365,6 +366,8 @@ class NodeInfo:
     attrs: dict[str, object]
     # Path of the ONNX node (see node_paths), None for a node emx created.
     origin: str | None = None
+    # Lines for the kernel comment on how the node differs from its ONNX node.
+    notes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -2561,6 +2564,7 @@ class CEmitter:
                 lines.append(f"  {key}: {rendered}")
         else:
             lines.append("Attrs: n/a")
+        lines.extend(node_info.notes)
         comment_lines = ["/*"]
         comment_lines.extend(f" * {line}" if line else " *" for line in lines)
         comment_lines.append(" */")
@@ -4343,7 +4347,13 @@ class CEmitter:
         return self._build_param_decls(params)
 
     def tensor_param(
-        self, op: OpBase, tensor: str, param: str, *, is_output: bool
+        self,
+        op: OpBase,
+        tensor: str,
+        param: str,
+        *,
+        is_output: bool,
+        view: PermutedView | None = None,
     ) -> TensorParam:
         dtype = self._ctx_dtype(tensor)
         if self._is_scalar_param(op, tensor):
@@ -4353,7 +4363,7 @@ class CEmitter:
         suffix = self._param_array_suffix(
             self._ctx_shape(tensor), self.dim_names_for(tensor), dtype=dtype
         )
-        return TensorParam(param, dtype.c_type, suffix, is_output)
+        return TensorParam(param, dtype.c_type, suffix, is_output, view=view)
 
     def _is_scalar_param(self, op: OpBase, tensor: str) -> bool:
         """Whether `op`'s kernel takes `tensor` as a C scalar (`TensorParam`).

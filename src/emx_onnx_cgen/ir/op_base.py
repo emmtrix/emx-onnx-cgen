@@ -13,6 +13,7 @@ from ..errors import ShapeInferenceError, UnsupportedOpError
 from .axis_loops import ElementLoopNest
 from .op_context import OpContext
 from .tensor_param import TensorParam
+from .tensor_view import PermutedView, input_views
 
 
 def runtime_dim_name(name: str, axis: int) -> str:
@@ -38,7 +39,13 @@ class Emitter(Protocol):
     ) -> str: ...
     def build_param_decls(self, params): ...
     def tensor_param(
-        self, op: "OpBase", tensor: str, param: str, *, is_output: bool
+        self,
+        op: "OpBase",
+        tensor: str,
+        param: str,
+        *,
+        is_output: bool,
+        view: "PermutedView | None" = ...,
     ) -> "TensorParam": ...
     def accumulation_dtype(self, dtype) -> "ScalarType": ...
     def format_literal(self, dtype, value: float | int | bool) -> str: ...
@@ -196,6 +203,18 @@ class OpBase(ABC):
         array, e.g. because each element is read before the same element is
         written. State aliasing relies on this to accept a node that both
         reads and writes a state buffer.
+        """
+        return ()
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        """Return the input fields whose kernel can read a permuted view.
+
+        A field qualifies only if the kernel renders every access to it through
+        a view-aware subscript helper (`TensorParam.ref_at`,
+        `CEmitterCompat.matmul_index_exprs`) and takes its shape from the view
+        (`input_views`). The op also decides whether a permuted read is worth
+        it: folding a Transpose (`permuted_views.py`) saves a copy, but an op
+        that reads an input many times may read it slower in a permuted order.
         """
         return ()
 
@@ -401,10 +420,12 @@ class ElementwiseOpBase(RenderableOpBase):
             return ()
         output_shape = ctx.shape(output_name)
         input_fields, _ = _io_field_names(type(self))
+        viewed = input_views(ctx, self)
         return tuple(
             field
             for field in input_fields
             if isinstance(value := getattr(self, field), str)
+            and field not in viewed
             and ctx.shape(value) == output_shape
         )
 
@@ -1117,20 +1138,31 @@ class CEmitterCompat:
         loop_vars: tuple[str, ...],
     ) -> str:
         """The index of an input element that is broadcast to the output, e.g. `[0][i1]`."""
+        return "".join(
+            f"[{subscript}]"
+            for subscript in CEmitterCompat.broadcast_subscripts(
+                input_shape, output_shape, loop_vars
+            )
+        )
+
+    @staticmethod
+    def broadcast_subscripts(
+        input_shape: tuple[int, ...],
+        output_shape: tuple[int, ...],
+        loop_vars: tuple[str, ...],
+    ) -> tuple[str, ...]:
+        """The subscripts of an input element that is broadcast to the output,
+        e.g. `("0", "i1")`; `("0",)` for a rank-0 input."""
         if not input_shape:
-            return "[0]"
+            return ("0",)
         output_shape = CEmitterCompat.codegen_shape(output_shape)
         if len(output_shape) != len(loop_vars):
             raise ValueError("Loop variables must match output shape rank")
         offset = len(output_shape) - len(input_shape)
-        indices: list[str] = []
-        for input_dim, dim_size in enumerate(input_shape):
-            output_dim = input_dim + offset
-            if dim_size == 1:
-                indices.append("[0]")
-            else:
-                indices.append(f"[{loop_vars[output_dim]}]")
-        return "".join(indices)
+        return tuple(
+            "0" if dim_size == 1 else loop_vars[input_dim + offset]
+            for input_dim, dim_size in enumerate(input_shape)
+        )
 
     @staticmethod
     def matmul_index_exprs(
@@ -1147,7 +1179,15 @@ class CEmitterCompat:
         input1_shape: tuple[int, ...],
         input0_batch_shape: tuple[int, ...],
         input1_batch_shape: tuple[int, ...],
+        input0_view: PermutedView | None = None,
+        input1_view: PermutedView | None = None,
     ) -> tuple[str, str]:
+        """The accesses `input0[...][k]` and `input1[...][k][...]` of a MatMul.
+
+        The shapes are those the op sees; an input with a view is subscripted in
+        the axis order of its source.
+        """
+
         def batch_indices(batch_shape: tuple[int, ...], actual_rank: int) -> list[str]:
             if actual_rank == 0:
                 return []
@@ -1173,6 +1213,10 @@ class CEmitterCompat:
             input1_indices = batch_indices(input1_batch_shape, input1_batch_rank)
             input1_indices.append("k")
             input1_indices.append(col_var if col_var is not None else "0")
+        if input0_view is not None:
+            input0_indices = list(input0_view.source_subscripts(input0_indices))
+        if input1_view is not None:
+            input1_indices = list(input1_view.source_subscripts(input1_indices))
         input0_index_expr = f"{input0}" + "".join(
             f"[{index}]" for index in input0_indices
         )
