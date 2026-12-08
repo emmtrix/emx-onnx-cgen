@@ -106,6 +106,22 @@ def _resolve_matmul_spec(ctx: OpContext, input0: str, input1: str) -> dict[str, 
     }
 
 
+def _matmul_output_vars(
+    loop_nest: ElementLoopNest,
+    batch_rank: int,
+    left_vector: bool,
+    right_vector: bool,
+) -> tuple[tuple[str, ...], str | None, str | None]:
+    """Subscripts of the batch axes, the row and the column of a MatMul output.
+
+    A vector operand has no row (left) or column (right) axis in the output: `None`.
+    """
+    index_vars = loop_nest.index_vars
+    row_var = None if left_vector else index_vars[-1 if right_vector else -2]
+    col_var = None if right_vector else index_vars[-1]
+    return index_vars[:batch_rank], row_var, col_var
+
+
 @dataclass(frozen=True)
 class MatMulOp(MatMulLikeOpBase):
     input0: str
@@ -178,21 +194,11 @@ class MatMulOp(MatMulLikeOpBase):
         output_index_expr = f"{params['output']}{loop_nest.index}"
         batch_shape = emitter.derived(self, "batch_shape")
         batch_rank = len(batch_shape)
-        batch_vars = loop_nest.index_vars[:batch_rank]
         left_vector = bool(emitter.derived(self, "left_vector"))
         right_vector = bool(emitter.derived(self, "right_vector"))
-        if left_vector and right_vector:
-            row_var = None
-            col_var = None
-        elif left_vector:
-            row_var = None
-            col_var = loop_nest.index_vars[-1]
-        elif right_vector:
-            row_var = loop_nest.index_vars[-1]
-            col_var = None
-        else:
-            row_var = loop_nest.index_vars[-2]
-            col_var = loop_nest.index_vars[-1]
+        batch_vars, row_var, col_var = _matmul_output_vars(
+            loop_nest, batch_rank, left_vector, right_vector
+        )
         input0_batch_shape = emitter.derived(self, "input0_batch_shape")
         input1_batch_shape = emitter.derived(self, "input1_batch_shape")
         input0_index_expr, input1_index_expr = CEmitterCompat.matmul_index_exprs(
@@ -465,21 +471,11 @@ class FusedMatMulOp(MatMulLikeOpBase):
         output_index_expr = f"{params['output']}{loop_nest.index}"
         batch_shape = emitter.derived(self, "batch_shape")
         batch_rank = len(batch_shape)
-        batch_vars = loop_nest.index_vars[:batch_rank]
         left_vector = bool(emitter.derived(self, "left_vector"))
         right_vector = bool(emitter.derived(self, "right_vector"))
-        if left_vector and right_vector:
-            row_var = None
-            col_var = None
-        elif left_vector:
-            row_var = None
-            col_var = loop_nest.index_vars[-1]
-        elif right_vector:
-            row_var = loop_nest.index_vars[-1]
-            col_var = None
-        else:
-            row_var = loop_nest.index_vars[-2]
-            col_var = loop_nest.index_vars[-1]
+        batch_vars, row_var, col_var = _matmul_output_vars(
+            loop_nest, batch_rank, left_vector, right_vector
+        )
         input0_batch_shape = emitter.derived(self, "input0_batch_shape")
         input1_batch_shape = emitter.derived(self, "input1_batch_shape")
         input0_index_expr, input1_index_expr = self._fused_matmul_index_exprs(
@@ -609,19 +605,9 @@ class QLinearMatMulOp(MatMulLikeOpBase):
         loop_nest = ElementLoopNest.over(output_shape)
         output_index_expr = f"{params['output']}{loop_nest.index}"
         batch_rank = len(self.batch_shape)
-        batch_vars = loop_nest.index_vars[:batch_rank]
-        if self.left_vector and self.right_vector:
-            row_var = None
-            col_var = None
-        elif self.left_vector:
-            row_var = None
-            col_var = loop_nest.index_vars[-1]
-        elif self.right_vector:
-            row_var = loop_nest.index_vars[-1]
-            col_var = None
-        else:
-            row_var = loop_nest.index_vars[-2]
-            col_var = loop_nest.index_vars[-1]
+        batch_vars, row_var, col_var = _matmul_output_vars(
+            loop_nest, batch_rank, self.left_vector, self.right_vector
+        )
         input0_index_expr, input1_index_expr = CEmitterCompat.matmul_index_exprs(
             batch_vars,
             row_var,
@@ -826,19 +812,9 @@ class MatMulIntegerOp(MatMulLikeOpBase):
         loop_nest = ElementLoopNest.over(output_shape)
         output_index_expr = f"{params['output']}{loop_nest.index}"
         batch_rank = len(self.batch_shape)
-        batch_vars = loop_nest.index_vars[:batch_rank]
-        if self.left_vector and self.right_vector:
-            row_var = None
-            col_var = None
-        elif self.left_vector:
-            row_var = None
-            col_var = loop_nest.index_vars[-1]
-        elif self.right_vector:
-            row_var = loop_nest.index_vars[-1]
-            col_var = None
-        else:
-            row_var = loop_nest.index_vars[-2]
-            col_var = loop_nest.index_vars[-1]
+        batch_vars, row_var, col_var = _matmul_output_vars(
+            loop_nest, batch_rank, self.left_vector, self.right_vector
+        )
         input0_index_expr, input1_index_expr = CEmitterCompat.matmul_index_exprs(
             batch_vars,
             row_var,
@@ -967,19 +943,9 @@ class MatMulInteger16Op(MatMulLikeOpBase):
         loop_nest = ElementLoopNest.over(output_shape)
         output_index_expr = f"{params['output']}{loop_nest.index}"
         batch_rank = len(self.batch_shape)
-        batch_vars = loop_nest.index_vars[:batch_rank]
-        if self.left_vector and self.right_vector:
-            row_var = None
-            col_var = None
-        elif self.left_vector:
-            row_var = None
-            col_var = loop_nest.index_vars[-1]
-        elif self.right_vector:
-            row_var = loop_nest.index_vars[-1]
-            col_var = None
-        else:
-            row_var = loop_nest.index_vars[-2]
-            col_var = loop_nest.index_vars[-1]
+        batch_vars, row_var, col_var = _matmul_output_vars(
+            loop_nest, batch_rank, self.left_vector, self.right_vector
+        )
         input0_index_expr, input1_index_expr = CEmitterCompat.matmul_index_exprs(
             batch_vars,
             row_var,
