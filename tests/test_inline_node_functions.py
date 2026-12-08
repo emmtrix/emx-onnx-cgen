@@ -12,7 +12,7 @@ from dynamic_dim_verify import verify_for_dims
 from emx_onnx_cgen import cli
 from emx_onnx_cgen.codegen import c_emitter
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
-from golden_utils import assert_golden
+from golden_utils import assert_golden, describe
 
 _GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
 _INLINE = "#define EMX_NODE_FN static inline"
@@ -85,10 +85,13 @@ def test_cli_lists_a_non_default_setting(tmp_path: Path) -> None:
     assert _STATIC in result.generated
 
 
-def test_inline_none_golden() -> None:
+def test_inline_none_golden(golden_description: str) -> None:
+    """Four alternating Relu/Neg nodes without inlined node functions (`--inline-node-
+    functions none`).
+    """
     generated = Compiler(
         CompilerOptions(model_name="inline_none_model", inline_node_functions="none")
-    ).compile(_chain_model(4))
+    ).compile(describe(_chain_model(4), golden_description))
     assert_golden(generated, _GOLDEN_DIR / "inline_none_model.c")
 
 

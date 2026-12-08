@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): d2a0b0e1ce831fef6a3d9459141121257cf3d1cb9160dfc003f9208e0fdc0754
+ * Model checksum (sha256): eaabdf2f412ec909694966bf2eab461b5897bdcb1045cfc653b93006355e9dc6
  * Model name: model
  * Graph name: test_sub_example
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=14
  * Description:
- *   n/a
+ *   Golden C file of the Sub operator, compiled from onnx-backend-test-data/node/test_sub_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

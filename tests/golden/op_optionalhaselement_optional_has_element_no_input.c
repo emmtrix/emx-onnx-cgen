@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): c3da431744146761cac98d1cbc1b2ff52fbbefbc4b039d2b0e42689632617f2f
+ * Model checksum (sha256): 3e02b3aa67851ad1d35fd407a1a0dd8480375f69d8102332f032467c36d6bf73
  * Model name: model
  * Graph name: optional_has_element_no_input_graph
  * Inputs: 0 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   OptionalHasElement without an input: the result is false.
  * Graph description:
  *   n/a
  * Metadata:

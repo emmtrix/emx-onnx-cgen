@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 4 bytes
- * Model checksum (sha256): 47e1bf05d9338b97c79b5b0b7ee0b647cfec16d9a3204e7977eeb72759819e0f
+ * Model checksum (sha256): 929c850a3708de1f7a68163273e004036b01c16dad81346c32c9d40293c23214
  * Model name: model
  * Graph name: test
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.GatherBlockQuantized operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/gather_block_quantized_op_test/GatherAxis0NoZeroPoints_2Bits_Uint8_run1/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -17,7 +17,7 @@ from emx_onnx_cgen import cli
 from emx_onnx_cgen.codegen.memory_report import memory_section_lines
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
 from emx_onnx_cgen.ir.state import StatePair
-from golden_utils import assert_golden
+from golden_utils import assert_golden, describe
 
 GOLDEN_DIR = Path(__file__).parent / "golden"
 
@@ -72,11 +72,13 @@ def test_malloc_declares_row_pointers_and_allocates_in_load() -> None:
     assert "from model.bin, heap" in memory_section_lines(generated)[0]
 
 
-def test_codegen_golden_heap_weights_testbench() -> None:
-    # --weight-storage malloc: row pointers, allocated and read by _load,
-    # freed by _unload and on a failed load; the testbench loads and unloads.
+def test_codegen_golden_heap_weights_testbench(golden_description: str) -> None:
+    """y = (x @ w + b) * s with the weights on the heap (`--weight-storage malloc`):
+    row pointers, allocated and read by _load, freed by _unload and on a failed load;
+    the testbench loads and unloads.
+    """
     generated = _compile(
-        _weight_model(),
+        describe(_weight_model(), golden_description),
         weight_storage="malloc",
         model_name="heap_weights_model",
         emit_testbench=True,

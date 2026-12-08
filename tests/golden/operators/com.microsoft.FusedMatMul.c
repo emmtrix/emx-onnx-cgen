@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): c28c0f19dca6bcf91bc20e90dadfed091bed56a5f867aabc826c11f1be8f2845
+ * Model checksum (sha256): dc4015aa8022d5d99b26d12821dbaa6177d873bec0d1ad83590fedf79f58064e
  * Model name: model
  * Graph name: test
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.FusedMatMul operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/fused_matmul_op_test/DoubleTypeNoTranspose_run4/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

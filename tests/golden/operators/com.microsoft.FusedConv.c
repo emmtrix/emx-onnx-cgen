@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 300399deac8d61000b6dc79edfec3a69d8fcffa4c58e2e3b3ab54c70c10bb530
+ * Model checksum (sha256): 531e9d4dde69f2113e3f8c72418e5208c0a98695505567bbb19765c3f3aada0b
  * Model name: model
  * Graph name: test
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.FusedConv operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/fused_conv_test/Conv2D_Relu_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

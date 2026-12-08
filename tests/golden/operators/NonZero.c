@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 357ef570e55501abccb5758381c5b7e37da5f7ee01c621e76ab8fe2c9ab97e40
+ * Model checksum (sha256): c3c92e779bb4bbf116aa2c81940aa91733fe9397652c0c37d44a7c3d2fb9755c
  * Model name: model
  * Graph name: test_nonzero_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Golden C file of the NonZero operator, compiled from onnx-backend-test-data/node/test_nonzero_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

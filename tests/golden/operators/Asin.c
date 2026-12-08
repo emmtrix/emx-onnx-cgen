@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 2170e2fd7a8d06ca870577efe19b9fd2493fa80b3f76ec6381154dd74e448de5
+ * Model checksum (sha256): 601a1b7b0b93c7503ff33c18c965adb11531447967a026da0d3b0b8c433cb7a2
  * Model name: model
  * Graph name: test_asin_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the Asin operator, compiled from onnx-backend-test-data/node/test_asin_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

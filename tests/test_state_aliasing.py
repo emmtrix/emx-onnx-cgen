@@ -22,7 +22,7 @@ from emx_onnx_cgen.state_aliasing import (
     resolve_state_pairs,
 )
 from emx_onnx_cgen.testbench import StateTestbenchData
-from golden_utils import assert_golden
+from golden_utils import assert_golden, describe
 
 GOLDEN_DIR = Path(__file__).parent / "golden"
 BATCH, SEQ, DIM = 2, 8, 3
@@ -232,18 +232,24 @@ def test_tensor_scatter_state_drops_cache_copy() -> None:
     assert "void model_state_reset(void) {" in generated
 
 
-def test_codegen_golden_tensor_scatter_state() -> None:
+def test_codegen_golden_tensor_scatter_state(golden_description: str) -> None:
+    """One decoder step with a KV cache as state (`--state-pair past_k=new_k`):
+    TensorScatter writes the new key row in place, then attention reads the cache.
+    """
     generated = _compile(
-        _make_kv_cache_model(), "past_k=new_k", model_name="kv_cache_state_model"
+        describe(_make_kv_cache_model(), golden_description),
+        "past_k=new_k",
+        model_name="kv_cache_state_model",
     )
     assert_golden(generated, GOLDEN_DIR / "kv_cache_state_model.c")
 
 
-def test_codegen_golden_tensor_scatter_state_testbench() -> None:
+def test_codegen_golden_tensor_scatter_state_testbench(golden_description: str) -> None:
+    """The KV cache state model with a testbench that runs two steps."""
     rng = np.random.default_rng(0)
     steps = 2
     generated = _compile(
-        _make_kv_cache_model(),
+        describe(_make_kv_cache_model(), golden_description),
         "past_k=new_k",
         model_name="kv_cache_state_model",
         emit_testbench=True,
@@ -260,12 +266,14 @@ def test_codegen_golden_tensor_scatter_state_testbench() -> None:
     assert_golden(generated, GOLDEN_DIR / "kv_cache_state_model_testbench.c")
 
 
-def test_codegen_golden_heap_state_testbench() -> None:
-    # --state-storage malloc: the testbench loads, resets, runs and unloads.
+def test_codegen_golden_heap_state_testbench(golden_description: str) -> None:
+    """The KV cache state model with the state on the heap (`--state-storage malloc`) and a
+    testbench that loads, resets, runs two steps and unloads.
+    """
     rng = np.random.default_rng(0)
     steps = 2
     generated = _compile(
-        _make_kv_cache_model(),
+        describe(_make_kv_cache_model(), golden_description),
         "past_k=new_k",
         model_name="kv_cache_heap_state_model",
         state_storage="malloc",

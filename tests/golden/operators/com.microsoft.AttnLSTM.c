@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 807ad7e4e98b99b3646a7d5a68fd59da2c3e86d4aabb89281afe6ca6194e1ce5
+ * Model checksum (sha256): 163578be686f988acbb33f0a54d4c5c6aca2b66e97a367d1523c5a30e4454165
  * Model name: model
  * Graph name: test
  * Inputs: 11 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.AttnLSTM operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/attention_lstm_op_test/ForwardLstmWithBahdanauAMShortenSeqLength_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

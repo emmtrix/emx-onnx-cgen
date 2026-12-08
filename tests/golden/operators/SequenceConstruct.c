@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 34a24871c984bb2766177ab41cf89cf4b53733e979b9643042b3af0ede0a3ccf
+ * Model checksum (sha256): d2c5551da66ab620ee1037bd7b9d3c708abd8e80d61f8695b9c8407dc9b4991c
  * Model name: model
  * Graph name: Sequence
  * Inputs: 3 Outputs: 1 Nodes: 2 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=12
  * Description:
- *   n/a
+ *   Golden C file of the SequenceConstruct operator, compiled from onnx-backend-test-data/simple/test_sequence_model4/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

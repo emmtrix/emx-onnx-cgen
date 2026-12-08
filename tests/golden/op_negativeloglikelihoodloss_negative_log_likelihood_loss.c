@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 110e0308d0009ed6c06e378a88ce2d6d442eb9426dbf04130b817c9d6ef257dc
+ * Model checksum (sha256): 8987fa30e706e764da3d471a264fcdbaa1d6b07f56a2ce721f85669d78d889d9
  * Model name: model
  * Graph name: nllloss_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   NegativeLogLikelihoodLoss with mean reduction: float[2,3] input, int64[2] targets, a rank-0 loss.
  * Graph description:
  *   n/a
  * Metadata:

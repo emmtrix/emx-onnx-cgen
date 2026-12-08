@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 19253e24e7251ed1f35872cb6ee2c8821410922c8c4b965998b9896737aca3d4
+ * Model checksum (sha256): 6f3e276a93401af6db279730514c4b960b598ec3c25f1296638ac6e6cdad52d2
  * Model name: model
  * Graph name: test
  * Inputs: 4 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.MatMulIntegerToFloat operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/matmul_integer_to_float_test/NoZeroPoint_NoBias_test_S8S8_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 81dbe123d9cfcb9fa3fef46b8ed462ccf676cbc93fd2a8aa879a41feed63b4c0
+ * Model checksum (sha256): 0a0b14696b192e23ba1dd7d3d8e35179205a1980bf29b833e73a8290a575a0a9
  * Model name: model
  * Graph name: lstm_graph
  * Inputs: 3 Outputs: 3 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=14
  * Description:
- *   n/a
+ *   LSTM with hidden size 3: one step of one sequence with input size 2, outputs Y, Y_h and Y_c.
  * Graph description:
  *   n/a
  * Metadata:

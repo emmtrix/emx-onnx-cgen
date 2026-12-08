@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): c46708cf65f897333c796207f1250156e0f379972f36f32b53a34368cbebaa8f
+ * Model checksum (sha256): ceffe8878c76065b12a96d3ff72c1b0e4c5148360945748a3bb8e4f7e6dccdbd
  * Model name: model
  * Graph name: test_isnan
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=20
  * Description:
- *   n/a
+ *   Golden C file of the IsNaN operator, compiled from onnx-backend-test-data/node/test_isnan/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

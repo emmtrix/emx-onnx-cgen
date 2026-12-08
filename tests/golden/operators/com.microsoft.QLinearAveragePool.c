@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 10 bytes
- * Model checksum (sha256): 354cf83100b9f9bec20a228e47f1a4571bd7b7d6548ee1415d64ebd8cf475cc3
+ * Model checksum (sha256): 1fcf90042d9b61b4b2a991f1ccd5a2b2fda6240c79792ef5b82dc39bf7f92c24
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 4
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.QLinearAveragePool operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/qlinear_pool_test/AveragePool1D_ExcludePadPixel_S8_run1/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

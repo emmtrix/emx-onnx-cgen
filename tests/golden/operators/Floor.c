@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 55d2158f16e1412810dea1a4d0df800dcea9c62573317e7222b050820d9b172f
+ * Model checksum (sha256): 817223bd8ff17d80776ec99fe6bdc413fd737600c010355e523a2386f2ef90ff
  * Model name: model
  * Graph name: test_floor_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Golden C file of the Floor operator, compiled from onnx-backend-test-data/node/test_floor_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

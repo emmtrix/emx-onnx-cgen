@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 98ce55dd7225eb93148aada548a4488bde9ee5cdff0147e80b808312f6e80574
+ * Model checksum (sha256): 910f39803123b95eb7c0600b29620981aa99a97b824a8116a0ebfb33527c9597
  * Model name: model
  * Graph name: test_string_split_empty_tensor
  * Inputs: 1 Outputs: 2 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=20
  * Description:
- *   n/a
+ *   Golden C file of the StringSplit operator, compiled from onnx-backend-test-data/node/test_string_split_empty_tensor/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

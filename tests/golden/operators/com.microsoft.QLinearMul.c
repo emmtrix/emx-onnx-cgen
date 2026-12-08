@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 16 bytes
- * Model checksum (sha256): c58cd30cdbceaa0e2094264940268b395e23aa89e6ee1dc8e88221db8713e3d9
+ * Model checksum (sha256): 10ab65d8dd208055bafdb2def3ee840dac41b64de2f5160ff379c51152a48a82
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 7
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.QLinearMul operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/qlinear_binary_op_test/MulS8VectorScalarFull_run2/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 092a2f5e5d969604e69322303a02217183ecf234712d7a094e6e337f6e928bd2
+ * Model checksum (sha256): a5df82bcfe290b605eedbd6509249b781525f9bce772d1bc183339db808db397
  * Model name: model
  * Graph name: test
  * Inputs: 3 Outputs: 2 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.BifurcationDetector operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/bifurcation_detector_op_test/Test2_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

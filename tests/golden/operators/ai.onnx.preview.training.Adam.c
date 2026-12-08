@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): c3d2aef1d34b6f2f22e100d36da8c93945c179131dae6bc55bd197d4c1a56b70
+ * Model checksum (sha256): 829dd0132196338b4060ddac409c1be09096a6cf4f292c0963dbd9619e33fc94
  * Model name: model
  * Graph name: test_adam
  * Inputs: 6 Outputs: 3 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx.preview.training=1
  * Description:
- *   n/a
+ *   Golden C file of the ai.onnx.preview.training.Adam operator, compiled from onnx-backend-test-data/node/test_adam/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

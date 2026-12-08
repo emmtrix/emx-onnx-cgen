@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 40 bytes
- * Model checksum (sha256): 4ddc29dfe27db5feeb706d682824b1bcec1ed7d2eac996e414beb1be62ae758b
+ * Model checksum (sha256): 8a4ff265b0fae3009519ce944d6e2ba3e108e8324da9da7f843c07655c69d740
  * Model name: model
  * Graph name: test_if
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 2
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=11
  * Description:
- *   n/a
+ *   Golden C file of the If operator, compiled from onnx-backend-test-data/node/test_if/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

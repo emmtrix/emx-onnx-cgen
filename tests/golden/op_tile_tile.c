@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 16 bytes
- * Model checksum (sha256): 37c3f5bff2beebdceefc2547d6e65e53b35945e1bb253d8b87cc1360b33fada4
+ * Model checksum (sha256): 035212a80aa529d47835ed2ab487aae8cb467849a1478264ef3957282462783d
  * Model name: model
  * Graph name: tile_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Tile of a float[2,3] tensor with the repeats [2, 1].
  * Graph description:
  *   n/a
  * Metadata:

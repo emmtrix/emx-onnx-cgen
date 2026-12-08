@@ -14,7 +14,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 5.0 KiB, stack 0 bytes
  *   total: 5.0 KiB (runtime dims at their upper bounds)
- * Model checksum (sha256): a77b0b8a4b368bfd7760e758d1d3893bf48e6469931e7e32e70cbc2c9fdb65fd
+ * Model checksum (sha256): 2847c63717d11ae8b83d6251586a413bbe93423e588be97f44fc5856e2aa148c
  * Model name: large_temp_static_pool_bounded_model
  * Graph name: mixed_size_large_temp_graph
  * Inputs: 2 Outputs: 1 Nodes: 3 Initializers: 0
@@ -24,7 +24,9 @@
  * Producer: n/a (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   A fixed-size large temporary and one of N rows (N <= 4) that share the temporary
+ *   pool.
+ *   Parameters: storage=static-pool
  * Graph description:
  *   n/a
  * Metadata:

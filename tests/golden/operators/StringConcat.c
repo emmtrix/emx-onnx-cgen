@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 5781d55f40297749c6ef65dffe8718fdefdca87ee7fbe3b58749750be94899f5
+ * Model checksum (sha256): 0d83aa964c82a704db3ee4ad0bd6e45e955178bef4e3c6c93cce82d1c719efa5
  * Model name: model
  * Graph name: test_string_concat
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=20
  * Description:
- *   n/a
+ *   Golden C file of the StringConcat operator, compiled from onnx-backend-test-data/node/test_string_concat/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

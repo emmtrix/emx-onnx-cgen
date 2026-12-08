@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 531bce67709f0eb981ff35573850e4c15f6a27cc3a94499c890114ac8525c356
+ * Model checksum (sha256): 5174256740ae9ca2c6b1d1546e9180c5c6b96e2c8436f01ea87d347bafcfc2c8
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.Inverse operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/inverse_test/four_by_four_float_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

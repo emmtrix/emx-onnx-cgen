@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): bc5d9cf683293695eb1526a1dd4e44cdf18badeb6da779d473808ee492255d6d
+ * Model checksum (sha256): d1598a9a98480000513eb8788d35c9ac963bc56271af8658948f4eeb40d34946
  * Model name: model
  * Graph name: test
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.DynamicQuantizeMatMul operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/dynamic_quantize_matmul_test/Int8_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

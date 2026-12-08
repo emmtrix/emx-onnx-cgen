@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 6e2bd571e2cb3c0bc3097d85fbb4bb83fe55d4a3ff8d35942816f52361072559
+ * Model checksum (sha256): 8a5ea613279467ae7fcf284a7c9358ee3ca4edfdf884c0d7a9bdc287a17b9e26
  * Model name: model
  * Graph name: test_scatternd
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Golden C file of the ScatterND operator, compiled from onnx-backend-test-data/node/test_scatternd/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

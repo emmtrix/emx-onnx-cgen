@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 6ea0a5ff0598acdd381227ff734e6d24aff9df4702b640b6716d1099086e6570
+ * Model checksum (sha256): c6d527cc418d6d7c01f03faea049077562b8841cd383c734d9a0ee22337aa2e8
  * Model name: model
  * Graph name: ms_attention_graph
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13, com.microsoft=1
  * Description:
- *   n/a
+ *   com.microsoft Attention with 2 heads: a packed QKV weight [4,12] with bias on a float[1,2,4] input.
  * Graph description:
  *   n/a
  * Metadata:

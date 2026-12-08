@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 7dccc1b72c4b3f41a6e3503087718180b1608365b9b5253af4bc4ef1d26528c5
+ * Model checksum (sha256): aff27fd63413bfd34a8486a87ffce4d3d83b9c2226bd76173818bb7284177080
  * Model name: model
  * Graph name: optional_get_element_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   OptionalGetElement of an optional float[4] graph input.
  * Graph description:
  *   n/a
  * Metadata:

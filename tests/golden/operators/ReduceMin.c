@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 40b28aac2fb912e8efb7e12fc87f561504cce3fe9a7f9aed984757e5d8217bf7
+ * Model checksum (sha256): ff31093b6a3b7ffa0d3ecf057e3de7743cbf1f2b4370019773adf08a22ded576
  * Model name: model
  * Graph name: test_reduce_min_default_axes_keepdims_random
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Golden C file of the ReduceMin operator, compiled from onnx-backend-test-data/node/test_reduce_min_default_axes_keepdims_random/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -8,7 +8,7 @@ import onnx
 from onnx import TensorProto, helper
 
 from dynamic_dim_verify import verify_for_dims
-from golden_utils import assert_golden
+from golden_utils import assert_golden, describe
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
 
 
@@ -44,9 +44,14 @@ def _initializer_output_model(
     return model
 
 
-def test_initializer_output_with_consumer(tmp_path: Path) -> None:
+def test_initializer_output_with_consumer(
+    tmp_path: Path, golden_description: str
+) -> None:
+    """An initializer that is a graph output and read by Add: an Identity node writes the
+    output.
+    """
     model = _initializer_output_model()
-    generated = Compiler(CompilerOptions()).compile(model)
+    generated = Compiler(CompilerOptions()).compile(describe(model, golden_description))
     assert "node0_materialize_output_0(weight1_c__const, c);" in generated
     assert "node1_add(x, weight1_c__const, y);" in generated
     assert_golden(

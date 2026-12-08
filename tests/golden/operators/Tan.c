@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 35796dec0ecaaa422a7b50a8f9f3030f244f88bed3fb2809470904ec45386c77
+ * Model checksum (sha256): 470fc3dc81d9ec9309fa61f5c2674ae66f8e9611d39c8c3e32784b1e543802cd
  * Model name: model
  * Graph name: test_tan_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the Tan operator, compiled from onnx-backend-test-data/node/test_tan_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

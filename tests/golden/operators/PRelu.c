@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 54ebba8bcb622e97902ba6165dd17ba090972bee164f71346c3b3307145ce25e
+ * Model checksum (sha256): 7596f1d0947511d1ba867879736bbe681dc8e30657918867d733f1ae8e770540
  * Model name: model
  * Graph name: test_prelu_broadcast
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=16
  * Description:
- *   n/a
+ *   Golden C file of the PRelu operator, compiled from onnx-backend-test-data/node/test_prelu_broadcast/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

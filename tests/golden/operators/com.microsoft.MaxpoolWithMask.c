@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 59ec9c6e6633a84d8343761b90a8ad2f9e89fcf953b973350e133eca277f18a7
+ * Model checksum (sha256): 42e82e218075ff04236f8575944d8b04898baf4631eb760db86cfb0ed4e67207
  * Model name: model
  * Graph name: test
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.MaxpoolWithMask operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/maxpool_mask_test/MaxPoolWithMask_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

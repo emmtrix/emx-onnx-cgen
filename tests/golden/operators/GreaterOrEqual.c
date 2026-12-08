@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 1351f2d3647c49073f17f3e55fe02b8736502703f24e63e7c36cff9b10cffa41
+ * Model checksum (sha256): 3d8d580192ad6712aeeaa54a687dbdafd2e28a8f948b6bc6705351e159562731
  * Model name: model
  * Graph name: test_greater_equal_bcast
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=16
  * Description:
- *   n/a
+ *   Golden C file of the GreaterOrEqual operator, compiled from onnx-backend-test-data/node/test_greater_equal_bcast/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

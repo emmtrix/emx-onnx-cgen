@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 24be715670823e0785e482cbf9b2e62a99ab7d253e09f2572f514185ee065bb1
+ * Model checksum (sha256): 95ebf367f4ae1dd4ca0c6fa28c30edd5120c9d1bbc0e8c751b8788b51c14bb84
  * Model name: model
  * Graph name: test_greater_bcast
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Golden C file of the Greater operator, compiled from onnx-backend-test-data/node/test_greater_bcast/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 40 bytes
- * Model checksum (sha256): c3e47b6b0afa822e9997d7043d38f74e566c50f2cc0af41969b5739f4f73a96c
+ * Model checksum (sha256): 3e533e3ef3fb41a5bff1917144cc6bc7ea56e9e741d3b8c25c641ccba27b0404
  * Model name: model
  * Graph name: conv_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 2
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Conv with simple float32 accumulation (`--fp32-accumulation-strategy simple`).
  * Graph description:
  *   n/a
  * Metadata:

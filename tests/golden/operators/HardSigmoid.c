@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): a85047e393c8b09d34ec4fc9085bfc376b37df195a42290eeb5173892fad0a6f
+ * Model checksum (sha256): 031742d0ad64f2f1cbb1364f9cd44074e3fa25433fb96a9565a6bc9bbf83275f
  * Model name: model
  * Graph name: test_hardsigmoid_default
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the HardSigmoid operator, compiled from onnx-backend-test-data/node/test_hardsigmoid_default/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

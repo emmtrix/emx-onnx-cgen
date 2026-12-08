@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): b5ede9b0b910116195d8298e205b3a46a076ff923e857d56dadb93de238a643f
+ * Model checksum (sha256): c6190fd55ad0153f7b9e68fa1ea0fef72ee6392295681cc9823d8563e872f24d
  * Model name: model
  * Graph name: test
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.SkipLayerNormalization operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/skiplayernorm_op_test/SkipLayerNormBatch1_NoBeta_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

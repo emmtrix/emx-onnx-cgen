@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 6 bytes
- * Model checksum (sha256): 3d8c76eaca1c302225221ba7f998731bd4a75e87696b940ab44c12516b8c01c3
+ * Model checksum (sha256): 9ef1124b1d9ee2b698ac0457c773dabaad785b63cc22dec250f68279e163924b
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 2
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.DequantizeLinear operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/quantize_ops_test/DequantizeLinear_per_tensor_float_int16_cpu_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

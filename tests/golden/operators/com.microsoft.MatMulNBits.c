@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 8 bytes
- * Model checksum (sha256): a3d57092686d34337d6ca585ad45088c0c0bbcc55034d0f7cb61a1a1676160fc
+ * Model checksum (sha256): f68da61ad9b2fa3d9f48b790e6223b16ecab61f1dac01f12be73ca2e943dfa19
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 2
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.MatMulNBits operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/matmul_2bits_test/Float32_2b_Accuracy0_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@ from dynamic_dim_verify import verify_for_dims
 from emx_onnx_cgen import cli
 from emx_onnx_cgen.codegen.c_emitter import _share_node_functions
 from emx_onnx_cgen.compiler import Compiler
-from golden_utils import assert_golden
+from golden_utils import assert_golden, describe
 
 _GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
 
@@ -83,8 +83,13 @@ def test_share_node_functions_ignores_comment_and_own_name() -> None:
     assert call_names == ("node0_relu", "node0_relu", "node2_neg")
 
 
-def test_shared_node_functions_golden() -> None:
-    generated = Compiler().compile(_repeated_layers_model())
+def test_shared_node_functions_golden(golden_description: str) -> None:
+    """Three identical Relu(x * w_i) layers and one Sigmoid: the identical nodes share one
+    function.
+    """
+    generated = Compiler().compile(
+        describe(_repeated_layers_model(), golden_description)
+    )
     assert_golden(generated, _GOLDEN_DIR / "shared_node_functions_model.c")
 
 

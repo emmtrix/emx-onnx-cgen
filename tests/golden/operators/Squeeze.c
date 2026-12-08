@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 92c11445dfa9135117bfe0a2dd0fbcb81cc464c77262a3d7bfcf1204744a03fb
+ * Model checksum (sha256): 53884560933514b435b601147ecbac878a6e570b78178bd694c0e7bdcb288b37
  * Model name: model
  * Graph name: test_squeeze
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=25
  * Description:
- *   n/a
+ *   Golden C file of the Squeeze operator, compiled from onnx-backend-test-data/node/test_squeeze/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

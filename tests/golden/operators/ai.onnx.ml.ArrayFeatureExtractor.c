@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): f8aa80cb66010d1c32a9f8a799f8fcee435a8d974e2d0e7e87f1d9aa7adc6b57
+ * Model checksum (sha256): 25eaecbe5f86936bf56658968f5c1d8814c64ff81cd4222a62c15daac3067a2a
  * Model name: model
  * Graph name: test_ai_onnx_ml_array_feature_extractor
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx.ml=1
  * Description:
- *   n/a
+ *   Golden C file of the ai.onnx.ml.ArrayFeatureExtractor operator, compiled from onnx-backend-test-data/node/test_ai_onnx_ml_array_feature_extractor/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

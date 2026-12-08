@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): afdedd5296406f8cd490ac02ab19379675f7b8e43fe62dfec854c3a6ab87e381
+ * Model checksum (sha256): b297c7327958c7909a6878ae2b45432e71fac9aa297d5d322bfd72aa721f782f
  * Model name: model
  * Graph name: test_tensorscatter_3d
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=24
  * Description:
- *   n/a
+ *   Golden C file of the TensorScatter operator, compiled from onnx-backend-test-data/node/test_tensorscatter_3d/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

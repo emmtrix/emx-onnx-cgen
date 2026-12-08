@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 27b354fc2c9b9d0380f5d9ff5bd3dcd296c4e0abf75d0dec45c243a33578bcf8
+ * Model checksum (sha256): 3b225ca22b0c3bafba46c0a6b77ccb363c9519050c32fd173b3ef0bd8062c084
  * Model name: model
  * Graph name: test
  * Inputs: 6 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.QGemm operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/quant_gemm_test/GEMM_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

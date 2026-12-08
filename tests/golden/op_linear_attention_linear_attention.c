@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 7fdfeccef4d24a032d65129a64d44bdcd63f0e518411a671b7a6cf0fa854980b
+ * Model checksum (sha256): dcd2285cb7508bfb4b6b6a4c4bd0aaf67c2f2175c6a87ae30225bf21e90dfc48
  * Model name: model
  * Graph name: linear_attention_graph
  * Inputs: 6 Outputs: 2 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13, com.microsoft=1
  * Description:
- *   n/a
+ *   com.microsoft LinearAttention with the gated delta update rule: 4 query and 2 key/value heads, 2 positions, past and present state.
  * Graph description:
  *   n/a
  * Metadata:

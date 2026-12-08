@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): d96889f04a3ca6e06ca6843e0f0952fb1d2e2f096a7c0da4a34c3dab6b44a226
+ * Model checksum (sha256): abfb0a6b634bccb1ecd314a1fb8d3ad66f4c631d3b683b410f05130b9fdc6186
  * Model name: model
  * Graph name: logsoftmax_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=11
  * Description:
- *   n/a
+ *   LogSoftmax with axis 1 on a float[2,3,4] tensor in opset 11: over the axes 1 and 2 together.
  * Graph description:
  *   n/a
  * Metadata:

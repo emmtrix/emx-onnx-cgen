@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): c2bed85b3a681fc58106c5bcc45f8f6c1862d5a6693a39e631d8a9ce03603119
+ * Model checksum (sha256): 22f1f54d43de89d30adab127b3f58dcceafda99f8185657326828e740a97498d
  * Model name: model
  * Graph name: test_softplus_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the Softplus operator, compiled from onnx-backend-test-data/node/test_softplus_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

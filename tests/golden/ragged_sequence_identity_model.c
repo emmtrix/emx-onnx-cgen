@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 172892217c3338264daaea2b88a264f20cf52c729aeaef90111106fe758dec0c
+ * Model checksum (sha256): 100f52eb7bcff87df7b4bad0f9c3f75233e5ced25b742cf39a4ecc20f1a8a9c4
  * Model name: ragged_sequence_identity_model
  * Graph name: ragged_sequence_identity_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,8 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Identity of a sequence whose elements have different lengths (at most 8,
+ *   `--sequence-element-shape`).
  * Graph description:
  *   n/a
  * Metadata:

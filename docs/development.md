@@ -226,6 +226,10 @@ UPDATE_REFS=1 pytest -q --maxfail=10
 
 In CI (PRs), the test workflow runs with `UPDATE_REFS=1` and may auto-commit updated references to the PR branch (for branches in the same repo).
 
+Every golden C file says in its header (`Description`) what it tests: a golden test
+has a docstring and compiles `describe(model, golden_description)` from
+`tests/golden_utils.py`; `assert_golden` rejects a C file without a description.
+
 Every operator marked supported in `SUPPORT_OPS.md` has at least one golden C file,
 which `tests/test_golden_operators.py` enforces:
 * Operators that a hand-written case in `OP_GOLDEN_CASES`

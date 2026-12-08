@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 5e65973ebb8e9008ef168a19014864448987925050c8873ea0d0c09e4e8aa7fb
+ * Model checksum (sha256): 7ad5ae2d1a921fb9b03dd745d8a580408a7883edc5978afa6ff1e10492115226
  * Model name: model
  * Graph name: test_hammingwindow
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=17
  * Description:
- *   n/a
+ *   Golden C file of the HammingWindow operator, compiled from onnx-backend-test-data/node/test_hammingwindow/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

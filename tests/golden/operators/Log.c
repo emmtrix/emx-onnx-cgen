@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 5d5aae890df75cfa4dd9d5fabc836fe6b36d93eb13b60f5b5c809a6766cf8f03
+ * Model checksum (sha256): da01058e9bacd77cad3a0c52df1bee307af3d591c762b7a05f16bb5df904f3c8
  * Model name: model
  * Graph name: test_log_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Golden C file of the Log operator, compiled from onnx-backend-test-data/node/test_log_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

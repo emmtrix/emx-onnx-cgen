@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 371e0d6c9be10233b2dae97b70d322a9016f1f3c8717bc41bf29e2f2b07473c1
+ * Model checksum (sha256): 6aace42940d5efaa591de6cc01ffb921d029ef310dfd84656faf237a7bb0c58b
  * Model name: model
  * Graph name: test_blackmanwindow
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=17
  * Description:
- *   n/a
+ *   Golden C file of the BlackmanWindow operator, compiled from onnx-backend-test-data/node/test_blackmanwindow/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

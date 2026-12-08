@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 227671dea3a6c8fe1891cef0b59a1e566cbdd90a5d049f48cbd42df9babe88af
+ * Model checksum (sha256): 69538d958c62890d0bc4b74bf926ad8e9f89ea9db62cbf271d994fa43d891595
  * Model name: model
  * Graph name: cumprod_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=26
  * Description:
- *   n/a
+ *   CumProd along axis 1 of a float[2,3] tensor.
  * Graph description:
  *   n/a
  * Metadata:

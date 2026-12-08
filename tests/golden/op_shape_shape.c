@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): ac5661b2d517bbae7c3d627535134121850108a791f3516ba32ff275b320b50f
+ * Model checksum (sha256): 3393d4c97e4a6a4810b2556c516a56e5080c9cf94c4c6c864a1ed2e44fc46bd0
  * Model name: model
  * Graph name: shape_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Shape of a float[2,3,4] tensor.
  * Graph description:
  *   n/a
  * Metadata:

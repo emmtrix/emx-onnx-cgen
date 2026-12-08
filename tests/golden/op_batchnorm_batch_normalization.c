@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 48 bytes
- * Model checksum (sha256): ea374829ef5f717d4e0f3a5368f05a822acbdc8dc140fc9fb7511c3cf1c0d5b0
+ * Model checksum (sha256): 47984b3102119a6fe55047d28046d815fc4248b18459d59244fd76d825a9f2dc
  * Model name: model
  * Graph name: batchnorm_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 4
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   BatchNormalization (inference) of a float[2,3,2,2] tensor with constant scale, bias, mean and variance.
  * Graph description:
  *   n/a
  * Metadata:

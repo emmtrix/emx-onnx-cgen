@@ -2,6 +2,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import pytest
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = PROJECT_ROOT / "src"
 TESTS_ROOT = PROJECT_ROOT / "tests"
@@ -38,3 +40,11 @@ def pytest_configure(config) -> None:
             UserWarning(f"{error} Official ONNX backend tests are unavailable."),
             stacklevel=2,
         )
+
+
+@pytest.fixture
+def golden_description(request: pytest.FixtureRequest) -> str:
+    """The description of a golden test (its docstring) for the model's doc string."""
+    from golden_utils import running_test_description
+
+    return running_test_description(request)

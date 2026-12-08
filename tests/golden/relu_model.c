@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): f64a5b7d9cf635f64bf2fee6e7df6125e7523eba08c72ef68a56bec474f1971e
+ * Model checksum (sha256): a867b3758ed0dc320f3722bcaf6a3ba097cb8a575de8a9675bb1e75f95b0a7be
  * Model name: model
  * Graph name: relu_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Relu of a 2x3 float tensor: one unary elementwise kernel.
  * Graph description:
  *   n/a
  * Metadata:

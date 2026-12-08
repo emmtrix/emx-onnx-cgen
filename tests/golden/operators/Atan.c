@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): a25204314bc85740c4bb9f43b6149f69d59fb0e9b4b483c719c99479f4ffcbd1
+ * Model checksum (sha256): 039f4b111699f8908f983a4a60a80e0b55c94246d0e07ed702e4fb7b1821e831
  * Model name: model
  * Graph name: test_atan_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the Atan operator, compiled from onnx-backend-test-data/node/test_atan_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

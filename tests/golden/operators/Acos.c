@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): aaaff584d11aa92b677a4a71899beb469126bf2b6c576f2be1d61566db52454f
+ * Model checksum (sha256): 1f954c043f1b5ff02964f0a74013e3ea504162a91cac2271b5dd4b3ffacd0c74
  * Model name: model
  * Graph name: test_acos_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the Acos operator, compiled from onnx-backend-test-data/node/test_acos_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

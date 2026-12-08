@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 284eb0d96169693a636c09442d6daf211623b944962b9bac33f9195b5d0e46d9
+ * Model checksum (sha256): e14935da50ac8c64ccad9b0a071ca1d1d70205f347767546a8e785d895c5773a
  * Model name: model
  * Graph name: test_max_one_input
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Golden C file of the Max operator, compiled from onnx-backend-test-data/node/test_max_one_input/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

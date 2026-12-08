@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 6e4975caa3f85c3d396a70c68fe69af9ec085174c6a524f3dd943c1f49e4b8f6
+ * Model checksum (sha256): b5a568a2678efe48f9c053b22efd022d3e2a167533aae54addecb71b83dac53c
  * Model name: model
  * Graph name: multihead_attention_graph
  * Inputs: 4 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13, com.microsoft=1
  * Description:
- *   n/a
+ *   com.microsoft MultiHeadAttention with 2 heads: 2 query and 3 key/value positions, with QKV bias.
  * Graph description:
  *   n/a
  * Metadata:

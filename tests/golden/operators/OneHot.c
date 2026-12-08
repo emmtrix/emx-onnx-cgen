@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): c37e99d9d17bbf913e48199d1b01ebb6e116a45695e51a1f5a7bd009a5861f44
+ * Model checksum (sha256): 663ca6ca995c6725c889278b41e160a11191df703985eae68df20baa35747a44
  * Model name: model
  * Graph name: test_onehot_without_axis
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=28
  * Description:
- *   n/a
+ *   Golden C file of the OneHot operator, compiled from onnx-backend-test-data/node/test_onehot_without_axis/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

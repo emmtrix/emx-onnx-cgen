@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): fdc4ffaaf474ca7d3b482b1fae65288ce06703046d76b52feea8620af07609a3
+ * Model checksum (sha256): 77b7ff906a7091bf62735f6927dd8ee4a9743c7742d4b53be5ce8a3b632ac58a
  * Model name: model
  * Graph name: test
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.ExpandDims operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/expand_dims_test/MaxAxis_run1/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

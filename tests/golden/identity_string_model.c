@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): e53e5aa822a01eee398db0cc5926f3a7738911483e917232e5277b80e8012923
+ * Model checksum (sha256): b46f9a90ff44d01ddafb511c4cb3709d05d7a9660d15ec627c22d8d24259a423
  * Model name: identity_string_model
  * Graph name: identity_string_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Identity of a string tensor: strings as fixed-size char arrays.
  * Graph description:
  *   n/a
  * Metadata:

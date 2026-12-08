@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 322340c74141029528d668a2025bb60c505d501d3ffdea7315f7b96d80c420ad
+ * Model checksum (sha256): f2c9540420e6eafeb27fa43a96013c95671e57176f5755b8d122357daf74b7f9
  * Model name: model
  * Graph name: cumsum_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=14
  * Description:
- *   n/a
+ *   CumSum along axis 1 of a float[2,3] tensor.
  * Graph description:
  *   n/a
  * Metadata:

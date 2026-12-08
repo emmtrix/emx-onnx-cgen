@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 16 bytes
- * Model checksum (sha256): 29f9cf492051004446089d8ceb87a338cda5745e7319fc686725c8fc51f15401
+ * Model checksum (sha256): 3b7f0e3ec2dcd51abe6c8df360bad90cd329fe6f90506394970e749cf9884612
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 7
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.QLinearAdd operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/qlinear_binary_op_test/AddS8VectorScalarFull_run2/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

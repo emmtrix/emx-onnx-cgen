@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): cf87587567fd5f6e3189eba635080a0643972872b2cc4da99afd611678c48b3a
+ * Model checksum (sha256): f5937ff161cd69602e430548bb84d08bd94b9fd806928a16eedbdc1b98f24a14
  * Model name: model
  * Graph name: groupnormalization_graph
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=21
  * Description:
- *   n/a
+ *   GroupNormalization with 2 groups of a float[1,4,2,2] tensor.
  * Graph description:
  *   n/a
  * Metadata:

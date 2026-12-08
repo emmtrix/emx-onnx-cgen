@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 12 bytes
- * Model checksum (sha256): 14bd94e3b028c8a1a3f06650b9e71d5a26c71e3d82090d15f9bfd8ef9a8fc0ca
+ * Model checksum (sha256): 10a0998614e631b7b8bf0532fade0c12bf695c99f9c5c6e10cf1f929a23ed310
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 2
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.MatMulBnb4 operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/matmul_bnb4_test/Float32_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 9d55f7a1deedbba97677976adc21b4691f8197867663ec5611ee0fa0674e1aa1
+ * Model checksum (sha256): 6e6989b7f64725b17177f452cbfb5214db99fad04f5c12ba51f51f911d21cdf4
  * Model name: model
  * Graph name: test_convtranspose_1d
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the ConvTranspose operator, compiled from onnx-backend-test-data/node/test_convtranspose_1d/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

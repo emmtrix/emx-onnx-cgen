@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 6 bytes
- * Model checksum (sha256): 59b82af047de934a4494f639b3dbc447f5fa6226c57312bb4fe90a2384f90a86
+ * Model checksum (sha256): 58395c4940c90b9e76b13efb9adb9fde470c2205df78f864ff980d34aba7fee8
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 2
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.QuantizeLinear operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/quantize_ops_test/QuantizeLinear_per_tensor_float_int16_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

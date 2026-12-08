@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 3210dbba3493ee769f0f4b19cb5451332680b3dacac70cd120d77a52f2cd7bdc
+ * Model checksum (sha256): 752a14e6a10130e7b5402583e258dfc362684b7d437983fbebb155450ac3dd7e
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: ai.onnx=7
  * Description:
- *   n/a
+ *   Golden C file of the Affine operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/element_wise_ops_test/AffineDefaultAttributes_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

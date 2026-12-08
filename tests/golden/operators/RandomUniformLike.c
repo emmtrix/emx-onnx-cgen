@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 90 bytes
  *   total: 90 bytes
- * Model checksum (sha256): 74958b7d00aff429e014dbceead750f5bfdc19e6781966d8f177361ab3ec1a07
+ * Model checksum (sha256): cb598f681acd046b8d1be2ce2e0068ecaaa88c602a3153953fec34afe525fe57
  * Model name: model
  * Graph name: test_bernoulli_expanded
  * Inputs: 1 Outputs: 1 Nodes: 3 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the RandomUniformLike operator, compiled from onnx-backend-test-data/node/test_bernoulli_expanded/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): f8909477a2a1958c4a9708d208d93669dd0847e465973a3b1d8a8625d134399d
+ * Model checksum (sha256): 1ddc885aa2f49dd88b9e465684b3964fe51a64bcbe630a1f8357cf26f690edce
  * Model name: model
  * Graph name: test_cosh_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the Cosh operator, compiled from onnx-backend-test-data/node/test_cosh_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

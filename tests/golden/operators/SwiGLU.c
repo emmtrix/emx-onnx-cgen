@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 72c63192b2b327071b130717c0f63301974f1bca4b7a2fe80c5c6e0b5312f9ee
+ * Model checksum (sha256): d7e1d8e8568a797fa781b686df22960d77d5762e752cf285688632d4ff076fe6
  * Model name: model
  * Graph name: test_swiglu
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=28
  * Description:
- *   n/a
+ *   Golden C file of the SwiGLU operator, compiled from onnx-backend-test-data/node/test_swiglu/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

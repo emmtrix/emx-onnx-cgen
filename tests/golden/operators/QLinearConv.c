@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 6ea0eb350703bf7430e036c0d9aebeb935ad90b94fc569b54a4f4425ad2e38a9
+ * Model checksum (sha256): 8c740cc2f267027f8d63371bcefecf89aff7fe733824eac37e450b5e86f963f5
  * Model name: model
  * Graph name: test_qlinearconv
  * Inputs: 8 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=10
  * Description:
- *   n/a
+ *   Golden C file of the QLinearConv operator, compiled from onnx-backend-test-data/node/test_qlinearconv/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

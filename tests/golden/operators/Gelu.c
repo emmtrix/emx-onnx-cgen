@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 9b016a119e75cb42ef1d133922c0872ab78967d2971325f9ce9938fd05f7da70
+ * Model checksum (sha256): fd5422bd900ad4a383609a4c5040b4d65da03981e5e4ca8867e3e8f80b84fd11
  * Model name: model
  * Graph name: test_gelu_default_1
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=20
  * Description:
- *   n/a
+ *   Golden C file of the Gelu operator, compiled from onnx-backend-test-data/node/test_gelu_default_1/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

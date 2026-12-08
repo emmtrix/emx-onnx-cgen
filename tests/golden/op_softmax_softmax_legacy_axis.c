@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 6a97de5b77974763c1a71dc5fba4b774cb12d46eeeccef01857ccba56ad53bc2
+ * Model checksum (sha256): 88d9c50161a1c0c637d46c4163f914b1a93f64708b471e9641f633d3b898a472
  * Model name: model
  * Graph name: softmax_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=11
  * Description:
- *   n/a
+ *   Softmax with axis 1 on a float[2,3,4] tensor in opset 11: over the axes 1 and 2 together.
  * Graph description:
  *   n/a
  * Metadata:

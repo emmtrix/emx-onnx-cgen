@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 35a68971cc4d7b5a3db1089682257a02167815566eeb0c6a718c9950ec26de27
+ * Model checksum (sha256): 53bee4904390c2a1ee69b8e4fe351c7a1a373b95b092cc2907da73f1eb638a49
  * Model name: model
  * Graph name: test_celu_float16
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=28
  * Description:
- *   n/a
+ *   Golden C file of the Celu operator, compiled from onnx-backend-test-data/node/test_celu_float16/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

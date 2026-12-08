@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): ea60346aa592e171edcdb43617806476bb06d0be6828282312170a954f1225ef
+ * Model checksum (sha256): f793839a50d0c54600d6f88db04ad5e28ed51816105e95b00862ec675f5bdbe5
  * Model name: model
  * Graph name: test_gru_defaults
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the GRU operator, compiled from onnx-backend-test-data/node/test_gru_defaults/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

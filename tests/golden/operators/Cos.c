@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): b7d496ae5ce46a6b35b7f82fca899ca4e093e9063e42b562c134fe2c4fb8345d
+ * Model checksum (sha256): 7b4680ae22d53bb82e22618dc13aef47431c6c31e14b29cc53ab768cf88d709b
  * Model name: model
  * Graph name: test_cos_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the Cos operator, compiled from onnx-backend-test-data/node/test_cos_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 47828b50758ce03b3f809b2028a8c95ac5925cde7b6c15c72001ac4e7bb1891d
+ * Model checksum (sha256): 5341e3d46cf9713587af68e956901acd8e2b2a46a940276e2ef6590a429c7510
  * Model name: model
  * Graph name: cumprod_runtime_axis_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=26
  * Description:
- *   n/a
+ *   Exclusive, reverse CumProd of a float[2,3,4] tensor along an axis that is a graph input.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 430c455d4232b2dc78d6b0d15d3dd8c1b194e4f2046d3b2265b58d583e5d3aa0
+ * Model checksum (sha256): 8143512742a989ea48d2b7f23165ac9f590d827c65c0908d4886a690b1a3c343
  * Model name: model
  * Graph name: globalmaxpool_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   GlobalMaxPool of a float[1,2,4,3] tensor.
  * Graph description:
  *   n/a
  * Metadata:

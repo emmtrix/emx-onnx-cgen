@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 1e672c90096f9e4196c93c3386e9096fb4726ec3ab1037659d211ef80aa16249
+ * Model checksum (sha256): eea5dc947b997379ed4edb9bcd9413ac6b98f7b9c2a8e1fd3727bb7dfc236e12
  * Model name: model
  * Graph name: test_lppool_2d_default
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the LpPool operator, compiled from onnx-backend-test-data/node/test_lppool_2d_default/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

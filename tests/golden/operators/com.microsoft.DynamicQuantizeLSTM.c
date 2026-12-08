@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): b7e76f3f8fade1566d090ee996f73aad3d38d114a53fc0718c3b8e96dacae9a4
+ * Model checksum (sha256): f33f4b5c37d6716e18024f53145239d93fed8d2cc7de2050d530e80e8f2f015b
  * Model name: model
  * Graph name: test
  * Inputs: 9 Outputs: 3 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.DynamicQuantizeLSTM operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/quantize_lstm_op_test/SmallSize_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

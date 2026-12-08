@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 6d59a71ed61f4d50d3d83bf1f382b2aed11611ab5353749f9e53c65c3486846c
+ * Model checksum (sha256): 6abe562b57d3704aa0d148428ed45227822c87cb6ab42faba30c1dead5070b17
  * Model name: model
  * Graph name: StringNormalizer
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=10
  * Description:
- *   n/a
+ *   Golden C file of the StringNormalizer operator, compiled from onnx-backend-test-data/simple/test_strnorm_model_nostopwords_nochangecase/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

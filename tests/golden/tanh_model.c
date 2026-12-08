@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 9d77f95f1c8e80077ad8b7685873f335a736b8e45ddb336914827bc068c67cd3
+ * Model checksum (sha256): 2630b20df6a5c33a263caf02a8367254735eb300ba9e6e9b20ee374f8d1bc8b0
  * Model name: model
  * Graph name: tanh_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Tanh of a 2x3 float tensor: one unary elementwise kernel.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 512 bytes
- * Model checksum (sha256): ff66980a95363c3885a79e92e56ad7cacfc91ed45d4789623ead973f023556e0
+ * Model checksum (sha256): fd02a99ad1d4c39157601f6f0d371401bd93b67582b65820d87bdc4175e6a9ce
  * Model name: constant_string_model
  * Graph name: constant_string_graph
  * Inputs: 0 Outputs: 1 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   A string Constant copied to the output by Identity.
  * Graph description:
  *   n/a
  * Metadata:

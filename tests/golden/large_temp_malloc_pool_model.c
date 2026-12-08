@@ -14,7 +14,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes + pool 2.0 KiB (heap, from _load), static 0 bytes, stack 0 bytes
  *   total: 2.0 KiB
- * Model checksum (sha256): d3af6193142474c33e77af9f14ad6a49053bee219df59cf893c27b146ca9c23f
+ * Model checksum (sha256): 7de3678fddd04b262f8de0ae052df9ea60e34b2dd46e1c8b37546cb2b51f9f61
  * Model name: large_temp_malloc_pool_model
  * Graph name: large_temp_chain_graph
  * Inputs: 1 Outputs: 1 Nodes: 4 Initializers: 0
@@ -24,7 +24,9 @@
  * Producer: n/a (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   A chain of large temporaries (a -> t1 -> t2 -> t3 -> out) in one storage mode for
+ *   large temporaries (`--large-temp-storage`).
+ *   Parameters: storage=malloc-pool
  * Graph description:
  *   n/a
  * Metadata:

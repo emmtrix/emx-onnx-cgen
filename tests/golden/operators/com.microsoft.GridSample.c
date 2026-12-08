@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): bb8abc568a69fe2b645423253a510be036d5275726b9c672820b152d268a7fd9
+ * Model checksum (sha256): f5f37bd0295d252446628b1cac6cb0fd37b3c6d648a69fdcad72ba2ebff9559e
  * Model name: model
  * Graph name: test
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.GridSample operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/gridsample_test/gridsample_mode_bicubic_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

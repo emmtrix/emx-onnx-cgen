@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 82a856077fbf0dd624ed657f1888d1f8475339d8508f049c35b80444baa58e79
+ * Model checksum (sha256): 7078d756a17a348d580d4b709f7a9d8cda15cc662fbcbb4119540e93849ff8b6
  * Model name: model
  * Graph name: meanvariancenormalization_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   MeanVarianceNormalization over the last axis of a float[2,3,4] tensor.
  * Graph description:
  *   n/a
  * Metadata:

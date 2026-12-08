@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): b3cb173ca120cd8ad39df77a7495a1d2b62e8c556321a77b01a96a0edacbaa17
+ * Model checksum (sha256): e87e44656e5aaad921ef1f0374fefe3a1052e291eaf9a4e521835acd78477d02
  * Model name: model
  * Graph name: test_min_one_input
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Golden C file of the Min operator, compiled from onnx-backend-test-data/node/test_min_one_input/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 01d42bff2a59f2dbaaeb53cdd1cf1c03d39dc8d60272645cfcb2b1c185250285
+ * Model checksum (sha256): 912a20c1069a08eb67ed498f9a6e0cac659af0365434198d8f16bce5d55c131f
  * Model name: model
  * Graph name: pad_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 2
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Constant Pad of a float[2,3] tensor by one column on each side, to [2,5].
  * Graph description:
  *   n/a
  * Metadata:

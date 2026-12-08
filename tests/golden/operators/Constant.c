@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 100 bytes
- * Model checksum (sha256): 2dec27e82b828eccd718d25c044dd6ba546b036ff43b29eecc2e984e787d7791
+ * Model checksum (sha256): 047382b762c9ef772832b84052747ee7095dd86d79827d29e1a2722c375088b8
  * Model name: model
  * Graph name: test_constant
  * Inputs: 0 Outputs: 1 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=25
  * Description:
- *   n/a
+ *   Golden C file of the Constant operator, compiled from onnx-backend-test-data/node/test_constant/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

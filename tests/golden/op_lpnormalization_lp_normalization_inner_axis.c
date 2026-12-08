@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): b1be75f2839f25df59d5e8802bfbee23a246dfbd29ee6c96d18049682be58594
+ * Model checksum (sha256): 2ff489077df40d0df5b50e331c968583bd4b34624a994ab860df8f14907684b2
  * Model name: model
  * Graph name: lpnormalization_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   LpNormalization with p = 2 over the inner axis 1 of a float[2,3,4] tensor.
  * Graph description:
  *   n/a
  * Metadata:

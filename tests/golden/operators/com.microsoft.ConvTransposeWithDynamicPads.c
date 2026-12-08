@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): b3ae64ec83677b7ea3643b56bcb80b8b653152b73a1397853f0395194085443a
+ * Model checksum (sha256): 71dda899b242a60656577a4c9c5eb7de0099b1e9e353fc1f8f01b3fec72af784
  * Model name: model
  * Graph name: test
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.ConvTransposeWithDynamicPads operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/conv_transpose_with_dynamic_pads_test/ConvTransposeWithDynamicPads_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

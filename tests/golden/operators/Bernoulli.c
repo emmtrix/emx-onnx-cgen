@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 07ec85f6ddad559a8e794a690b1d16e6b334a69f602435c589f25b38a4bda802
+ * Model checksum (sha256): b897272f4e5296dd44abdf5bf074170758e92c848b45bad1ee774ad09b456e1f
  * Model name: model
  * Graph name: test_bernoulli
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the Bernoulli operator, compiled from onnx-backend-test-data/node/test_bernoulli/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

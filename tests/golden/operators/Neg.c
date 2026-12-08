@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): d711ae3403960a1f06eaed90c1b17cfa7eaab4dadaa3402f289ef488ab4c5f4b
+ * Model checksum (sha256): 0091528c120a4b5eb5f19f89ad8be2fd1ca130a1f5eba1b2b7dfbd0f7ed65b11
  * Model name: model
  * Graph name: test_neg_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Golden C file of the Neg operator, compiled from onnx-backend-test-data/node/test_neg_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

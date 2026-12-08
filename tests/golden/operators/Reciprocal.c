@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): ceac99155ab7e207f6a608011f39e1c2c057ae510bcd4694a2edecb86ef9f04c
+ * Model checksum (sha256): 83a4460207bb2a1c123fe14058ecd3290c933c6749e4475ec8f5bc8a34746c3d
  * Model name: model
  * Graph name: test_reciprocal_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Golden C file of the Reciprocal operator, compiled from onnx-backend-test-data/node/test_reciprocal_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

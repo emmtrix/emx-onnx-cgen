@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 71bb9c6120edf2c2de4ac3a92c4099375922046d0df1131291573f8031125d12
+ * Model checksum (sha256): 8d407215c6f7bf3afd7c838d1f54f49b666d7699d37a1d1879041ad8bcdf6ba6
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: ai.onnx=7
  * Description:
- *   n/a
+ *   Golden C file of the Scale operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/element_wise_ops_test/Scale_Default_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

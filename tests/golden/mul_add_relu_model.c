@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 48 bytes
  *   total: 48 bytes
- * Model checksum (sha256): d19ee9aea204ee35f6b5ca51faed3d29c6389e076582f4b055db789490daa385
+ * Model checksum (sha256): 263c9b2de9ce71fb835627cc8eb8eedb289efc900341f0ea1af4d37826eb5e21
  * Model name: model
  * Graph name: mul_add_relu_graph
  * Inputs: 3 Outputs: 1 Nodes: 3 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Mul, Add and Relu on 2x3 float tensors: a chain of temporaries.
  * Graph description:
  *   n/a
  * Metadata:

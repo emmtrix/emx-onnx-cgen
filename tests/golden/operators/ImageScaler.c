@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 4aec1f257fa783148e2bbcd53f522f0f3d2e3b9ddab55a4822f8d572cfae93a5
+ * Model checksum (sha256): 2f0e2b87b433ae5fc1ec01ec67e143c60faa91c889f0df3fe824d33d8e2bc335
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: ai.onnx=7
  * Description:
- *   n/a
+ *   Golden C file of the ImageScaler operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/tensor_op_test/ImageScalerTest_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

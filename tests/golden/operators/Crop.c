@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 2c9320fc7cf280ebdb14281c737644e141cd9efc40c43cf522e7f0dc48fde347
+ * Model checksum (sha256): 2ef289a1833f41054bfeefd46d37914c77641980f58045dddc7bee1084ebe880
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: ai.onnx=1
  * Description:
- *   n/a
+ *   Golden C file of the Crop operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/crop_op_test/Crop_Border_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

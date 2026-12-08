@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 1bda88a420002997d4138bd068de55aa262547be70a83db3f1cbb7936d51905a
+ * Model checksum (sha256): 52f28b8b0c4c3fb8cf44a5c8badbe7987fd6afdcf63ffa6121be4de9df3ea278
  * Model name: model
  * Graph name: test_nonmaxsuppression_single_box
  * Inputs: 5 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=11
  * Description:
- *   n/a
+ *   Golden C file of the NonMaxSuppression operator, compiled from onnx-backend-test-data/node/test_nonmaxsuppression_single_box/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

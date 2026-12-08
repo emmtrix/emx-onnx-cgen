@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 16f5230068419fd6eb672310c8f1f9c2318376077e09ef350eee0bba5e7025a1
+ * Model checksum (sha256): 1bf3f69e07a04fbbd87306b59c8032fcd5902c1cc96916f6c6183dc0a9b29548
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.Tokenizer operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/tokenizer_test/Tokenizer_EmptyInput_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

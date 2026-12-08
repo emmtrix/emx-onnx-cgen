@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): a15bf4a831e68b4f1395a0936d75c8e3cd1d5d95dc971079b80003fe1b722fa0
+ * Model checksum (sha256): 8f778eec00454058878350b415ad625d315e444100ab5a6cce445961d49a4191
  * Model name: model
  * Graph name: test
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.MatMulInteger16 operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/matmul_integer16_test/MatMulInteger16_1_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

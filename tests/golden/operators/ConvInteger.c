@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): ddff814aef1d7fbcceaae6fc75ae9d7a37866a1d92e0709e8b080a71bff85bab
+ * Model checksum (sha256): e36d94f967264fb841d414ffd5ef77573d3935992e7cd584f948856717b90325
  * Model name: model
  * Graph name: test_convinteger_without_padding
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=10
  * Description:
- *   n/a
+ *   Golden C file of the ConvInteger operator, compiled from onnx-backend-test-data/node/test_convinteger_without_padding/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

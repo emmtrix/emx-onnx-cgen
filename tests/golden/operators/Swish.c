@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 57f504f3d4f3fe542fcdf96d11480a160ddcfb8560538a69fcf81e183a1e4f81
+ * Model checksum (sha256): 5aae2016126b2722903b119f08c4bc6c9ec5f128f8fc8d26302f3905532b33dc
  * Model name: model
  * Graph name: test_swish
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=24
  * Description:
- *   n/a
+ *   Golden C file of the Swish operator, compiled from onnx-backend-test-data/node/test_swish/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

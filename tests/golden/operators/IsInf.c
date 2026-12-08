@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 131f6f23432d09ea0b30caa0c5c23ab44fc3c32d7ff2c9764d2521f9070ade9e
+ * Model checksum (sha256): 4dc2d61c53fd9a84221fdf4d6f7e5ba3031eca245ed65ee758dd3074393278f9
  * Model name: model
  * Graph name: test_isinf
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=20
  * Description:
- *   n/a
+ *   Golden C file of the IsInf operator, compiled from onnx-backend-test-data/node/test_isinf/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

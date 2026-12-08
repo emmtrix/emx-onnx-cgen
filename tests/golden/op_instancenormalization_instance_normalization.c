@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): bd216e293bfa55e5b3d02f938ffc3e9e800a21c7c7b9e95da4083943be9f4d8b
+ * Model checksum (sha256): c84bcaa14277473aae0a1e97e7d724d5c927fa497c30fd5ae1aef1c36701a4a5
  * Model name: model
  * Graph name: instancenormalization_graph
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   InstanceNormalization of a float[1,3,2,2] tensor.
  * Graph description:
  *   n/a
  * Metadata:

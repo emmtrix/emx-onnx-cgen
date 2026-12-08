@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 100 bytes
  *   total: 100 bytes
- * Model checksum (sha256): 84d4a1cfc0202a4a2c7c7c7f9c99d1b10d3277391cefd9194669bed96ac87db6
+ * Model checksum (sha256): 63e20c00db9062ffe1da945542376d13f8baf327400ae0897d786abd4723cdef
  * Model name: model
  * Graph name: test_scan9_scalar
  * Inputs: 2 Outputs: 2 Nodes: 27 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=9
  * Description:
- *   n/a
+ *   Golden C file of the Scan operator, compiled from onnx-backend-test-data/node/test_scan9_scalar/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 4f75e8319e8db977a0d622294c4b9ada5ee017ca24b0847bc555a392abd6e503
+ * Model checksum (sha256): 8149e454f0bbd84eaf92289f1cffc6095168289dd2ab0a5b0c74aa63c3da8026
  * Model name: model
  * Graph name: test_globalaveragepool
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the GlobalAveragePool operator, compiled from onnx-backend-test-data/node/test_globalaveragepool/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

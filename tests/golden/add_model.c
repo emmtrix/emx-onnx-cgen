@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): bbea43b4d5fedab13f073a55c166560d873223af6f853074c6383b007a44c357
+ * Model checksum (sha256): 84fbb0ea90fe118a6e57162df230c12e32d9abffa19d9266391c319f4fcd20f2
  * Model name: model
  * Graph name: add_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Add of two 2x3 float tensors.
  * Graph description:
  *   n/a
  * Metadata:

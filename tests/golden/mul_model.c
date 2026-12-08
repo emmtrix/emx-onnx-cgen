@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 9e433994b5ef0942dd462e00c4c65a980e25139b349b6221872d5830fb2fdae2
+ * Model checksum (sha256): 0a544e77b3f131c028da4e627e4738e85ca5ab4de83caccd763b482218ea4902
  * Model name: model
  * Graph name: mul_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Mul of two 2x3 float tensors.
  * Graph description:
  *   n/a
  * Metadata:

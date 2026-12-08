@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 60cb5a66582771015aad62916854b9187c6b99ea7b9d286437208949fb40b61f
+ * Model checksum (sha256): 59afaee92cc234bd54a304237143f8bf85124603cb7c41f9920dc66200df250a
  * Model name: model
  * Graph name: test_qlinearmatmul_2D_int8_float16
  * Inputs: 8 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=21
  * Description:
- *   n/a
+ *   Golden C file of the QLinearMatMul operator, compiled from onnx-backend-test-data/node/test_qlinearmatmul_2D_int8_float16/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

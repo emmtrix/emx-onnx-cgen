@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): e2684cbc2ed66c90eeb78805f0316272311f2cfbfbdf5ced3dc4ea3e604f7cbb
+ * Model checksum (sha256): 15a25e7d210059d9d79f09c769c7c38b4fe317043b51b581050d7e20f3847f81
  * Model name: model
  * Graph name: argmax_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   ArgMax over axis 1 of a float[2,3,4] tensor with keepdims = 1.
  * Graph description:
  *   n/a
  * Metadata:

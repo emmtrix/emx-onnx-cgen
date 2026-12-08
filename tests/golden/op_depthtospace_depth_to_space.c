@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 0ef9243d7d29a136c5888cd57996ea904abfcf4d4d8206676f2ed818ac9630f5
+ * Model checksum (sha256): b83ea16525b13fde7b375bf2f9757ef59eaf561e51482034c8d7df9ca5d853bc
  * Model name: model
  * Graph name: depthtospace_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   DepthToSpace (DCR) with block size 2: float[1,4,2,2] to [1,1,4,4].
  * Graph description:
  *   n/a
  * Metadata:

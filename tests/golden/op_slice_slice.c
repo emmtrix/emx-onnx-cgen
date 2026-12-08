@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): f95eabcda454d5c91f7335ddea2c05b88c3d9d90b682984da011e9558bbb3c97
+ * Model checksum (sha256): c3dc1d59f5d9841f041c131aa4c0f991dc143431ff853b6f3ad451a2423ce37e
  * Model name: model
  * Graph name: slice_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 4
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Slice of a float[2,3,4] tensor on the axes 0 and 2, the latter with step 2, to [2,3,1].
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 64f5e44cd32bc296593a2e01f8bf1e59fc218fb53d9f99466360beb164e3e89a
+ * Model checksum (sha256): c69d1d03cdfd10ecafdd4e6c5ce4545fb2cbb003e53cd72961e501f14feaa97d
  * Model name: model
  * Graph name: split_graph
  * Inputs: 1 Outputs: 3 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Split of a float[2,6] tensor along axis 1 into three [2,2] parts.
  * Graph description:
  *   n/a
  * Metadata:

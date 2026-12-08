@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): f71a0a9c9df6adc602bd5849de9899ca6df2cff02e27e816a0ef393ae77e1085
+ * Model checksum (sha256): 0456dfa3e2c6b78881efcee09d1905b361ecc1f46d3cb75cc714412fa14185a8
  * Model name: model
  * Graph name: test_top_k
  * Inputs: 2 Outputs: 2 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=24
  * Description:
- *   n/a
+ *   Golden C file of the TopK operator, compiled from onnx-backend-test-data/node/test_top_k/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): e65e3163c3810a71b92dea4dc4d2a956c940bd3b10ee5b881eb63004905e111c
+ * Model checksum (sha256): 1d4a587754ca963389af8347aaf951c21600ef3e6517a866628133efd8a62bf0
  * Model name: model
  * Graph name: test_sign
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Golden C file of the Sign operator, compiled from onnx-backend-test-data/node/test_sign/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

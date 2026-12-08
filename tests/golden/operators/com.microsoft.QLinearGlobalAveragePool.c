@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 8b3a8f2c5acf780f0f2accf19bffd519233f0de53ccabb209072cd0b550700f5
+ * Model checksum (sha256): 2053e2f28391cbfa0f0fb5d3b835423d17e3312517e2ca09310577dacfa0aea9
  * Model name: model
  * Graph name: test
  * Inputs: 5 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.QLinearGlobalAveragePool operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/qlinear_global_average_pool_test/Nchw_1x32x32x1_S8_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

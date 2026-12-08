@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 85fed05d5f1cafcee645deb5eca02c4b40f366a7bc3261b5dfddbd454079c699
+ * Model checksum (sha256): ae61d7f1492ed994016110bf4354f1af5a21c4a1c22e611f1fdf2cd5cf268ccc
  * Model name: model
  * Graph name: average_pool_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   AveragePool with a 2x2 kernel and stride 2 on a float[1,1,4,4] input.
  * Graph description:
  *   n/a
  * Metadata:

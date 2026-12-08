@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 3f314b47ac331789f37be72b7053a4d1d5f4ea04802d15da3a721eea6c1a0a43
+ * Model checksum (sha256): ddc7de8eab42ea91fa58d9caabaa0eb21885649d65631cbd107c413a10a38844
  * Model name: model
  * Graph name: test_dequantizelinear_e5m2
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=28
  * Description:
- *   n/a
+ *   Golden C file of the DequantizeLinear operator, compiled from onnx-backend-test-data/node/test_dequantizelinear_e5m2/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

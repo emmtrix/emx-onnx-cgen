@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 14 bytes
- * Model checksum (sha256): 2972e3e735f93cf7cb164e5f1508eda2d6714c198f193b7cf688f41ad6f856a6
+ * Model checksum (sha256): dfa6bd394358f63525dedecc6c191dc90c959b16af7728a944d4b6c2cb03190c
  * Model name: model
  * Graph name: matmulinteger_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 3
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=10
  * Description:
- *   n/a
+ *   MatMulInteger of a uint8[2,3] input and a constant [3,4] weight with rank-0 zero points, accumulated in int32.
  * Graph description:
  *   n/a
  * Metadata:

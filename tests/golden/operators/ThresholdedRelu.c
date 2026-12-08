@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 78a2f8744bdf58eda27ce57dc0d0131a0f1a9d062b57cc746a43f33c06f1020b
+ * Model checksum (sha256): 9119673f4332511b0dd0e26acd43fa49c523e92c24175c1eb451bd079eb11acc
  * Model name: model
  * Graph name: test_thresholdedrelu_default
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the ThresholdedRelu operator, compiled from onnx-backend-test-data/node/test_thresholdedrelu_default/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

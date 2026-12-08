@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): f81366fc47755ad719575f995ee1b88748498812242aa8f55d1ab43f9e9eb00e
+ * Model checksum (sha256): a2f6e21350818729252dd965b179c19ab430bb907e062f3dc7d1d637ded3c143
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.DynamicTimeWarping operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/dynamic_time_warping_op_test/simple_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

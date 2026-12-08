@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 31cc2040b953fc4764894141c413373004a804b1e70c686294ce0dd2738dc4e9
+ * Model checksum (sha256): 83949f953a24ce7df28e654dc555ceea73d553b40f729977304deb824a106c5d
  * Model name: model
  * Graph name: test_bitwise_or_i32_2d
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Golden C file of the BitwiseOr operator, compiled from onnx-backend-test-data/node/test_bitwise_or_i32_2d/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): ba41dfffe5d1e2030e3c2e7103ba1183a6b91346dd5ecae497b1faa1272c2c11
+ * Model checksum (sha256): 3617f4b2c96b30d890e1a6986863cd2bb2c1b8d30246dcc52afa4e6cc6cdbb4a
  * Model name: model
  * Graph name: test_dropout_default_old
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=11
  * Description:
- *   n/a
+ *   Golden C file of the Dropout operator, compiled from onnx-backend-test-data/node/test_dropout_default_old/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

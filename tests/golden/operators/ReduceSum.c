@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 6d494ea7d31091b05d409799923d5a82df8db56e9c290b536ad283f0e53fa7df
+ * Model checksum (sha256): e9d6aaa5b72e5bce10215cfd009326fdc53bc1b521bcc32e394779d7e1aaa5bd
  * Model name: model
  * Graph name: torch-jit-export
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: pytorch (version: 0.3)
  * Opset imports: ai.onnx=6
  * Description:
- *   n/a
+ *   Golden C file of the ReduceSum operator, compiled from onnx-backend-test-data/pytorch-operator/test_operator_reduced_sum/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

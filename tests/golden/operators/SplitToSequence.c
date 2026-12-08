@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 2e23a0f4dfde05ae792a6d79cced7bf2faef0b21b0aa5585a39b89a84c591be2
+ * Model checksum (sha256): bb2412dda6f2f5fd19d0985129c25bf1873ec04d15b73700de1fa858551fc5a1
  * Model name: model
  * Graph name: test_split_to_sequence_1
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=24
  * Description:
- *   n/a
+ *   Golden C file of the SplitToSequence operator, compiled from onnx-backend-test-data/node/test_split_to_sequence_1/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 42b39b2bbb1872770d786fabe40630e192bc73fcf1c2814ffd62eda59c66ff79
+ * Model checksum (sha256): cd08d83d3bccaad3683a8555fac4d6175746c4c0334778b02a2e8d01317d3b20
  * Model name: model
  * Graph name: mul_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Mul of two float[2,3] tensors: the binary elementwise kernel.
  * Graph description:
  *   n/a
  * Metadata:

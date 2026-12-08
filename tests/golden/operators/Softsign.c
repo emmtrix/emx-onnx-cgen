@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 317f04e553ba9ab12f9bc991e2c852cf002cdb5729b529dfb6ebc543e62c1dd0
+ * Model checksum (sha256): 9c0d18a0644844ae39665d0e4e5a2b11b30ecd4d79c045e55bb8bbb359ef6564
  * Model name: model
  * Graph name: test_softsign_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the Softsign operator, compiled from onnx-backend-test-data/node/test_softsign_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

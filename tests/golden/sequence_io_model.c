@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 813c8d335bf58df5d7ef8561811d35a191a7df76504a91dc30c0c7cfbf43a3ee
+ * Model checksum (sha256): 5066fbf6cad2aaedb182d0faaa7856fa54cc763a299b826b13e4ce7d61d55fd4
  * Model name: sequence_io_model
  * Graph name: sequence_io_graph
  * Inputs: 2 Outputs: 2 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   A tensor sequence as graph input and output, copied by Identity.
  * Graph description:
  *   n/a
  * Metadata:

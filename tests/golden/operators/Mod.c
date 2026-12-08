@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): a4bc299452f592c0fc7446510ffe5046a84872807a34d7dbfb68562b29055b9c
+ * Model checksum (sha256): f5202018ebe54ea44c3cf2a4e1783c9075b280826966861327e7b13225814d82
  * Model name: model
  * Graph name: test_mod_uint8
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=28
  * Description:
- *   n/a
+ *   Golden C file of the Mod operator, compiled from onnx-backend-test-data/node/test_mod_uint8/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

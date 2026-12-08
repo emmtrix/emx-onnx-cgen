@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 8db6c324861c4296c3bd4c50426f9db4468039b9755b99c58bdd30243808c590
+ * Model checksum (sha256): 9a445a4ee926423e08d4e5911a316704edc8b859f80d1319eae14b6cb2ca3167
  * Model name: model
  * Graph name: test
  * Inputs: 4 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.WordConvEmbedding operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/word_conv_embedding_test/WordConvEmbedding_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

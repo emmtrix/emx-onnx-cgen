@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): d57c0037542e48306e2315bc47a967f26d126238fa600f3a8b95ffe70b963b59
+ * Model checksum (sha256): 7fe7f99afc6b3994871dcfffe63b3d13bf38d804de91407e375f4a29e301ff9e
  * Model name: model
  * Graph name: test_mean_one_input
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Golden C file of the Mean operator, compiled from onnx-backend-test-data/node/test_mean_one_input/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

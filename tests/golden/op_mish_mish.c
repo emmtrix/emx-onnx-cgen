@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): abce1d43dbc6f2c559be24e9afd29cfa222b9eb03e008e4e5a9cd58866b21125
+ * Model checksum (sha256): b05e1e49d0990ea70959e778109e14e37307155c0214e9f3ab77e5a7af597b14
  * Model name: model
  * Graph name: mish_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Mish of a float[2,3] tensor.
  * Graph description:
  *   n/a
  * Metadata:

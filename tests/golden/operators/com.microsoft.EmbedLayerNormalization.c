@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 176 bytes
- * Model checksum (sha256): 5dca1d4516e873cd3c6cbdfb458cf7a8e5f8db9f7f4a58a702847f6152e53a28
+ * Model checksum (sha256): 57c19fdd8ab4b50a93ffa4e852de158dbdf194ef6980ecd21675d0c55f74a0e3
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 4
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.EmbedLayerNormalization operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/embed_layer_norm_op_test/EmbedLayerNormBatch1_NoMaskIndex_NoSumOutput_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

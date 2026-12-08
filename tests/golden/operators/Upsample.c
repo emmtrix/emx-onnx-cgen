@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 942dbe0b299dd2fe8253dd3a8eeeaba25bebaccea57a4ffeba83dd36c1d04176
+ * Model checksum (sha256): f0b10f6c14956b6d20ee8ad7c33e1548a258bf055af57ed45fd20d66c679237c
  * Model name: model
  * Graph name: test_upsample_nearest
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=9
  * Description:
- *   n/a
+ *   Golden C file of the Upsample operator, compiled from onnx-backend-test-data/node/test_upsample_nearest/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

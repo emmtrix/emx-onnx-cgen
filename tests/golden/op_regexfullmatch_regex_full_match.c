@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 0a4fb61e2adb7110805e16c915670537c6ee2c4d5688af2f43852015b71c3d8f
+ * Model checksum (sha256): bb020c1eb17d8e0096a5d86f2f5f7f44c96f3097807eba5c14d19f9d21b17b4e
  * Model name: model
  * Graph name: regex_full_match_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=20
  * Description:
- *   n/a
+ *   RegexFullMatch of a string[2] tensor against the pattern 'ab'.
  * Graph description:
  *   n/a
  * Metadata:
