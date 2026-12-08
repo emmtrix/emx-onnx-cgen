@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 019661d0757ef79a07d3cf032ae3409d8c602a5f6f7c66d823be4224bdbdd7be
+ * Model checksum (sha256): 641dea7d63795e2a9d73b845a355d2a48ba5f92edfc525b0404f1c09f773909f
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 3 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.Unique operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/unique_op_test/Unique_AllUniqueElements_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 24 bytes
  *   total: 24 bytes
- * Model checksum (sha256): 45b6005e6e5a14fbad0f81d5fc949287f042bb03dd16f48424a1201d8bb4a93b
+ * Model checksum (sha256): d32bb32359aee1673396a91c8e0c2777fc55e8b6bec2fa5337abba097b5948dc
  * Model name: model
  * Graph name: mul_add_graph
  * Inputs: 3 Outputs: 1 Nodes: 2 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Mul followed by Add on 2x3 float tensors: a temporary between two kernels.
  * Graph description:
  *   n/a
  * Metadata:

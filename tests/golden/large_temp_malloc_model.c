@@ -14,7 +14,7 @@
  *   state: none
  *   temporaries: heap peak 3.0 KiB, static 0 bytes, stack 0 bytes
  *   total: 3.0 KiB
- * Model checksum (sha256): d3af6193142474c33e77af9f14ad6a49053bee219df59cf893c27b146ca9c23f
+ * Model checksum (sha256): 669b3b524ddef0be55d3046f1e0719a37c105d91ed3fc3dda09e2aca525fe1b9
  * Model name: large_temp_malloc_model
  * Graph name: large_temp_chain_graph
  * Inputs: 1 Outputs: 1 Nodes: 4 Initializers: 0
@@ -24,7 +24,9 @@
  * Producer: n/a (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   A chain of large temporaries (a -> t1 -> t2 -> t3 -> out) in one storage mode for
+ *   large temporaries (`--large-temp-storage`).
+ *   Parameters: storage=malloc
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 78e20b2fbb88dfaa258d2189566aa9d873763c525fad2e199f4d6e9d9190fece
+ * Model checksum (sha256): a12bee919aa87c2f435cc016dffe2edd133ef0b4746cfca5db9374bc1a7ea789
  * Model name: model
  * Graph name: test_compress_default_axis
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=28
  * Description:
- *   n/a
+ *   Golden C file of the Compress operator, compiled from onnx-backend-test-data/node/test_compress_default_axis/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 86e130596ca984f086a002f1ecccf487d1666f4cba6458a519c4d4abbce84035
+ * Model checksum (sha256): 21c82afcedf756945eaacbb702027f78fdbe0acb35268858d7bae1a82c76c030
  * Model name: model
  * Graph name: skip_layer_norm_graph
  * Inputs: 4 Outputs: 2 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=17, com.microsoft=1
  * Description:
- *   n/a
+ *   Hand-written golden case 'skip_simplified_layer_normalization' of the skiplayernormalization kernel.
  * Graph description:
  *   n/a
  * Metadata:

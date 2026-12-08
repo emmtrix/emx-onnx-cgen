@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): a8ec122467f8bdeea0edb4181c5704487ed30b247ef0c9d631a9c72cd53ac824
+ * Model checksum (sha256): 832b59becc231a994c18034804b90a658cef4bd6cac1814c7441bb7f063d5f70
  * Model name: model
  * Graph name: test_sigmoid_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Golden C file of the Sigmoid operator, compiled from onnx-backend-test-data/node/test_sigmoid_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

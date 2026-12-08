@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): b162788f5ad09e9721bf5fee92232dd3d011da5b9944dcfb92cae4b0598d4b14
+ * Model checksum (sha256): b5e6359bf09379dcf2c85626cbc5ab80d846efa88b1b3a66c42af966499c1433
  * Model name: string_normalizer_model
  * Graph name: string_normalizer_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=10
  * Description:
- *   n/a
+ *   StringNormalizer on a string tensor.
  * Graph description:
  *   n/a
  * Metadata:

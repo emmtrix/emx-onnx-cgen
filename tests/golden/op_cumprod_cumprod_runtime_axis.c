@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 47828b50758ce03b3f809b2028a8c95ac5925cde7b6c15c72001ac4e7bb1891d
+ * Model checksum (sha256): df51759a5edb8342b40118c5019ac09a3834677e67874043e8bbd197d6a8f7fa
  * Model name: model
  * Graph name: cumprod_runtime_axis_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,8 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=26
  * Description:
- *   n/a
+ *   Hand-written golden case 'cumprod_runtime_axis' of the cumprod kernel.
+ *   CumProd whose axis is a graph input, so the kernel dispatches on it at runtime.
  * Graph description:
  *   n/a
  * Metadata:

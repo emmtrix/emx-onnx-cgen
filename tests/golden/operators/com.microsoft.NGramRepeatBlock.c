@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 22b754f6f48902f21fba54dcac24992615fbafa113eeedc9598490e9799ba758
+ * Model checksum (sha256): 58840d5d6d2769b6891cd5c9985c6705d9c7d1688e202c3aaccac0c62ffb06e4
  * Model name: model
  * Graph name: test
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.NGramRepeatBlock operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/ngram_repeat_block_op_test/NGramSize_3_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

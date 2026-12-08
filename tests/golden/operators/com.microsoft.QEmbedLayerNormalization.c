@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 44 bytes
- * Model checksum (sha256): 80b08f8ceaf99b4dbfab1b9481917b14b0d2410fdcf1839bcd08145a498ba1a9
+ * Model checksum (sha256): 81a288633f19472ad512f66316c2d8f185108907fff2009228e9076c79a1428e
  * Model name: model
  * Graph name: test
  * Inputs: 2 Outputs: 2 Nodes: 1 Initializers: 12
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.QEmbedLayerNormalization operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/qembed_layer_norm_op_test/EmbedLayerNormBatch_Distill_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

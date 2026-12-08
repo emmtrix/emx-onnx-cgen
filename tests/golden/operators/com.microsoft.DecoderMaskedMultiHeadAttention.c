@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): b4e10ff35f93d59b9c429299282eef7ae2a0f6ba088c217707e0c1cef3a58560
+ * Model checksum (sha256): c19278a8ba743c457dfe71b59b7c37223bd1335bea34e67121aec28af0c270f3
  * Model name: model
  * Graph name: test
  * Inputs: 4 Outputs: 2 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.DecoderMaskedMultiHeadAttention operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/decoder_masked_multihead_attention_op_test/cpu_cross_attn_fp32_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

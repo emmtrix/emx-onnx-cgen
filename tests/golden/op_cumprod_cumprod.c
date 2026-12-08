@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 227671dea3a6c8fe1891cef0b59a1e566cbdd90a5d049f48cbd42df9babe88af
+ * Model checksum (sha256): b8df2dc488de31d038e9580345532af3746f42e124625d321bc630e9bed7e6c7
  * Model name: model
  * Graph name: cumprod_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=26
  * Description:
- *   n/a
+ *   Hand-written golden case 'cumprod' of the cumprod kernel.
  * Graph description:
  *   n/a
  * Metadata:

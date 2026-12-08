@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 97b850b10419c64551d9db79fdea98ca8e2949a0fb7f8996dc2aa1ada76f8534
+ * Model checksum (sha256): feba803315cb1b48d07b631b03d381d5a5c339ed44d48c7a181c11914d09034d
  * Model name: model
  * Graph name: test_ai_onnx_ml_tree_ensemble_single_tree
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx.ml=5
  * Description:
- *   n/a
+ *   Golden C file of the ai.onnx.ml.TreeEnsemble operator, compiled from onnx-backend-test-data/node/test_ai_onnx_ml_tree_ensemble_single_tree/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -14,7 +14,7 @@
  *   state: 192 bytes in 1 array (static)
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 192 bytes
  *   total: 384 bytes
- * Model checksum (sha256): 5a2b4fa9a1b71d82cdaaed67eb931763ce4cffdbc80a98d22e1f0a3320d9d83e
+ * Model checksum (sha256): ada6478b0583855cb472d350ba162707f67a8b42d6939dc5a9cb79a0ee6c5cb0
  * Model name: kv_cache_state_model
  * Graph name: state_graph
  * Inputs: 4 Outputs: 2 Nodes: 3 Initializers: 0
@@ -24,7 +24,8 @@
  * Producer: n/a (version: n/a)
  * Opset imports: ai.onnx=24
  * Description:
- *   n/a
+ *   One decoder step with a KV cache as state (`--state-pair past_k=new_k`):
+ *   TensorScatter writes the new key row in place, then attention reads the cache.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): bcfc5d7ac0a3aca6bb63fe078882258f3ef3c8c4f8a5ecf92e74fe0ea5f8cf53
+ * Model checksum (sha256): 2bcf8bdf6074bf59dc20159aae33a9c4ad9ae83682d0211ad5fa645602338bfd
  * Model name: model
  * Graph name: test_hardswish
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the HardSwish operator, compiled from onnx-backend-test-data/node/test_hardswish/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): d448a18cd9184a160ffa5fe1e72c2aabdfe216358e8feeec3e163a5ccd01e098
+ * Model checksum (sha256): ec2933ae785e175e518a4e78c391735798b316ffd0aa5a22190a3d63ccb7a2c6
  * Model name: model
  * Graph name: matmul_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   MatMul with float64 accumulation (`--fp32-accumulation-strategy fp64`).
  * Graph description:
  *   n/a
  * Metadata:

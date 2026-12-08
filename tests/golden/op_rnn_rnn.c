@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 6a7bdce37f626466fec331cee190821a24aefb98797fbc9fd6b589be686c8ff8
+ * Model checksum (sha256): 2e4b7a186005effc57c1c1f0b120b035ea0c6056580fd3958938b1d6ed318580
  * Model name: model
  * Graph name: rnn_graph
  * Inputs: 3 Outputs: 2 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=14
  * Description:
- *   n/a
+ *   Hand-written golden case 'rnn' of the rnn kernel.
  * Graph description:
  *   n/a
  * Metadata:

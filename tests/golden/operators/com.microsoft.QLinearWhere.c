@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 11 bytes
- * Model checksum (sha256): 0219c147b3a40e37250570a6dce2f3e6429403fafa543c24eef9d140f9d83851
+ * Model checksum (sha256): 3008b9b1135a49eaf1af8dc8f050a6da99d397fdaeab63849b245dddd6ba329c
  * Model name: model
  * Graph name: test
  * Inputs: 4 Outputs: 1 Nodes: 1 Initializers: 5
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.QLinearWhere operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/qlinear_where_test/QLinearWhereScalarAll_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

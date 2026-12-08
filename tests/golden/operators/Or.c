@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 6316727e0cee7895d73bcdb2024d9dd28172fd80ad85b18d81dd591ee0d9ed65
+ * Model checksum (sha256): f68151363db880691db49622dffbf438e35368258124eea42599d452b892165f
  * Model name: model
  * Graph name: test_or2d
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=7
  * Description:
- *   n/a
+ *   Golden C file of the Or operator, compiled from onnx-backend-test-data/node/test_or2d/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

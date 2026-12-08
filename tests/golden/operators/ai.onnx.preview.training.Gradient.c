@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 4 bytes
- * Model checksum (sha256): 56715f470b477824f5f605ccf47be9f3458f3a41613eb5bd6510def192e75785
+ * Model checksum (sha256): 25e3ebb82f0aea38afbc7c2cdd7b4e5bc7919a142130452afb2ba179342c2bd7
  * Model name: model
  * Graph name: GradientOfAdd
  * Inputs: 2 Outputs: 3 Nodes: 3 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=12, ai.onnx.preview.training=1
  * Description:
- *   n/a
+ *   Golden C file of the ai.onnx.preview.training.Gradient operator, compiled from onnx-backend-test-data/simple/test_gradient_of_add/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

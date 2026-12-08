@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 239364eca81d3383e265cbf9b6839689064d01230fec7d7e0558a9fd3338cd53
+ * Model checksum (sha256): b1b8812b5e3a6821c291d45f0d9b3b3509ebbcd8f3de984bf6b23ceed5d5e029
  * Model name: model
  * Graph name: test_dynamicquantizelinear
  * Inputs: 1 Outputs: 3 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=11
  * Description:
- *   n/a
+ *   Golden C file of the DynamicQuantizeLinear operator, compiled from onnx-backend-test-data/node/test_dynamicquantizelinear/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

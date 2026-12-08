@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): fb9a00a4e545841b346f3f450c11bc95dbd5060ac0854f9abe78ebc9f6a317a2
+ * Model checksum (sha256): 85ffab40812929144b8af5bae84b2f7f2b8c775e3a525ff35e6cf351fcf9f8ea
  * Model name: model
  * Graph name: test_momentum
  * Inputs: 5 Outputs: 2 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx.preview.training=1
  * Description:
- *   n/a
+ *   Golden C file of the ai.onnx.preview.training.Momentum operator, compiled from onnx-backend-test-data/node/test_momentum/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

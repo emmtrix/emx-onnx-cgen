@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 64f5e44cd32bc296593a2e01f8bf1e59fc218fb53d9f99466360beb164e3e89a
+ * Model checksum (sha256): a28da4b5caf6b3ef094d669fd0088b7b3995d6763a008efe4c7804b423298618
  * Model name: model
  * Graph name: split_graph
  * Inputs: 1 Outputs: 3 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Hand-written golden case 'split' of the split kernel.
  * Graph description:
  *   n/a
  * Metadata:

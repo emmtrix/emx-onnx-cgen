@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 548e44e1e34becf744371891ec15874e92501f8276d93c03232628de2eb1d9fe
+ * Model checksum (sha256): 0b94ca593ae191276e39d0eb2ab6a38a203f35cb0a0ef851634a3df766bbccb8
  * Model name: model
  * Graph name: test_bitwise_and_i32_2d
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Golden C file of the BitwiseAnd operator, compiled from onnx-backend-test-data/node/test_bitwise_and_i32_2d/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

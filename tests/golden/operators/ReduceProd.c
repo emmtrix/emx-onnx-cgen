@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 3720fb3a0d777c66b99076482c85c54f204939279e0df5c08f7ffc7d86ef1a57
+ * Model checksum (sha256): 923b0a7e430e075a3c4482b8de5d2b998e935ced1af36ea42d277d77da9a357b
  * Model name: model
  * Graph name: test_reduce_prod_default_axes_keepdims_random
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Golden C file of the ReduceProd operator, compiled from onnx-backend-test-data/node/test_reduce_prod_default_axes_keepdims_random/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

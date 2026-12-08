@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): b087823f2d63abb3c12849f279cf8e5450c2d994c48572c9ac4a12372a49c1df
+ * Model checksum (sha256): 7d7c44f8bbd762ca9ecbfb92d4ca9025a6a5d6d6a9c415c7008d91dec858df66
  * Model name: model
  * Graph name: reducemean_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Hand-written golden case 'reduce_mean' of the reduce kernel.
  * Graph description:
  *   n/a
  * Metadata:

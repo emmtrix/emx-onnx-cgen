@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 1d1a5f6c3d2170da62f43973e6902be784356b246ed59448ad3155ba13c15201
+ * Model checksum (sha256): 99880a2ccedf334bc393230b99db253311332ffc25bde8fa74329f81a32ced7b
  * Model name: model
  * Graph name: test_unique_sorted_without_axis
  * Inputs: 1 Outputs: 4 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=28
  * Description:
- *   n/a
+ *   Golden C file of the Unique operator, compiled from onnx-backend-test-data/node/test_unique_sorted_without_axis/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): c43ff0dfd43c8e2bdb9831a4cc71a16a9aa05cf4f25e8b037e0340c0ea2a6c16
+ * Model checksum (sha256): 14096f546ec0d1fb9173f714be55fbf4ee159226f415f2a6b9ec66069828f9d2
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.NhwcMaxPool operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/nhwc_maxpool_op_test/MaxPool1D_S8_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

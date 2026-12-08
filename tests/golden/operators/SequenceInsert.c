@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 75c973ef57f069bc638b0cfb6593e9677111aa329409fc6cf4c9b04b9a3e4b42
+ * Model checksum (sha256): 6d61f217d4a77aa4a630a33789bc99f67fca617a7d0caa13b45c0129205b8c2d
  * Model name: model
  * Graph name: test_sequence_insert_at_back
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=11
  * Description:
- *   n/a
+ *   Golden C file of the SequenceInsert operator, compiled from onnx-backend-test-data/node/test_sequence_insert_at_back/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

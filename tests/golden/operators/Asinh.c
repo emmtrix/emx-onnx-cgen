@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 0e177d8e3ed6b7969034b1c08d61ec943c480547ff9612bc762526b714d846b8
+ * Model checksum (sha256): 728d3ed924f5989590dadbe3a39690fc780d4dd4341d1731fa81ca78ce263dad
  * Model name: model
  * Graph name: test_asinh_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the Asinh operator, compiled from onnx-backend-test-data/node/test_asinh_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -14,7 +14,7 @@
  *   state: 192 bytes in 1 array (static)
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 192 bytes
  *   total: 384 bytes
- * Model checksum (sha256): 5a2b4fa9a1b71d82cdaaed67eb931763ce4cffdbc80a98d22e1f0a3320d9d83e
+ * Model checksum (sha256): 44aa37a0880d3f6ab7d97bd4f1d248c29f75805c8d38f574974ce08a01813762
  * Model name: kv_cache_state_model
  * Graph name: state_graph
  * Inputs: 4 Outputs: 2 Nodes: 3 Initializers: 0
@@ -24,7 +24,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: ai.onnx=24
  * Description:
- *   n/a
+ *   The KV cache state model with a testbench that runs two steps.
  * Graph description:
  *   n/a
  * Metadata:

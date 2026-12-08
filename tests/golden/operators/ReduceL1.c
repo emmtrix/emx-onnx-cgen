@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 5f7b793ccbc48e0d52c8ce73c4b2c27213273b69a5ca9cd8038d4194b19783bf
+ * Model checksum (sha256): a88ca42846d6821579dfce4773de3f18b61d68a5ec1759d5e05618a875aa70a1
  * Model name: model
  * Graph name: test_reduce_l1_empty_set
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Golden C file of the ReduceL1 operator, compiled from onnx-backend-test-data/node/test_reduce_l1_empty_set/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

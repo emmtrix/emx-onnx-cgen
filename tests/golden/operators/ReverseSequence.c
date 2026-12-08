@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 04c461b9e0ef4d3b25e80441b69e4acbd521250e3a95b3c56898c6ea7e5b8345
+ * Model checksum (sha256): 494e058589dc286470024600c1640574243744cda5e98d8be875130b4b28ccc1
  * Model name: model
  * Graph name: test_reversesequence_time
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=28
  * Description:
- *   n/a
+ *   Golden C file of the ReverseSequence operator, compiled from onnx-backend-test-data/node/test_reversesequence_time/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

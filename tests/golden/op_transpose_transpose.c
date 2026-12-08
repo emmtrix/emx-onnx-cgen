@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 9f2394718ce05cf614d064eeb6e1e970492240f3cb46f51c1d721609af12efcd
+ * Model checksum (sha256): a8f4c2a623a5cd3008a1f6fbd198dd88cbd831f11c7aa526f4aa34b517c8ccd3
  * Model name: model
  * Graph name: transpose_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Hand-written golden case 'transpose' of the transpose kernel.
  * Graph description:
  *   n/a
  * Metadata:

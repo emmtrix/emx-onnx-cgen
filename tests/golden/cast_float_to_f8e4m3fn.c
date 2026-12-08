@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): c9fb9a6973ba3966976688439dabfde70582fbe9320752bef1d0f4b321b0c8d7
+ * Model checksum (sha256): d2b31dcec3eeab1edce1f85641df9397f5063df9f7930f61167d874926c134ea
  * Model name: model
  * Graph name: cast_f32_to_f8e4m3fn
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=25
  * Description:
- *   n/a
+ *   Cast from float to float8e4m3fn.
  * Graph description:
  *   n/a
  * Metadata:

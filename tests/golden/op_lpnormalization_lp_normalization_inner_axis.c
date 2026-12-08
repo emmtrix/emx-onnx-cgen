@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): b1be75f2839f25df59d5e8802bfbee23a246dfbd29ee6c96d18049682be58594
+ * Model checksum (sha256): ede153a51557200f67320a9c1562df0a192822a955624032463eb8f9572b8f0d
  * Model name: model
  * Graph name: lpnormalization_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Hand-written golden case 'lp_normalization_inner_axis' of the lpnormalization kernel.
  * Graph description:
  *   n/a
  * Metadata:

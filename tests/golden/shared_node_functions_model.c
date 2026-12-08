@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 144 bytes
  *   total: 216 bytes
- * Model checksum (sha256): ca7afb89625acfb3feb0e00c3add22b430fbbfb946c4ba0e3112036040c11335
+ * Model checksum (sha256): f16aab838142a154ccebc36ef4998fe018a175748504ee8f0ceda9f39c8666a1
  * Model name: model
  * Graph name: repeated_layers
  * Inputs: 1 Outputs: 1 Nodes: 7 Initializers: 3
@@ -23,7 +23,8 @@
  * Producer: n/a (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Three identical Relu(x * w_i) layers and one Sigmoid: the identical nodes share one
+ *   function.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): abce1d43dbc6f2c559be24e9afd29cfa222b9eb03e008e4e5a9cd58866b21125
+ * Model checksum (sha256): 2ddfa2a346bf80d8e28f86b68a478012f1ca963201b0314fbd95fc325f00ab0b
  * Model name: model
  * Graph name: mish_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Hand-written golden case 'mish' of the mish kernel.
  * Graph description:
  *   n/a
  * Metadata:

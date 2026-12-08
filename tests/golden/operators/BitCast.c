@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 2dd0764ec0c105db8bb865ed21929125d3e80e095ae9d2818a440a78d62ed1c5
+ * Model checksum (sha256): a9d78191a69bd9be667fc1462c0f0b6056405d390280181fcb508e05958248e4
  * Model name: model
  * Graph name: test_bitcast_bool_to_uint8
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=26
  * Description:
- *   n/a
+ *   Golden C file of the BitCast operator, compiled from onnx-backend-test-data/node/test_bitcast_bool_to_uint8/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 40 bytes
- * Model checksum (sha256): c3e47b6b0afa822e9997d7043d38f74e566c50f2cc0af41969b5739f4f73a96c
+ * Model checksum (sha256): c2f777ef8cdfd5d495cc121a4d7f70c998f54c319b3666fb5c8c463b9beba475
  * Model name: model
  * Graph name: conv_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 2
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Hand-written golden case 'conv' of the conv kernel.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 64aeb63c56da32685f2c01d542e6e96b2c6e9c3627c3269606f0282e3dd702ff
+ * Model checksum (sha256): e13d986355e9a621fb54b3192308b3e42753f3a89ebd53944db5a4726090c694
  * Model name: model
  * Graph name: simplified_layer_norm_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=14
  * Description:
- *   n/a
+ *   Hand-written golden case 'simplified_layer_normalization' of the rmsnormalization kernel.
  * Graph description:
  *   n/a
  * Metadata:

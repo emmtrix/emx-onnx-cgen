@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 12 bytes
- * Model checksum (sha256): 0a3e4bcd06c71415cd6a0cc8ab8254e166be9bc31e5f5ee6af8e1cd6ef4d681f
+ * Model checksum (sha256): 0a5512ebef462d26a8534a25c533a5882b385950a85e9a34f531298350ae854f
  * Model name: model
  * Graph name: initializer_output
  * Inputs: 1 Outputs: 2 Nodes: 2 Initializers: 1
@@ -23,7 +23,8 @@
  * Producer: n/a (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   An initializer that is a graph output and read by Add: an Identity node writes the
+ *   output.
  * Graph description:
  *   n/a
  * Metadata:

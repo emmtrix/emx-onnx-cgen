@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 70328a79440220d58f6e9316d925342eaa0c029413df3656a3a09c07081f79c6
+ * Model checksum (sha256): 524b67d2e7f76128f66badd039644f2e4243a560d220fb1df2804cc0d47c61f7
  * Model name: model
  * Graph name: test
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.SparseToDenseMatMul operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/math/matmul_sparse_test/TestCoo_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

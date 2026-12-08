@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): ac5661b2d517bbae7c3d627535134121850108a791f3516ba32ff275b320b50f
+ * Model checksum (sha256): 02acec1b9dce7c794d26e99bf38d5281582565c0d5aa7bf80e0e62e6ed1a8188
  * Model name: model
  * Graph name: shape_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Hand-written golden case 'shape' of the shape kernel.
  * Graph description:
  *   n/a
  * Metadata:

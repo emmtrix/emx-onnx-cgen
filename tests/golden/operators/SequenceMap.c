@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 8 bytes
  *   total: 9 bytes
- * Model checksum (sha256): 6d459b80b35a822cdf8267973e0a0453363eec501da5970ec414ad74a1efde74
+ * Model checksum (sha256): 706809ade9edcf3665cd087a86d325ee486bfb137c8d9b84bcdf297085558420
  * Model name: model
  * Graph name: test_sequence_map_identity_1_sequence
  * Inputs: 1 Outputs: 1 Nodes: 3 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=17
  * Description:
- *   n/a
+ *   Golden C file of the SequenceMap operator, compiled from onnx-backend-test-data/node/test_sequence_map_identity_1_sequence/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

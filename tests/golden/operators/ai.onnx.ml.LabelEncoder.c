@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): b443af123faaf82e5b0cfa7e4d14dccc679f58b38f312688f4eb2d408a157ae8
+ * Model checksum (sha256): 3e5b55ef672c4a062c1264a1477231122647096b85e096cd48eeedf507955bb2
  * Model name: model
  * Graph name: test_ai_onnx_ml_label_encoder_string_int_no_default
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx.ml=4
  * Description:
- *   n/a
+ *   Golden C file of the ai.onnx.ml.LabelEncoder operator, compiled from onnx-backend-test-data/node/test_ai_onnx_ml_label_encoder_string_int_no_default/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

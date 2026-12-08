@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 0d948bd6f0e83c67c023980f4fae2ec42dc7bd911d0bba0288f9e7044292542a
+ * Model checksum (sha256): a8452f46cb4eaee3082fc1583a40516eb1684c55dd8ef894952a5e635ee14374
  * Model name: model
  * Graph name: test_roialign_aligned_true
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the RoiAlign operator, compiled from onnx-backend-test-data/node/test_roialign_aligned_true/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 476bac8a6a302e621c45ed3b801d360cd163906fa23208f9680549f02abd0ae9
+ * Model checksum (sha256): c40dbe8c135ef6515009a55e4bbfab9cb80fdc79815cd704f16889bbabfb9d07
  * Model name: model
  * Graph name: test
  * Inputs: 2 Outputs: 2 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.CausalConvWithState operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/causal_conv_with_state_op_test/BasicNoStateNoBias_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

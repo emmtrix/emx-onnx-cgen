@@ -14,7 +14,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 48 bytes
  *   total: 112 bytes
- * Model checksum (sha256): 9540d36a916358acf72abea4e3ba05befdb1d74ea252b008e6ab617d2972f56b
+ * Model checksum (sha256): 45315d8402a36075296211b97374248b546688b328253719f053ae104b5c48a0
  * Model name: heap_weights_model
  * Graph name: weights
  * Inputs: 1 Outputs: 1 Nodes: 3 Initializers: 3
@@ -24,7 +24,9 @@
  * Producer: n/a (version: n/a)
  * Opset imports: ai.onnx=17
  * Description:
- *   n/a
+ *   y = (x @ w + b) * s with the weights on the heap (`--weight-storage malloc`):
+ *   row pointers, allocated and read by _load, freed by _unload and on a failed load;
+ *   the testbench loads and unloads.
  * Graph description:
  *   n/a
  * Metadata:

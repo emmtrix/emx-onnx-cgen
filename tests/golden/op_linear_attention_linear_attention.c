@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 7fdfeccef4d24a032d65129a64d44bdcd63f0e518411a671b7a6cf0fa854980b
+ * Model checksum (sha256): e03ef1714f3787d4a5a140e284145d510844e41b3a0cc99b5131983932c5f1b2
  * Model name: model
  * Graph name: linear_attention_graph
  * Inputs: 6 Outputs: 2 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13, com.microsoft=1
  * Description:
- *   n/a
+ *   Hand-written golden case 'linear_attention' of the linear_attention kernel.
  * Graph description:
  *   n/a
  * Metadata:

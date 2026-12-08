@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): eee40cef2fc81a87fbd006ec61d25d2c39935b0d3fed60ca66d3e3e0dfeaf1e2
+ * Model checksum (sha256): 272861a36f49f1ba7dbfddd61df837a18bc083b99bfb4c77aba1f7d7c681cf23
  * Model name: model
  * Graph name: test_sqrt_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Golden C file of the Sqrt operator, compiled from onnx-backend-test-data/node/test_sqrt_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

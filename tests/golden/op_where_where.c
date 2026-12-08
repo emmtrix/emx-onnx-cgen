@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 7f30a57eebb5c9ae99b2a7e26899f206f8d9d623a8e0a2518c4f271128c51d8c
+ * Model checksum (sha256): 088856e9aff61a723878dc7620cfdc95e0adf29183b7b1f31665db68d1753b4d
  * Model name: model
  * Graph name: where_graph
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Hand-written golden case 'where' of the where kernel.
  * Graph description:
  *   n/a
  * Metadata:

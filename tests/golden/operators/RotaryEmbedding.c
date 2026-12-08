@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 2c73a0144df71ab27128b6014abc7c8d32c1ec94d1201137fab094133c8ec405
+ * Model checksum (sha256): 8b723c7a4ec777ee924b06624fe56411d6a53a2153a5011d3e8bdd3a5fa3dbc0
  * Model name: model
  * Graph name: test_rotary_embedding_no_position_ids
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=23
  * Description:
- *   n/a
+ *   Golden C file of the RotaryEmbedding operator, compiled from onnx-backend-test-data/node/test_rotary_embedding_no_position_ids/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

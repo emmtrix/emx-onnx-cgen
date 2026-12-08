@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): e372e1b895da23dfe090274091311db44d31a8aa4415f146a50ce153cd56704a
+ * Model checksum (sha256): fc038801ac73618a7bc8a1e4d79ba47f795bb236d8df281d0d30ff9515fdaeb3
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.FastGelu operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/fastgelu_op_test/FastGeluWithoutBiasFloat32_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): fcd4f237d151e56b1d7babcde5592226bdb888341a3bf7667c461a662be6d13b
+ * Model checksum (sha256): 5340b1e72b955d3af2a5ef517d7aa71764e0104432583a1af48f45d10e5af297
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.MurmurHash3 operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/murmur_hash3_test/DefaultSeed_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 5 bytes
- * Model checksum (sha256): 53e82c6684b2586e01e84c05ec74af4528f647504a8a59527c27763040bb8b10
+ * Model checksum (sha256): f3afc4c6af9815ad6aa68eabe697470f16d044ca748d85b12a850875af40d181
  * Model name: model
  * Graph name: test
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 2
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.QLinearConcat operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/qlinear_concat_test/InputOne_Const_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

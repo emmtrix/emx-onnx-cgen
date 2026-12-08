@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): e475f4a27dcbe6cfd81e3e747f4546ca75c44cf1fb293e6a3e4be1460301df84
+ * Model checksum (sha256): ca7edd0490864982fa5d5f2e501dfb7febcb8526a810c46c2bd30df5865b4522
  * Model name: model
  * Graph name: test_scatter_elements_without_axis
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Golden C file of the ScatterElements operator, compiled from onnx-backend-test-data/node/test_scatter_elements_without_axis/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

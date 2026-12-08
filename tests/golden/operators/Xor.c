@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): dc6249502d6d55dfc522e031d59095dbd23bbe9a7f8f010efc0fc2f2a1509777
+ * Model checksum (sha256): c3bcd5940ed0d54d54509114adeaf92cf9236a6f479d69db7514bdf33efa5b25
  * Model name: model
  * Graph name: test_xor2d
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=7
  * Description:
- *   n/a
+ *   Golden C file of the Xor operator, compiled from onnx-backend-test-data/node/test_xor2d/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

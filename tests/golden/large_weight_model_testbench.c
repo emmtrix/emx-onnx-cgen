@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 24 bytes
- * Model checksum (sha256): 62592cc3778a960ae261e3348b338db2e9ec99d4eb485f7461a6b94fc6df5e3e
+ * Model checksum (sha256): 6f1bdf4a7b273f8cfa0f8d8d714491c0e3caedc327ed3a2c3de74190b1283a34
  * Model name: large_weight_model
  * Graph name: add_large_init_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 1
@@ -23,7 +23,8 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Add with a weight above the large weight threshold: the weight is read from a file
+ *   by the generated loader, with testbench.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): d42adafe856d18347efbe5f4ac582a769068b385cb0f71d686e8f4931aac55c7
+ * Model checksum (sha256): 70d9e57cf1e8f76839fce78f3bb942b9540e31442fec59a6c57e9ea94d552183
  * Model name: model
  * Graph name: test_elu_default
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the Elu operator, compiled from onnx-backend-test-data/node/test_elu_default/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

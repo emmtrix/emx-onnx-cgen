@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): a13aed1e9d416de4877b6b48074fed66f516e6d41d7187a4b59215def07dc726
+ * Model checksum (sha256): 99bbaf391b75efea897319683cd56343b8869d42c9317003b119df403fa77ed8
  * Model name: model
  * Graph name: test_sin_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the Sin operator, compiled from onnx-backend-test-data/node/test_sin_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

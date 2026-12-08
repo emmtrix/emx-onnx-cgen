@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 4c9ab9dc342471e1c57e8c435be0bff87ceba2ded07dfa7702379f0966863aea
+ * Model checksum (sha256): 4f5e29da62f6ac5faff7261d78c4d54ed03d97ef6658232a28cb589cebc7dc3e
  * Model name: model
  * Graph name: test_atanh_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the Atanh operator, compiled from onnx-backend-test-data/node/test_atanh_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

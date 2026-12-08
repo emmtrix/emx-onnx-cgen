@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 6.0 KiB, stack 0 bytes
  *   total: 6.0 KiB
- * Model checksum (sha256): c7121e01825829ba98744baa78766ed39fac138ff01903464d5a9a4da4c61ce2
+ * Model checksum (sha256): 94bea8d93ba24eb37b7fb55df61e7a3234304419d5563a09fed33a221d129e96
  * Model name: model
  * Graph name: Sequence
  * Inputs: 3 Outputs: 1 Nodes: 3 Initializers: 2
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=12
  * Description:
- *   n/a
+ *   Golden C file of the SequenceErase operator, compiled from onnx-backend-test-data/simple/test_sequence_model2/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 35495bbac77a34f5a452871d108c95b4d8722e4ae3f1d368f89b781b50a6bfd7
+ * Model checksum (sha256): c818e009379e536193a68a648a289004a4d87d68b126c92569c960d99afcb79d
  * Model name: model
  * Graph name: test_loop11
  * Inputs: 3 Outputs: 2 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=11
  * Description:
- *   n/a
+ *   Golden C file of the Loop operator, compiled from onnx-backend-test-data/node/test_loop11/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

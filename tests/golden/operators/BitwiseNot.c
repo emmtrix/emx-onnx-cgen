@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 1e2f7af029836ef5c9e85f909e7b2f12cb819b53c91b998e75dc78d0fdc94c40
+ * Model checksum (sha256): 6c7287967921a0a20c098bb77dbfc0abc591668d198857ba5a28a54719ba46d8
  * Model name: model
  * Graph name: test_bitwise_not_2d
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Golden C file of the BitwiseNot operator, compiled from onnx-backend-test-data/node/test_bitwise_not_2d/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

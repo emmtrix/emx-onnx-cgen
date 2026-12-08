@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): f35b768e076a0cdda9c7dcf3a0f3ecbb849396b2f715fd442c7705c7d1fb473b
+ * Model checksum (sha256): 90899b6687e411c77158134e5822c3bc38a1a3650f293a4fe39b3981e76ab2cf
  * Model name: model
  * Graph name: SingleRelu
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=9
  * Description:
- *   n/a
+ *   Golden C file of the Relu operator, compiled from onnx-backend-test-data/simple/test_single_relu_model/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

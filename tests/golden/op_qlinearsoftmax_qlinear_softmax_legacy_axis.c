@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 10 bytes
- * Model checksum (sha256): 666e78d61aba6867413a94238b220021dde5219a3102305aaabd3178d4b23244
+ * Model checksum (sha256): c08f147777ba54fcf0f8badc71be5b86ca25843eea7b9ce7a0ff9f9a872b17da
  * Model name: model
  * Graph name: qlinear_softmax_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 4
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=15, com.microsoft=1
  * Description:
- *   n/a
+ *   Hand-written golden case 'qlinear_softmax_legacy_axis' of the qlinearsoftmax kernel.
  * Graph description:
  *   n/a
  * Metadata:

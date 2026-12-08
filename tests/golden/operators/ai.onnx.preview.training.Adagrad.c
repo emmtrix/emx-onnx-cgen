@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 5bfd337a65cfc3213420fa06841eb88a6d3b8cfbef6235099fc4950f2c94bfe8
+ * Model checksum (sha256): 359ecf5523965d17f3451c3f73d853c61952a59f12214acf1f5a19e103e49f24
  * Model name: model
  * Graph name: test_adagrad
  * Inputs: 5 Outputs: 2 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx.preview.training=1
  * Description:
- *   n/a
+ *   Golden C file of the ai.onnx.preview.training.Adagrad operator, compiled from onnx-backend-test-data/node/test_adagrad/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

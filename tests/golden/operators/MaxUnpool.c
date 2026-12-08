@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 0ff55253eb682c907405fe4fcd0fb736486479e4341045be188cf255eb197d5f
+ * Model checksum (sha256): 4b91976d45cd2b0d1998f8aa5cf5a31ea70424356c6586399d102501cb74e5de
  * Model name: model
  * Graph name: test_maxunpool_export_without_output_shape
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the MaxUnpool operator, compiled from onnx-backend-test-data/node/test_maxunpool_export_without_output_shape/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

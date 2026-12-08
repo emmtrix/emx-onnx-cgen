@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): b6c31161d76e4ae11fccd985bf04af768e27e971ebc0c80d7d8d47b3ddca8fcc
+ * Model checksum (sha256): 1cb899b177cfba14ebe395c80aaaf50faabab34aeff0aa796c08956e5acfb21e
  * Model name: model
  * Graph name: test_stft
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=17
  * Description:
- *   n/a
+ *   Golden C file of the STFT operator, compiled from onnx-backend-test-data/node/test_stft/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): fee7d622194f72da6b21d7fb4ad23849e50f902e5617832af08b9a4ec48f6033
+ * Model checksum (sha256): b8757e45b23cbd55d4f11410c33b8b84501d47a6550e5fee21e77f64214bd8c9
  * Model name: model
  * Graph name: test
  * Inputs: 8 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.QMoE operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/moe_test/QMoETest_CPU_RouterWeights_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

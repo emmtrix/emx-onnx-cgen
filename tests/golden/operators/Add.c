@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): d562ef62b7e9541e2b9bf2b5ae6297bfeaa7d14a19c689388318b2dcda7a1550
+ * Model checksum (sha256): d9f5220c56900fe19c2869c402164b7e10a6e3608c93b0d4f2eb7e1ced135add
  * Model name: model
  * Graph name: test_add_bcast
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=14
  * Description:
- *   n/a
+ *   Golden C file of the Add operator, compiled from onnx-backend-test-data/node/test_add_bcast/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

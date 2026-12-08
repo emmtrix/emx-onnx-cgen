@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 876bd9a56e3db2f50e78508fd243a677fdd5de186c79359e2d3badf7cc31bf53
+ * Model checksum (sha256): 5100a7984e9946fb55d13c1e0cff60346a1e61d4077c1776844c4b0b0103a1df
  * Model name: model
  * Graph name: test_quantizelinear
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=28
  * Description:
- *   n/a
+ *   Golden C file of the QuantizeLinear operator, compiled from onnx-backend-test-data/node/test_quantizelinear/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

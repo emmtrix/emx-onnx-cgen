@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 2395b95c4a4e9c84e2a37211dd0c29afeafe491a6c50db6a13a6788da5c0db15
+ * Model checksum (sha256): a9b20487889f5f16d91b1f0da4f26b89b80612c7e62b5413871b819f4ddec91a
  * Model name: model
  * Graph name: test
  * Inputs: 4 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.RotaryEmbedding operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/rotary_embedding_op_test/RotaryEmbedding_Interleaved_LargeData_LlamaMSFT_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

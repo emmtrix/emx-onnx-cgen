@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 89e6cb3552f57f1c61fa3dc31f96e804918536df2bd98008ffbfeb3f72c00eef
+ * Model checksum (sha256): b9e0a6af47f22f92244c4079426dff6c463ff8c47f1d6fdfea2c9d7f31637546
  * Model name: model
  * Graph name: test_argmin_default_axis_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Golden C file of the ArgMin operator, compiled from onnx-backend-test-data/node/test_argmin_default_axis_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 5a58a984bfe82f5520ad3435fa89c92f30cad955a918a0b53d9bfd51852fa66b
+ * Model checksum (sha256): 333453f8e4f26d8cf1aa9bcd7cd6954187b5147f629cadfafd264140b2d110c4
  * Model name: model
  * Graph name: test_image_decoder_decode_bmp_rgb
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=20
  * Description:
- *   n/a
+ *   Golden C file of the ImageDecoder operator, compiled from onnx-backend-test-data/node/test_image_decoder_decode_bmp_rgb/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

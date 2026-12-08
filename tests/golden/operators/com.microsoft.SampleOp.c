@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 0770a99cc4267bb8e29841b79f54b635755e8cff66c67143fec3224cbce3d7c3
+ * Model checksum (sha256): afe3261987cfa45fcd12b10d28f3bc3cf0aea389a51d346ee2a3c1f2c0876137
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.SampleOp operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/sample_op_test/SampleOpFloat_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 15.0 KiB, stack 64 bytes
  *   total: 15.2 KiB
- * Model checksum (sha256): 1511557c3a7d8a06b1df8b23920f9cb2ce6dc181790bcfcd0eb32af50f05da4d
+ * Model checksum (sha256): dd720c5ae8537bd73ffe400173b089fe047d58b96dec6b889fadfa611b8cda2b
  * Model name: model
  * Graph name: test_flexattention
  * Inputs: 3 Outputs: 1 Nodes: 30 Initializers: 5
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=26, ai.onnx.preview=1
  * Description:
- *   n/a
+ *   Golden C file of the ai.onnx.preview.FlexAttention operator, compiled from onnx-backend-test-data/node/test_flexattention/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

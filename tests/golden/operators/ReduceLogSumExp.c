@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 49ef24a0052e015890674fb60111094efe66cebda3ed456734c0e4fca297356e
+ * Model checksum (sha256): ccfcd0d981b359293920c9675e155bbb9a569ed585551aa7841cd7383bc9b04d
  * Model name: model
  * Graph name: test_reduce_log_sum_exp_empty_set
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=28
  * Description:
- *   n/a
+ *   Golden C file of the ReduceLogSumExp operator, compiled from onnx-backend-test-data/node/test_reduce_log_sum_exp_empty_set/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

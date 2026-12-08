@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 142b60187b83941fbf6e60ac2793a85973694982d5c8174b353ae5271ccccc1f
+ * Model checksum (sha256): 0d83e54ee7169efce38da6a03fbad79e5fb8ba5cb40444aeb2d0addc5139c97f
  * Model name: string_concat_model
  * Graph name: string_concat_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=20
  * Description:
- *   n/a
+ *   StringConcat of a string tensor and a broadcast string.
  * Graph description:
  *   n/a
  * Metadata:

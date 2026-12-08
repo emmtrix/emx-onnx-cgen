@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 5bef861a1f34af979b9a32b3d30252c7be05b679505b6e88e7eaea2773defec9
+ * Model checksum (sha256): a9bd3e07ae6c189c105c601c304e862a08bbf599b1a3e5c1f0ffc847878f55f2
  * Model name: model
  * Graph name: test_pow_example
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=15
  * Description:
- *   n/a
+ *   Golden C file of the Pow operator, compiled from onnx-backend-test-data/node/test_pow_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

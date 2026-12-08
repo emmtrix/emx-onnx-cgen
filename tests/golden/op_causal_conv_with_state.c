@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 32 bytes
- * Model checksum (sha256): d6f0bb05d74860e6d2f211704a49ffa70dcc5a2c4b1ca28b355b50f0c85e9c25
+ * Model checksum (sha256): de5da807f6226df9eff0d3cf81f5c321686a171cc47531a1897b3773f323cd6a
  * Model name: model
  * Graph name: causal_conv_with_state_graph
  * Inputs: 2 Outputs: 2 Nodes: 1 Initializers: 2
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   CausalConvWithState with bias, past state and SiLU activation.
  * Graph description:
  *   n/a
  * Metadata:

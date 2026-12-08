@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 820a45f0f01b5884477f87d89216e6e32b3e477e03b620273898c3e2b6201a82
+ * Model checksum (sha256): 3eaaa1deb28213b13c03b6edbbe506fd83ddcefecba201e3a69af0ae8b20480e
  * Model name: model
  * Graph name: test
  * Inputs: 4 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.QLinearLeakyRelu operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/qlinear_lookup_table_test/QLinearLeakyRelu_Int8_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

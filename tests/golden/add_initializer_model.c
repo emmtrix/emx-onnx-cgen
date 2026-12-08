@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 24 bytes
- * Model checksum (sha256): 181ad20a39119718f4f1177a62deaeb93852afe1a88ec7821117e9c30de04f54
+ * Model checksum (sha256): ad60295485677bb7dcf571451e4b8c7eb790181115b55c7d273ebfb60f33e4cf
  * Model name: model
  * Graph name: add_init_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Add of a 2x3 input and a 2x3 weight: the weight as a static initializer.
  * Graph description:
  *   n/a
  * Metadata:

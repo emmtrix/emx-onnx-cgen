@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 66608219e394b55bc599dc42d68691bb63e46c1be784743719a8b73f2aeca0aa
+ * Model checksum (sha256): c02a6e3ca541d944a1941767dbb78fab0c0d57fadd7384e972f9e746f95c9472
  * Model name: model
  * Graph name: test_not_2d
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=1
  * Description:
- *   n/a
+ *   Golden C file of the Not operator, compiled from onnx-backend-test-data/node/test_not_2d/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

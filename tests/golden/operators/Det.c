@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 42f9d1820a2b3bfbbb5cf229abd32d3926c8be37a4ec04924381ea87d618805c
+ * Model checksum (sha256): f8fb48de515c961e0ce4fe85394592ef2fa246088dd82852cd0b80192800b2fc
  * Model name: model
  * Graph name: test_det_2d
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the Det operator, compiled from onnx-backend-test-data/node/test_det_2d/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 16 bytes
- * Model checksum (sha256): 799553b323d156380400b5891ca9a17ffd74803c21258ada168d056ea557a499
+ * Model checksum (sha256): 4b4bea2db2084beb6850cdc95400760484c3b7e96c3a4484b581fa092910c7c1
  * Model name: model
  * Graph name: expand_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Hand-written golden case 'expand' of the expand kernel.
  * Graph description:
  *   n/a
  * Metadata:

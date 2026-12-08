@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 5d3ed32ba38fbfaabb3b76f7f3df0c174976fabeff635a851bc0bc4c21ac339b
+ * Model checksum (sha256): bcd8ad46133a80e730ca6a8c104de02f96f35c8ef697970e2cfe4c708a5e77db
  * Model name: model
  * Graph name: torch-jit-export
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: pytorch (version: 0.3)
  * Opset imports: ai.onnx=6
  * Description:
- *   n/a
+ *   Golden C file of the Flatten operator, compiled from onnx-backend-test-data/pytorch-operator/test_operator_view/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

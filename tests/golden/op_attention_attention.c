@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 356d792e83c673d604776fc42bb785fd9699162499fb8c8ddbeb54646e097efa
+ * Model checksum (sha256): c345631c158ea44a40c9efc45ac918f34bad03edade675cbfde6dd01fa9823b7
  * Model name: model
  * Graph name: attention_graph
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=23
  * Description:
- *   n/a
+ *   Hand-written golden case 'attention' of the attention kernel.
  * Graph description:
  *   n/a
  * Metadata:

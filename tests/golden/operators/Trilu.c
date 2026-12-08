@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 829932b78b035b5933373884cfb815ebccf2540828ff9ec9c1e1671349099c32
+ * Model checksum (sha256): 6d53b875e83487464f8dfe413340c816d4607578c6632ef3ba40670bc968ecec
  * Model name: model
  * Graph name: test_triu
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=14
  * Description:
- *   n/a
+ *   Golden C file of the Trilu operator, compiled from onnx-backend-test-data/node/test_triu/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

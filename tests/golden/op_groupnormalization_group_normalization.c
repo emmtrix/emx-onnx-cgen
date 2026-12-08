@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): cf87587567fd5f6e3189eba635080a0643972872b2cc4da99afd611678c48b3a
+ * Model checksum (sha256): 8137352c83565cd19adf8316e00bfea2890b13fef08482ae69e8ab02d764baed
  * Model name: model
  * Graph name: groupnormalization_graph
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=21
  * Description:
- *   n/a
+ *   Hand-written golden case 'group_normalization' of the groupnormalization kernel.
  * Graph description:
  *   n/a
  * Metadata:

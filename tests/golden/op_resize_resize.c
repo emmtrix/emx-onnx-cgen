@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 32 bytes
- * Model checksum (sha256): 1ed3cddc10f647867b6c5d7ea7603c4aee39fcd3cee12d3bd6cc0dd6ffc5db25
+ * Model checksum (sha256): 51e2579941dadef557b615a2a97cf6f41e24ee4dcbaceb5bd6d503ca87b2781d
  * Model name: model
  * Graph name: resize_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Hand-written golden case 'resize' of the resize kernel.
  * Graph description:
  *   n/a
  * Metadata:

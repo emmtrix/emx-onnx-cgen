@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 1570ca8a4ea667115c149b7fb22fb1ef52ad33122df13cab9b2081bd763887f6
+ * Model checksum (sha256): 45f55eb8818e378c84e8af42d8a9ceb16f2112d70d8b63354c33ba0c986b939b
  * Model name: model
  * Graph name: test_unsqueeze_axis_0
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=25
  * Description:
- *   n/a
+ *   Golden C file of the Unsqueeze operator, compiled from onnx-backend-test-data/node/test_unsqueeze_axis_0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

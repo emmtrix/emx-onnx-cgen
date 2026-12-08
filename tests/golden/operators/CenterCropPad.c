@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 66c2cb596784ba01bba9f3ed514b1bb7b8817d7b5d2f5428ab7cc527e83233e0
+ * Model checksum (sha256): 40147e77e2032281be864ee13782e01f5ac1f7cfa709b85dfb03d9cf18590608
  * Model name: model
  * Graph name: test_center_crop_pad_pad
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Golden C file of the CenterCropPad operator, compiled from onnx-backend-test-data/node/test_center_crop_pad_pad/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

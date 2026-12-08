@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 04d40966f2e6a6c3505b2f5ac038d1532289505bdb5ba28594782d9e9df59787
+ * Model checksum (sha256): 7d5cf23a9a6fcd2212c0984851eb37ee911c653e104b0eba5297c1f82d11f323
  * Model name: model
  * Graph name: test_gathernd_example_int32
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Golden C file of the GatherND operator, compiled from onnx-backend-test-data/node/test_gathernd_example_int32/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

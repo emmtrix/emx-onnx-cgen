@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 16 bytes
- * Model checksum (sha256): 64d377b84cafa5584d133ba44f9aa688b5dc41c11bbe2d15d6284b672b511f77
+ * Model checksum (sha256): 677dc0cad3078a57a7505e7fa219b1a6f57decc881eabe0e35bf388a834eacd6
  * Model name: model
  * Graph name: deform_conv_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=19
  * Description:
- *   n/a
+ *   Hand-written golden case 'deform_conv' of the deformconv kernel.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 07ad85eeda7b98f487f54624b8f763a8b588a717ae8730a4404f2382b28b989f
+ * Model checksum (sha256): 6b3c63fb30f5dd5b744c56810ebdfdc2abecc1453282e8cd54fc65124ac3acec
  * Model name: model
  * Graph name: test_sinh_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the Sinh operator, compiled from onnx-backend-test-data/node/test_sinh_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

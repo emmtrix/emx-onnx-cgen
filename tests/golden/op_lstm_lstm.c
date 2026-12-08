@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 81dbe123d9cfcb9fa3fef46b8ed462ccf676cbc93fd2a8aa879a41feed63b4c0
+ * Model checksum (sha256): 568b464a4cdbb9d84856d37a06dca263a9871778edc040cc70f7541f377a0334
  * Model name: model
  * Graph name: lstm_graph
  * Inputs: 3 Outputs: 3 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=14
  * Description:
- *   n/a
+ *   Hand-written golden case 'lstm' of the lstm kernel.
  * Graph description:
  *   n/a
  * Metadata:

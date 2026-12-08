@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 42b39b2bbb1872770d786fabe40630e192bc73fcf1c2814ffd62eda59c66ff79
+ * Model checksum (sha256): 77d400ef1d5a17436e5967f6945f4b57d1c2acee92ad763bb0d0919d0648ef04
  * Model name: model
  * Graph name: mul_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Hand-written golden case 'mul' of the binary kernel.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 7e9bb759f9809ef2cf66891285b093afdce1c1e04c888b3805258227a90cd781
+ * Model checksum (sha256): 73d9c76d843ffd08c127e2277fb662e867933cafc8df94a98867e52ae4bc2d45
  * Model name: model
  * Graph name: test_hannwindow
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=17
  * Description:
- *   n/a
+ *   Golden C file of the HannWindow operator, compiled from onnx-backend-test-data/node/test_hannwindow/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

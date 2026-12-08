@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 755a7b7914944cb57a28525015ccb265eee92e6c1adfe427801efe565ed55d26
+ * Model checksum (sha256): 33163edce875a7e0d7e8646c4669e6729ab557f5cafa0fcd584432f35ee6ecc3
  * Model name: model
  * Graph name: test_acosh_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the Acosh operator, compiled from onnx-backend-test-data/node/test_acosh_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

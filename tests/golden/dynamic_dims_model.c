@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): e1230dbe10f508bb16efa3b5338183ee4082a095cf45c7c808c443438076df23
+ * Model checksum (sha256): 1b99a370fe4f52166671703a44444251ab4b516a0dc8af3356bca0714613d273
  * Model name: dynamic_dims_model
  * Graph name: relu_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,8 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Relu with the dynamic dims N and C: runtime dims as parameters of the model and the
+ *   kernel.
  * Graph description:
  *   n/a
  * Metadata:

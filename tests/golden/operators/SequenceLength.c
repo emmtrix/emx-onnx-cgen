@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 768 bytes
  *   total: 768 bytes
- * Model checksum (sha256): 572e5c723c081bc1bbc27654a244db874a1bae8fa5a0efb7521eb6fc40624b90
+ * Model checksum (sha256): 4c3b70e031debfb1b11429d9d2209923a05f909862c80a84cf3b4a5069cb69be
  * Model name: model
  * Graph name: Sequence
  * Inputs: 1 Outputs: 1 Nodes: 2 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=12
  * Description:
- *   n/a
+ *   Golden C file of the SequenceLength operator, compiled from onnx-backend-test-data/simple/test_sequence_model6/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

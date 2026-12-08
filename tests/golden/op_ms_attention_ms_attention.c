@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 6ea0a5ff0598acdd381227ff734e6d24aff9df4702b640b6716d1099086e6570
+ * Model checksum (sha256): 799d50264c07478c39c23e8f915035a3aa5c0c9a9bfad434b877f4a260d4beff
  * Model name: model
  * Graph name: ms_attention_graph
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,8 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13, com.microsoft=1
  * Description:
- *   n/a
+ *   Hand-written golden case 'ms_attention' of the ms_attention kernel.
+ *   Build a com.microsoft::Attention model with fused QKV projection.
  * Graph description:
  *   n/a
  * Metadata:

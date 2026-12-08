@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): d05297808b945336e9ff37d6ebc764e277e334005e858eeeeb4c470a78d13997
+ * Model checksum (sha256): 6899c82d07827c8fad6215be5b0405580e146e98acae0345a8bcda9263c21cb2
  * Model name: model
  * Graph name: test_equal_string
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=19
  * Description:
- *   n/a
+ *   Golden C file of the Equal operator, compiled from onnx-backend-test-data/node/test_equal_string/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

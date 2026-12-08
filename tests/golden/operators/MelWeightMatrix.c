@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 6fd97cc542e535956b87139dba1ee854b36e56b75f3e0352c8e2fd2e1dab6c6b
+ * Model checksum (sha256): 9761b8bf54ba62d5012ba9c07217f9c67711debcdff2d9354a24e090a8386e17
  * Model name: model
  * Graph name: test_melweightmatrix
  * Inputs: 5 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=17
  * Description:
- *   n/a
+ *   Golden C file of the MelWeightMatrix operator, compiled from onnx-backend-test-data/node/test_melweightmatrix/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

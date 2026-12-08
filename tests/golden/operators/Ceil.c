@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): f0c46f63f6ee6779301966eb1f737d02d20aa989c7b2e6c959005ef9493cc038
+ * Model checksum (sha256): 382892604d617b3d2bae4d9e583c3f205220018c2ae3180b387a1b228266613a
  * Model name: model
  * Graph name: test_ceil_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Golden C file of the Ceil operator, compiled from onnx-backend-test-data/node/test_ceil_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

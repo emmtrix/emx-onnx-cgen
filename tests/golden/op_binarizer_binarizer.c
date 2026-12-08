@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 74802e4b39801d33a3e74017999a8a2804f28f316ee52f3d14b9a53dbd4c0436
+ * Model checksum (sha256): 8864047a7951f8df86be63b58cab4b4dc86b0dfec004029da8dbe2a93a2879b5
  * Model name: model
  * Graph name: binarizer_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13, ai.onnx.ml=1
  * Description:
- *   n/a
+ *   Hand-written golden case 'binarizer' of the binarizer kernel.
  * Graph description:
  *   n/a
  * Metadata:

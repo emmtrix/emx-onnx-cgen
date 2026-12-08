@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): e2684cbc2ed66c90eeb78805f0316272311f2cfbfbdf5ced3dc4ea3e604f7cbb
+ * Model checksum (sha256): 1697261a95723f6ea48884a34accdb6570400aebd69c4e3f2d07e50ca9ed5027
  * Model name: model
  * Graph name: argmax_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Hand-written golden case 'arg_max' of the argreduce kernel.
  * Graph description:
  *   n/a
  * Metadata:

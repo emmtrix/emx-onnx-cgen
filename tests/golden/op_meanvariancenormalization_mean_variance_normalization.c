@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 82a856077fbf0dd624ed657f1888d1f8475339d8508f049c35b80444baa58e79
+ * Model checksum (sha256): 96e77e9a49c610a59dbb0cd8eb49f5b4ad46049cefb4e491f10b78b9abb56267
  * Model name: model
  * Graph name: meanvariancenormalization_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Hand-written golden case 'mean_variance_normalization' of the meanvariancenormalization kernel.
  * Graph description:
  *   n/a
  * Metadata:

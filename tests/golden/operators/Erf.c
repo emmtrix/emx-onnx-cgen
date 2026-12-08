@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 819988498dacdef2e4a7ea77846aed610ee0ef1d59cb13e9eea04293f06db8ba
+ * Model checksum (sha256): 682657aaa4983f76f28d073001d399521bd54eb604a1fc03adc664bbb89f6f32
  * Model name: model
  * Graph name: test_erf
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Golden C file of the Erf operator, compiled from onnx-backend-test-data/node/test_erf/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

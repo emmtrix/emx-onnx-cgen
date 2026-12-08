@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 23a092b9880d4321a1096dd519b028074c6ffe829765209e15a848fedff302e9
+ * Model checksum (sha256): 78eae93242a0e913ac89c999097c3bd72dc483e6be006ceee90510cd20121d30
  * Model name: model
  * Graph name: test_exp_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Golden C file of the Exp operator, compiled from onnx-backend-test-data/node/test_exp_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

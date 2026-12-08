@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): da689bddd5eb432dc1a18c990c74f8a21b6a268fbaec922497b0d1b2a4d62637
+ * Model checksum (sha256): 566186409d4e95682807506de5c3b3a4c59ceed9a0f3087b33bbb62934bb9f73
  * Model name: model
  * Graph name: test
  * Inputs: 4 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.CropAndResize operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/crop_and_resize_op_test/CropAndResize_1133_run2/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 89326616299cc26921ade99b552d9c1111cac937d4af6cb670588ea370006cc2
+ * Model checksum (sha256): 0c135e6a640b389cea89ecb5ad73e912078872c110e7e977ef29d8fb7e6fdb0e
  * Model name: model
  * Graph name: test_less_bcast
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Golden C file of the Less operator, compiled from onnx-backend-test-data/node/test_less_bcast/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

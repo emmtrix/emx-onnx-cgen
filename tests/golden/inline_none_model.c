@@ -14,7 +14,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 72 bytes
  *   total: 72 bytes
- * Model checksum (sha256): 41f85242524e56d7bbe5a8b4e30873a8cb4a10258cbd7a8cc5e39abeb4eb69a4
+ * Model checksum (sha256): 9e92d46da3b6708ae84af6943831857c094db9c548a2f4ae1eefe16d76d43528
  * Model name: inline_none_model
  * Graph name: chain
  * Inputs: 1 Outputs: 1 Nodes: 4 Initializers: 0
@@ -24,7 +24,8 @@
  * Producer: n/a (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Four alternating Relu/Neg nodes without inlined node functions (`--inline-node-
+ *   functions none`).
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 3.0 KiB, stack 0 bytes
  *   total: 3.0 KiB
- * Model checksum (sha256): 945e53102231ad01b417419d0a9d9680c0b5ea2eb588d94ef657de61d4209fe5
+ * Model checksum (sha256): 913b3b9eb9431edd496f8cc712c6b5882b4c2783f05678edef8ce72fd606201e
  * Model name: model
  * Graph name: Sequence
  * Inputs: 1 Outputs: 1 Nodes: 2 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=12
  * Description:
- *   n/a
+ *   Golden C file of the SequenceAt operator, compiled from onnx-backend-test-data/simple/test_sequence_model7/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

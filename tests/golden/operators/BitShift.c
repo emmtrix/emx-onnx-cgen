@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 4b8fdfe55fbf770afea919b72fdbbb7b68d76e7193d9e2a3fe75cf36739c5b18
+ * Model checksum (sha256): ac1821c5f9afeaa3dc3ed068b02366b899262031bf5047dc6096fd081e384157
  * Model name: model
  * Graph name: test_bitshift_left_int8
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=28
  * Description:
- *   n/a
+ *   Golden C file of the BitShift operator, compiled from onnx-backend-test-data/node/test_bitshift_left_int8/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

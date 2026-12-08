@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 00b7ae24f9b336d45fafc625b09b1b81ba1439949b1ff3d40a0fa1afe7c8e60e
+ * Model checksum (sha256): 7b47ec688730aec212abfc4fc3f783e9705a1fa9a818d28df0b9f219d2f24f2c
  * Model name: model
  * Graph name: test
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.CDist operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/cdist_op_test/DoubleEuclidean_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

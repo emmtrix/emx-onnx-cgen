@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): ef7ad6a1649c61dd99010deea4a13d38923197f959cbda921d7dc573fc29b353
+ * Model checksum (sha256): ddf3c3ae8a9235ea3cc7bb94336e4422650370f9673596664e074d235cc10a19
  * Model name: model
  * Graph name: softmax_cross_entropy_loss_graph
  * Inputs: 2 Outputs: 2 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Hand-written golden case 'softmax_cross_entropy_loss' of the softmaxcrossentropyloss kernel.
  * Graph description:
  *   n/a
  * Metadata:

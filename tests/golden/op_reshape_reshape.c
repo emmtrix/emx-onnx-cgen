@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 9754eac43aa405d342edf884c8addaffb10cc16a7c90274578c26168e3cc70d6
+ * Model checksum (sha256): afd5ec9c46e419d2fcc0d3aacf2f7ba0179f4d90cc14bceeafc586ca0370f9fa
  * Model name: model
  * Graph name: reshape_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Hand-written golden case 'reshape' of the reshape kernel.
  * Graph description:
  *   n/a
  * Metadata:

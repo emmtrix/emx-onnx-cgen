@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): f95e14e96dc902736d19ca178fef7470dade7de2dc7755b33836c9c522cd08ba
+ * Model checksum (sha256): 8aee352ecee8507c25ca1b3ce06a503bc791cf24143b1fe99e789838d51d93f3
  * Model name: model
  * Graph name: test_div_example
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=14
  * Description:
- *   n/a
+ *   Golden C file of the Div operator, compiled from onnx-backend-test-data/node/test_div_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

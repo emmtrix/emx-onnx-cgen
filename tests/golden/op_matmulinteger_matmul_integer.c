@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 14 bytes
- * Model checksum (sha256): 2972e3e735f93cf7cb164e5f1508eda2d6714c198f193b7cf688f41ad6f856a6
+ * Model checksum (sha256): 09c42912f7dd6476ce65f3e7a38f32797728524940cf3395d4be106f8d866500
  * Model name: model
  * Graph name: matmulinteger_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 3
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=10
  * Description:
- *   n/a
+ *   Hand-written golden case 'matmul_integer' of the matmulinteger kernel.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 8ef8594efa26783bed9d94632010790bcc464d673e378c286950f5a6393fc9f5
+ * Model checksum (sha256): b6e2c99cdb3c779acdce95963628050ef39ddbe3eac678be823619bce8ba0c98
  * Model name: model
  * Graph name: test_and2d
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=7
  * Description:
- *   n/a
+ *   Golden C file of the And operator, compiled from onnx-backend-test-data/node/test_and2d/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

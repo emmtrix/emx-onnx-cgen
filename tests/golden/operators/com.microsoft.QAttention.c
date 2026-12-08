@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): bef42a17cbbd883f9ab6dda90743740e6d02c389144788bf54df1169c524743d
+ * Model checksum (sha256): 313e3847fd6a729e6135cfcb3be949690f49a1e45d4a4a739d9efb90d3e50f8e
  * Model name: model
  * Graph name: test
  * Inputs: 7 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.QAttention operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/quantize_attention_op_test/QAttentionNoMaskIndex_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

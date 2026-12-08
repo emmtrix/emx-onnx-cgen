@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): bc4e5dadffa2c9d8b0815ec0f4647b2dc36d94070e6f88b7f3dadebc6b84623b
+ * Model checksum (sha256): 6579a05d6a59a84d7d3d769f98c532594769491a1d290add2e0a302fec922930
  * Model name: model
  * Graph name: test_reduce_max_default_axes_keepdim_example
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Golden C file of the ReduceMax operator, compiled from onnx-backend-test-data/node/test_reduce_max_default_axes_keepdim_example/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

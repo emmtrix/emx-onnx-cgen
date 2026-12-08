@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): fa0dba8c011587b0cc7dce551e9fec3f85779d51db920a19bd4d49ea5089b4c5
+ * Model checksum (sha256): 86c0d6e6800232985fc98302b3676331942317f52773f73f916ef52f165a2925
  * Model name: model
  * Graph name: test_reduce_sum_square_empty_set
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Golden C file of the ReduceSumSquare operator, compiled from onnx-backend-test-data/node/test_reduce_sum_square_empty_set/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

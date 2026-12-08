@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 6e4975caa3f85c3d396a70c68fe69af9ec085174c6a524f3dd943c1f49e4b8f6
+ * Model checksum (sha256): 7e4116fee75901c4832e2023d228a3affc68d07710a2640c38d21c07a7a7f992
  * Model name: model
  * Graph name: multihead_attention_graph
  * Inputs: 4 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,8 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13, com.microsoft=1
  * Description:
- *   n/a
+ *   Hand-written golden case 'multihead_attention' of the multihead_attention kernel.
+ *   Build a com.microsoft::MultiHeadAttention model with separate Q/K/V inputs.
  * Graph description:
  *   n/a
  * Metadata:

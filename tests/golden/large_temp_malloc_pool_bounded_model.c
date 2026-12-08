@@ -14,7 +14,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes + pool 5.0 KiB (heap, from _load), static 0 bytes, stack 0 bytes
  *   total: 5.0 KiB (runtime dims at their upper bounds)
- * Model checksum (sha256): a77b0b8a4b368bfd7760e758d1d3893bf48e6469931e7e32e70cbc2c9fdb65fd
+ * Model checksum (sha256): b5709d295ac61d4e661b75ae3e9d426ab7944544f79bbc91887fc20321b88dd9
  * Model name: large_temp_malloc_pool_bounded_model
  * Graph name: mixed_size_large_temp_graph
  * Inputs: 2 Outputs: 1 Nodes: 3 Initializers: 0
@@ -24,7 +24,9 @@
  * Producer: n/a (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   A fixed-size large temporary and one of N rows (N <= 4) that share the temporary
+ *   pool.
+ *   Parameters: storage=malloc-pool
  * Graph description:
  *   n/a
  * Metadata:

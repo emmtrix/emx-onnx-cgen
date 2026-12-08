@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 2a219566c88665466c6f903676d2cd36ce7d291d64d5f849ef8c19f5eddd1681
+ * Model checksum (sha256): ced165f5ebc929dd93e624f431e1bdecd48b9364ba3fadf68dcf4c6fcb4150f8
  * Model name: model
  * Graph name: rmsnormalization_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=23
  * Description:
- *   n/a
+ *   Hand-written golden case 'rms_normalization' of the rmsnormalization kernel.
  * Graph description:
  *   n/a
  * Metadata:

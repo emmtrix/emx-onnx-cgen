@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 03f1233cc9ec7bf93e8b2af46961e3efa1cd76b5172da64ca186e6e3bbbe16d5
+ * Model checksum (sha256): 0fe0f05f3d5a25c9e6438cb930b587539dbaab5f4996b4e06d5da3c6180b99c2
  * Model name: model
  * Graph name: test
  * Inputs: 4 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.MoE operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/moe_test/MoECpuTest_BasicSwiGLU_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

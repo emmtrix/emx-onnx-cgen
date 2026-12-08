@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): b75b7372121da21dbf571b5fd2812f5ee6ebc2501ba4eefc87cf618011d1cc02
+ * Model checksum (sha256): 8696b53959e2d84687f5589e7c8ccba5c8adb8105102e05a1c050bbb483eb2b2
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.Trilu operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/trilu_test/two_by_two_float_lower_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

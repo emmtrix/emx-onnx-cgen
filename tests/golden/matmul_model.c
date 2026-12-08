@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 0db53428f335ae4a9489d98202084a5207e7b8b43fbbe7e8be9b2c742a820959
+ * Model checksum (sha256): 7708e287c31bbef1d6e60c724faaa1b1b9047bf5a01f709bdc3c80ef8b8fdbe6
  * Model name: model
  * Graph name: matmul_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   MatMul of a 2x3 and a 3x4 float tensor.
  * Graph description:
  *   n/a
  * Metadata:

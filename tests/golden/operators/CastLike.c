@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 67f3f12288b948b7699da725aef6b40cc7e828fa063e3db3b3762461bcd1536c
+ * Model checksum (sha256): 1aee3ad1bd6a02e7a02c162c9957153bed64b88c5504b900c5767fcc6d28b7cb
  * Model name: model
  * Graph name: test_castlike_INT2_to_INT8
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=25
  * Description:
- *   n/a
+ *   Golden C file of the CastLike operator, compiled from onnx-backend-test-data/node/test_castlike_INT2_to_INT8/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

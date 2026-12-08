@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 03b4b27a756fb80faa781f03da42328fd5d0180848c5875f5f8f469a89a2c7c8
+ * Model checksum (sha256): c68af01269d478d1756f7a4a5e46c5ed6dfc3e012f441918c615df8b01a698f3
  * Model name: model
  * Graph name: test
  * Inputs: 4 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.QLinearSigmoid operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/qlinear_lookup_table_test/QLinearSigmoid_Int8_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

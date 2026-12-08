@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): f95eabcda454d5c91f7335ddea2c05b88c3d9d90b682984da011e9558bbb3c97
+ * Model checksum (sha256): dd1e682bfe322afe8a0d2afcf5556b43c1ef5058ee669061021d3cfd65dbee36
  * Model name: model
  * Graph name: slice_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 4
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Hand-written golden case 'slice' of the slice kernel.
  * Graph description:
  *   n/a
  * Metadata:

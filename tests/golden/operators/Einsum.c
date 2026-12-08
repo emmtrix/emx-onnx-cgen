@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): f92a23a442c1859f126db58ce5e8c7249563426a16f86e27ca3da58eb399a3e4
+ * Model checksum (sha256): 9f759b18b8d05fc5da5e56658ef6f11a350fe846dfaa7e7a0f015a5cb0232f92
  * Model name: model
  * Graph name: test_einsum_scalar
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=28
  * Description:
- *   n/a
+ *   Golden C file of the Einsum operator, compiled from onnx-backend-test-data/node/test_einsum_scalar/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

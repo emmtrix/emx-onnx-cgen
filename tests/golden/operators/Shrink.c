@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 851934d5c89dede3c95b0e7881a42f5784ae845b30b5d798d2c316e1c095ecc9
+ * Model checksum (sha256): 0288ac1b180da45c8fb9f0d770c7e500f493f23bce27905bb6ede381f9dcab01
  * Model name: model
  * Graph name: test_shrink_hard
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=9
  * Description:
- *   n/a
+ *   Golden C file of the Shrink operator, compiled from onnx-backend-test-data/node/test_shrink_hard/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): f8931f45293251858e37e104cdfe3c4b5abe438c5f8434fc87a730dcc34aa9f6
+ * Model checksum (sha256): 2a195174feaf4ce72609b27a405e8426919d3101b26b92daa1500c8f58b5187b
  * Model name: model
  * Graph name: test
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.BiasGelu operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/element_wise_ops_test/Float_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

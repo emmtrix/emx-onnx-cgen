@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 48 bytes
- * Model checksum (sha256): ea374829ef5f717d4e0f3a5368f05a822acbdc8dc140fc9fb7511c3cf1c0d5b0
+ * Model checksum (sha256): 7cfb52c9a975f1aa549640e8d03af7f64c8ae2ce802809b3983799572783eae0
  * Model name: model
  * Graph name: batchnorm_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 4
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Hand-written golden case 'batch_normalization' of the batchnorm kernel.
  * Graph description:
  *   n/a
  * Metadata:

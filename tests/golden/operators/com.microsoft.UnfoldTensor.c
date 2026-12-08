@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 0c92e8a8752f61a7606c1ad9f398205f64d8e2b0007ea916e1902288e8b371c7
+ * Model checksum (sha256): 16a76221d591807e9897626b7a7793bc9052018e3119a954f83d3715a30dbfdc
  * Model name: model
  * Graph name: test
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: com.microsoft=1
  * Description:
- *   n/a
+ *   Golden C file of the com.microsoft.UnfoldTensor operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/tensor_op_test/NormalDim_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

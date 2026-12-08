@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 30a0fec40aa3f93cc2aaae32e1c56febf302e5380e431ec592402127c4e563d4
+ * Model checksum (sha256): e3982db887c420ed5ea947c621363c72a56dff03062ccfae1ebf7d80eab55812
  * Model name: model
  * Graph name: test_linear_attention_linear
  * Inputs: 3 Outputs: 2 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=27
  * Description:
- *   n/a
+ *   Golden C file of the LinearAttention operator, compiled from onnx-backend-test-data/node/test_linear_attention_linear/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

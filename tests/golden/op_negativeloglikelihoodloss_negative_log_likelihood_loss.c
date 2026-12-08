@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 110e0308d0009ed6c06e378a88ce2d6d442eb9426dbf04130b817c9d6ef257dc
+ * Model checksum (sha256): 75a9bddd4d4a41c406f1014134e9aa62515bd8ae63658c0dbd221d2d02e6f850
  * Model name: model
  * Graph name: nllloss_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Hand-written golden case 'negative_log_likelihood_loss' of the negativeloglikelihoodloss kernel.
  * Graph description:
  *   n/a
  * Metadata:

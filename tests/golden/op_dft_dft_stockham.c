@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 07a1d1bab00a343fde3f3afc2937d1e27f48f0e768cb0a8ffc695668d1923318
+ * Model checksum (sha256): a14d46551bfccae521430975e30c7089540f857f8922122a443bdb1da1d53381
  * Model name: model
  * Graph name: dft_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 2
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=20
  * Description:
- *   n/a
+ *   Hand-written golden case 'dft_stockham' of the dft kernel.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 16 bytes
- * Model checksum (sha256): 37c3f5bff2beebdceefc2547d6e65e53b35945e1bb253d8b87cc1360b33fada4
+ * Model checksum (sha256): 89e08f7aed0964f58b98a84a22f47602b9ac37c9f5836206fbcdfb85176a6b54
  * Model name: model
  * Graph name: tile_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Hand-written golden case 'tile' of the tile kernel.
  * Graph description:
  *   n/a
  * Metadata:

@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 91b617d81ad8bd304d82a67f14d371e667a2397c82bbdfbbb45950bf3bf651f4
+ * Model checksum (sha256): 763848d51979c8f76cffe42695ac4056de58c1d0991705b458728ed4e6f60560
  * Model name: model
  * Graph name: torch-jit-export
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: pytorch (version: 0.3)
  * Opset imports: ai.onnx=6
  * Description:
- *   n/a
+ *   Golden C file of the Selu operator, compiled from onnx-backend-test-data/pytorch-converted/test_SELU/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

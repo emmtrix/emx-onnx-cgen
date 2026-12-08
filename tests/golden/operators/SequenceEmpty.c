@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 18.0 KiB, stack 0 bytes
  *   total: 18.0 KiB
- * Model checksum (sha256): 11639c28bae21950b128c70793f958f5bb79365513aa0d58a71f93ac11902f2a
+ * Model checksum (sha256): 1b5b7d422d0f153c26ff296eacd39834b176257fac083f7d582bcb9ceea06053
  * Model name: model
  * Graph name: Sequence
  * Inputs: 3 Outputs: 1 Nodes: 5 Initializers: 2
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=12
  * Description:
- *   n/a
+ *   Golden C file of the SequenceEmpty operator, compiled from onnx-backend-test-data/simple/test_sequence_model1/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

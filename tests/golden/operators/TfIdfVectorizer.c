@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 036ccd5bea7529dd20172d6794dc5d74b4703df8b6e5a05c181375b37b59821a
+ * Model checksum (sha256): 87938b20dd5448bf58179a78dd5831aaea2d78f2fd1331fbc354756df23b4731
  * Model name: model
  * Graph name: test_tfidfvectorizer_tf_onlybigrams_levelempty
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=9
  * Description:
- *   n/a
+ *   Golden C file of the TfIdfVectorizer operator, compiled from onnx-backend-test-data/node/test_tfidfvectorizer_tf_onlybigrams_levelempty/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

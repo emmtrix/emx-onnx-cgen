@@ -14,7 +14,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 2.0 KiB, stack 0 bytes
  *   total: 2.0 KiB
- * Model checksum (sha256): d3af6193142474c33e77af9f14ad6a49053bee219df59cf893c27b146ca9c23f
+ * Model checksum (sha256): 6edb37f7b82cc9c75aded3dd3650a96d275df71dae2d8e8662d51334b80f407a
  * Model name: large_temp_static_pool_model
  * Graph name: large_temp_chain_graph
  * Inputs: 1 Outputs: 1 Nodes: 4 Initializers: 0
@@ -24,7 +24,9 @@
  * Producer: n/a (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   A chain of large temporaries (a -> t1 -> t2 -> t3 -> out) in one storage mode for
+ *   large temporaries (`--large-temp-storage`).
+ *   Parameters: storage=static-pool
  * Graph description:
  *   n/a
  * Metadata:

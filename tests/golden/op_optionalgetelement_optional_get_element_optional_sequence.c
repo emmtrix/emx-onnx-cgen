@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 3ab236ca7d7fdc826156f5793fb3e46e70b7650f2a18a97cc0bdd8c0d9ae454a
+ * Model checksum (sha256): 8a8a06ef15e0a706e7582161b0f3914cdfe235d3f93d76dabe114d713148a0d2
  * Model name: model
  * Graph name: optional_get_element_opt_seq_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Hand-written golden case 'optional_get_element_optional_sequence' of the optionalgetelement kernel.
  * Graph description:
  *   n/a
  * Metadata:

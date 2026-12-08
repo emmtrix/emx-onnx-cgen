@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 20e7fcbd30f085018eb6594d4e720298a8b3d3b866d6bc560fe35cecd3400df9
+ * Model checksum (sha256): 78fc1d18501c283cdb50a4ab730678c274a8f1274fa758a7bf3e8e1a4fd1f947
  * Model name: model
  * Graph name: test_col2im
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Golden C file of the Col2Im operator, compiled from onnx-backend-test-data/node/test_col2im/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

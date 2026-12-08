@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 322340c74141029528d668a2025bb60c505d501d3ffdea7315f7b96d80c420ad
+ * Model checksum (sha256): a5c8184005a5d84ab5aa15c9a9c5ae01a553d5bc2f29994b602a367b54094b6e
  * Model name: model
  * Graph name: cumsum_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 1
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=14
  * Description:
- *   n/a
+ *   Hand-written golden case 'cumsum' of the cumsum kernel.
  * Graph description:
  *   n/a
  * Metadata:

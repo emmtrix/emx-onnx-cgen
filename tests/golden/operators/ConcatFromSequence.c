@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 34a24871c984bb2766177ab41cf89cf4b53733e979b9643042b3af0ede0a3ccf
+ * Model checksum (sha256): 23364c764bd83238864fc056bb5fe4f6b6cb61e342ebf45b40872deea46f223a
  * Model name: model
  * Graph name: Sequence
  * Inputs: 3 Outputs: 1 Nodes: 2 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=12
  * Description:
- *   n/a
+ *   Golden C file of the ConcatFromSequence operator, compiled from onnx-backend-test-data/simple/test_sequence_model4/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

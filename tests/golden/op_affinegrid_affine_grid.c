@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 37d6abd6fd7c648e73d1787fab27edac5450f63bd919162f152495b27c4afc6a
+ * Model checksum (sha256): 696f9ddeed4c4ecfba0fc34ef44ee4b4aacb826d94256f9f13dd4ae73e2d2a29
  * Model name: model
  * Graph name: affine_grid_graph
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=20
  * Description:
- *   n/a
+ *   Hand-written golden case 'affine_grid' of the affinegrid kernel.
  * Graph description:
  *   n/a
  * Metadata:

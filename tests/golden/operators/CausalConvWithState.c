@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): a1d96f23435c99d3d648aca4ce45f6b2e29a244d4528131ed435feedf9da4d93
+ * Model checksum (sha256): fa7ab3ce844848abb904030db54ca0cd1067e1411105cca32c94fbd4c61e936f
  * Model name: model
  * Graph name: test_causal_conv_with_state_fp16
  * Inputs: 2 Outputs: 2 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=27
  * Description:
- *   n/a
+ *   Golden C file of the CausalConvWithState operator, compiled from onnx-backend-test-data/node/test_causal_conv_with_state_fp16/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

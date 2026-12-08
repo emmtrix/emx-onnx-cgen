@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 02132d2f189e9dc325e17a1708d0b4460681fbc2f2e2b89066a7d98c68bae446
+ * Model checksum (sha256): ed02d132b0b116df93e56c80aac97f0fb3abcb6584f5078580f5db3635f8d6e4
  * Model name: model
  * Graph name: test
  * Inputs: 3 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: n/a (version: n/a)
  * Opset imports: ai.onnx=1
  * Description:
- *   n/a
+ *   Golden C file of the DynamicSlice operator, compiled from emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/dynamic_slice_op_test/dynamic_slice_varied_types_run0/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

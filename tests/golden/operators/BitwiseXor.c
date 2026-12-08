@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): d102ce3fb748c507555993301f7880e3514c8379d22601ff2a5a5d179d1da92d
+ * Model checksum (sha256): 18f61bb31fbe5d831f3f82c759847ec34f3780df481aff8f04952f92729f2f81
  * Model name: model
  * Graph name: test_bitwise_xor_i32_2d
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Golden C file of the BitwiseXor operator, compiled from onnx-backend-test-data/node/test_bitwise_xor_i32_2d/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

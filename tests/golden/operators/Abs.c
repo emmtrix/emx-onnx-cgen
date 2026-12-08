@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 87e8c85a3c5ac0401781fd1327a04a8eec7b8fac8df7e813b2bed5134403905a
+ * Model checksum (sha256): 9afd7ac7bd2495a428634f15f15339fbf4da4893f71637b2c87966a3f35ec8d3
  * Model name: model
  * Graph name: test_abs
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Golden C file of the Abs operator, compiled from onnx-backend-test-data/node/test_abs/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

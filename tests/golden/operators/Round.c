@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): e4de1104c891213df4fbd660df3cb7046225b2f003a55e81f645d502938cb2f7
+ * Model checksum (sha256): 1d3fa26c3057a920aba15011686622d2253ad7f19cc9b0be4ba50fff0e48a87d
  * Model name: model
  * Graph name: test_round
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=22
  * Description:
- *   n/a
+ *   Golden C file of the Round operator, compiled from onnx-backend-test-data/node/test_round/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

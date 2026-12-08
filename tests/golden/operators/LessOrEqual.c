@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 47bdefe803a611498c4d84b80c4ccceab829f3d4c4ae0748a40ceadc670375f5
+ * Model checksum (sha256): 50d718558e0b317f130fec2f03674c48cd09f64e5cb813e7d5e52bc376ca1090
  * Model name: model
  * Graph name: test_less_equal_bcast
  * Inputs: 2 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: backend-test (version: n/a)
  * Opset imports: ai.onnx=16
  * Description:
- *   n/a
+ *   Golden C file of the LessOrEqual operator, compiled from onnx-backend-test-data/node/test_less_equal_bcast/model.onnx.
  * Graph description:
  *   n/a
  * Metadata:

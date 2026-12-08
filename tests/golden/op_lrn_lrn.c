@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): a90898e5c613dc4eaf87571a7f4df3e5486893d30003765a55a36d0ad5b7001c
+ * Model checksum (sha256): bc3c4ebf0bd38bbaaa9a896fd4236eaeb53238b027ce67cff113ce3d43b2c642
  * Model name: model
  * Graph name: lrn_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: onnx2c (version: n/a)
  * Opset imports: ai.onnx=13
  * Description:
- *   n/a
+ *   Hand-written golden case 'lrn' of the lrn kernel.
  * Graph description:
  *   n/a
  * Metadata:

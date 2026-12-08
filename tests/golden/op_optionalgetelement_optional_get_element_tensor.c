@@ -13,7 +13,7 @@
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
  *   total: 0 bytes
- * Model checksum (sha256): 4a785c9a7786b758b72d961b4119a071f9d3faa49770a472895965fddccb7cb4
+ * Model checksum (sha256): 757ba6ee32a5bee41969c8af2ff9fa7acf7e923fe4919aa1f97ffe22ab8cd712
  * Model name: model
  * Graph name: optional_get_element_tensor_graph
  * Inputs: 1 Outputs: 1 Nodes: 1 Initializers: 0
@@ -23,7 +23,7 @@
  * Producer: emx-onnx-cgen (version: n/a)
  * Opset imports: ai.onnx=18
  * Description:
- *   n/a
+ *   Hand-written golden case 'optional_get_element_tensor' of the optionalgetelement kernel.
  * Graph description:
  *   n/a
  * Metadata:
