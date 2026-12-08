@@ -21,6 +21,8 @@ mlp
 
    mlp shall compute the outputs probabilities of the ONNX graph mlp (opsets ai.onnx 17) from the inputs features, as the ONNX operator definitions specify. It calls the node functions node0__fc1_gemm, node1__relu_relu, node2__fc2_t, node3__fc2_matmul, node4__softmax in this order.
 
+   Generated code: mlp does not allocate memory.
+
    Classifies three features into two classes.
 
    Class labels: 0=rest, 1=motion.
@@ -63,11 +65,19 @@ node0__fc1_gemm
    :onnx_outputs: output
    :semantics_source: onnx
    :source_model: mlp.onnx
-   :tags: generated, emx-onnx-cgen, generic-template
+   :tags: generated, emx-onnx-cgen
 
    node0__fc1_gemm shall compute the ONNX operator Gemm-17 as node /fc1/Gemm of the model does, with the attributes in onnx_attributes.
 
+   For every element of output, that is for 0 <= i < 1 and 0 <= j < 4: ``output[i, j] = sum(k = 0 .. 2) input_a[i, k] * input_b[j, k] + input_c[j]``.
+
+   Shapes: input_a [1, 3] (float), input_b [4, 3] (float), input_c [4] (float), output [1, 4] (float).
+
+   Attributes: transA = 0, transB = 1, alpha = 1.0, beta = 1.0; C is broadcast to the output shape as in numpy (unidirectional).
+
    Parameters: input_a = features (input 0), input_b = fc1.weight (input 1), input_c = fc1.bias (input 2), output = h (output 0).
+
+   Generated code: node0__fc1_gemm declares its accumulators as float (--fp32-accumulation-strategy, --fp16-accumulation-strategy); adds up its sums in ascending order of k; writes every output element once and does not read it; does not allocate memory.
 
 .. spec:: node0__fc1_gemm: input_a value domain
    :id: IF-MLP-NODE0-INPUT_A
@@ -125,12 +135,19 @@ node1__relu_relu
    :onnx_inputs: input0
    :onnx_outputs: output
    :semantics_source: onnx
+   :postcondition: every element of output >= 0 or NaN
    :source_model: mlp.onnx
-   :tags: generated, emx-onnx-cgen, generic-template
+   :tags: generated, emx-onnx-cgen
 
    node1__relu_relu shall compute the ONNX operator Relu-17 as node /relu/Relu of the model does, with the attributes in onnx_attributes.
 
+   For every element of output (shape [1, 4]), that is for 0 <= i0 < 1 and 0 <= i1 < 4: ``output[i0, i1] = max(0, input0[i0, i1])``.
+
+   Shapes: input0 [1, 4] (float), output [1, 4] (float).
+
    Parameters: input0 = h (input 0), output = r (output 0).
+
+   Generated code: node1__relu_relu writes every output element once and does not read it; does not allocate memory.
 
 .. spec:: node1__relu_relu: input0 value domain
    :id: IF-MLP-NODE1-INPUT0
@@ -163,6 +180,8 @@ node2__fc2_t
 
    Parameters: input0 = fc2.weight (input 0), output = w2t (output 0).
 
+   Generated code: node2__fc2_t writes every output element once and does not read it; does not allocate memory.
+
 .. spec:: node2__fc2_t: input0 value domain
    :id: IF-MLP-NODE2-INPUT0
    :function: node2__fc2_t
@@ -190,11 +209,17 @@ node3__fc2_matmul
    :onnx_outputs: output
    :semantics_source: onnx
    :source_model: mlp.onnx
-   :tags: generated, emx-onnx-cgen, generic-template
+   :tags: generated, emx-onnx-cgen
 
    node3__fc2_matmul shall compute the ONNX operator MatMul-17 as node /fc2/MatMul of the model does, with the attributes in onnx_attributes.
 
+   For every element of output (shape [1, 2]), that is for 0 <= i < 1 and 0 <= j < 2: ``output[i, j] = sum(k = 0 .. 3) input0[i, k] * input1[k, j]``.
+
+   Shapes: input0 [1, 4] (float), input1 [4, 2] (float), output [1, 2] (float).
+
    Parameters: input0 = r (input 0), input1 = w2t (input 1), output = logits (output 0).
+
+   Generated code: node3__fc2_matmul declares its accumulators as float (--fp32-accumulation-strategy, --fp16-accumulation-strategy); adds up its sums in ascending order of k; writes every output element once and does not read it; does not allocate memory.
 
 .. spec:: node3__fc2_matmul: input0 value domain
    :id: IF-MLP-NODE3-INPUT0
@@ -234,12 +259,22 @@ node4__softmax
    :onnx_inputs: input0
    :onnx_outputs: output
    :semantics_source: onnx
+   :precondition: every element of input0 finite
+   :postcondition: every element of output in [0..1]; the sum over axis 1 is 1 within rounding
    :source_model: mlp.onnx
-   :tags: generated, emx-onnx-cgen, generic-template
+   :tags: generated, emx-onnx-cgen
 
    node4__softmax shall compute the ONNX operator Softmax-17 as node /softmax of the model does, with the attributes in onnx_attributes.
 
+   For every element of output (shape [1, 2]), that is for 0 <= i0 < 1 and 0 <= i1 < 2: ``output[i0, i1] = exp(input0[i0, i1]) / sum(m1 = 0 .. 1) exp(input0[i0, m1])``.
+
+   Shapes: input0 [1, 2] (float), output [1, 2] (float).
+
+   The sum runs over axis 1 (attribute axis = -1, opset 17). exp is the real function; the result does not change when a constant (such as the maximum) is subtracted from every summed element first.
+
    Parameters: input0 = logits (input 0), output = probabilities (output 0).
+
+   Generated code: node4__softmax writes every output element once and does not read it; does not allocate memory.
 
 .. spec:: node4__softmax: input0 value domain
    :id: IF-MLP-NODE4-INPUT0
@@ -252,6 +287,88 @@ node4__softmax
 
    Intermediate tensor logits, computed by node /fc2/MatMul.
    No range: an intermediate tensor gets one from calibration data, which the spec does not support yet.
+
+ref_scalar_f32_exp
+------------------
+
+.. req:: Scalar helper ref_scalar_f32_exp
+   :id: REQ-MLP-REF_F32_EXP-001
+   :function: ref_scalar_f32_exp
+   :semantics_source: helper
+   :source_model: mlp.onnx
+   :tags: generated, emx-onnx-cgen
+
+   ref_scalar_f32_exp(a) shall return expf(a) as C99 <math.h> defines it for float, including its special values.
+
+   Called by node4__softmax.
+
+.. spec:: ref_scalar_f32_exp: a value domain
+   :id: IF-MLP-REF_F32_EXP-A
+   :function: ref_scalar_f32_exp
+   :element: a
+   :source_model: mlp.onnx
+   :links: REQ-MLP-REF_F32_EXP-001
+   :tags: generated, emx-onnx-cgen
+
+   No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.
+
+ref_scalar_f32_maximum
+----------------------
+
+.. req:: Scalar helper ref_scalar_f32_maximum
+   :id: REQ-MLP-REF_F32_MAXIMUM-001
+   :function: ref_scalar_f32_maximum
+   :semantics_source: helper
+   :source_model: mlp.onnx
+   :tags: generated, emx-onnx-cgen
+
+   ref_scalar_f32_maximum(a, b) shall return fmaxf(a, b) as C99 <math.h> defines it for float, including its special values (the larger argument; if one argument is NaN, the other).
+
+   Called by node4__softmax.
+
+.. spec:: ref_scalar_f32_maximum: a value domain
+   :id: IF-MLP-REF_F32_MAXIMUM-A
+   :function: ref_scalar_f32_maximum
+   :element: a
+   :source_model: mlp.onnx
+   :links: REQ-MLP-REF_F32_MAXIMUM-001
+   :tags: generated, emx-onnx-cgen
+
+   No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.
+
+.. spec:: ref_scalar_f32_maximum: b value domain
+   :id: IF-MLP-REF_F32_MAXIMUM-B
+   :function: ref_scalar_f32_maximum
+   :element: b
+   :source_model: mlp.onnx
+   :links: REQ-MLP-REF_F32_MAXIMUM-001
+   :tags: generated, emx-onnx-cgen
+
+   No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.
+
+ref_scalar_f32_relu
+-------------------
+
+.. req:: Scalar helper ref_scalar_f32_relu
+   :id: REQ-MLP-REF_F32_RELU-001
+   :function: ref_scalar_f32_relu
+   :semantics_source: helper
+   :source_model: mlp.onnx
+   :tags: generated, emx-onnx-cgen
+
+   ref_scalar_f32_relu(a) shall return 0 if a < 0, else a (NaN and -0.0 are returned unchanged).
+
+   Called by node1__relu_relu.
+
+.. spec:: ref_scalar_f32_relu: a value domain
+   :id: IF-MLP-REF_F32_RELU-A
+   :function: ref_scalar_f32_relu
+   :element: a
+   :source_model: mlp.onnx
+   :links: REQ-MLP-REF_F32_RELU-001
+   :tags: generated, emx-onnx-cgen
+
+   No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.
 
 mlp_load
 --------

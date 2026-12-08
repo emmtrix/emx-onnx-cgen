@@ -25,6 +25,7 @@
           "onnx_outputs": null,
           "onnx_tensor": "x",
           "postcondition": null,
+          "precondition": null,
           "range_sound": null,
           "range_source": "specified",
           "satisfies": [],
@@ -56,6 +57,7 @@
           "onnx_outputs": null,
           "onnx_tensor": null,
           "postcondition": null,
+          "precondition": null,
           "range_sound": null,
           "range_source": null,
           "satisfies": [],
@@ -87,6 +89,7 @@
           "onnx_outputs": null,
           "onnx_tensor": "x",
           "postcondition": null,
+          "precondition": null,
           "range_sound": null,
           "range_source": null,
           "satisfies": [],
@@ -118,6 +121,7 @@
           "onnx_outputs": null,
           "onnx_tensor": "bias_a",
           "postcondition": null,
+          "precondition": null,
           "range_sound": null,
           "range_source": "initializer",
           "satisfies": [],
@@ -149,6 +153,7 @@
           "onnx_outputs": null,
           "onnx_tensor": "a",
           "postcondition": null,
+          "precondition": null,
           "range_sound": null,
           "range_source": null,
           "satisfies": [],
@@ -163,10 +168,106 @@
           "type": "spec",
           "type_name": "Interface constraint"
         },
+        "IF-SHARED-REF_F32_ADD-A": {
+          "class_names": null,
+          "constraint": null,
+          "content": "No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.",
+          "element": "a",
+          "function": "ref_scalar_f32_add",
+          "id": "IF-SHARED-REF_F32_ADD-A",
+          "links": [
+            "REQ-SHARED-REF_F32_ADD-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "precondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "shared.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "ref_scalar_f32_add: a value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-SHARED-REF_F32_ADD-B": {
+          "class_names": null,
+          "constraint": null,
+          "content": "No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.",
+          "element": "b",
+          "function": "ref_scalar_f32_add",
+          "id": "IF-SHARED-REF_F32_ADD-B",
+          "links": [
+            "REQ-SHARED-REF_F32_ADD-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "precondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "shared.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "ref_scalar_f32_add: b value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-SHARED-REF_F32_RELU-A": {
+          "class_names": null,
+          "constraint": null,
+          "content": "No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.",
+          "element": "a",
+          "function": "ref_scalar_f32_relu",
+          "id": "IF-SHARED-REF_F32_RELU-A",
+          "links": [
+            "REQ-SHARED-REF_F32_RELU-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "precondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "shared.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "ref_scalar_f32_relu: a value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
         "REQ-SHARED-API-001": {
           "class_names": null,
           "constraint": null,
-          "content": "shared shall compute the outputs y of the ONNX graph shared (opsets ai.onnx 17) from the inputs x, as the ONNX operator definitions specify. It calls the node functions node0_add_a, node1_relu_a in this order.",
+          "content": "shared shall compute the outputs y of the ONNX graph shared (opsets ai.onnx 17) from the inputs x, as the ONNX operator definitions specify. It calls the node functions node0_add_a, node1_relu_a in this order.\n\nGenerated code: shared does not allocate memory.",
           "element": null,
           "function": "shared",
           "id": "REQ-SHARED-API-001",
@@ -178,6 +279,7 @@
           "onnx_outputs": null,
           "onnx_tensor": null,
           "postcondition": null,
+          "precondition": null,
           "range_sound": null,
           "range_source": null,
           "satisfies": [],
@@ -207,6 +309,7 @@
           "onnx_outputs": null,
           "onnx_tensor": null,
           "postcondition": "return value == 1",
+          "precondition": null,
           "range_sound": null,
           "range_source": null,
           "satisfies": [],
@@ -224,7 +327,7 @@
         "REQ-SHARED-NODE0-001": {
           "class_names": null,
           "constraint": null,
-          "content": "node0_add_a shall compute the ONNX operator Add-17 as node add_a of the model does, with the attributes in onnx_attributes.\n\nParameters: input0 = x (input 0), input1 = bias_a (input 1), output = a (output 0).\n\nThe same function also computes add_b (--share-node-functions).",
+          "content": "node0_add_a shall compute the ONNX operator Add-17 as node add_a of the model does, with the attributes in onnx_attributes.\n\nFor every element of output (shape [2, 3]), that is for 0 <= i0 < 2 and 0 <= i1 < 3: ``output[i0, i1] = input0[i0, i1] + input1[i0, i1]``.\n\nShapes: input0 [2, 3] (float), input1 [2, 3] (float), output [2, 3] (float).\n\nThe operator ``+`` is the IEEE 754 operation in the element type (round to nearest even).\n\nParameters: input0 = x (input 0), input1 = bias_a (input 1), output = a (output 0).\n\nThe same function also computes add_b (--share-node-functions).\n\nGenerated code: node0_add_a writes every output element once and does not read it; does not allocate memory.",
           "element": null,
           "function": "node0_add_a",
           "id": "REQ-SHARED-NODE0-001",
@@ -236,6 +339,7 @@
           "onnx_outputs": "output",
           "onnx_tensor": null,
           "postcondition": null,
+          "precondition": null,
           "range_sound": null,
           "range_source": null,
           "satisfies": [],
@@ -244,8 +348,7 @@
           "status": null,
           "tags": [
             "generated",
-            "emx-onnx-cgen",
-            "generic-template"
+            "emx-onnx-cgen"
           ],
           "title": "Add add_a",
           "type": "req",
@@ -254,7 +357,7 @@
         "REQ-SHARED-NODE1-001": {
           "class_names": null,
           "constraint": null,
-          "content": "node1_relu_a shall compute the ONNX operator Relu-17 as node relu_a of the model does, with the attributes in onnx_attributes.\n\nParameters: input0 = a (input 0), output = ra (output 0).\n\nThe same function also computes relu_b (--share-node-functions).",
+          "content": "node1_relu_a shall compute the ONNX operator Relu-17 as node relu_a of the model does, with the attributes in onnx_attributes.\n\nFor every element of output (shape [2, 3]), that is for 0 <= i0 < 2 and 0 <= i1 < 3: ``output[i0, i1] = max(0, input0[i0, i1])``.\n\nShapes: input0 [2, 3] (float), output [2, 3] (float).\n\nParameters: input0 = a (input 0), output = ra (output 0).\n\nThe same function also computes relu_b (--share-node-functions).\n\nGenerated code: node1_relu_a writes every output element once and does not read it; does not allocate memory.",
           "element": null,
           "function": "node1_relu_a",
           "id": "REQ-SHARED-NODE1-001",
@@ -265,7 +368,8 @@
           "onnx_op": "Relu",
           "onnx_outputs": "output",
           "onnx_tensor": null,
-          "postcondition": null,
+          "postcondition": "every element of output >= 0 or NaN",
+          "precondition": null,
           "range_sound": null,
           "range_source": null,
           "satisfies": [],
@@ -274,10 +378,69 @@
           "status": null,
           "tags": [
             "generated",
-            "emx-onnx-cgen",
-            "generic-template"
+            "emx-onnx-cgen"
           ],
           "title": "Relu relu_a",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-SHARED-REF_F32_ADD-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "ref_scalar_f32_add(a, b) shall return a + b, the IEEE 754 operation in float (round to nearest even).\n\nCalled by node0_add_a.",
+          "element": null,
+          "function": "ref_scalar_f32_add",
+          "id": "REQ-SHARED-REF_F32_ADD-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "precondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "helper",
+          "source_model": "shared.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Scalar helper ref_scalar_f32_add",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-SHARED-REF_F32_RELU-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "ref_scalar_f32_relu(a) shall return 0 if a < 0, else a (NaN and -0.0 are returned unchanged).\n\nCalled by node1_relu_a.",
+          "element": null,
+          "function": "ref_scalar_f32_relu",
+          "id": "REQ-SHARED-REF_F32_RELU-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "precondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "helper",
+          "source_model": "shared.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Scalar helper ref_scalar_f32_relu",
           "type": "req",
           "type_name": "Requirement"
         },
@@ -296,6 +459,7 @@
           "onnx_outputs": null,
           "onnx_tensor": null,
           "postcondition": null,
+          "precondition": null,
           "range_sound": null,
           "range_source": null,
           "satisfies": [],
@@ -311,7 +475,7 @@
           "type_name": "Requirement"
         }
       },
-      "needs_amount": 10,
+      "needs_amount": 15,
       "needs_schema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "properties": {
@@ -426,6 +590,15 @@
             ]
           },
           "postcondition": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "precondition": {
             "default": null,
             "description": "Added by needs_fields config",
             "field_type": "extra",

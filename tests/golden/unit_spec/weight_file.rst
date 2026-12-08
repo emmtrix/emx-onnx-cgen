@@ -19,6 +19,8 @@ weight_file
 
    Precondition: weight_file_load returned 1 (true) before the first call.
 
+   Generated code: weight_file does not allocate memory.
+
 .. spec:: weight_file: x value domain
    :id: IF-WEIGHT_FILE-API-X
    :function: weight_file
@@ -46,13 +48,21 @@ node0_add_a
    :onnx_outputs: output
    :semantics_source: onnx
    :source_model: weight_file.onnx
-   :tags: generated, emx-onnx-cgen, generic-template
+   :tags: generated, emx-onnx-cgen
 
    node0_add_a shall compute the ONNX operator Add-17 as node add_a of the model does, with the attributes in onnx_attributes.
+
+   For every element of output (shape [2, 3]), that is for 0 <= i0 < 2 and 0 <= i1 < 3: ``output[i0, i1] = input0[i0, i1] + input1[i0, i1]``.
+
+   Shapes: input0 [2, 3] (float), input1 [2, 3] (float), output [2, 3] (float).
+
+   The operator ``+`` is the IEEE 754 operation in the element type (round to nearest even).
 
    Parameters: input0 = x (input 0), input1 = bias_a (input 1), output = a (output 0).
 
    The same function also computes add_b (--share-node-functions).
+
+   Generated code: node0_add_a writes every output element once and does not read it; does not allocate memory.
 
 .. spec:: node0_add_a: input0 value domain
    :id: IF-WEIGHT_FILE-NODE0-INPUT0
@@ -94,14 +104,21 @@ node1_relu_a
    :onnx_inputs: input0
    :onnx_outputs: output
    :semantics_source: onnx
+   :postcondition: every element of output >= 0 or NaN
    :source_model: weight_file.onnx
-   :tags: generated, emx-onnx-cgen, generic-template
+   :tags: generated, emx-onnx-cgen
 
    node1_relu_a shall compute the ONNX operator Relu-17 as node relu_a of the model does, with the attributes in onnx_attributes.
+
+   For every element of output (shape [2, 3]), that is for 0 <= i0 < 2 and 0 <= i1 < 3: ``output[i0, i1] = max(0, input0[i0, i1])``.
+
+   Shapes: input0 [2, 3] (float), output [2, 3] (float).
 
    Parameters: input0 = a (input 0), output = ra (output 0).
 
    The same function also computes relu_b (--share-node-functions).
+
+   Generated code: node1_relu_a writes every output element once and does not read it; does not allocate memory.
 
 .. spec:: node1_relu_a: input0 value domain
    :id: IF-WEIGHT_FILE-NODE1-INPUT0
@@ -115,6 +132,64 @@ node1_relu_a
    Intermediate tensor a, computed by node add_a.
    Other calls pass b.
    No range: not every call passes a tensor with a range.
+
+ref_scalar_f32_add
+------------------
+
+.. req:: Scalar helper ref_scalar_f32_add
+   :id: REQ-WEIGHT_FILE-REF_F32_ADD-001
+   :function: ref_scalar_f32_add
+   :semantics_source: helper
+   :source_model: weight_file.onnx
+   :tags: generated, emx-onnx-cgen
+
+   ref_scalar_f32_add(a, b) shall return a + b, the IEEE 754 operation in float (round to nearest even).
+
+   Called by node0_add_a.
+
+.. spec:: ref_scalar_f32_add: a value domain
+   :id: IF-WEIGHT_FILE-REF_F32_ADD-A
+   :function: ref_scalar_f32_add
+   :element: a
+   :source_model: weight_file.onnx
+   :links: REQ-WEIGHT_FILE-REF_F32_ADD-001
+   :tags: generated, emx-onnx-cgen
+
+   No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.
+
+.. spec:: ref_scalar_f32_add: b value domain
+   :id: IF-WEIGHT_FILE-REF_F32_ADD-B
+   :function: ref_scalar_f32_add
+   :element: b
+   :source_model: weight_file.onnx
+   :links: REQ-WEIGHT_FILE-REF_F32_ADD-001
+   :tags: generated, emx-onnx-cgen
+
+   No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.
+
+ref_scalar_f32_relu
+-------------------
+
+.. req:: Scalar helper ref_scalar_f32_relu
+   :id: REQ-WEIGHT_FILE-REF_F32_RELU-001
+   :function: ref_scalar_f32_relu
+   :semantics_source: helper
+   :source_model: weight_file.onnx
+   :tags: generated, emx-onnx-cgen
+
+   ref_scalar_f32_relu(a) shall return 0 if a < 0, else a (NaN and -0.0 are returned unchanged).
+
+   Called by node1_relu_a.
+
+.. spec:: ref_scalar_f32_relu: a value domain
+   :id: IF-WEIGHT_FILE-REF_F32_RELU-A
+   :function: ref_scalar_f32_relu
+   :element: a
+   :source_model: weight_file.onnx
+   :links: REQ-WEIGHT_FILE-REF_F32_RELU-001
+   :tags: generated, emx-onnx-cgen
+
+   No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.
 
 weight_file_load
 ----------------

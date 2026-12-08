@@ -25,6 +25,7 @@
           "onnx_outputs": null,
           "onnx_tensor": null,
           "postcondition": null,
+          "precondition": null,
           "range_sound": null,
           "range_source": "specified",
           "satisfies": [],
@@ -56,6 +57,7 @@
           "onnx_outputs": null,
           "onnx_tensor": "x",
           "postcondition": null,
+          "precondition": null,
           "range_sound": null,
           "range_source": null,
           "satisfies": [],
@@ -87,6 +89,7 @@
           "onnx_outputs": null,
           "onnx_tensor": null,
           "postcondition": null,
+          "precondition": null,
           "range_sound": null,
           "range_source": null,
           "satisfies": [],
@@ -118,6 +121,7 @@
           "onnx_outputs": null,
           "onnx_tensor": "x",
           "postcondition": null,
+          "precondition": null,
           "range_sound": null,
           "range_source": null,
           "satisfies": [],
@@ -149,6 +153,7 @@
           "onnx_outputs": null,
           "onnx_tensor": "scale",
           "postcondition": null,
+          "precondition": null,
           "range_sound": null,
           "range_source": "initializer",
           "satisfies": [],
@@ -180,6 +185,7 @@
           "onnx_outputs": null,
           "onnx_tensor": null,
           "postcondition": null,
+          "precondition": null,
           "range_sound": null,
           "range_source": "specified",
           "satisfies": [],
@@ -194,10 +200,74 @@
           "type": "spec",
           "type_name": "Interface constraint"
         },
+        "IF-DIMS-REF_F32_MUL-A": {
+          "class_names": null,
+          "constraint": null,
+          "content": "No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.",
+          "element": "a",
+          "function": "ref_scalar_f32_mul",
+          "id": "IF-DIMS-REF_F32_MUL-A",
+          "links": [
+            "REQ-DIMS-REF_F32_MUL-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "precondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "dims.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "ref_scalar_f32_mul: a value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-DIMS-REF_F32_MUL-B": {
+          "class_names": null,
+          "constraint": null,
+          "content": "No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.",
+          "element": "b",
+          "function": "ref_scalar_f32_mul",
+          "id": "IF-DIMS-REF_F32_MUL-B",
+          "links": [
+            "REQ-DIMS-REF_F32_MUL-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "precondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "dims.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "ref_scalar_f32_mul: b value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
         "REQ-DIMS-API-001": {
           "class_names": null,
           "constraint": null,
-          "content": "dims shall compute the outputs y of the ONNX graph dims (opsets ai.onnx 17) from the inputs x, as the ONNX operator definitions specify. It calls the node functions node0_scale in this order.",
+          "content": "dims shall compute the outputs y of the ONNX graph dims (opsets ai.onnx 17) from the inputs x, as the ONNX operator definitions specify. It calls the node functions node0_scale in this order.\n\nGenerated code: dims does not allocate memory.",
           "element": null,
           "function": "dims",
           "id": "REQ-DIMS-API-001",
@@ -209,6 +279,7 @@
           "onnx_outputs": null,
           "onnx_tensor": null,
           "postcondition": null,
+          "precondition": null,
           "range_sound": null,
           "range_source": null,
           "satisfies": [],
@@ -238,6 +309,7 @@
           "onnx_outputs": null,
           "onnx_tensor": null,
           "postcondition": "return value == 1",
+          "precondition": null,
           "range_sound": null,
           "range_source": null,
           "satisfies": [],
@@ -255,7 +327,7 @@
         "REQ-DIMS-NODE0-001": {
           "class_names": null,
           "constraint": null,
-          "content": "node0_scale shall compute the ONNX operator Mul-17 as node scale of the model does, with the attributes in onnx_attributes.\n\nParameters: input0 = x (input 0), input1 = scale (input 1), output = y (output 0).",
+          "content": "node0_scale shall compute the ONNX operator Mul-17 as node scale of the model does, with the attributes in onnx_attributes.\n\nFor every element of output (shape [N, 3]), that is for 0 <= i0 < N and 0 <= i1 < 3: ``output[i0, i1] = input0[i0, i1] * input1[i1]``.\n\nShapes: input0 [N, 3] (float), input1 [3] (float), output [N, 3] (float).\n\nThe inputs are broadcast to the output shape as in numpy (multidirectional broadcasting): an axis of extent 1 is read at index 0, missing leading axes are not indexed.\n\nThe operator ``*`` is the IEEE 754 operation in the element type (round to nearest even).\n\nParameters: input0 = x (input 0), input1 = scale (input 1), output = y (output 0).\n\nGenerated code: node0_scale writes every output element once and does not read it; does not allocate memory.",
           "element": null,
           "function": "node0_scale",
           "id": "REQ-DIMS-NODE0-001",
@@ -267,6 +339,7 @@
           "onnx_outputs": "output",
           "onnx_tensor": null,
           "postcondition": null,
+          "precondition": null,
           "range_sound": null,
           "range_source": null,
           "satisfies": [],
@@ -275,10 +348,39 @@
           "status": null,
           "tags": [
             "generated",
-            "emx-onnx-cgen",
-            "generic-template"
+            "emx-onnx-cgen"
           ],
           "title": "Mul scale",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-DIMS-REF_F32_MUL-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "ref_scalar_f32_mul(a, b) shall return a \\* b, the IEEE 754 operation in float (round to nearest even).\n\nCalled by node0_scale.",
+          "element": null,
+          "function": "ref_scalar_f32_mul",
+          "id": "REQ-DIMS-REF_F32_MUL-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "precondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "helper",
+          "source_model": "dims.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Scalar helper ref_scalar_f32_mul",
           "type": "req",
           "type_name": "Requirement"
         },
@@ -297,6 +399,7 @@
           "onnx_outputs": null,
           "onnx_tensor": null,
           "postcondition": null,
+          "precondition": null,
           "range_sound": null,
           "range_source": null,
           "satisfies": [],
@@ -312,7 +415,7 @@
           "type_name": "Requirement"
         }
       },
-      "needs_amount": 10,
+      "needs_amount": 13,
       "needs_schema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "properties": {
@@ -427,6 +530,15 @@
             ]
           },
           "postcondition": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "precondition": {
             "default": null,
             "description": "Added by needs_fields config",
             "field_type": "extra",

@@ -17,6 +17,8 @@ conv_explicit_padding
 
    conv_explicit_padding shall compute the outputs y of the ONNX graph conv (opsets ai.onnx 17) from the inputs x, as the ONNX operator definitions specify. It calls the node functions node0_conv_explicit_pad, node1_conv in this order.
 
+   Generated code: conv_explicit_padding does not allocate memory.
+
 .. spec:: conv_explicit_padding: x value domain
    :id: IF-CONV_EXPLICIT_PADDING-API-X
    :function: conv_explicit_padding
@@ -44,6 +46,8 @@ node0_conv_explicit_pad
 
    Parameters: x = x (input 0), tmp0_x_padded = x_padded (output 0).
 
+   Generated code: node0_conv_explicit_pad writes every output element once and does not read it; does not allocate memory.
+
 .. spec:: node0_conv_explicit_pad: x value domain
    :id: IF-CONV_EXPLICIT_PADDING-NODE0-X
    :function: node0_conv_explicit_pad
@@ -70,6 +74,8 @@ node1_conv
    node1_conv computes Conv for a node that emx-onnx-cgen created while importing or lowering the model (for example a Pad of --explicit-padding or a step of an unrolled loop). The model has no such node, so this requirement comes from the lowering and is not independent of the generated code.
 
    Parameters: input0 = x_padded (input 0), weights = w (input 1), output = y (output 0).
+
+   Generated code: node1_conv declares its accumulators as float (--fp32-accumulation-strategy, --fp16-accumulation-strategy); writes every output element once and does not read it; does not allocate memory.
 
 .. spec:: node1_conv: input0 value domain
    :id: IF-CONV_EXPLICIT_PADDING-NODE1-INPUT0
