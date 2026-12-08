@@ -1,6 +1,7 @@
 # Scalars, axes of extent 1 and dead constants in the generated code
 
-**Status**: idea; nothing is decided or implemented yet.
+**Status**: in progress; step 1 (elementwise kernels, `ElementLoopNest`) is
+implemented, the other steps and the dead constant elimination are open.
 
 Two topics with their own steps and PRs: scalars and axes of extent 1
 (below), and the dead constants found while counting them
@@ -102,10 +103,12 @@ Loops: option 1. Scalars: option 1, option 3 later.
 
 ## Steps
 
-1. A loop nest helper for elementwise kernels (templates `binary_op`,
-   `unary_op`, `where_op`, `clip_op`, `cast_op`, `broadcast_copy_op` for
-   Expand) with output subscripts through the helper; golden references
-   updated.
+1. Done: `ElementLoopNest` (`ir/axis_loops.py`) for the elementwise kernels
+   (templates `binary_op`, `multi_input_op`, `unary_op`, `where_op`,
+   `clip_op`, `cast_op`, `identity_op`, `broadcast_copy_op` for Expand and
+   Tile). A static axis of extent 1 has no loop and the subscript `0` in
+   every access, output included; the templates render the loops with the
+   `loops` macro of `axis_loops.c.j2`.
 2. The same for the ops with the most loops over extent 1 in the LLMs:
    MatMul family, Concat, Unsqueeze/Reshape (copy), Slice, Transpose,
    DynamicQuantizeLinear. One PR per group, like the conversion of flat

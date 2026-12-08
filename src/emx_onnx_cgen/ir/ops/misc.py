@@ -14,7 +14,7 @@ from shared.scalar_types import ScalarType
 
 from ...errors import CodegenError, ShapeInferenceError, UnsupportedOpError
 from ..model import SequenceType
-from ..axis_loops import ConcatPart
+from ..axis_loops import ConcatPart, ElementLoopNest
 from ..op_base import (
     CEmitterCompat,
     EmitContext,
@@ -142,7 +142,8 @@ class CastOp(RenderableOpBase):
         )
         output_dim_names = emitter.dim_names_for(self.output)
         shape = CEmitterCompat.shape_dim_exprs(output_shape_raw, output_dim_names)
-        loop_vars = CEmitterCompat.loop_vars(output_shape_raw)
+        loop_nest = ElementLoopNest.over(shape)
+        loop_vars = loop_nest.index_vars
         array_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
@@ -166,6 +167,7 @@ class CastOp(RenderableOpBase):
                 array_suffix=array_suffix,
                 shape=shape,
                 loop_vars=loop_vars,
+                loop_nest=loop_nest,
                 dim_args=dim_args,
                 cast_prefix=cast_prefix,
                 cast_suffix=cast_suffix,
@@ -2708,7 +2710,8 @@ class TileOp(RenderableOpBase):
         output_shape = CEmitterCompat.shape_dim_exprs(
             output_shape_raw, output_dim_names
         )
-        loop_vars = CEmitterCompat.loop_vars(output_shape_raw)
+        loop_nest = ElementLoopNest.over(output_shape)
+        loop_vars = loop_nest.index_vars
         input_suffix = emitter.param_array_suffix(
             input_shape, emitter.dim_names_for(self.input0)
         )
@@ -2745,6 +2748,7 @@ class TileOp(RenderableOpBase):
                 params=param_decls,
                 output_shape=output_shape,
                 loop_vars=loop_vars,
+                loop_nest=loop_nest,
                 input_expr=input_expr,
             )
             .rstrip()

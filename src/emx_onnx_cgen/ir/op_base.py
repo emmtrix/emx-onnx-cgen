@@ -10,6 +10,7 @@ from shared.scalar_functions import ScalarFunction
 from shared.scalar_types import ScalarType
 
 from ..errors import ShapeInferenceError, UnsupportedOpError
+from .axis_loops import ElementLoopNest
 from .op_context import OpContext
 
 
@@ -621,7 +622,8 @@ class ShapeLikeOpBase(RenderableOpBase):
         output_shape = CEmitterCompat.shape_dim_exprs(
             output_shape_raw, output_dim_names
         )
-        loop_vars = CEmitterCompat.loop_vars(output_shape_raw)
+        loop_nest = ElementLoopNest.over(output_shape)
+        loop_vars = loop_nest.index_vars
         input_shape = emitter.ctx_shape(self._shape_data())
         input_suffix = emitter.param_array_suffix(
             input_shape, emitter.dim_names_for(self._shape_data())
@@ -645,6 +647,7 @@ class ShapeLikeOpBase(RenderableOpBase):
                 params=param_decls,
                 output_shape=output_shape,
                 loop_vars=loop_vars,
+                loop_nest=loop_nest,
                 input_expr=input_expr,
             )
             .rstrip()

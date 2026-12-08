@@ -1,14 +1,11 @@
+{% import "axis_loops.c.j2" as axis_loops %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
-{% for dim in shape %}
-for (idx_t {{ loop_vars[loop.index0] }} = 0; {{ loop_vars[loop.index0] }} < {{ dim }}; ++{{ loop_vars[loop.index0] }}) {
-{% endfor %}
+{% call axis_loops.loops(loop_nest.loop_vars, loop_nest.loop_sizes) %}
 {{ output_c_type }} value = {{ input_expr }};
 const {{ output_c_type }} min_value = {{ min_expr }};
 const {{ output_c_type }} max_value = {{ max_expr }};
 value = {{ scalar_fn(SF.MAXIMUM, dtype) }}(value, min_value);
 value = {{ scalar_fn(SF.MINIMUM, dtype) }}(value, max_value);
 {{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = value;
-{% for _ in shape %}
-}
-{% endfor %}
+{% endcall %}
 }
