@@ -211,7 +211,7 @@ pytest -q --maxfail=10
 
 Notes:
 
-* The suite can take several minutes; `pytest` defaults to `-n auto` via xdist.
+* The suite takes about 2 minutes; `pytest` defaults to `-n auto --dist worksteal` via xdist.
 * Tests include “golden” expectations of generated artifacts and expected error JSON files.
 
 ---

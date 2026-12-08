@@ -35,11 +35,27 @@ jobs:
           sudo apt-get install -y gcc-14 g++-14 \
             libjpeg-turbo8-dev libopenjp2-7-dev libtiff-dev libwebp-dev
 
-      - name: Install dependencies
+      # The ORT artifacts keep ~26k models and test data in Git LFS (~400 MB).
+      # Checking them out through the smudge filter took 3 minutes; the LFS
+      # objects of a submodule pin are cached instead and checked out in one
+      # batch. emx-pytorch2c-org is a reference for humans, no test reads it.
+      - name: Check out ORT test artifacts
         run: |
-          git submodule sync --recursive
-          git submodule update --init --recursive
-          python -m pip install -r requirements-ci.txt
+          git submodule sync emx-ort-test-artifacts-org
+          GIT_LFS_SKIP_SMUDGE=1 git submodule update --init --depth 1 emx-ort-test-artifacts-org
+          echo "ORT_ARTIFACTS_SHA=$(git rev-parse HEAD:emx-ort-test-artifacts-org)" >> "$GITHUB_ENV"
+
+      - name: Cache ORT test artifacts (Git LFS objects)
+        uses: actions/cache@v4
+        with:
+          path: .git/modules/emx-ort-test-artifacts-org/lfs/objects
+          key: ort-artifacts-lfs-${{ env.ORT_ARTIFACTS_SHA }}
+
+      - name: Fetch ORT test artifacts (Git LFS)
+        run: git -C emx-ort-test-artifacts-org lfs pull
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements-ci.txt
 
       - name: Auto-format with Ruff
         run: ruff format src tests
@@ -74,7 +90,11 @@ jobs:
 
       - name: Run tests (update refs for PRs)
         if: github.event_name == 'pull_request'
-        run: UPDATE_REFS=3 pytest -q
+        run: |
+          UPDATE_REFS=3 pytest -q
+          # xdist keeps no order across workers, so the support docs may have
+          # been written before the last expectation; write them again.
+          UPDATE_REFS=1 pytest -q tests/test_official_onnx_files_docs.py::test_official_onnx_file_support_doc
 
       - name: Commit updated references
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository

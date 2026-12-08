@@ -8,6 +8,7 @@ from pathlib import Path
 import functools
 import re
 import struct
+from types import CodeType
 from typing import (
     Any,
     Callable,
@@ -20,12 +21,14 @@ from typing import (
 )
 
 from jinja2 import (
+    BytecodeCache,
     Environment,
     FileSystemLoader,
     PackageLoader,
     Template,
     select_autoescape,
 )
+from jinja2.bccache import Bucket
 import numpy as np
 import sympy
 from onnx import GraphProto
@@ -493,6 +496,32 @@ def _share_node_functions(
     return groups, tuple(call_names)
 
 
+class _CompiledTemplateCache(BytecodeCache):
+    """The compiled code of the templates, shared by the emitters of a process.
+
+    Each emitter has an environment of its own because it sets model-specific
+    template globals, but all of them are configured alike, so the code a
+    template compiles to depends only on its source. Parsing and compiling the
+    templates took most of the time of compiling a small model. Entries are
+    keyed by the template's name, file and source checksum.
+    """
+
+    def __init__(self) -> None:
+        self._code: dict[tuple[str, str], CodeType] = {}
+
+    def load_bytecode(self, bucket: Bucket) -> None:
+        code = self._code.get((bucket.key, bucket.checksum))
+        if code is not None:
+            bucket.code = code
+
+    def dump_bytecode(self, bucket: Bucket) -> None:
+        if bucket.code is not None:
+            self._code[(bucket.key, bucket.checksum)] = bucket.code
+
+
+_COMPILED_TEMPLATES = _CompiledTemplateCache()
+
+
 class CEmitter:
     def __init__(
         self,
@@ -525,6 +554,7 @@ class CEmitter:
             autoescape=select_autoescape(enabled_extensions=()),
             trim_blocks=True,
             lstrip_blocks=True,
+            bytecode_cache=_COMPILED_TEMPLATES,
         )
         self._restrict_arrays = restrict_arrays
         if inline_node_functions not in INLINE_NODE_FUNCTIONS_CHOICES:

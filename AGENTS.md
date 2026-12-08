@@ -164,7 +164,7 @@ required for every change:
 
 * Run tests only when files under `src/` or `tests/` change.
 * Prefer targeted tests over `pytest -q` for routine validation.
-* `pytest -q --maxfail=10` alone takes over 5 minutes; rely on the default xdist configuration and avoid disabling it for general runs.
+* `pytest -q --maxfail=10` alone takes about 2 minutes; rely on the default xdist configuration (`-n auto --dist worksteal`) and avoid disabling it for general runs.
 
 ```bash
 UPDATE_REFS=1 pytest -q --maxfail=10
