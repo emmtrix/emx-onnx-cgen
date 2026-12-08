@@ -114,9 +114,10 @@ def _is_unit_extent(dim: str | int) -> bool:
 class ConcatPart:
     """One part of a tensor that is concatenated from (or split into) parts along `axis`.
 
-    The loops run over the part; the part is indexed with `part_index` (`[i0][i1][i2]`), the
-    whole tensor with `whole_index`, which shifts the axis by the sizes of the preceding parts
-    (`[i0][i1 + 3][i2]`).
+    The loops run over the part, without loops over its static axes of extent 1 (see
+    `ElementLoopNest`); the part is indexed with `part_index` (`[i0][i1][i2]`), the whole
+    tensor with `whole_index`, which shifts the axis by the sizes of the preceding parts
+    (`[i0][i1 + 3][i2]`, `[i0][3][i2]` for a part of extent 1).
     """
 
     loop_vars: tuple[str, ...]
@@ -137,23 +138,27 @@ class ConcatPart:
             if any(dim == 0 for dim in shape):
                 parts.append(None)
                 continue
-            loop_vars = tuple(f"i{dim}" for dim in range(len(shape)))
+            nest = ElementLoopNest.over(shape)
             parts.append(
                 ConcatPart(
-                    loop_vars=loop_vars,
-                    loop_sizes=tuple(shape),
-                    part_index="".join(f"[{var}]" for var in loop_vars),
+                    loop_vars=nest.loop_vars,
+                    loop_sizes=nest.loop_sizes,
+                    part_index=nest.index,
                     whole_index="".join(
-                        (
-                            f"[{var} + {offset}]"
-                            if dim == axis and offset != "0"
-                            else f"[{var}]"
-                        )
-                        for dim, var in enumerate(loop_vars)
+                        f"[{_offset_expr(var, offset) if dim == axis else var}]"
+                        for dim, var in enumerate(nest.index_vars)
                     ),
                 )
             )
         return tuple(parts)
+
+
+def _offset_expr(var: str, offset: str) -> str:
+    if offset == "0":
+        return var
+    if var == "0":
+        return offset
+    return f"{var} + {offset}"
 
 
 def _sum_expr(terms: Sequence[str | int]) -> str:

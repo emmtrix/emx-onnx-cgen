@@ -2019,7 +2019,7 @@ class TransposeOp(RenderableOpBase):
         output_shape = CEmitterCompat.shape_dim_exprs(
             output_shape_raw, output_dim_names
         )
-        loop_vars = CEmitterCompat.loop_vars(output_shape)
+        loop_nest = ElementLoopNest.over(output_shape)
         output_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
         input_suffix = emitter.param_array_suffix(input_shape, input_dim_names)
         param_decls = emitter.build_param_decls(
@@ -2029,11 +2029,11 @@ class TransposeOp(RenderableOpBase):
             ]
         )
         if not input_shape:
-            input_indices = [loop_vars[0]]
+            input_indices = [loop_nest.index_vars[0]]
         else:
             input_indices = [None] * len(self.perm)
             for output_axis, input_axis in enumerate(self.perm):
-                input_indices[input_axis] = loop_vars[output_axis]
+                input_indices[input_axis] = loop_nest.index_vars[output_axis]
         rendered = (
             state.templates["transpose"]
             .render(
@@ -2045,8 +2045,7 @@ class TransposeOp(RenderableOpBase):
                 c_type=c_type,
                 input_suffix=input_suffix,
                 output_suffix=output_suffix,
-                output_shape=output_shape,
-                loop_vars=loop_vars,
+                loop_nest=loop_nest,
                 input_indices=input_indices,
             )
             .rstrip()
@@ -2100,14 +2099,14 @@ class ReshapeOp(RenderableOpBase):
                 (params["output"], c_type, output_suffix, False),
             ]
         )
-        loop_vars = CEmitterCompat.loop_vars(output_shape_raw)
+        loop_nest = ElementLoopNest.over(output_shape)
         # Unsqueeze/Squeeze-like reshapes index the input directly; the
         # generic kernel needs ONNX's flattened view of the input.
         input_index = (
             self.unit_axes_input_index(
                 CEmitterCompat.shape_dim_exprs(input_shape, input_dim_names),
                 output_shape,
-                loop_vars,
+                loop_nest.index_vars,
             )
             if input_shape
             and output_shape_raw
@@ -2131,8 +2130,7 @@ class ReshapeOp(RenderableOpBase):
                     input0=params["input0"],
                     output=params["output"],
                     params=param_decls,
-                    output_shape=output_shape,
-                    loop_vars=loop_vars,
+                    loop_nest=loop_nest,
                     input_index=input_index,
                 )
                 .rstrip()
@@ -2149,23 +2147,39 @@ class ReshapeOp(RenderableOpBase):
                 c_type=c_type,
                 input_suffix=input_suffix,
                 output_suffix=output_suffix,
-                output_shape=output_shape,
-                loop_vars=loop_vars,
+                loop_nest=loop_nest,
+                input_offset=self.row_major_offset(loop_nest.index_vars, output_shape),
             )
             .rstrip()
         )
         return emitter.with_node_comment(model, ctx.op_index, rendered)
 
     @staticmethod
+    def row_major_offset(
+        index_vars: tuple[str, ...], dims: tuple[int | str, ...]
+    ) -> str:
+        """Offset of the element `index_vars` in the row-major order of `dims`, e.g.
+        `((i0 * 3 + i1) * 5 + i2)`; subscripts `0` drop out."""
+        offset = "0"
+        for var, dim in zip(index_vars, dims):
+            if offset == "0":
+                offset = var
+            elif var == "0":
+                offset = f"({offset} * {dim})"
+            else:
+                offset = f"({offset} * {dim} + {var})"
+        return offset
+
+    @staticmethod
     def unit_axes_input_index(
         input_dims: tuple[int | str, ...],
         output_dims: tuple[int | str, ...],
-        loop_vars: tuple[str, ...],
+        index_vars: tuple[str, ...],
     ) -> str | None:
         """Input subscript of a reshape that only adds or drops size-1 axes.
 
         The axes that are not 1 must appear in the same order with the same
-        extent (dynamic ones by name); each takes the loop variable of its
+        extent (dynamic ones by name); each takes the subscript of its
         output axis, size-1 input axes take 0. ``None`` for other reshapes.
         """
 
@@ -2187,7 +2201,7 @@ class ReshapeOp(RenderableOpBase):
             output_axis = output_axes[next_output]
             if str(output_dims[output_axis]) != str(dim):
                 return None
-            subscripts.append(f"[{loop_vars[output_axis]}]")
+            subscripts.append(f"[{index_vars[output_axis]}]")
             next_output += 1
         if next_output != len(output_axes):
             return None

@@ -163,11 +163,9 @@ static inline float ref_scalar_f32_exp(float a) {
 EMX_NODE_FN void node0_unsqueeze(const float input0[restrict 2][4][6][16], float output[restrict 2][4][1][6][16]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
-            for (idx_t i2 = 0; i2 < 1; ++i2) {
-                for (idx_t i3 = 0; i3 < 6; ++i3) {
-                    for (idx_t i4 = 0; i4 < 16; ++i4) {
-                        output[i0][i1][i2][i3][i4] = input0[i0][i1][i3][i4];
-                    }
+            for (idx_t i3 = 0; i3 < 6; ++i3) {
+                for (idx_t i4 = 0; i4 < 16; ++i4) {
+                    output[i0][i1][0][i3][i4] = input0[i0][i1][i3][i4];
                 }
             }
         }
@@ -236,13 +234,11 @@ EMX_NODE_FN void node6_shape(const float input0[restrict 2][4][8][16], int64_t o
  *   axis: 0
  */
 EMX_NODE_FN void node7_gather(const int64_t data[restrict 4], const int64_t indices[restrict 1], int64_t output[restrict 1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        idx_t gather_index = indices[0];
-        if (gather_index < 0) {
-            gather_index += 4;
-        }
-        output[i0] = data[gather_index];
+    idx_t gather_index = indices[0];
+    if (gather_index < 0) {
+        gather_index += 4;
     }
+    output[0] = data[gather_index];
 }
 
 /*

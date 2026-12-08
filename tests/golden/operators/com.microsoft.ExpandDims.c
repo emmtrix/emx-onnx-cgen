@@ -67,9 +67,7 @@
  */
 EMX_NODE_FN void node0_node1(const float input0[restrict 1], float output[restrict 1]) {
     const float *input0_data = (const float *)input0;
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = input0_data[i0];
-    }
+    output[0] = input0_data[0];
 }
 
 _Bool model_load(const char *path) {

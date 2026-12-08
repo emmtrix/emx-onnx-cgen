@@ -89,9 +89,7 @@ EMX_NODE_FN void node0_scan_1_iter0_scan0_slice_node(const float input0[restrict
  */
 EMX_NODE_FN void node1_scan_1_iter0_scan0_value_node(const float input0[restrict 1], float output[restrict 1]) {
     const float *input0_data = (const float *)input0;
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = input0_data[i0];
-    }
+    output[0] = input0_data[0];
 }
 
 /*
@@ -192,21 +190,11 @@ EMX_NODE_FN void node20_scan_1_iter4_scan0_slice_node(const float input0[restric
  *   axis: 0
  */
 EMX_NODE_FN void node26_scan_1_scan_output_0(const float input_0[restrict 1], const float input_1[restrict 1], const float input_2[restrict 1], const float input_3[restrict 1], const float input_4[restrict 1], float output[restrict 5]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = input_0[i0];
-    }
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0 + 1] = input_1[i0];
-    }
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0 + 2] = input_2[i0];
-    }
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0 + 3] = input_3[i0];
-    }
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0 + 4] = input_4[i0];
-    }
+    output[0] = input_0[0];
+    output[1] = input_1[0];
+    output[2] = input_2[0];
+    output[3] = input_3[0];
+    output[4] = input_4[0];
 }
 
 _Bool model_load(const char *path) {

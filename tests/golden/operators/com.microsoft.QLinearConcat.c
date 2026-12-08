@@ -109,15 +109,13 @@ EMX_NODE_FN void node0_node1(const float output_scale[restrict 1], const int8_t 
     const float y_scale_val = (float)output_scale[0];
     const float y_zero_val = (float)output_zero_point[0];
     for (idx_t i0 = 0; i0 < 2; ++i0) {
-        for (idx_t i1 = 0; i1 < 1; ++i1) {
-            for (idx_t i2 = 0; i2 < 3; ++i2) {
-                float real_val = (float)((int32_t)input_0[i0][i1][i2] - (int32_t)(input_zero_0[0])) * (float)(input_scale_0[0]);
-                float scaled = real_val / y_scale_val + y_zero_val;
-                float rounded = ref_scalar_f32_nearbyint(scaled);
-                rounded = ref_scalar_f32_maximum(rounded, (float)INT8_MIN);
-                rounded = ref_scalar_f32_minimum(rounded, (float)INT8_MAX);
-                output[i0][i1][i2] = (int8_t)rounded;
-            }
+        for (idx_t i2 = 0; i2 < 3; ++i2) {
+            float real_val = (float)((int32_t)input_0[i0][0][i2] - (int32_t)(input_zero_0[0])) * (float)(input_scale_0[0]);
+            float scaled = real_val / y_scale_val + y_zero_val;
+            float rounded = ref_scalar_f32_nearbyint(scaled);
+            rounded = ref_scalar_f32_maximum(rounded, (float)INT8_MIN);
+            rounded = ref_scalar_f32_minimum(rounded, (float)INT8_MAX);
+            output[i0][0][i2] = (int8_t)rounded;
         }
     }
 }

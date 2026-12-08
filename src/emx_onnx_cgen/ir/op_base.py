@@ -469,22 +469,20 @@ class GatherLikeOpBase(RenderableOpBase):
             if output_shape_raw
             else ()
         )
-        loop_vars = CEmitterCompat.loop_vars(output_shape_raw)
-        render_output_shape = output_shape if output_shape else (1,)
-        render_loop_vars = loop_vars if loop_vars else ("i0",)
-        output_loop_vars = loop_vars if output_shape_raw else ()
+        loop_nest = ElementLoopNest.over(output_shape if output_shape else (1,))
+        output_index_vars = loop_nest.index_vars if output_shape_raw else ()
         indices_shape = emitter.ctx_shape(self._gather_indices())
         indices_rank = len(indices_shape)
         axis = int(emitter.derived(self, "axis"))
         indices_indices = (
             ("0",)
             if indices_rank == 0
-            else output_loop_vars[axis : axis + indices_rank]
+            else output_index_vars[axis : axis + indices_rank]
         )
         data_indices = [
-            *output_loop_vars[:axis],
+            *output_index_vars[:axis],
             "gather_index",
-            *output_loop_vars[axis + indices_rank :],
+            *output_index_vars[axis + indices_rank :],
         ]
         data_shape = emitter.ctx_shape(self._gather_data())
         data_dims = emitter.dim_names_for(self._gather_data())
@@ -515,8 +513,7 @@ class GatherLikeOpBase(RenderableOpBase):
                 data_suffix=data_suffix,
                 indices_suffix=indices_suffix,
                 output_suffix=output_suffix,
-                output_shape=render_output_shape,
-                loop_vars=render_loop_vars,
+                loop_nest=loop_nest,
                 indices_indices=indices_indices,
                 data_indices=data_indices,
                 # A negative index counts from the end of a runtime axis too.
