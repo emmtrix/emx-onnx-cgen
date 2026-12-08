@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import os
 import subprocess
 import sys
@@ -25,7 +26,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = PROJECT_ROOT / "src"
 
 
-def _run_cli_verify(model: onnx.ModelProto, *, runtime: str = "ort") -> None:
+def _run_cli_verify(model: onnx.ModelProto, *, runtime: str = "auto") -> None:
     with tempfile.TemporaryDirectory() as temp_dir:
         model_path = Path(temp_dir) / "model.onnx"
         onnx.save_model(model, model_path)
@@ -43,7 +44,7 @@ def _run_cli_verify(model: onnx.ModelProto, *, runtime: str = "ort") -> None:
             "--temp-dir-root",
             str(temp_dir),
         ]
-        if runtime != "ort":
+        if runtime != "auto":
             verify_cmd.extend(["--runtime", runtime])
         subprocess.run(
             verify_cmd,
@@ -166,12 +167,50 @@ def test_cli_verify_operator_model() -> None:
         dtype=TensorProto.FLOAT,
         attrs={},
     )
-    _run_cli_verify(model)
+    _run_cli_verify(model, runtime="onnxruntime")
 
 
 def test_cli_verify_constant_only_model() -> None:
     model = _make_constant_only_model()
     _run_cli_verify(model, runtime="onnx-reference")
+
+
+def _dequantize_linear_13_model() -> onnx.ModelProto:
+    # onnx.reference 1.23.2 implements DequantizeLinear only from opset 19.
+    graph = helper.make_graph(
+        [helper.make_node("DequantizeLinear", ["x", "scale", "zero_point"], ["y"])],
+        "dequantize_linear_13",
+        [helper.make_tensor_value_info("x", TensorProto.INT8, [4])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [4])],
+        initializer=[
+            helper.make_tensor("scale", TensorProto.FLOAT, [], [0.5]),
+            helper.make_tensor("zero_point", TensorProto.INT8, [], [1]),
+        ],
+    )
+    return helper.make_model(
+        graph, opset_imports=[helper.make_operatorsetid("", 13)], ir_version=7
+    )
+
+
+@pytest.mark.parametrize(
+    ("runtime_args", "expected_mode", "ok"),
+    [
+        ([], "Random/ORT", True),
+        (["--runtime", "onnx-reference"], "Random/ONNXRef", False),
+    ],
+)
+def test_verify_auto_falls_back_to_onnxruntime(
+    tmp_path: Path, runtime_args: list[str], expected_mode: str, ok: bool
+) -> None:
+    model_path = tmp_path / "model.onnx"
+    onnx.save_model(_dequantize_linear_13_model(), model_path)
+    result = cli.run_cli_command(
+        ["verify", str(model_path), "--temp-dir-root", str(tmp_path), *runtime_args]
+    )
+    assert result.verification_mode == expected_mode
+    assert (result.exit_code == 0) == ok, result.result
+    if not ok:
+        assert "onnx-reference failed to run" in (result.result or "")
 
 
 def test_cli_verify_reduce_model() -> None:
@@ -506,7 +545,8 @@ def test_cli_verify_per_node_accuracy_flag_can_be_enabled() -> None:
 @pytest.mark.parametrize(
     ("argv", "expected_mode"),
     [
-        (["verify", "model.onnx"], "Random/ORT"),
+        (["verify", "model.onnx"], "Random/ONNXRef"),
+        (["verify", "model.onnx", "--runtime", "onnxruntime"], "Random/ORT"),
         (["verify", "model.onnx", "--runtime", "onnx-reference"], "Random/ONNXRef"),
         (["verify", "model.onnx", "--test-data-dir", "test_data_set_0"], "Data/Data"),
         (
@@ -517,7 +557,7 @@ def test_cli_verify_per_node_accuracy_flag_can_be_enabled() -> None:
                 "test_data_set_0",
                 "--test-data-inputs-only",
             ],
-            "Data/ORT",
+            "Data/ONNXRef",
         ),
         (
             [
@@ -539,11 +579,16 @@ def test_run_cli_command_reports_verification_mode_with_slash_notation(
     expected_mode: str,
 ) -> None:
     def _fake_verify_model(
-        args: object,
+        args: argparse.Namespace,
         *,
         reporter: object | None = None,
         result_meta: dict[str, str] | None = None,
     ) -> tuple[str | None, str | None, list[str], int | None, str | None]:
+        # A model with ONNX operators only.
+        assert result_meta is not None
+        result_meta[cli._REFERENCE_RUNTIME_META] = (
+            "onnxruntime" if args.runtime == "onnxruntime" else "onnx-reference"
+        )
         return "OK (max ULP 0)", None, [], 13, None
 
     monkeypatch.setattr(cli, "_verify_model", _fake_verify_model)

@@ -66,6 +66,13 @@ from .input_dim_overrides import (
     parse_input_dim_overrides,
 )
 from .onnxruntime_utils import make_deterministic_session_options
+from .verification_runtime import (
+    AUTO,
+    ONNX_REFERENCE,
+    ONNX_RUNTIME,
+    RUNTIME_CHOICES,
+    select_runtime,
+)
 from .sparse_inputs import coo_arrays, sparse_input_names
 from .sequence_shape_hints import (
     SequenceElementShapeHint,
@@ -313,6 +320,33 @@ def _run_reference_model(
     ]
 
 
+def _run_reference_runtime(
+    runtime_name: str,
+    model: onnx.ModelProto,
+    inputs: dict[str, Any],
+    output_names: Sequence[str],
+    state_pairs: Sequence[StatePair],
+    steps: int,
+) -> list[Any]:
+    """Compute the reference outputs of ``model`` with ``runtime_name``."""
+    if runtime_name == ONNX_RUNTIME:
+        import onnxruntime as ort
+
+        sess = ort.InferenceSession(
+            model.SerializeToString(),
+            sess_options=make_deterministic_session_options(ort),
+            providers=["CPUExecutionProvider"],
+        )
+        return _run_reference_model(sess.run, inputs, output_names, state_pairs, steps)
+    from onnx.reference import ReferenceEvaluator
+
+    with deterministic_reference_runtime():
+        evaluator = ReferenceEvaluator(model)
+        return _run_reference_model(
+            evaluator.run, inputs, output_names, state_pairs, steps
+        )
+
+
 def _env_flag(name: str) -> bool:
     value = os.environ.get(name)
     if value is None:
@@ -423,6 +457,10 @@ class CliResult:
     verification_mode: str | None = None
 
 
+# result_meta key of the runtime that --runtime resolved to.
+_REFERENCE_RUNTIME_META = "reference_runtime"
+
+
 def _format_verification_mode(
     input_source: "_VerificationInputSource | str",
     reference_source: "_VerificationReferenceSource | str",
@@ -453,7 +491,10 @@ class _VerificationModeState:
     reference_source: _VerificationReferenceSource
 
     @classmethod
-    def from_args(cls, args: argparse.Namespace) -> "_VerificationModeState":
+    def from_args(
+        cls, args: argparse.Namespace, runtime: str
+    ) -> "_VerificationModeState":
+        """Mode for ``args``; ``runtime`` is the resolved ``--runtime``."""
         input_source = (
             _VerificationInputSource.DATA
             if args.test_data_dir is not None
@@ -461,7 +502,7 @@ class _VerificationModeState:
         )
         reference_source = (
             _VerificationReferenceSource.ONNX_REF
-            if args.runtime == "onnx-reference"
+            if runtime == ONNX_REFERENCE
             else _VerificationReferenceSource.ORT
         )
         if args.test_data_dir is not None and not (
@@ -482,7 +523,7 @@ class _VerificationModeState:
     def use_runtime_reference(self, runtime_name: str) -> None:
         self.reference_source = (
             _VerificationReferenceSource.ONNX_REF
-            if runtime_name == "onnx-reference"
+            if runtime_name == ONNX_REFERENCE
             else _VerificationReferenceSource.ORT
         )
 
@@ -980,14 +1021,21 @@ def run_cli_command(
 
     try:
         if args.command != "compile":
-            verification_mode = _VerificationModeState.from_args(args).format()
+            result_meta: dict[str, str] = {}
             (
                 success_message,
                 error,
                 operators,
                 opset_version,
                 generated_checksum,
-            ) = _verify_model(args, reporter=_NullVerifyReporter())
+            ) = _verify_model(
+                args, reporter=_NullVerifyReporter(), result_meta=result_meta
+            )
+            # The mode as set up by the arguments, with the runtime that
+            # --runtime resolved to for this model.
+            verification_mode = _VerificationModeState.from_args(
+                args, result_meta.get(_REFERENCE_RUNTIME_META, args.runtime)
+            ).format()
             return CliResult(
                 exit_code=0 if error is None else 1,
                 command_line=args.command_line,
@@ -1573,11 +1621,14 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     verify_parser.add_argument(
         "--runtime",
-        choices=("onnxruntime", "onnx-reference"),
-        default="onnxruntime",
+        choices=RUNTIME_CHOICES,
+        default=AUTO,
         help=(
-            "Runtime backend for verification (default: onnxruntime; "
-            "options: onnxruntime, onnx-reference)"
+            "Runtime that computes the reference outputs (default: auto; "
+            "options: auto, onnxruntime, onnx-reference). auto uses the ONNX "
+            "reference implementation if every operator is an ONNX operator "
+            "and onnxruntime otherwise (e.g. for com.microsoft operators); "
+            "onnx-reference also switches to onnxruntime for such models"
         ),
     )
     verify_parser.add_argument(
@@ -2524,7 +2575,6 @@ def _verify_model(
     operators: list[str] = []
     opset_version: int | None = None
     generated_checksum: str | None = None
-    verification_mode = _VerificationModeState.from_args(args)
     sequence_element_shapes = _sequence_element_shape_map(args)
 
     def _set_verification_mode() -> None:
@@ -2614,6 +2664,10 @@ def _verify_model(
         return None, str(exc), [], None, None
     active_reporter.step_ok(load_started)
 
+    runtime_choice = select_runtime(args.runtime, model)
+    verification_mode = _VerificationModeState.from_args(args, runtime_choice.runtime)
+    if result_meta is not None:
+        result_meta[_REFERENCE_RUNTIME_META] = runtime_choice.runtime
     operators = _collect_model_operators(model)
     opset_version = _model_opset_version(model)
     dynamic_input_dims = collect_dynamic_input_dims(model)
@@ -3203,71 +3257,52 @@ def _verify_model(
                     opset_version,
                     generated_checksum,
                 )
-            runtime_name = args.runtime
-            custom_domains = sorted(
-                {
-                    opset.domain
-                    for opset in model.opset_import
-                    if opset.domain not in {"", "ai.onnx"}
-                }
-            )
-            if runtime_name == "onnx-reference" and custom_domains:
-                active_reporter.note(
-                    "Runtime: switching to onnxruntime for custom domains "
-                    f"{', '.join(custom_domains)}"
-                )
-                runtime_name = "onnxruntime"
-            verification_mode.use_runtime_reference(runtime_name)
+            if runtime_choice.note is not None:
+                active_reporter.note(runtime_choice.note)
             reference_output_names = [value.name for value in graph.outputs]
-            runtime_started = active_reporter.start_step(
-                f"  Running {runtime_name} [--runtime={args.runtime}]"
-            )
-            try:
-                if runtime_name == "onnxruntime":
-                    import onnxruntime as ort
-
-                    sess_options = make_deterministic_session_options(ort)
-                    sess = ort.InferenceSession(
-                        reference_model.SerializeToString(),
-                        sess_options=sess_options,
-                        providers=["CPUExecutionProvider"],
-                    )
-                    runtime_outputs_list = _run_reference_model(
-                        sess.run,
+            runtime_name = runtime_choice.runtime
+            while True:
+                verification_mode.use_runtime_reference(runtime_name)
+                if result_meta is not None:
+                    result_meta[_REFERENCE_RUNTIME_META] = runtime_name
+                runtime_started = active_reporter.start_step(
+                    f"  Running {runtime_name} [--runtime={args.runtime}]"
+                )
+                try:
+                    runtime_outputs_list = _run_reference_runtime(
+                        runtime_name,
+                        reference_model,
                         inputs,
                         reference_output_names,
                         state_pairs,
                         state_steps,
                     )
-                else:
-                    from onnx.reference import ReferenceEvaluator
-
-                    with deterministic_reference_runtime():
-                        evaluator = ReferenceEvaluator(reference_model)
-                        runtime_outputs_list = _run_reference_model(
-                            evaluator.run,
-                            inputs,
-                            reference_output_names,
-                            state_pairs,
-                            state_steps,
+                    break
+                except Exception as exc:
+                    active_reporter.step_fail(str(exc))
+                    message = str(exc)
+                    fallback = runtime_choice.fallback
+                    if fallback is not None and runtime_name != fallback:
+                        active_reporter.note(
+                            f"Runtime: {runtime_name} failed, falling back to "
+                            f"{fallback}"
                         )
-            except Exception as exc:
-                active_reporter.step_fail(str(exc))
-                message = str(exc)
-                if runtime_name == "onnxruntime" and "NOT_IMPLEMENTED" in message:
-                    active_reporter.note(
-                        f"Skipping verification for {model_path}: "
-                        "ONNX Runtime does not support the model "
-                        f"({message})"
+                        runtime_name = fallback
+                        continue
+                    if runtime_name == ONNX_RUNTIME and "NOT_IMPLEMENTED" in message:
+                        active_reporter.note(
+                            f"Skipping verification for {model_path}: "
+                            "ONNX Runtime does not support the model "
+                            f"({message})"
+                        )
+                        return "", None, operators, opset_version, generated_checksum
+                    return (
+                        None,
+                        f"{runtime_name} failed to run {model_path}: {message}",
+                        operators,
+                        opset_version,
+                        generated_checksum,
                     )
-                    return "", None, operators, opset_version, generated_checksum
-                return (
-                    None,
-                    f"{runtime_name} failed to run {model_path}: {message}",
-                    operators,
-                    opset_version,
-                    generated_checksum,
-                )
             active_reporter.step_ok(runtime_started)
             runtime_outputs = {
                 value.name: output

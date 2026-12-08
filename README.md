@@ -454,7 +454,7 @@ Options:
 - `--test-data-inputs-only`: Read only `input_*.pb` from `--test-data-dir` and still compare outputs against the selected runtime.
 - `--max-ulp`: Maximum allowed ULP distance for floating outputs (default: `100`).
 - `--atol-eps`: Absolute tolerance as a multiple of machine epsilon for floating outputs (default: `1.0`).
-- `--runtime`: Runtime backend for verification (`onnxruntime` or `onnx-reference`, default: `onnxruntime`).
+- `--runtime`: Runtime that computes the reference outputs (`auto`, `onnxruntime` or `onnx-reference`, default: `auto`). `auto` uses the ONNX reference implementation for models with only ONNX operators and ONNX Runtime otherwise (e.g. for `com.microsoft` operators). See [`docs/verification.md`](docs/verification.md#reference-runtime).
 - `--expected-checksum`: Exit early with `CHECKSUM` when the generated C checksum matches the expected SHA-256.
 - `--replicate-ort-bugs`: Verification-only compatibility mode to reproduce known behavior differences of the ONNX Runtime version pinned in `requirements-ci.txt`.
 - `--temp-dir-root`: Root directory in which to create a temporary verification directory (default: system temp dir).

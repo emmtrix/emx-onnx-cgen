@@ -1,7 +1,7 @@
 {
   "error": "OK (max ULP 0)",
   "command_line": "verify --model-base-dir tests/onnx trilu_dynamic_batch.onnx",
-  "verification_mode": "Random/ORT",
+  "verification_mode": "Random/ONNXRef",
   "operators": [
     "Trilu"
   ],

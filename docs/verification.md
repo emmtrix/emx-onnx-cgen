@@ -2,8 +2,7 @@
 
 `emx-onnx-cgen verify` compiles a model together with a testbench, builds and
 runs it, and compares what the generated code computes with a reference
-runtime (ONNX Runtime by default, `--runtime onnx-reference` for the ONNX
-reference implementation). The steps are listed in the README
+runtime (see "Reference runtime" below). The steps are listed in the README
 (["How verification works"](../README.md#verify)).
 
 There are three verification modes:
@@ -12,6 +11,32 @@ There are three verification modes:
 - `--verification segmented` compares the model outputs, but the reference
   takes the generated code's values behind every rounding-sensitive node.
 - `--verification local` checks every node on its own inputs.
+
+## Reference runtime
+
+`--runtime` selects what computes the reference outputs when the test data
+provides none:
+
+- `auto` (default) uses the ONNX reference implementation (`onnx.reference`)
+  if every operator the model uses belongs to a domain that ONNX defines
+  (`ai.onnx`, `ai.onnx.ml`, `ai.onnx.preview.training`), and ONNX Runtime
+  otherwise. ONNX defines its own operators, and its backend test outputs
+  come from the reference implementation; operators of other domains, such as
+  `com.microsoft`, are defined by ONNX Runtime. Operators in subgraphs and in
+  the bodies of model-local functions count; an opset that is imported but
+  not used does not. If the reference implementation fails on the model (an
+  operator or type it does not implement), `auto` runs ONNX Runtime instead
+  and says so.
+- `onnxruntime` always uses ONNX Runtime.
+- `onnx-reference` uses the reference implementation, and ONNX Runtime for
+  models with operators outside the ONNX domains. A failure of the reference
+  implementation fails the verification.
+
+The reference implementation of older onnx versions computes some
+operators of old opsets wrongly (onnx 1.23: `LRN`, `BatchNormalization`-9,
+`Softmax`/`Hardmax` before opset 13). If such a model fails against
+`onnx-reference` but passes with `--runtime onnxruntime`, compare the
+operator with its specification before suspecting the generated code.
 
 ## Comparing values
 
@@ -85,8 +110,8 @@ model outputs like the global one.
 
 - it exposes every intermediate tensor of the generated code (as
   `--per-node-accuracy` does) and runs the model once;
-- it runs each top-level ONNX node in ONNX Runtime as a model of its own (also
-  with `--runtime onnx-reference`, which only selects the global reference). Its
+- it runs each top-level ONNX node in ONNX Runtime as a model of its own
+  (`--runtime` only selects the global reference). Its
   inputs are the generated code's values; inputs the generated code does not
   compute (folded constants such as a `Shape`) come from the local run of
   their producer, initializers stay initializers, and the free variables of
