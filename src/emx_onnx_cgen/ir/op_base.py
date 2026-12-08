@@ -297,6 +297,27 @@ class OpBase(ABC):
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         raise NotImplementedError
 
+    def _name_fields(self) -> set[str]:
+        """Fields that hold tensor names: ``__io_inputs__``, ``__io_outputs__`` and the
+        optional ``__io_remap_extra__``."""
+        input_fields, output_fields = _io_field_names(type(self))
+        io_fields = set(input_fields + output_fields)
+        extra = getattr(type(self), "__io_remap_extra__", None)
+        if extra:
+            io_fields.update(extra)
+        return io_fields
+
+    def referenced_names(self) -> frozenset[str]:
+        """Every tensor name the op refers to, in the fields `remap_names` renames."""
+        names: set[str] = set()
+        for field_name in self._name_fields():
+            value = getattr(self, field_name)
+            if isinstance(value, str):
+                names.add(value)
+            elif isinstance(value, tuple):
+                names.update(v for v in value if isinstance(v, str))
+        return frozenset(names)
+
     def remap_names(self, name_map: dict[str, str]) -> OpBase:
         """Return a copy with I/O tensor-name fields remapped via *name_map*.
 
@@ -304,13 +325,8 @@ class OpBase(ABC):
         optional ``__io_remap_extra__``) are touched.  Handles ``str``,
         ``str | None`` and ``tuple[str, ...]`` / ``tuple[str | None, ...]``.
         """
-        input_fields, output_fields = _io_field_names(type(self))
-        io_fields = set(input_fields + output_fields)
-        extra = getattr(type(self), "__io_remap_extra__", None)
-        if extra:
-            io_fields.update(extra)
         changes: dict[str, object] = {}
-        for field_name in io_fields:
+        for field_name in self._name_fields():
             value = getattr(self, field_name)
             if value is None:
                 continue
