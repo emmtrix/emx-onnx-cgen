@@ -14,6 +14,7 @@ from shared.scalar_types import ScalarType
 from .contrib_shape_inference import drop_unknown_value_info, infer_contrib_shapes
 from .dtypes import scalar_type_from_onnx
 from .errors import ShapeInferenceError, UnsupportedOpError
+from .node_paths import node_path, stamp_node_paths
 from .symbolic_shapes import infer_dim_param_shapes, infer_symbolic_shapes
 from .sparse_inputs import dense_array, expand_sparse_inputs
 from .ir.model import (
@@ -2354,6 +2355,8 @@ def prepare_onnx_model(
 ) -> onnx.ModelProto:
     prepared = onnx.ModelProto()
     prepared.CopyFrom(model)
+    # Before any rewrite, so that copied and inlined nodes keep their path.
+    stamp_node_paths(prepared)
     _canonicalize_ms_qdq_nodes(prepared)
     prepared, _ = expand_sparse_inputs(prepared)
     prepared, _ = _expand_flexattention_nodes(prepared)
@@ -2430,6 +2433,7 @@ def import_onnx(model: onnx.ModelProto, *, _prepared: bool = False) -> Graph:
                 outputs=tuple(node.output),
                 attrs=_node_attrs(node),
                 domain=node.domain or None,
+                origin=node_path(node),
             )
         )
     initializers = tuple(base_initializers + constant_initializers)

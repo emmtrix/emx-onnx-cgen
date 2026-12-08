@@ -6,7 +6,8 @@ import re
 from pathlib import Path
 
 from dynamic_dim_verify import verify_for_dims
-from emx_onnx_cgen.codegen.c_emitter import CEmitter, _split_c_params
+from emx_onnx_cgen.codegen.binding import split_params
+from emx_onnx_cgen.codegen.c_emitter import CEmitter
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
 from emx_onnx_cgen.state_aliasing import parse_state_pairs
 from test_inline_node_functions import _chain_model
@@ -23,7 +24,7 @@ def test_array_parameters_get_restrict(tmp_path: Path) -> None:
         match = re.search(r"\((.*)\)", signature)
         assert match is not None
         params = match.group(1)
-        assert all("[restrict " in param for param in _split_c_params(params))
+        assert all("[restrict " in param for param in split_params(params))
     verify_for_dims(_chain_model(4), tmp_path, [{}])
 
 
@@ -51,7 +52,7 @@ def test_no_restrict_arrays_keeps_node_functions_plain() -> None:
 
 
 def test_split_c_params_keeps_pointer_to_array_whole() -> None:
-    assert _split_c_params("int N, float (*x)[3], const float y[restrict N][2]") == [
+    assert split_params("int N, float (*x)[3], const float y[restrict N][2]") == [
         "int N",
         "float (*x)[3]",
         "const float y[restrict N][2]",

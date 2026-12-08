@@ -322,6 +322,7 @@ These options are accepted by both `compile` and `verify`:
 - `--no-state-pairs`: Ignore the state pairs declared in the model metadata and keep separate input/output buffers.
 - `--state-storage`: Storage of the state arrays: `auto` (default), `static` (global arrays) or `malloc` (global pointers to zeroed heap buffers that `<model>_load()` allocates and `<model>_unload()` frees, for states too large for static data, e.g. a KV cache above the 2 GB a Windows executable can hold). `auto` is `static`, or `malloc` once the static data (weights, static temporaries and state) reaches 1 GiB. Heap state exists only after `<model>_load()`; without it the model function returns without computing, also for a model without a weight file. See [Persistent state (KV cache)](#persistent-state-kv-cache).
 - `--state-steps`: Number of consecutive model calls the testbench of a model with state pairs runs (default: `3`). Only affects the testbench.
+- `--spec-out BASE`: Write the unit specification of the generated functions (one requirement per function, one interface constraint per input parameter) to `BASE.json` (Sphinx-Needs `needs.json`) and `BASE.rst` (Sphinx-Needs RST), for requirements-based unit tests of the generated code. Value ranges, units and links to system requirements come from `com.emmtrix.spec.*` metadata in the model. `--spec-id-prefix` sets the prefix of the need IDs. See [`docs/unit-spec.md`](docs/unit-spec.md).
 
 ### Persistent state (KV cache)
 

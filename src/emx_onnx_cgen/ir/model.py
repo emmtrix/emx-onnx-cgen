@@ -66,6 +66,9 @@ class Node:
     outputs: tuple[str, ...]
     attrs: Mapping[str, object]
     domain: str | None = None
+    # Path of the ONNX node this node implements (see node_paths), or None
+    # for a node the import created.
+    origin: str | None = None
 
     def attr_int(self, name: str, default: int | None = None) -> int:
         """Integer attribute ``name``, or ``default``; required if ``default`` is None."""

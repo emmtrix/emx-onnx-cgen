@@ -1,0 +1,522 @@
+{
+  "current_version": "1.0",
+  "project": "shared",
+  "versions": {
+    "1.0": {
+      "creator": {
+        "program": "emx-onnx-cgen",
+        "version": "<version>"
+      },
+      "needs": {
+        "IF-SHARED-API-X": {
+          "class_names": null,
+          "constraint": "Range: [-1.0..1.0]",
+          "content": "Graph input x.\nRange: specified by the model owner (ONNX metadata).",
+          "element": "x",
+          "function": "shared",
+          "id": "IF-SHARED-API-X",
+          "links": [
+            "REQ-SHARED-API-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "x",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": "specified",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "shared.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "shared: x value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-SHARED-LOAD-PATH": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Path of the weight file; unused, the model has no weight file.",
+          "element": "path",
+          "function": "shared_load",
+          "id": "IF-SHARED-LOAD-PATH",
+          "links": [
+            "REQ-SHARED-LOAD-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "shared.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "shared_load: path value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-SHARED-NODE0-INPUT0": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Graph input x.\nOther calls pass ra.\nNo range: not every call passes a tensor with a range.",
+          "element": "input0",
+          "function": "node0_add_a",
+          "id": "IF-SHARED-NODE0-INPUT0",
+          "links": [
+            "REQ-SHARED-NODE0-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "x",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "shared.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node0_add_a: input0 value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-SHARED-NODE0-INPUT1": {
+          "class_names": null,
+          "constraint": "Range: [-2.56..2.05] Units: weight",
+          "content": "Constant initializer bias_a of the model; in the integrated model node0_add_a always receives these values.\nOther calls pass bias_b.\nRange: the union of the ranges of the tensors of all calls.",
+          "element": "input1",
+          "function": "node0_add_a",
+          "id": "IF-SHARED-NODE0-INPUT1",
+          "links": [
+            "REQ-SHARED-NODE0-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "bias_a",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": "initializer",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "shared.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node0_add_a: input1 value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-SHARED-NODE1-INPUT0": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Intermediate tensor a, computed by node add_a.\nOther calls pass b.\nNo range: not every call passes a tensor with a range.",
+          "element": "input0",
+          "function": "node1_relu_a",
+          "id": "IF-SHARED-NODE1-INPUT0",
+          "links": [
+            "REQ-SHARED-NODE1-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "a",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "shared.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node1_relu_a: input0 value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "REQ-SHARED-API-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "shared shall compute the outputs y of the ONNX graph shared (opsets ai.onnx 17) from the inputs x, as the ONNX operator definitions specify. It calls the node functions node0_add_a, node1_relu_a in this order.",
+          "element": null,
+          "function": "shared",
+          "id": "REQ-SHARED-API-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "onnx",
+          "source_model": "shared.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Model inference",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-SHARED-LOAD-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "shared_load shall return 1 (true) for every path, including NULL, and have no other effect: all weights are compiled into the translation unit.",
+          "element": null,
+          "function": "shared_load",
+          "id": "REQ-SHARED-LOAD-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": "return value == 1",
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "emx",
+          "source_model": "shared.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Load the model",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-SHARED-NODE0-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "node0_add_a shall compute the ONNX operator Add-17 as node add_a of the model does, with the attributes in onnx_attributes.\n\nParameters: input0 = x (input 0), input1 = bias_a (input 1), output = a (output 0).\n\nThe same function also computes add_b (--share-node-functions).",
+          "element": null,
+          "function": "node0_add_a",
+          "id": "REQ-SHARED-NODE0-001",
+          "links": [],
+          "onnx_attributes": "{}",
+          "onnx_inputs": "input0, input1",
+          "onnx_node": "add_a",
+          "onnx_op": "Add",
+          "onnx_outputs": "output",
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "onnx",
+          "source_model": "shared.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen",
+            "generic-template"
+          ],
+          "title": "Add add_a",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-SHARED-NODE1-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "node1_relu_a shall compute the ONNX operator Relu-17 as node relu_a of the model does, with the attributes in onnx_attributes.\n\nParameters: input0 = a (input 0), output = ra (output 0).\n\nThe same function also computes relu_b (--share-node-functions).",
+          "element": null,
+          "function": "node1_relu_a",
+          "id": "REQ-SHARED-NODE1-001",
+          "links": [],
+          "onnx_attributes": "{}",
+          "onnx_inputs": "input0",
+          "onnx_node": "relu_a",
+          "onnx_op": "Relu",
+          "onnx_outputs": "output",
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "onnx",
+          "source_model": "shared.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen",
+            "generic-template"
+          ],
+          "title": "Relu relu_a",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-SHARED-UNLOAD-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "shared_unload shall have no effect: shared_load allocates nothing.",
+          "element": null,
+          "function": "shared_unload",
+          "id": "REQ-SHARED-UNLOAD-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "emx",
+          "source_model": "shared.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Unload the model",
+          "type": "req",
+          "type_name": "Requirement"
+        }
+      },
+      "needs_amount": 10,
+      "needs_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "class_names": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "constraint": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "content": {
+            "default": "",
+            "description": "The main content of the need.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "element": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "function": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "ID of the data.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "links": {
+            "default": [],
+            "description": "Link field",
+            "field_type": "links",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "onnx_attributes": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_inputs": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_node": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_op": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_outputs": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_tensor": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "postcondition": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "range_sound": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "range_source": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "satisfies": {
+            "default": [],
+            "description": "Link field",
+            "field_type": "links",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "semantics_source": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_model": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "default": null,
+            "description": "Status of the need.",
+            "field_type": "core",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "default": [],
+            "description": "List of tags.",
+            "field_type": "core",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "Title of the need.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "type": {
+            "default": "",
+            "description": "Type of the need.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "type_name": {
+            "default": "",
+            "description": "Name of the type.",
+            "field_type": "core",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    }
+  }
+}

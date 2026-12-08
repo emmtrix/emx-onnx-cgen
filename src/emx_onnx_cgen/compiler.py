@@ -59,6 +59,8 @@ from .explicit_padding import (
     EXPLICIT_PADDING_MODES,
     make_padding_explicit,
 )
+from .binding_manifest import BindingManifest
+from .node_paths import strip_node_paths
 from .onnx_import import import_onnx, prepare_onnx_model
 from .sequence_shape_hints import (
     SequenceElementShapeHint,
@@ -280,6 +282,9 @@ class Compiler:
             "import_onnx",
             lambda: import_onnx(prepared_model, _prepared=True),
         )
+        # The graph keeps the paths as node origins; without them, the prepared
+        # model hashes as before (the header checksum when none is given).
+        strip_node_paths(prepared_model)
         self._validate_sequence_element_shape_hints(graph)
         missing_shape_reason = self._shape_concretization_requirement_reason(
             graph, prepared_model
@@ -456,6 +461,32 @@ class Compiler:
             lambda: self._emitter.collect_weight_data(ctx.lowered.constants),
         )
         return generated, weight_data
+
+    def compile_with_weight_data_and_binding(
+        self, model: onnx.ModelProto, *, context: _CompileContext | None = None
+    ) -> tuple[str, bytes | None, BindingManifest]:
+        """Like ``compile_with_weight_data``, plus the binding manifest of the
+        emitted functions (for the unit specification, ``--spec-out``)."""
+        ctx = context if context is not None else self._build_compile_context(model)
+        generated, binding = self._time_step(
+            "emit_model",
+            lambda: self._emitter.emit_model_with_binding(
+                ctx.lowered,
+                emit_testbench=self._options.emit_testbench,
+                testbench_optional_inputs=self._options.testbench_optional_inputs,
+                testbench_output_format=self._options.testbench_output_format,
+                testbench_inputs=self._options.testbench_inputs,
+                state_testbench=self._options.state_testbench,
+                testbench_outputs=self._options.testbench_outputs,
+                variable_dim_inputs=ctx.variable_dim_inputs,
+                variable_dim_outputs=ctx.variable_dim_outputs,
+            ),
+        )
+        weight_data = self._time_step(
+            "collect_weight_data",
+            lambda: self._emitter.collect_weight_data(ctx.lowered.constants),
+        )
+        return generated, weight_data, binding
 
     def compile_with_data_file_and_weight_data(
         self, model: onnx.ModelProto
@@ -1197,6 +1228,7 @@ class Compiler:
                     inputs=tuple(node.inputs),
                     outputs=tuple(node.outputs),
                     attrs=dict(node.attrs),
+                    origin=node.origin,
                 )
             )
         return ops, node_infos

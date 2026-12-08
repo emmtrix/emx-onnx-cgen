@@ -1,0 +1,136 @@
+"""Value ranges of tensors and their spelling in a constraint.
+
+A test tool steps through a range by the last printed digit, so all numbers
+of one constraint get the same number of decimals, and a narrow span gets
+more decimals until it has at least ``MIN_STEPS`` steps.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from typing import Sequence
+
+import numpy as np
+
+from .metadata import Interval
+
+# Strongest first: a shared function's parameter gets the weakest source
+# of its callers.
+RANGE_SOURCES = ("specified", "initializer", "calibrated", "derived")
+WEIGHT_DECIMALS = 2
+MIN_STEPS = 10
+_MAX_DECIMALS = 12
+
+
+@dataclass(frozen=True)
+class ValueRange:
+    text: str
+    low: float
+    high: float
+    source: str
+    classes: tuple[Interval, ...] = ()
+
+    def constraint(self, units: str | None) -> str:
+        """``Range: [lo..hi]; Classes: [a..b], [c..d] Units: u``"""
+        text = f"Range: {self.text}"
+        if len(self.classes) > 1:
+            text += "; Classes: " + ", ".join(item.text for item in self.classes)
+        if units:
+            text += f" Units: {units}"
+        return text
+
+
+def specified_range(interval: Interval, classes: Sequence[Interval]) -> ValueRange:
+    return ValueRange(
+        text=interval.text,
+        low=interval.low,
+        high=interval.high,
+        source="specified",
+        classes=tuple(classes),
+    )
+
+
+def exact_range(values: np.ndarray, *, source: str) -> ValueRange | None:
+    """min/max of ``values``, rounded outward; None without finite values."""
+    if values.size == 0:
+        return None
+    if values.dtype == np.bool_:
+        values = values.astype(np.int64)
+    if np.issubdtype(values.dtype, np.integer):
+        low, high = int(values.min()), int(values.max())
+        return ValueRange(f"[{low}..{high}]", float(low), float(high), source)
+    if not np.issubdtype(values.dtype, np.floating):
+        return None
+    finite = values[np.isfinite(values)]
+    if finite.size == 0:
+        return None
+    # The shortest spelling of the element type: a float32 bound read back as
+    # float32 is the same value again.
+    low = Decimal(_shortest(float(finite.min()), finite.dtype))
+    high = Decimal(_shortest(float(finite.max()), finite.dtype))
+    if low == high:
+        # A fixed value (e.g. a scale): exact, not rounded.
+        text = _decimal_text(low)
+        return ValueRange(f"[{text}..{text}]", float(low), float(high), source)
+    return outward_range(low, high, WEIGHT_DECIMALS, source)
+
+
+def outward_range(
+    low: float | Decimal, high: float | Decimal, decimals: int, source: str
+) -> ValueRange:
+    low = low if isinstance(low, Decimal) else Decimal(repr(low))
+    high = high if isinstance(high, Decimal) else Decimal(repr(high))
+    for places in range(decimals, _MAX_DECIMALS + 1):
+        step = Decimal(1).scaleb(-places)
+        low_dec = low.quantize(step, rounding=ROUND_FLOOR)
+        high_dec = high.quantize(step, rounding=ROUND_CEILING)
+        if (high_dec - low_dec) / step >= MIN_STEPS:
+            break
+    text = f"[{_decimal_text(low_dec)}..{_decimal_text(high_dec)}]"
+    return ValueRange(text, float(low_dec), float(high_dec), source)
+
+
+def union_range(ranges: Sequence[ValueRange]) -> ValueRange:
+    """The range of a parameter that several callers pass different tensors."""
+    first = ranges[0]
+    source = max(
+        (item.source for item in ranges), key=lambda name: RANGE_SOURCES.index(name)
+    )
+    if all(item.text == first.text for item in ranges):
+        classes = (
+            first.classes
+            if all(item.classes == first.classes for item in ranges)
+            else ()
+        )
+        return ValueRange(first.text, first.low, first.high, source, classes)
+    low = min(item.low for item in ranges)
+    high = max(item.high for item in ranges)
+    if all(_is_integer_text(item.text) for item in ranges):
+        return ValueRange(f"[{int(low)}..{int(high)}]", low, high, source)
+    decimals = max(_decimal_places(item.text) for item in ranges)
+    return outward_range(low, high, decimals, source)
+
+
+def _shortest(value: float, dtype: np.dtype) -> str:
+    if dtype == np.float32:
+        return str(np.float32(value))
+    return repr(value)
+
+
+def _decimal_text(value: Decimal) -> str:
+    if value == 0:
+        value = abs(value)
+    return f"{value:f}"
+
+
+def _is_integer_text(text: str) -> bool:
+    return "." not in text.replace("..", "") and "e" not in text.lower()
+
+
+def _decimal_places(text: str) -> int:
+    places = 0
+    for bound in text.strip("[]").split(".."):
+        if "." in bound:
+            places = max(places, len(bound.split(".")[1]))
+    return places

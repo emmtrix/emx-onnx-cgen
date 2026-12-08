@@ -1,0 +1,799 @@
+{
+  "current_version": "1.0",
+  "project": "mlp",
+  "versions": {
+    "1.0": {
+      "creator": {
+        "program": "emx-onnx-cgen",
+        "version": "<version>"
+      },
+      "needs": {
+        "IF-MLP-API-FEATURES": {
+          "class_names": "low, typical, high",
+          "constraint": "Range: [-4.0..4.0]; Classes: [-4.0..-3.1], [-3.0..3.0], [3.1..4.0] Units: z-score",
+          "content": "Three z-score normalized features. Precondition: every element finite. Rationale: covers all recorded windows.\nRange: specified by the model owner (ONNX metadata).\nClasses: low, typical, high.",
+          "element": "features",
+          "function": "mlp",
+          "id": "IF-MLP-API-FEATURES",
+          "links": [
+            "REQ-MLP-API-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "features",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": "specified",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "mlp.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "mlp: features value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-MLP-LOAD-PATH": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Path of the weight file; unused, the model has no weight file.",
+          "element": "path",
+          "function": "mlp_load",
+          "id": "IF-MLP-LOAD-PATH",
+          "links": [
+            "REQ-MLP-LOAD-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "mlp.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "mlp_load: path value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-MLP-NODE0-INPUT_A": {
+          "class_names": "low, typical, high",
+          "constraint": "Range: [-4.0..4.0]; Classes: [-4.0..-3.1], [-3.0..3.0], [3.1..4.0] Units: z-score",
+          "content": "Three z-score normalized features. Precondition: every element finite. Rationale: covers all recorded windows.\nRange: specified by the model owner (ONNX metadata).\nClasses: low, typical, high.",
+          "element": "input_a",
+          "function": "node0__fc1_gemm",
+          "id": "IF-MLP-NODE0-INPUT_A",
+          "links": [
+            "REQ-MLP-NODE0-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "features",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": "specified",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "mlp.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node0__fc1_gemm: input_a value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-MLP-NODE0-INPUT_B": {
+          "class_names": null,
+          "constraint": "Range: [-1.27..1.31] Units: weight",
+          "content": "Constant initializer fc1.weight of the model; in the integrated model node0__fc1_gemm always receives these values.\nRange: min/max of the 12 values of fc1.weight.",
+          "element": "input_b",
+          "function": "node0__fc1_gemm",
+          "id": "IF-MLP-NODE0-INPUT_B",
+          "links": [
+            "REQ-MLP-NODE0-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "fc1.weight",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": "initializer",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "mlp.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node0__fc1_gemm: input_b value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-MLP-NODE0-INPUT_C": {
+          "class_names": null,
+          "constraint": "Range: [-1.31..0.83] Units: weight",
+          "content": "Constant initializer fc1.bias of the model; in the integrated model node0__fc1_gemm always receives these values.\nRange: min/max of the 4 values of fc1.bias.",
+          "element": "input_c",
+          "function": "node0__fc1_gemm",
+          "id": "IF-MLP-NODE0-INPUT_C",
+          "links": [
+            "REQ-MLP-NODE0-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "fc1.bias",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": "initializer",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "mlp.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node0__fc1_gemm: input_c value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-MLP-NODE1-INPUT0": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Intermediate tensor h, computed by node /fc1/Gemm.\nNo range: an intermediate tensor gets one from calibration data, which the spec does not support yet.",
+          "element": "input0",
+          "function": "node1__relu_relu",
+          "id": "IF-MLP-NODE1-INPUT0",
+          "links": [
+            "REQ-MLP-NODE1-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "h",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "mlp.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node1__relu_relu: input0 value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-MLP-NODE2-INPUT0": {
+          "class_names": null,
+          "constraint": "Range: [-2.45..1.80] Units: weight",
+          "content": "Constant initializer fc2.weight of the model; in the integrated model node2__fc2_t always receives these values.\nRange: min/max of the 8 values of fc2.weight.",
+          "element": "input0",
+          "function": "node2__fc2_t",
+          "id": "IF-MLP-NODE2-INPUT0",
+          "links": [
+            "REQ-MLP-NODE2-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "fc2.weight",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": "initializer",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "mlp.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node2__fc2_t: input0 value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-MLP-NODE3-INPUT0": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Intermediate tensor r, computed by node /relu/Relu.\nNo range: an intermediate tensor gets one from calibration data, which the spec does not support yet.",
+          "element": "input0",
+          "function": "node3__fc2_matmul",
+          "id": "IF-MLP-NODE3-INPUT0",
+          "links": [
+            "REQ-MLP-NODE3-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "r",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "mlp.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node3__fc2_matmul: input0 value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-MLP-NODE3-INPUT1": {
+          "class_names": null,
+          "constraint": "Range: [-2.45..1.80] Units: weight",
+          "content": "Constant tensor w2t, computed from constants by node /fc2/T; in the integrated model node3__fc2_matmul always receives these values.\nRange: min/max of the 8 values of w2t.",
+          "element": "input1",
+          "function": "node3__fc2_matmul",
+          "id": "IF-MLP-NODE3-INPUT1",
+          "links": [
+            "REQ-MLP-NODE3-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "w2t",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": "initializer",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "mlp.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node3__fc2_matmul: input1 value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-MLP-NODE4-INPUT0": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Intermediate tensor logits, computed by node /fc2/MatMul.\nNo range: an intermediate tensor gets one from calibration data, which the spec does not support yet.",
+          "element": "input0",
+          "function": "node4__softmax",
+          "id": "IF-MLP-NODE4-INPUT0",
+          "links": [
+            "REQ-MLP-NODE4-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "logits",
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "mlp.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node4__softmax: input0 value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "REQ-MLP-API-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "mlp shall compute the outputs probabilities of the ONNX graph mlp (opsets ai.onnx 17) from the inputs features, as the ONNX operator definitions specify. It calls the node functions node0__fc1_gemm, node1__relu_relu, node2__fc2_t, node3__fc2_matmul, node4__softmax in this order.\n\nClassifies three features into two classes.\n\nClass labels: 0=rest, 1=motion.",
+          "element": null,
+          "function": "mlp",
+          "id": "REQ-MLP-API-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": "probabilities: each element in [0..1]; sum == 1",
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [
+            "SYS-1",
+            "SYS-2"
+          ],
+          "semantics_source": "onnx",
+          "source_model": "mlp.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Model inference",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-MLP-API-002": {
+          "class_names": null,
+          "constraint": null,
+          "content": "For all inputs within their constraints, each element of probabilities shall match the ONNX reference evaluation of the model within an absolute tolerance of 1e-5.",
+          "element": null,
+          "function": "mlp",
+          "id": "REQ-MLP-API-002",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "onnx",
+          "source_model": "mlp.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Numerical equivalence with the ONNX reference",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-MLP-LOAD-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "mlp_load shall return 1 (true) for every path, including NULL, and have no other effect: all weights are compiled into the translation unit.",
+          "element": null,
+          "function": "mlp_load",
+          "id": "REQ-MLP-LOAD-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": "return value == 1",
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "emx",
+          "source_model": "mlp.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Load the model",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-MLP-NODE0-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "node0__fc1_gemm shall compute the ONNX operator Gemm-17 as node /fc1/Gemm of the model does, with the attributes in onnx_attributes.\n\nParameters: input_a = features (input 0), input_b = fc1.weight (input 1), input_c = fc1.bias (input 2), output = h (output 0).",
+          "element": null,
+          "function": "node0__fc1_gemm",
+          "id": "REQ-MLP-NODE0-001",
+          "links": [],
+          "onnx_attributes": "{\"alpha\": 1.0, \"beta\": 1.0, \"transA\": 0, \"transB\": 1}",
+          "onnx_inputs": "input_a, input_b, input_c",
+          "onnx_node": "/fc1/Gemm",
+          "onnx_op": "Gemm",
+          "onnx_outputs": "output",
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "onnx",
+          "source_model": "mlp.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen",
+            "generic-template"
+          ],
+          "title": "Gemm /fc1/Gemm",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-MLP-NODE1-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "node1__relu_relu shall compute the ONNX operator Relu-17 as node /relu/Relu of the model does, with the attributes in onnx_attributes.\n\nParameters: input0 = h (input 0), output = r (output 0).",
+          "element": null,
+          "function": "node1__relu_relu",
+          "id": "REQ-MLP-NODE1-001",
+          "links": [],
+          "onnx_attributes": "{}",
+          "onnx_inputs": "input0",
+          "onnx_node": "/relu/Relu",
+          "onnx_op": "Relu",
+          "onnx_outputs": "output",
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "onnx",
+          "source_model": "mlp.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen",
+            "generic-template"
+          ],
+          "title": "Relu /relu/Relu",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-MLP-NODE2-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "node2__fc2_t shall compute the ONNX operator Transpose-17 as node /fc2/T of the model does, with the attributes in onnx_attributes.\n\nParameters: input0 = fc2.weight (input 0), output = w2t (output 0).",
+          "element": null,
+          "function": "node2__fc2_t",
+          "id": "REQ-MLP-NODE2-001",
+          "links": [],
+          "onnx_attributes": "{}",
+          "onnx_inputs": "input0",
+          "onnx_node": "/fc2/T",
+          "onnx_op": "Transpose",
+          "onnx_outputs": "output",
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "onnx",
+          "source_model": "mlp.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen",
+            "generic-template"
+          ],
+          "title": "Transpose /fc2/T",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-MLP-NODE3-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "node3__fc2_matmul shall compute the ONNX operator MatMul-17 as node /fc2/MatMul of the model does, with the attributes in onnx_attributes.\n\nParameters: input0 = r (input 0), input1 = w2t (input 1), output = logits (output 0).",
+          "element": null,
+          "function": "node3__fc2_matmul",
+          "id": "REQ-MLP-NODE3-001",
+          "links": [],
+          "onnx_attributes": "{}",
+          "onnx_inputs": "input0, input1",
+          "onnx_node": "/fc2/MatMul",
+          "onnx_op": "MatMul",
+          "onnx_outputs": "output",
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "onnx",
+          "source_model": "mlp.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen",
+            "generic-template"
+          ],
+          "title": "MatMul /fc2/MatMul",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-MLP-NODE4-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "node4__softmax shall compute the ONNX operator Softmax-17 as node /softmax of the model does, with the attributes in onnx_attributes.\n\nParameters: input0 = logits (input 0), output = probabilities (output 0).",
+          "element": null,
+          "function": "node4__softmax",
+          "id": "REQ-MLP-NODE4-001",
+          "links": [],
+          "onnx_attributes": "{\"axis\": -1}",
+          "onnx_inputs": "input0",
+          "onnx_node": "/softmax",
+          "onnx_op": "Softmax",
+          "onnx_outputs": "output",
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "onnx",
+          "source_model": "mlp.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen",
+            "generic-template"
+          ],
+          "title": "Softmax /softmax",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-MLP-UNLOAD-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "mlp_unload shall have no effect: mlp_load allocates nothing.",
+          "element": null,
+          "function": "mlp_unload",
+          "id": "REQ-MLP-UNLOAD-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "range_sound": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "emx",
+          "source_model": "mlp.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Unload the model",
+          "type": "req",
+          "type_name": "Requirement"
+        }
+      },
+      "needs_amount": 19,
+      "needs_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "class_names": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "constraint": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "content": {
+            "default": "",
+            "description": "The main content of the need.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "element": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "function": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "ID of the data.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "links": {
+            "default": [],
+            "description": "Link field",
+            "field_type": "links",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "onnx_attributes": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_inputs": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_node": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_op": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_outputs": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_tensor": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "postcondition": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "range_sound": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "range_source": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "satisfies": {
+            "default": [],
+            "description": "Link field",
+            "field_type": "links",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "semantics_source": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_model": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "default": null,
+            "description": "Status of the need.",
+            "field_type": "core",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "default": [],
+            "description": "List of tags.",
+            "field_type": "core",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "Title of the need.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "type": {
+            "default": "",
+            "description": "Type of the need.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "type_name": {
+            "default": "",
+            "description": "Name of the type.",
+            "field_type": "core",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    }
+  }
+}

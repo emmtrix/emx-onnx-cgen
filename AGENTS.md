@@ -75,6 +75,12 @@ When making architectural decisions, prefer clean and maintainable design even i
 - **Compile/verify parity:** `verify` must not feed extra shape information into code
   generation unless the same information is provided explicitly via a CLI option
   that is also available to `compile`.
+- **Node origins:** the import stamps every ONNX node with its path
+  (`node_paths.py`) before it rewrites the model, and the lowered nodes keep it
+  as `origin`. A rewrite that copies a node keeps the path; a rewrite that
+  changes what a node computes in place calls `clear_node_path`, because the
+  unit specification (`--spec-out`, `docs/unit-spec.md`) states the ONNX
+  semantics of the node behind each function.
 
 ## How to Run
 

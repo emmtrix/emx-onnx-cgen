@@ -8,7 +8,16 @@ from pathlib import Path
 import functools
 import re
 import struct
-from typing import Callable, Iterable, Mapping, Sequence, TypeVar, cast, overload
+from typing import (
+    Any,
+    Callable,
+    Iterable,
+    Mapping,
+    Sequence,
+    TypeVar,
+    cast,
+    overload,
+)
 
 from jinja2 import (
     Environment,
@@ -22,7 +31,15 @@ import sympy
 from onnx import GraphProto
 
 from ..dim_params import expression_symbols, parse_dim_param
+from ..binding_manifest import BindingManifest
 from ..errors import CodegenError, CompilerError
+from .binding import (
+    BindingFacts,
+    NodeCallFacts,
+    arg_tensor_names,
+    build_binding_manifest,
+    split_params,
+)
 from .memory_report import MEMORY_TITLE, MemoryReport, TemporaryMemory
 from .temp_pool import PoolPlan, PoolRequest, live_ranges, plan_temp_pool
 from .image_decoder_libs import (
@@ -342,6 +359,8 @@ class NodeInfo:
     inputs: tuple[str, ...]
     outputs: tuple[str, ...]
     attrs: dict[str, object]
+    # Path of the ONNX node (see node_paths), None for a node emx created.
+    origin: str | None = None
 
 
 @dataclass(frozen=True)
@@ -472,26 +491,6 @@ def _share_node_functions(
         groups[position].append(index)
         call_names.append(names[groups[position][0]])
     return groups, tuple(call_names)
-
-
-def _split_c_params(params: str) -> list[str]:
-    """Split a C parameter list at its top-level commas."""
-    parts: list[str] = []
-    depth = 0
-    current: list[str] = []
-    for char in params:
-        if char in "([":
-            depth += 1
-        elif char in ")]":
-            depth -= 1
-        if char == "," and depth == 0:
-            parts.append("".join(current).strip())
-            current = []
-            continue
-        current.append(char)
-    if current:
-        parts.append("".join(current).strip())
-    return parts
 
 
 class CEmitter:
@@ -1689,7 +1688,19 @@ class CEmitter:
                 variable_dim_outputs=variable_dim_outputs,
                 state_testbench=state_testbench,
             )
+        )[0]
+
+    def emit_model_with_binding(
+        self, model: LoweredModel, **emit_options: Any
+    ) -> tuple[str, BindingManifest]:
+        """Like ``emit_model``, plus which function and parameter carries
+        which node and tensor (see ``binding_manifest``)."""
+        rendered, facts = self._resolve_auto_storage(
+            lambda: self._emit_model(model, with_binding=True, **emit_options)
         )
+        assert facts is not None
+        # Only the emit pass that auto storage keeps is parsed.
+        return rendered, build_binding_manifest(rendered, facts)
 
     def _emit_model(
         self,
@@ -1703,7 +1714,8 @@ class CEmitter:
         variable_dim_inputs: Mapping[int, Mapping[int, str]] | None = None,
         variable_dim_outputs: Mapping[int, Mapping[int, str]] | None = None,
         state_testbench: StateTestbenchData | None = None,
-    ) -> str:
+        with_binding: bool = False,
+    ) -> tuple[str, BindingFacts | None]:
         original_model = model
         model, name_map = self._sanitize_model_names_with_map(model)
         self._copy_derived(model.op_context, original_model.ops, model.ops)
@@ -1952,7 +1964,93 @@ class CEmitter:
         rendered = "\n".join(sections)
         if not rendered.endswith("\n"):
             rendered += "\n"
-        return rendered
+        if not with_binding:
+            return rendered, None
+        load_allocates = bool(
+            self._temp_pool_allocation_lines(model, pool_plan)
+            or self._state_allocation_lines(model)
+            or (self._weight_storage == "malloc" and large_constants)
+        )
+        return rendered, self._binding_facts(
+            original_model,
+            model,
+            name_map,
+            call_names=call_names,
+            dim_order=tuple(dim_order),
+            file_weights=tuple(const.name for const in large_constants),
+            load_allocates=load_allocates,
+        )
+
+    def _binding_facts(
+        self,
+        original_model: LoweredModel,
+        model: LoweredModel,
+        name_map: Mapping[str, str],
+        *,
+        call_names: Sequence[str],
+        dim_order: tuple[str, ...],
+        file_weights: tuple[str, ...],
+        load_allocates: bool,
+    ) -> BindingFacts:
+        """What the binding manifest needs from one emission.
+
+        ``model`` is the sanitized model; its ops pass the same arguments as
+        the calls in the model function, under the names they have before
+        temporaries take over their buffers.
+        """
+        reverse_name_map = {c_name: name for name, c_name in name_map.items()}
+        node_calls = []
+        for index, op in enumerate(model.ops):
+            info = model.node_infos[index]
+            args = (
+                *dim_order,
+                *self._op_call_args(
+                    op,
+                    sequence_temp_count_names=set(),
+                    temp_runtime_dim_names=set(),
+                    growing_state_args={},
+                ),
+            )
+            node_calls.append(
+                NodeCallFacts(
+                    index=index,
+                    function=call_names[index],
+                    op_type=info.op_type,
+                    name=info.name,
+                    origin=info.origin,
+                    inputs=info.inputs,
+                    outputs=info.outputs,
+                    arg_tensors=arg_tensor_names(args, reverse_name_map),
+                )
+            )
+        return BindingFacts(
+            model_function=model.name,
+            load_function=f"{model.name}_load",
+            unload_function=self._unload_name(model),
+            input_params={
+                c_name: (index, name)
+                for index, (name, c_name) in enumerate(
+                    zip(original_model.input_names, model.input_names)
+                )
+            },
+            output_params={
+                c_name: (index, name)
+                for index, (name, c_name) in enumerate(
+                    zip(original_model.output_names, model.output_names)
+                )
+            },
+            dim_order=dim_order,
+            dim_bounds={
+                name: (
+                    self._dim_param_lower_bounds.get(name),
+                    self._dim_param_upper_bounds.get(name),
+                )
+                for name in dim_order
+            },
+            node_calls=tuple(node_calls),
+            file_weights=file_weights,
+            load_allocates=load_allocates,
+        )
 
     def emit_model_with_data_file(
         self,
@@ -4011,7 +4109,7 @@ class CEmitter:
         )
         if match is None:
             return text
-        params = _split_c_params(match["params"])
+        params = split_params(match["params"])
         if len(params) != len(args):
             return text
         # Array parameters only; restrict may not go into a pointer to array.
