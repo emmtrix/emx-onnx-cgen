@@ -72,10 +72,8 @@ static inline float ref_scalar_f32_relu(float a) { return a > 0.0f ? a : 0.0f; }
 
 // Per-node kernels (EMX_NODE_FN, explicit loops).
 EMX_NODE_FN void node0_relu(const float input0[1][16], float output[1][16]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        for (idx_t i1 = 0; i1 < 16; ++i1) {
-            output[i0][i1] = ref_scalar_f32_relu(input0[i0][i1]);
-        }
+    for (idx_t i1 = 0; i1 < 16; ++i1) {
+        output[0][i1] = ref_scalar_f32_relu(input0[0][i1]);
     }
 }
 
@@ -448,6 +446,32 @@ EMX_NODE_FN void node0_add(const float input0[2][3][4],
 }
 ```
 
+### Rank-0 tensors: C scalars
+
+A rank-0 tensor (a scalar in ONNX) is a C scalar inside the model:
+
+- A kernel takes a rank-0 input by value (`const float scale`) and writes a
+  rank-0 output through a pointer (`float *restrict output`, `*output = ...`).
+- Rank-0 temporaries on the stack and inline weights (also in the separate
+  data file of `--emit-data-file`) are scalar variables (`float tmp0_m;`,
+  `const float weight1_s = ...;`). The model function passes the value to a
+  scalar parameter and the address (`&tmp0_m`) to a kernel that still declares
+  the tensor as an array; that is the type a `float tmp0_m[1]` decayed to.
+
+Rank 0 stays a one-element array `[1]`:
+
+- for graph inputs and outputs in `model.h`, so the public API does not
+  depend on the rank;
+- for temporaries above `--large-temp-threshold`, weights read from
+  `<model_name>.bin`, states and sequences, because the pool, the loader and
+  `malloc`/`free` address them as arrays.
+
+A tensor of shape `[1]` stays an array: the C type keeps the ONNX rank, and
+ops that index a tensor along an axis need no special case. A constant
+scalar is not written into the kernel as a literal, because nodes that differ
+only in such a constant would no longer share their node function
+([`node-functions.md`](node-functions.md)).
+
 ### Dynamic dimensions: C99 VLAs (variable-length arrays)
 
 When the model contains symbolic dimensions (dim params), the generator can emit
@@ -496,6 +520,11 @@ Conventions:
 - Loop indices use `idx_t` (default: `int32_t`; overridable by defining `idx_t`
   before including/compiling the generated translation unit).
 - Loop bounds are exact extents (static constants or VLA parameters).
+- A static axis of extent 1 gets no loop; its subscript is `0` in every
+  access (`output[0][i1]`). A dynamic axis keeps its loop, since it may be 1
+  only at run time. The axis stays in the declaration: dropping it would
+  change the axis numbering that lowerings rely on and need casts at the
+  call sites.
 - The innermost loop performs the elementwise operation or accumulation step.
 
 This makes control flow deterministic and easy to inspect, and it avoids hidden

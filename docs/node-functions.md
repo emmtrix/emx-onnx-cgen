@@ -84,6 +84,25 @@ not change without inlining (219 ms per token at `-O2`, same tokens), because
 its kernels are large loops. Models with many tiny ops below the limit keep
 inlining, where the call overhead would show.
 
+Kernels without loops over axes of extent 1 (`docs/output-format.md`, "Loop
+Nests and Indexing") make the inlined model function harder for gcc at
+`-O2`. qwen2.5-0.5b with `always` (3019 node calls, gcc 14.4, `-march=native`):
+
+| | gcc -O2 | gcc -O3 | `noinline`, -O3 |
+|---|---|---|---|
+| with the loops over extent 1 | 19 s | 146 s | 5.0 s |
+| without them | 95 s | 155 s | 4.8 s |
+
+The time goes into the late dominator optimization and VRP (`dom3`, `vrp2`)
+and grows faster than linearly with the number of kernels whose static loops
+lost their outer loops of extent 1; the kernels that lost all their loops cost
+nothing. `-O3` already took that time before, since it unrolls such loops
+early. The code that runs is not slower: gcc vectorizes 1233 instead of 359
+loops at `-O2`, and the chat decodes at the same 2.8 tokens/s with the same
+answer. If `always` with `-O2` takes too long, compile with
+`-fno-tree-dominator-opts -fno-tree-vrp` (21 s; the effect on the run time
+was not measured) or use `noinline`.
+
 ## `restrict` on node function parameters
 
 Inlined kernels see the model's buffers directly, so the compiler knows they
