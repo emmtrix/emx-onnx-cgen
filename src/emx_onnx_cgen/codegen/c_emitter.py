@@ -1693,11 +1693,12 @@ class CEmitter:
     ) -> tuple[str, BindingManifest]:
         """Like ``emit_model``, plus which function and parameter carries
         which node and tensor (see ``binding_manifest``)."""
-        rendered, binding = self._resolve_auto_storage(
+        rendered, facts = self._resolve_auto_storage(
             lambda: self._emit_model(model, with_binding=True, **emit_options)
         )
-        assert binding is not None
-        return rendered, binding
+        assert facts is not None
+        # Only the emit pass that auto storage keeps is parsed.
+        return rendered, build_binding_manifest(rendered, facts)
 
     def _emit_model(
         self,
@@ -1712,7 +1713,7 @@ class CEmitter:
         variable_dim_outputs: Mapping[int, Mapping[int, str]] | None = None,
         state_testbench: StateTestbenchData | None = None,
         with_binding: bool = False,
-    ) -> tuple[str, BindingManifest | None]:
+    ) -> tuple[str, BindingFacts | None]:
         original_model = model
         model, name_map = self._sanitize_model_names_with_map(model)
         self._copy_derived(model.op_context, original_model.ops, model.ops)
@@ -1968,19 +1969,15 @@ class CEmitter:
             or self._state_allocation_lines(model)
             or (self._weight_storage == "malloc" and large_constants)
         )
-        binding = build_binding_manifest(
-            rendered,
-            self._binding_facts(
-                original_model,
-                model,
-                name_map,
-                call_names=call_names,
-                dim_order=tuple(dim_order),
-                file_weights=tuple(const.name for const in large_constants),
-                load_allocates=load_allocates,
-            ),
+        return rendered, self._binding_facts(
+            original_model,
+            model,
+            name_map,
+            call_names=call_names,
+            dim_order=tuple(dim_order),
+            file_weights=tuple(const.name for const in large_constants),
+            load_allocates=load_allocates,
         )
-        return rendered, binding
 
     def _binding_facts(
         self,

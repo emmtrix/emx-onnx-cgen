@@ -2965,6 +2965,14 @@ def _verify_model(
             )
         compiler = Compiler(options)
         if args.spec_out is not None:
+            if _exposes_node_outputs(args):
+                # The compiled model then has the intermediate tensors as
+                # extra outputs; its spec would not describe the real model.
+                raise UnitSpecError(
+                    "--spec-out does not support --per-node-accuracy or "
+                    "--verification other than global. Hint: write the spec "
+                    "with compile --spec-out or a separate verify run"
+                )
             generated, weight_data, binding = (
                 compiler.compile_with_weight_data_and_binding(
                     model, context=compile_ctx

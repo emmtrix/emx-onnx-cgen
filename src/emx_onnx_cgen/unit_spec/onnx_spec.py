@@ -312,7 +312,9 @@ def _constant_values(
     """Initializers and the tensors computed from constants only.
 
     The computed ones (e.g. a Transpose or DequantizeLinear of a weight) are
-    evaluated with ``onnx.reference``, not with emx's constant folding.
+    evaluated with ``onnx.reference``, not with emx's constant folding, one
+    node at a time: a node the reference cannot run leaves only its own
+    outputs and the tensors computed from them without a range.
     """
     graph = model.graph
     values: dict[str, tuple[np.ndarray, TensorKind]] = {}
@@ -320,43 +322,53 @@ def _constant_values(
         if init.name in overridable:
             continue
         values[init.name] = (numpy_helper.to_array(init), "initializer")
-    constant_nodes: list[onnx.NodeProto] = []
-    known = set(values)
+    failures: list[str] = []
     for node in graph.node:
         if not node.output or node.op_type in _NONDETERMINISTIC_OPS:
             continue
         if any(attr.type in _SUBGRAPH_ATTRS for attr in node.attribute):
             continue
-        if all(not name or name in known for name in node.input):
-            constant_nodes.append(node)
-            known.update(name for name in node.output if name)
-    if not constant_nodes:
-        return values
-    outputs = [name for node in constant_nodes for name in node.output if name]
-    try:
-        from onnx.reference import ReferenceEvaluator
-
-        sub_model = helper.make_model(
-            helper.make_graph(
-                constant_nodes,
-                "constants",
-                [],
-                [helper.make_empty_tensor_value_info(name) for name in outputs],
-                [init for init in graph.initializer if init.name not in overridable],
-            ),
-            opset_imports=list(model.opset_import),
-            functions=list(model.functions),
-            ir_version=model.ir_version,
-        )
-        results = ReferenceEvaluator(sub_model).run(None, {})
-    except Exception as exc:  # noqa: BLE001 - ranges of constants are optional
+        if not all(not name or name in values for name in node.input):
+            continue
+        try:
+            results = _evaluate_node(model, node, values)
+        except Exception as exc:  # noqa: BLE001 - ranges of constants are optional
+            failures.append(f"{node.op_type} {node.name or node.output[0]!r}: {exc}")
+            continue
+        for name, result in zip(node.output, results):
+            if name and isinstance(result, np.ndarray):
+                values[name] = (result, "constant")
+    if failures:
         _LOGGER.warning(
-            "unit spec: cannot evaluate the constant tensors with onnx.reference "
-            "(%s); they get no range",
-            exc,
+            "unit spec: onnx.reference cannot evaluate %d constant node(s), "
+            "their outputs get no range (first: %s)",
+            len(failures),
+            failures[0],
         )
-        return values
-    for name, result in zip(outputs, results):
-        if isinstance(result, np.ndarray):
-            values[name] = (result, "constant")
     return values
+
+
+def _evaluate_node(
+    model: onnx.ModelProto,
+    node: onnx.NodeProto,
+    values: Mapping[str, tuple[np.ndarray, TensorKind]],
+) -> list[object]:
+    from onnx.reference import ReferenceEvaluator
+
+    inputs = [name for name in dict.fromkeys(node.input) if name]
+    outputs = [name for name in node.output if name]
+    sub_model = helper.make_model(
+        helper.make_graph(
+            [node],
+            "constant",
+            [],
+            [helper.make_empty_tensor_value_info(name) for name in outputs],
+            [numpy_helper.from_array(values[name][0], name) for name in inputs],
+        ),
+        opset_imports=list(model.opset_import),
+        functions=list(model.functions),
+        ir_version=model.ir_version,
+    )
+    results = ReferenceEvaluator(sub_model).run(None, {})
+    by_name = dict(zip(outputs, results))
+    return [by_name.get(name) for name in node.output]

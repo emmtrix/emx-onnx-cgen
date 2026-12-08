@@ -538,3 +538,68 @@ def test_cli_rejects_spec_with_data_file(tmp_path: Path) -> None:
     )
     assert result.exit_code != 0
     assert "--emit-data-file" in (result.result or "")
+
+
+def test_parameter_names_that_differ_in_case_get_unique_ids() -> None:
+    model = _model(
+        [helper.make_node("Add", ["x", "X"], ["y"], name="add")],
+        [
+            helper.make_tensor_value_info("x", TensorProto.FLOAT, [2]),
+            helper.make_tensor_value_info("X", TensorProto.FLOAT, [2]),
+        ],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [2])],
+    )
+    _, _, spec = _unit_spec(model, "case")
+    ids = [need.id for need in spec.content.needs]
+    assert len(ids) == len(set(ids))
+    api_specs = [
+        need for need in spec.content.needs if need.id.startswith("IF-CASE-API-")
+    ]
+    assert {need.fields["element"] for need in api_specs} >= {"x", "X"}
+
+
+def test_a_constant_node_the_reference_cannot_run_keeps_the_others(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from emx_onnx_cgen.unit_spec import onnx_spec
+
+    model = _model(
+        [
+            helper.make_node("Neg", ["a"], ["neg_a"], name="neg"),
+            helper.make_node("Abs", ["neg_a"], ["abs_a"], name="abs"),
+            helper.make_node("Transpose", ["b"], ["b_t"], name="transpose"),
+            helper.make_node("Add", ["neg_a", "b_t"], ["s"], name="add"),
+            helper.make_node("Add", ["x", "s"], ["y"], name="add_x"),
+        ],
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 2])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [2, 2])],
+        [_array("a", (2, 2), 1), _array("b", (2, 2), 2)],
+    )
+    evaluate = onnx_spec._evaluate_node
+
+    def failing_neg(model, node, values):
+        if node.op_type == "Neg":
+            raise RuntimeError("not implemented")
+        return evaluate(model, node, values)
+
+    monkeypatch.setattr(onnx_spec, "_evaluate_node", failing_neg)
+    values = onnx_spec._constant_values(model, set())
+    assert "b_t" in values
+    assert not {"neg_a", "abs_a", "s"} & set(values)
+
+
+def test_verify_rejects_spec_with_node_outputs(tmp_path: Path) -> None:
+    model_path = tmp_path / "mlp.onnx"
+    onnx.save_model(_mlp_model(), model_path)
+    result = cli.run_cli_command(
+        [
+            "verify",
+            str(model_path),
+            "--per-node-accuracy",
+            "--spec-out",
+            str(tmp_path / "mlp_unit"),
+        ]
+    )
+    assert result.exit_code != 0
+    assert "--per-node-accuracy" in (result.result or "")
+    assert not (tmp_path / "mlp_unit.json").exists()

@@ -26,6 +26,10 @@ from .ranges import ValueRange, union_range
 
 GENERIC_TAG = "generic-template"
 _LOGIT_READERS = frozenset({"Softmax", "LogSoftmax"})
+_BUG_HINT = (
+    " Hint: this is a bug in emx-onnx-cgen; please report it with the "
+    "model, and compile without --spec-out meanwhile"
+)
 
 
 @dataclass(frozen=True)
@@ -63,6 +67,8 @@ class SpecBuilder:
             options.id_prefix or meta.get("id_prefix") or options.model_name
         )
         self._warnings: list[str] = []
+        self._spec_ids: dict[tuple[str, str], str] = {}
+        self._used_spec_ids: set[str] = set()
 
     def build(self) -> UnitSpecContent:
         self._check_binding()
@@ -82,6 +88,7 @@ class SpecBuilder:
             self._load_section(),
             self._unload_section(),
         ]
+        _check_unique_ids(sections)
         meta = self._spec.model_metadata
         title = meta.get("title") or f"{self._options.model_name} unit specification"
         intro_lines = []
@@ -110,12 +117,12 @@ class SpecBuilder:
                 if node is None:
                     raise UnitSpecError(
                         f"Unit spec: {where} implements ONNX node {call.origin!r}, "
-                        "which the model does not have"
+                        "which the model does not have." + _BUG_HINT
                     )
                 if node.op_type != call.op_type:
                     raise UnitSpecError(
                         f"Unit spec: {where} implements ONNX node {call.origin!r}, "
-                        f"which is a {node.op_type}"
+                        f"which is a {node.op_type}." + _BUG_HINT
                     )
                 for param in call.params:
                     if param.carries != "tensor":
@@ -126,12 +133,13 @@ class SpecBuilder:
                         raise UnitSpecError(
                             f"Unit spec: {where} binds parameter {param.name} to "
                             f"{param.role} {param.index} of ONNX node "
-                            f"{call.origin!r}, which has no such {param.role}"
+                            f"{call.origin!r}, which has no such {param.role}."
+                            + _BUG_HINT
                         )
                 if not any(param.role == "output" for param in call.params):
                     raise UnitSpecError(
                         f"Unit spec: {where} has no parameter for an output of "
-                        f"ONNX node {call.origin!r}"
+                        f"ONNX node {call.origin!r}." + _BUG_HINT
                     )
 
     # -- model function ------------------------------------------------------
@@ -522,10 +530,16 @@ class SpecBuilder:
                 if self._binding.file_weights
                 else "Path of the weight file; unused, the model has no weight file."
             )
+        elif param.dims or "*" in param.c_type:
+            text = (
+                "Array of the generated code that the binding does not match "
+                "to an input or output of the node (e.g. a tensor of an "
+                "enclosing graph or a sequence element); no constraint."
+            )
         else:
             text = (
-                "Parameter of the generated code without an ONNX tensor (e.g. a "
-                "flag or a count); no constraint."
+                "Scalar parameter of the generated code without an ONNX tensor "
+                "(e.g. a flag or a count); no constraint."
             )
         return Need(
             kind="spec",
@@ -585,7 +599,31 @@ class SpecBuilder:
         return f"REQ-{self._prefix}-{subject}-{number:03d}"
 
     def _spec_id(self, subject: str, param: str) -> str:
-        return f"IF-{self._prefix}-{subject}-{_id_part(param)}"
+        """Unique per (subject, parameter); C names that differ only in
+        case map to the same ID part and get a suffix."""
+        key = (subject, param)
+        spec_id = self._spec_ids.get(key)
+        if spec_id is None:
+            base = f"IF-{self._prefix}-{subject}-{_id_part(param)}"
+            spec_id = base
+            suffix = 2
+            while spec_id in self._used_spec_ids:
+                spec_id = f"{base}_{suffix}"
+                suffix += 1
+            self._spec_ids[key] = spec_id
+            self._used_spec_ids.add(spec_id)
+        return spec_id
+
+
+def _check_unique_ids(sections: Sequence[Section]) -> None:
+    seen: set[str] = set()
+    for section in sections:
+        for need in section.needs:
+            if need.id in seen:
+                raise UnitSpecError(
+                    f"Unit spec: need ID {need.id} occurs twice." + _BUG_HINT
+                )
+            seen.add(need.id)
 
 
 def _units(tensor: OnnxTensor | None, reader: OnnxNode | None) -> str | None:

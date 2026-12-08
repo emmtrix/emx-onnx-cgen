@@ -82,7 +82,7 @@ def parse_interval(text: str, *, key: str, owner: str) -> Interval:
     if low > high:
         raise UnitSpecError(
             f"Spec metadata {SPEC_PREFIX}{key} of {owner}: the interval "
-            f"{text!r} is empty (low > high)"
+            f"{text!r} is empty (low > high). Hint: swap the bounds"
         )
     return Interval(text=text.strip(), low=low, high=high)
 
@@ -104,14 +104,16 @@ def parse_classes(
             raise UnitSpecError(
                 f"Spec metadata {SPEC_PREFIX}classes of {owner}: classes must "
                 f"be ordered and disjoint, but {previous.text} and "
-                f"{current.text} are not"
+                f"{current.text} are not. Hint: list the classes in ascending "
+                "order without overlap"
             )
     if value_range is not None and (
         classes[0].low < value_range.low or classes[-1].high > value_range.high
     ):
         raise UnitSpecError(
             f"Spec metadata {SPEC_PREFIX}classes of {owner}: the classes "
-            f"{text!r} leave the range {value_range.text}"
+            f"{text!r} leave the range {value_range.text}. Hint: widen "
+            f"{SPEC_PREFIX}range or narrow the classes"
         )
     return classes
 
@@ -144,7 +146,7 @@ class ValueMetadata:
         if classes and value_range is None:
             raise UnitSpecError(
                 f"Spec metadata of {owner}: {SPEC_PREFIX}classes needs "
-                f"{SPEC_PREFIX}range"
+                f"{SPEC_PREFIX}range. Hint: add {SPEC_PREFIX}range to {owner}"
             )
         return cls(
             value_range=value_range,

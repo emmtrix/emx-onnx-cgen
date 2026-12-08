@@ -23,7 +23,9 @@ a unit specification next to the C file:
 The C code is the same with and without `--spec-out`. Not supported yet:
 `--emit-data-file`, scalar helpers (`ref_scalar_*`), requirement templates
 per op, calibrated and derived ranges, equivalence classes beyond the
-specified ones (see `docs/plans/unit-spec.md`).
+specified ones (see `docs/plans/unit-spec.md`). `verify --spec-out` rejects
+`--per-node-accuracy` and `--verification segmented|local`, which compile the
+model with its intermediate tensors as extra outputs.
 
 ## Independence from the code
 
