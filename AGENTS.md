@@ -289,9 +289,12 @@ for (idx_t idx = 0; idx < N * 3 * 5; ++idx)
   QLinearSoftmax, Hardmax, LpNormalization) use `AxisLoopNest` (`src/emx_onnx_cgen/ir/axis_loops.py`) and
   the `loops` macro of `templates/axis_loops.c.j2`; reuse them instead of new loop code.
   Kernels that visit every output element once (elementwise ops, Expand, Tile, Transpose,
-  Reshape, Gather, the MatMul family, DynamicQuantizeLinear) use `ElementLoopNest` from the
-  same module: a static axis of extent 1 gets no loop and the subscript `0`. Concat and Split copy their parts with `ConcatPart`,
-  which does the same.
+  Reshape, Gather, the MatMul family, the quantize ops, ConstantOfShape, ScatterND, the
+  outer loops of the reductions, the state reset) use `ElementLoopNest` from the same
+  module. In both, a static axis of extent 1 gets no loop and the subscript `0`; a dynamic
+  axis keeps its loop. Concat and Split copy their parts with `ConcatPart`, which does the
+  same. Kernels with their own loop code are legacy: convert one to these helpers when you
+  change it.
 * Exceptions only where ONNX itself defines a flattened view (e.g. the input of Reshape,
   Compress/Unique without `axis`) or for sequence/string storage. Keep such a cast local and
   comment why it is needed.
