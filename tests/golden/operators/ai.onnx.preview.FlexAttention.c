@@ -183,11 +183,9 @@ EMX_NODE_FN void node0_unsqueeze(const float input0[restrict 2][4][6][16], float
 EMX_NODE_FN void node1_expand(const float input0[restrict 2][4][1][6][16], float output[restrict 2][4][1][6][16]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
-            for (idx_t i2 = 0; i2 < 1; ++i2) {
-                for (idx_t i3 = 0; i3 < 6; ++i3) {
-                    for (idx_t i4 = 0; i4 < 16; ++i4) {
-                        output[i0][i1][i2][i3][i4] = input0[i0][i1][0][i3][i4];
-                    }
+            for (idx_t i3 = 0; i3 < 6; ++i3) {
+                for (idx_t i4 = 0; i4 < 16; ++i4) {
+                    output[i0][i1][0][i3][i4] = input0[i0][i1][0][i3][i4];
                 }
             }
         }
@@ -257,9 +255,7 @@ EMX_NODE_FN void node7_gather(const int64_t data[restrict 4], const int64_t indi
  *   to: 1
  */
 EMX_NODE_FN void node8_cast(const int64_t input0[restrict 1], float output[restrict 1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = (float)input0[i0];
-    }
+    output[0] = (float)input0[0];
 }
 
 /*
@@ -269,9 +265,7 @@ EMX_NODE_FN void node8_cast(const int64_t input0[restrict 1], float output[restr
  * Attrs: n/a
  */
 EMX_NODE_FN void node9_sqrt(const float input0[restrict 1], float output[restrict 1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = ref_scalar_f32_sqrt(input0[i0]);
-    }
+    output[0] = ref_scalar_f32_sqrt(input0[0]);
 }
 
 /*
@@ -283,9 +277,7 @@ EMX_NODE_FN void node9_sqrt(const float input0[restrict 1], float output[restric
  * Attrs: n/a
  */
 EMX_NODE_FN void node10_div(const float input0[restrict 1], const float input1[restrict 1], float output[restrict 1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = ref_scalar_f32_div(input0[0], input1[0]);
-    }
+    output[0] = ref_scalar_f32_div(input0[0], input1[0]);
 }
 
 /*
@@ -297,9 +289,7 @@ EMX_NODE_FN void node10_div(const float input0[restrict 1], const float input1[r
  * Attrs: n/a
  */
 EMX_NODE_FN void node11_identity(const float input0[restrict 1], float output[restrict 1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = input0[i0];
-    }
+    output[0] = input0[0];
 }
 
 /*
@@ -312,9 +302,7 @@ EMX_NODE_FN void node11_identity(const float input0[restrict 1], float output[re
  *   to: 1
  */
 EMX_NODE_FN void node13_cast(const float input0[restrict 1], float output[restrict 1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = (float)input0[i0];
-    }
+    output[0] = (float)input0[0];
 }
 
 /*

@@ -84,9 +84,7 @@ static inline float ref_scalar_f32_relu(float a) {
  * Attrs: n/a
  */
 EMX_NODE_FN void node0_sub(const float input0[restrict 1], const float input1[restrict 1], float output[restrict 1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = ref_scalar_f32_sub(input0[0], input1[0]);
-    }
+    output[0] = ref_scalar_f32_sub(input0[0], input1[0]);
 }
 
 /*
@@ -97,9 +95,7 @@ EMX_NODE_FN void node0_sub(const float input0[restrict 1], const float input1[re
  *   to: 1
  */
 EMX_NODE_FN void node1_cast(const float input0[restrict 1], float output[restrict 1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = (float)input0[i0];
-    }
+    output[0] = (float)input0[0];
 }
 
 /*
@@ -111,9 +107,7 @@ EMX_NODE_FN void node1_cast(const float input0[restrict 1], float output[restric
  * Attrs: n/a
  */
 EMX_NODE_FN void node3_div(const float input0[restrict 1], const float input1[restrict 1], float output[restrict 1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = ref_scalar_f32_div(input0[0], input1[0]);
-    }
+    output[0] = ref_scalar_f32_div(input0[0], input1[0]);
 }
 
 /*
@@ -125,9 +119,7 @@ EMX_NODE_FN void node3_div(const float input0[restrict 1], const float input1[re
  * Attrs: n/a
  */
 EMX_NODE_FN void node4_ceil(const float input0[restrict 1], float output[restrict 1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = ref_scalar_f32_ceil(input0[i0]);
-    }
+    output[0] = ref_scalar_f32_ceil(input0[0]);
 }
 
 /*
@@ -139,9 +131,7 @@ EMX_NODE_FN void node4_ceil(const float input0[restrict 1], float output[restric
  * Attrs: n/a
  */
 EMX_NODE_FN void node5_relu(const float input0[restrict 1], float output[restrict 1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = ref_scalar_f32_relu(input0[i0]);
-    }
+    output[0] = ref_scalar_f32_relu(input0[0]);
 }
 
 /*
@@ -154,9 +144,7 @@ EMX_NODE_FN void node5_relu(const float input0[restrict 1], float output[restric
  *   to: 7
  */
 EMX_NODE_FN void node6_cast(const float input0[restrict 1], int64_t output[restrict 1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = (int64_t)input0[i0];
-    }
+    output[0] = (int64_t)input0[0];
 }
 
 /*
@@ -169,9 +157,7 @@ EMX_NODE_FN void node6_cast(const float input0[restrict 1], int64_t output[restr
  *   to: 9
  */
 EMX_NODE_FN void node7_cast(const float input0[restrict 1], bool output[restrict 1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = (bool)input0[i0];
-    }
+    output[0] = (bool)input0[0];
 }
 
 /*

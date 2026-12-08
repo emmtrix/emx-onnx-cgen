@@ -85,9 +85,7 @@ static inline float ref_scalar_f32_add(float a, float b) {
  * Attrs: n/a
  */
 EMX_NODE_FN void node0_my_add(const float input0[restrict 1], const float input1[restrict 1], float output[restrict 1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = ref_scalar_f32_add(input0[0], input1[0]);
-    }
+    output[0] = ref_scalar_f32_add(input0[0], input1[0]);
 }
 
 /*
@@ -97,9 +95,7 @@ EMX_NODE_FN void node0_my_add(const float input0[restrict 1], const float input1
  * Attrs: n/a
  */
 EMX_NODE_FN void node1___grad_out_1_dc_da(const float input0[restrict 1], float output[restrict 1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = input0[i0];
-    }
+    output[0] = input0[0];
 }
 
 _Bool model_load(const char *path) {

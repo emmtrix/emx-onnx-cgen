@@ -66,9 +66,7 @@
  * Attrs: n/a
  */
 EMX_NODE_FN void node0_identity(const float input0[restrict 1], float output[restrict 1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        output[i0] = input0[i0];
-    }
+    output[0] = input0[0];
 }
 
 _Bool sequence_io_model_load(const char *path) {

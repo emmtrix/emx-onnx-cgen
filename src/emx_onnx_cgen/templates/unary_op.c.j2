@@ -1,23 +1,20 @@
+{% import "axis_loops.c.j2" as axis_loops %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
-{% for dim in shape %}
-for (idx_t {{ loop_vars[loop.index0] }} = 0; {{ loop_vars[loop.index0] }} < {{ dim }}; ++{{ loop_vars[loop.index0] }}) {
-{% endfor %}
+{% call axis_loops.loops(loop_nest.loop_vars, loop_nest.loop_sizes) %}
 {% if operator == "relu" %}
-{{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = {{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %} < {{ zero_literal }} ? {{ zero_literal }} : {{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %};
+{{ output }}{{ loop_nest.index }} = {{ input0 }}{{ loop_nest.index }} < {{ zero_literal }} ? {{ zero_literal }} : {{ input0 }}{{ loop_nest.index }};
 {% elif operator == "neg" %}
-{{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = -{{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %};
+{{ output }}{{ loop_nest.index }} = -{{ input0 }}{{ loop_nest.index }};
 {% elif operator == "identity" %}
-{{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = {{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %};
+{{ output }}{{ loop_nest.index }} = {{ input0 }}{{ loop_nest.index }};
 {% elif operator == "zero" %}
-{{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = {{ zero_literal }};
+{{ output }}{{ loop_nest.index }} = {{ zero_literal }};
 {% elif operator == "isneginf" %}
-{{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = isinf({{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %}) && signbit({{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %});
+{{ output }}{{ loop_nest.index }} = isinf({{ input0 }}{{ loop_nest.index }}) && signbit({{ input0 }}{{ loop_nest.index }});
 {% elif operator == "isposinf" %}
-{{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = isinf({{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %}) && !signbit({{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %});
+{{ output }}{{ loop_nest.index }} = isinf({{ input0 }}{{ loop_nest.index }}) && !signbit({{ input0 }}{{ loop_nest.index }});
 {% else %}
-{{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = {{ operator }}({{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %});
+{{ output }}{{ loop_nest.index }} = {{ operator }}({{ input0 }}{{ loop_nest.index }});
 {% endif %}
-{% for _ in shape %}
-}
-{% endfor %}
+{% endcall %}
 }

@@ -74,6 +74,43 @@ class AxisLoopNest:
 
 
 @dataclass(frozen=True)
+class ElementLoopNest:
+    """The loops of a kernel that visits every element of its output once.
+
+    Every axis has a loop variable `i<axis>`, except a static axis of extent 1: it gets no
+    loop and is indexed with `0` (`output[i0][0][i2]`). A dynamic axis keeps its loop, since
+    it may have the extent 1 only at run time.
+    """
+
+    # Subscript of each axis: its loop variable, or `0`
+    index_vars: tuple[str, ...]
+    loop_vars: tuple[str, ...]
+    loop_sizes: tuple[str | int, ...]
+
+    @staticmethod
+    def over(shape_exprs: Sequence[str | int]) -> "ElementLoopNest":
+        index_vars = tuple(
+            "0" if _is_unit_extent(dim) else f"i{axis}"
+            for axis, dim in enumerate(shape_exprs)
+        )
+        looped = [(var, dim) for var, dim in zip(index_vars, shape_exprs) if var != "0"]
+        return ElementLoopNest(
+            index_vars=index_vars,
+            loop_vars=tuple(var for var, _ in looped),
+            loop_sizes=tuple(dim for _, dim in looped),
+        )
+
+    @property
+    def index(self) -> str:
+        """Index of the current element, e.g. `[i0][0][i2]`."""
+        return "".join(f"[{var}]" for var in self.index_vars)
+
+
+def _is_unit_extent(dim: str | int) -> bool:
+    return isinstance(dim, int) and dim == 1
+
+
+@dataclass(frozen=True)
 class ConcatPart:
     """One part of a tensor that is concatenated from (or split into) parts along `axis`.
 
