@@ -144,10 +144,10 @@ EMX_NODE_FN void node1_add(const float input0[restrict 2][3], const float input1
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node2_mul(const float input0[restrict 2][3], const float input1[restrict 1], float output[restrict 2][3]) {
+EMX_NODE_FN void node2_mul(const float input0[restrict 2][3], const float input1, float output[restrict 2][3]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
-            output[i0][i1] = ref_scalar_f32_mul(input0[i0][i1], input1[0]);
+            output[i0][i1] = ref_scalar_f32_mul(input0[i0][i1], input1);
         }
     }
 }
@@ -223,7 +223,7 @@ void heap_weights_model(const float x[restrict 2][4], float y[restrict 2][3]) {
 
     node0_matmul(x, weight1_w, tmp0_xw);
     node1_add(tmp0_xw, weight2_b, tmp1_xwb);
-    node2_mul(tmp1_xwb, weight3_s, y);
+    node2_mul(tmp1_xwb, weight3_s[0], y);
 }
 
 static uint64_t rng_state = 0x243f6a8885a308d3ull;

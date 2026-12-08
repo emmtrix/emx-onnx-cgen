@@ -84,8 +84,8 @@ static inline float ref_scalar_f32_add(float a, float b) {
  * Outputs: c
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_my_add(const float input0[restrict 1], const float input1[restrict 1], float output[restrict 1]) {
-    output[0] = ref_scalar_f32_add(input0[0], input1[0]);
+EMX_NODE_FN void node0_my_add(const float input0, const float input1, float *restrict output) {
+    *output = ref_scalar_f32_add(input0, input1);
 }
 
 /*
@@ -107,7 +107,7 @@ void model_unload(void) {
 }
 
 void model(const float a[restrict 1], const float b[restrict 1], float c[restrict 1], float dc_da[restrict 1], float dc_db[restrict 1]) {
-    node0_my_add(a, b, c);
+    node0_my_add(a[0], b[0], c);
     /* Node 1: Identity __grad_out_1_dc_da (__grad_seed_1_c -> dc_da) */
     node1___grad_out_1_dc_da(weight1___grad_seed_1_c, dc_da);
     /* Node 2: Identity __grad_out_1_dc_db (__grad_seed_1_c -> dc_db) */

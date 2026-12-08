@@ -12,6 +12,7 @@ from shared.scalar_types import ScalarType
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from .axis_loops import ElementLoopNest
 from .op_context import OpContext
+from .tensor_param import TensorParam
 
 
 def runtime_dim_name(name: str, axis: int) -> str:
@@ -36,6 +37,9 @@ class Emitter(Protocol):
         dtype: "ScalarType | None" = ...,
     ) -> str: ...
     def build_param_decls(self, params): ...
+    def tensor_param(
+        self, op: "OpBase", tensor: str, param: str, *, is_output: bool
+    ) -> "TensorParam": ...
     def accumulation_dtype(self, dtype) -> "ScalarType": ...
     def format_literal(self, dtype, value: float | int | bool) -> str: ...
     def format_floating(self, value: float, dtype) -> str: ...
@@ -99,6 +103,10 @@ class OpBase(ABC):
 
     __io_inputs__: ClassVar[tuple[str, ...] | None] = None
     __io_outputs__: ClassVar[tuple[str, ...] | None] = None
+    # The kernel takes rank-0 tensors as C scalars (`TensorParam`). Kernels that do
+    # not yet declare and access their parameters through `Emitter.tensor_param`
+    # keep them as one-element arrays.
+    __scalar_rank0__: ClassVar[bool] = False
 
     @property
     def input_names(self) -> tuple[str, ...]:
@@ -1086,8 +1094,19 @@ class CEmitterCompat:
         output_shape: tuple[int, ...],
         loop_vars: tuple[str, ...],
     ) -> str:
+        return name + CEmitterCompat.broadcast_index(
+            input_shape, output_shape, loop_vars
+        )
+
+    @staticmethod
+    def broadcast_index(
+        input_shape: tuple[int, ...],
+        output_shape: tuple[int, ...],
+        loop_vars: tuple[str, ...],
+    ) -> str:
+        """The index of an input element that is broadcast to the output, e.g. `[0][i1]`."""
         if not input_shape:
-            return f"{name}[0]"
+            return "[0]"
         output_shape = CEmitterCompat.codegen_shape(output_shape)
         if len(output_shape) != len(loop_vars):
             raise ValueError("Loop variables must match output shape rank")
@@ -1099,7 +1118,7 @@ class CEmitterCompat:
                 indices.append("[0]")
             else:
                 indices.append(f"[{loop_vars[output_dim]}]")
-        return f"{name}{''.join(indices)}"
+        return "".join(indices)
 
     @staticmethod
     def matmul_index_exprs(

@@ -98,8 +98,8 @@ EMX_NODE_FN void node1_scan_1_iter0_scan0_value_node(const float input0[restrict
  * OpType: Add
  * Attrs: n/a
  */
-EMX_NODE_FN void node2_add(const float input0[restrict 1], const float input1[restrict 1], float output[restrict 1]) {
-    output[0] = ref_scalar_f32_add(input0[0], input1[0]);
+EMX_NODE_FN void node2_add(const float input0, const float input1, float *restrict output) {
+    *output = ref_scalar_f32_add(input0, input1);
 }
 
 /*
@@ -236,7 +236,7 @@ void model(const float initial[restrict 1], const float x[restrict 5], float y[r
     /* Node 1: Squeeze scan_1_iter0_scan0_value_node (scan_1_iter0_scan0_slice -> scan_1_iter0_scan0_value) */
     node1_scan_1_iter0_scan0_value_node(tmp0_scan_1_iter0_scan0_slice, tmp1_scan_1_iter0_scan0_value);
     /* Node 2: Add (initial, scan_1_iter0_scan0_value -> scan_1_iter0_sum_out) */
-    node2_add(initial, tmp1_scan_1_iter0_scan0_value, tmp2_scan_1_iter0_sum_out);
+    node2_add(initial[0], tmp1_scan_1_iter0_scan0_value[0], tmp2_scan_1_iter0_sum_out);
     /* Node 3: Identity (scan_1_iter0_sum_out -> scan_1_iter0_scan_out) */
     node3_identity(tmp2_scan_1_iter0_sum_out, tmp3_scan_1_iter0_scan_out);
     /* Node 4: Unsqueeze scan_1_iter0_scanout0_node (scan_1_iter0_scan_out -> scan_1_iter0_scanout0) */
@@ -245,7 +245,7 @@ void model(const float initial[restrict 1], const float x[restrict 5], float y[r
     /* Node 6: Squeeze scan_1_iter1_scan0_value_node (scan_1_iter1_scan0_slice -> scan_1_iter1_scan0_value) */
     node1_scan_1_iter0_scan0_value_node(tmp5_scan_1_iter1_scan0_slice, tmp6_scan_1_iter1_scan0_value);
     /* Node 7: Add (scan_1_iter0_sum_out, scan_1_iter1_scan0_value -> scan_1_iter1_sum_out) */
-    node2_add(tmp2_scan_1_iter0_sum_out, tmp6_scan_1_iter1_scan0_value, tmp7_scan_1_iter1_sum_out);
+    node2_add(tmp2_scan_1_iter0_sum_out[0], tmp6_scan_1_iter1_scan0_value[0], tmp7_scan_1_iter1_sum_out);
     /* Node 8: Identity (scan_1_iter1_sum_out -> scan_1_iter1_scan_out) */
     node3_identity(tmp7_scan_1_iter1_sum_out, tmp8_scan_1_iter1_scan_out);
     /* Node 9: Unsqueeze scan_1_iter1_scanout0_node (scan_1_iter1_scan_out -> scan_1_iter1_scanout0) */
@@ -254,7 +254,7 @@ void model(const float initial[restrict 1], const float x[restrict 5], float y[r
     /* Node 11: Squeeze scan_1_iter2_scan0_value_node (scan_1_iter2_scan0_slice -> scan_1_iter2_scan0_value) */
     node1_scan_1_iter0_scan0_value_node(tmp10_scan_1_iter2_scan0_slice, tmp11_scan_1_iter2_scan0_value);
     /* Node 12: Add (scan_1_iter1_sum_out, scan_1_iter2_scan0_value -> scan_1_iter2_sum_out) */
-    node2_add(tmp7_scan_1_iter1_sum_out, tmp11_scan_1_iter2_scan0_value, tmp12_scan_1_iter2_sum_out);
+    node2_add(tmp7_scan_1_iter1_sum_out[0], tmp11_scan_1_iter2_scan0_value[0], tmp12_scan_1_iter2_sum_out);
     /* Node 13: Identity (scan_1_iter2_sum_out -> scan_1_iter2_scan_out) */
     node3_identity(tmp12_scan_1_iter2_sum_out, tmp13_scan_1_iter2_scan_out);
     /* Node 14: Unsqueeze scan_1_iter2_scanout0_node (scan_1_iter2_scan_out -> scan_1_iter2_scanout0) */
@@ -263,7 +263,7 @@ void model(const float initial[restrict 1], const float x[restrict 5], float y[r
     /* Node 16: Squeeze scan_1_iter3_scan0_value_node (scan_1_iter3_scan0_slice -> scan_1_iter3_scan0_value) */
     node1_scan_1_iter0_scan0_value_node(tmp15_scan_1_iter3_scan0_slice, tmp16_scan_1_iter3_scan0_value);
     /* Node 17: Add (scan_1_iter2_sum_out, scan_1_iter3_scan0_value -> scan_1_iter3_sum_out) */
-    node2_add(tmp12_scan_1_iter2_sum_out, tmp16_scan_1_iter3_scan0_value, tmp17_scan_1_iter3_sum_out);
+    node2_add(tmp12_scan_1_iter2_sum_out[0], tmp16_scan_1_iter3_scan0_value[0], tmp17_scan_1_iter3_sum_out);
     /* Node 18: Identity (scan_1_iter3_sum_out -> scan_1_iter3_scan_out) */
     node3_identity(tmp17_scan_1_iter3_sum_out, tmp18_scan_1_iter3_scan_out);
     /* Node 19: Unsqueeze scan_1_iter3_scanout0_node (scan_1_iter3_scan_out -> scan_1_iter3_scanout0) */
@@ -272,7 +272,7 @@ void model(const float initial[restrict 1], const float x[restrict 5], float y[r
     /* Node 21: Squeeze scan_1_iter4_scan0_value_node (scan_1_iter4_scan0_slice -> scan_1_iter4_scan0_value) */
     node1_scan_1_iter0_scan0_value_node(tmp20_scan_1_iter4_scan0_slice, tmp21_scan_1_iter4_scan0_value);
     /* Node 22: Add (scan_1_iter3_sum_out, scan_1_iter4_scan0_value -> scan_1_iter4_sum_out) */
-    node2_add(tmp17_scan_1_iter3_sum_out, tmp21_scan_1_iter4_scan0_value, tmp22_scan_1_iter4_sum_out);
+    node2_add(tmp17_scan_1_iter3_sum_out[0], tmp21_scan_1_iter4_scan0_value[0], tmp22_scan_1_iter4_sum_out);
     /* Node 23: Identity (scan_1_iter4_sum_out -> scan_1_iter4_scan_out) */
     node3_identity(tmp22_scan_1_iter4_sum_out, tmp23_scan_1_iter4_scan_out);
     /* Node 24: Unsqueeze scan_1_iter4_scanout0_node (scan_1_iter4_scan_out -> scan_1_iter4_scanout0) */
