@@ -105,8 +105,8 @@ EMX_NODE_FN void node0_range(const int64_t start, const int64_t limit, const int
     (void)limit;
     const int64_t start_value = start;
     const int64_t delta_value = delta;
-    for (idx_t idx = 0; idx < 4; ++idx) {
-        output[idx] = start_value + ((int64_t)idx * delta_value);
+    for (idx_t i0 = 0; i0 < 4; ++i0) {
+        output[i0] = start_value + ((int64_t)i0 * delta_value);
     }
 }
 

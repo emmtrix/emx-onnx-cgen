@@ -5609,7 +5609,9 @@ class RangeOp(RenderableOpBase):
         output_shape = emitter.ctx_shape(self.output)
         output_dim_names = emitter.dim_names_for(self.output)
         output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
-        (length,) = CEmitterCompat.shape_dim_exprs(output_shape, output_dim_names)
+        loop_nest = ElementLoopNest.over(
+            CEmitterCompat.shape_dim_exprs(output_shape, output_dim_names)
+        )
         # The inputs are scalars; an export may give them the shape [1].
         scalars = {
             name: emitter.tensor_param(self, tensor, params[name], is_output=False)
@@ -5636,7 +5638,7 @@ class RangeOp(RenderableOpBase):
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
-                length=length,
+                loop_nest=loop_nest,
             )
             .rstrip()
         )

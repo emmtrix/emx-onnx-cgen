@@ -1,8 +1,8 @@
 # Scalars and axes of extent 1 in the generated code
 
 **Status**: in progress. The loops over static axes of extent 1 are done:
-the kernels of `qwen2.5-0.5b` have none left except Slice (runtime bounds),
-Range and Trilu (the loop variable is part of the value); other kernels move
+the kernels of `qwen2.5-0.5b` have none left except Slice (runtime bounds)
+and Trilu (the loop variable is part of the value); other kernels move
 to `ElementLoopNest`/`AxisLoopNest` when they are changed (AGENTS.md). The
 scalars are started: the kernels that read rank-0 tensors in `qwen2.5-0.5b`
 (Binary, Unary, Where, Gather, DequantizeLinear, MatMulInteger, Range) take
