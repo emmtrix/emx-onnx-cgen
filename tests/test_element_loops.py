@@ -1,4 +1,4 @@
-"""Elementwise, copy and MatMul kernels have no loops over static axes of extent 1."""
+"""Kernels have no loops over static axes of extent 1."""
 
 from __future__ import annotations
 
@@ -162,3 +162,49 @@ def test_matmul_loops_over_the_other_axes_only(tmp_path: Path) -> None:
     assert "output[0][i1][0][i3] = acc;" in generated
     assert "output[0][0][i2] = (uint8_t)rounded;" in generated
     verify_for_dims(_matmul_model(), tmp_path, [{"n": 1}, {"n": 5}])
+
+
+def _normalize_and_quantize_model() -> onnx.ModelProto:
+    """Softmax, ReduceMean, QuantizeLinear/DequantizeLinear and ScatterND of a decode step."""
+
+    graph = helper.make_graph(
+        [
+            helper.make_node("Softmax", ["scores"], ["probs"], axis=-1),
+            helper.make_node("ReduceMean", ["probs"], ["mean"], axes=[3], keepdims=1),
+            helper.make_node("QuantizeLinear", ["probs", "scale", "zero"], ["q"]),
+            helper.make_node("DequantizeLinear", ["q", "scale", "zero"], ["dq"]),
+            helper.make_node(
+                "ScatterND", ["data", "indices", "updates"], ["scattered"]
+            ),
+        ],
+        "normalize_and_quantize",
+        [
+            helper.make_tensor_value_info("scores", TensorProto.FLOAT, [1, 3, 1, "n"]),
+            helper.make_tensor_value_info("data", TensorProto.FLOAT, [1, 4, 1]),
+            helper.make_tensor_value_info("updates", TensorProto.FLOAT, [1, 1]),
+        ],
+        [
+            helper.make_tensor_value_info("mean", TensorProto.FLOAT, [1, 3, 1, 1]),
+            helper.make_tensor_value_info("dq", TensorProto.FLOAT, [1, 3, 1, "n"]),
+            helper.make_tensor_value_info("scattered", TensorProto.FLOAT, [1, 4, 1]),
+        ],
+        initializer=[
+            helper.make_tensor("scale", TensorProto.FLOAT, [], [0.01]),
+            helper.make_tensor("zero", TensorProto.UINT8, [], [3]),
+            helper.make_tensor("indices", TensorProto.INT64, [1, 2], [0, -2]),
+        ],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 13)])
+    model.ir_version = 8
+    onnx.checker.check_model(model)
+    return model
+
+
+def test_normalize_and_quantize_loop_over_the_other_axes_only(tmp_path: Path) -> None:
+    generated = Compiler(CompilerOptions()).compile(_normalize_and_quantize_model())
+    assert re.search(r"< 1;", generated) is None
+    assert "output[0][i1][0][i3] = value / sum;" in generated
+    assert "output[0][i1][0][0] = acc / " in generated
+    assert "output[0][i1][0][i3] = (float)dequantized;" in generated
+    assert "output[index0][index1][0] = update_val;" in generated
+    verify_for_dims(_normalize_and_quantize_model(), tmp_path, [{"n": 1}, {"n": 5}])

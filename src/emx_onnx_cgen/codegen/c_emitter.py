@@ -46,6 +46,7 @@ from ..ir.op_base import (
     EmitContext,
     runtime_dim_name,
 )
+from ..ir.axis_loops import ElementLoopNest
 from ..ir.op_context import OpContext
 from ..ir.model import SequenceType, TensorType, ValueType
 from ..ir.state import StateBinding, index_input_bounds
@@ -3371,8 +3372,7 @@ class CEmitter:
                 "c_type": binding.dtype.c_type,
                 "suffix": self._array_suffix(binding.shape, binding.dtype),
                 **self._heap_state_parts(binding),
-                "shape": self._codegen_shape(binding.shape),
-                "loop_vars": self._loop_vars(self._codegen_shape(binding.shape)),
+                "loop_nest": ElementLoopNest.over(self._codegen_shape(binding.shape)),
                 "zero": binding.dtype.zero_literal,
             }
             for binding in model.state_bindings
@@ -4326,13 +4326,12 @@ class CEmitter:
             )
             input_dim_names = self.dim_names_for(op.input0)
             output_dim_names = self.dim_names_for(op.output)
-            output_shape = tuple(
-                str(dim)
-                for dim in CEmitter._codegen_shape(
+            loop_nest = ElementLoopNest.over(
+                CEmitter._codegen_shape(
                     CEmitter._shape_dim_exprs(output_shape_raw, output_dim_names)
                 )
             )
-            output_loop_vars = CEmitter._loop_vars(output_shape)
+            output_loop_vars = loop_nest.index_vars
             if not input_shape:
                 reduce_loop_vars = ("r0",)
                 reduce_dims = (1,)
@@ -4443,8 +4442,7 @@ class CEmitter:
                     c_type=c_type,
                     input_suffix=input_suffix,
                     output_suffix=output_suffix,
-                    output_shape=output_shape,
-                    output_loop_vars=output_loop_vars,
+                    loop_nest=loop_nest,
                     reduce_loop_vars=reduce_loop_vars,
                     reduce_dims=reduce_dims,
                     output_index_expr=output_index_expr,

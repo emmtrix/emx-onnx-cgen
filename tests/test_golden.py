@@ -1758,7 +1758,7 @@ def test_reduce_mean_uses_fp64_accumulator_when_requested() -> None:
     )
 
     assert "double acc = 0.0;" in generated
-    assert "output[i0][i1][i2] = acc / 3.0;" in generated
+    assert "output[i0][0][i2] = acc / 3.0;" in generated
 
 
 def test_codegen_testbench_uses_large_temp_threshold_for_io_buffers() -> None:
