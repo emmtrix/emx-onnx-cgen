@@ -83,20 +83,14 @@ static inline float ref_scalar_f32_sqrt(float a) {
  * Attrs: n/a
  */
 EMX_NODE_FN void node0_globalmaxpool(const float input0[restrict 1][2][4][3], float output[restrict 1][2][1][1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        for (idx_t i1 = 0; i1 < 2; ++i1) {
-            for (idx_t i2 = 0; i2 < 1; ++i2) {
-                for (idx_t i3 = 0; i3 < 1; ++i3) {
-                    float acc = -INFINITY;
-                    for (idx_t r0 = 0; r0 < 4; ++r0) {
-                        for (idx_t r1 = 0; r1 < 3; ++r1) {
-                            if (input0[i0][i1][r0][r1] > acc) acc = input0[i0][i1][r0][r1];
-                        }
-                    }
-                    output[i0][i1][i2][i3] = acc;
-                }
+    for (idx_t i1 = 0; i1 < 2; ++i1) {
+        float acc = -INFINITY;
+        for (idx_t r0 = 0; r0 < 4; ++r0) {
+            for (idx_t r1 = 0; r1 < 3; ++r1) {
+                if (input0[0][i1][r0][r1] > acc) acc = input0[0][i1][r0][r1];
             }
         }
+        output[0][i1][0][0] = acc;
     }
 }
 
