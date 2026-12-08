@@ -90,7 +90,11 @@ jobs:
 
       - name: Run tests (update refs for PRs)
         if: github.event_name == 'pull_request'
-        run: UPDATE_REFS=3 pytest -q
+        run: |
+          UPDATE_REFS=3 pytest -q
+          # xdist keeps no order across workers, so the support docs may have
+          # been written before the last expectation; write them again.
+          UPDATE_REFS=1 pytest -q tests/test_official_onnx_files_docs.py::test_official_onnx_file_support_doc
 
       - name: Commit updated references
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
