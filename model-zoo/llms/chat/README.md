@@ -22,14 +22,16 @@ cd model-zoo/llms/out/qwen2.5-0.5b && ./chat
 `llms.py chat` downloads the ONNX file and the tokenizer files, compiles the
 model like `llms.py run`, writes `tokenizer.c` and `model_api.h` and builds
 `chat` next to `model.bin` with `$CC` (else `gcc`, `cc` or `clang`;
-`--cc`, `--no-build`) and `-O3 -march=native`; `$CFLAGS` comes after
-these flags (`CFLAGS="-O2 -march=x86-64-v3"` replaces them). `--context` sets the tokens the conversation can
-hold (default 2048). The chat needs a POSIX terminal; it was tested on
-Cygwin (gcc 14) and Linux (gcc 14, clang 18). gcc releases without the
-fix of [GCC bug 113787](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=113787)
-(fixed in 12.5, 13.4 and 14), such as gcc 13.3 of Ubuntu 24.04, miscompile
-the generated `model.c` of `qwen2.5-0.5b` at `-O2` and above, and the chat
-gives wrong answers; build with gcc 14 or clang (`--cc`).
+`--cc`, `--no-build`) and `-O3 -march=native`. `$CFLAGS` comes after
+these flags (`CFLAGS="-O2 -march=x86-64-v3"` replaces them; paths with
+forward slashes). `--context` sets the tokens the conversation can hold
+(default 2048). The chat needs a POSIX terminal; it was tested on Cygwin
+(gcc 14) and Linux (gcc 14, clang 18). gcc releases without the fix of
+[GCC bug 113787](https://gcc.gnu.org/bugzilla/show_bug.cgi?id=113787)
+(fixed in 12.5, 13.4 and 14), such as gcc 13.3 of Ubuntu 24.04,
+miscompile the generated `model.c` of `qwen2.5-0.5b` at `-O2` and above,
+and the chat gives wrong answers; `llms.py chat` warns about them. Build
+with gcc 14 or clang (`--cc`).
 
 `model_api.h` is read from the model: the name from `models.json`, the
 sampling defaults and stop tokens of

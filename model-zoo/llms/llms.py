@@ -323,8 +323,39 @@ def find_c_compiler(requested: str | None) -> str:
     )
 
 
+def gcc_bug_warning(version_text: str, full_version: str) -> str | None:
+    """A warning if `cc` (its ``--version`` and ``-dumpfullversion`` output)
+    is a gcc that miscompiles model.c: GCC bug 113787 (ipa-modref with an
+    ipa-cp clone), fixed in 12.5, 13.4 and 14; ipa-modref exists from 11 on."""
+    if "clang" in version_text.lower():
+        return None
+    try:
+        major, minor = (int(part) for part in full_version.strip().split(".")[:2])
+    except ValueError:
+        return None
+    fixed_minor = {11: 99, 12: 5, 13: 4}.get(major)
+    if fixed_minor is None or minor >= fixed_minor:
+        return None
+    return (
+        f"gcc {full_version.strip()} may miscompile model.c at -O2 and above "
+        "(GCC bug 113787, fixed in 12.5, 13.4 and 14); if the chat gives "
+        "wrong answers, build it with gcc 14 or clang (--cc)"
+    )
+
+
+def _gcc_bug_warning(cc: str) -> str | None:
+    def output(*args: str) -> str:
+        result = subprocess.run(
+            [cc, *args], capture_output=True, text=True, check=False
+        )
+        return result.stdout
+
+    return gcc_bug_warning(output("--version"), output("-dumpfullversion"))
+
+
 def chat_cflags(environ: Mapping[str, str]) -> list[str]:
-    """The flags of ``$CFLAGS``, split like the shell does."""
+    """The flags of ``$CFLAGS``, split like the shell does (a backslash
+    escapes: write paths with forward slashes)."""
     try:
         return shlex.split(environ.get("CFLAGS", ""))
     except ValueError as error:
@@ -357,7 +388,7 @@ def chat_build_command(
 
 
 def _build_chat(command: list[str], build_dir: Path, log: Log) -> None:
-    log(" ".join(command))
+    log(shlex.join(command))
     result = subprocess.run(command, cwd=build_dir, check=False)
     if result.returncode != 0:
         raise ModelZooError(f"{command[0]} failed to build the chat")
@@ -570,6 +601,9 @@ def _make_chat(model: LlmModel, args: argparse.Namespace) -> None:
         print(f"{model.name}: chat sources in {build_dir}")
         return
     cc = find_c_compiler(args.cc)
+    warning = _gcc_bug_warning(cc)
+    if warning:
+        print(f"warning: {warning}", file=sys.stderr)
     command = chat_build_command(cc, build_dir, chat_cflags(os.environ))
     _build_chat(command, build_dir, print)
     print(f"{model.name}: start the chat with: cd {build_dir} && ./chat")
