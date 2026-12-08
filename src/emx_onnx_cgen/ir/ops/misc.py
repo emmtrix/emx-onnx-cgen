@@ -433,8 +433,9 @@ class DynamicQuantizeLinearOp(RenderableOpBase):
         scale_dtype = emitter.ctx_dtype(self.scale)
         zero_point_dtype = emitter.ctx_dtype(self.zero_point)
         output_dim_names = emitter.dim_names_for(self.output)
-        shape = CEmitterCompat.shape_dim_exprs(input_shape, output_dim_names)
-        loop_vars = CEmitterCompat.loop_vars(input_shape)
+        loop_nest = ElementLoopNest.over(
+            CEmitterCompat.shape_dim_exprs(input_shape, output_dim_names)
+        )
         input_suffix = emitter.param_array_suffix(
             input_shape, emitter.dim_names_for(self.input0)
         )
@@ -447,8 +448,8 @@ class DynamicQuantizeLinearOp(RenderableOpBase):
             ]
         )
         compute_type = "double" if input_dtype == ScalarType.F64 else "float"
-        input_expr = f"{params['input0']}" + "".join(f"[{var}]" for var in loop_vars)
-        output_expr = f"{params['output']}" + "".join(f"[{var}]" for var in loop_vars)
+        input_expr = f"{params['input0']}{loop_nest.index}"
+        output_expr = f"{params['output']}{loop_nest.index}"
         rendered = (
             state.templates["dynamic_quantize_linear"]
             .render(
@@ -459,8 +460,7 @@ class DynamicQuantizeLinearOp(RenderableOpBase):
                 output_c_type=output_dtype.c_type,
                 scale_c_type=scale_dtype.c_type,
                 zero_point_c_type=zero_point_dtype.c_type,
-                shape=shape,
-                loop_vars=loop_vars,
+                loop_nest=loop_nest,
                 input_expr=input_expr,
                 output_expr=output_expr,
                 scale_expr=f"{params['scale']}[0]",

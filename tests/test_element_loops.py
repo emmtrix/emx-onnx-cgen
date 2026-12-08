@@ -1,4 +1,4 @@
-"""Elementwise and copy kernels have no loops over static axes of extent 1."""
+"""Elementwise, copy and MatMul kernels have no loops over static axes of extent 1."""
 
 from __future__ import annotations
 
@@ -126,3 +126,39 @@ def test_reshape_and_split_loop_over_the_other_axes_only(tmp_path: Path) -> None
     assert "output_0[0][0][i2] = input0[0][0][i2];" in generated
     assert "output_1[0][i1][i2] = input0[0][i1 + 1][i2];" in generated
     verify_for_dims(_reshape_and_split_model(), tmp_path, [{}])
+
+
+def _matmul_model() -> onnx.ModelProto:
+    """The attention scores of a decode step and the quantization of a hidden state."""
+
+    graph = helper.make_graph(
+        [
+            helper.make_node("MatMul", ["q", "k"], ["scores"]),
+            helper.make_node("DynamicQuantizeLinear", ["h"], ["hq", "scale", "zero"]),
+        ],
+        "matmul",
+        [
+            helper.make_tensor_value_info("q", TensorProto.FLOAT, [1, 3, 1, 4]),
+            helper.make_tensor_value_info("k", TensorProto.FLOAT, [1, 3, 4, "n"]),
+            helper.make_tensor_value_info("h", TensorProto.FLOAT, [1, 1, 8]),
+        ],
+        [
+            helper.make_tensor_value_info("scores", TensorProto.FLOAT, [1, 3, 1, "n"]),
+            helper.make_tensor_value_info("hq", TensorProto.UINT8, [1, 1, 8]),
+            helper.make_tensor_value_info("scale", TensorProto.FLOAT, []),
+            helper.make_tensor_value_info("zero", TensorProto.UINT8, []),
+        ],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 14)])
+    model.ir_version = 8
+    onnx.checker.check_model(model)
+    return model
+
+
+def test_matmul_loops_over_the_other_axes_only(tmp_path: Path) -> None:
+    generated = Compiler(CompilerOptions()).compile(_matmul_model())
+    assert re.search(r"< 1;", generated) is None
+    assert "acc += input0[0][i1][0][k] * input1[0][i1][k][i3];" in generated
+    assert "output[0][i1][0][i3] = acc;" in generated
+    assert "output[0][0][i2] = (uint8_t)rounded;" in generated
+    verify_for_dims(_matmul_model(), tmp_path, [{"n": 1}, {"n": 5}])

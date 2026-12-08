@@ -1,3 +1,4 @@
+{% import "axis_loops.c.j2" as axis_loops %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% if scale_is_float16 %}
     const {{ scale_type }} scale_product = ({{ scale_type }})((( {{ scale_type }}){{ input0_scale_expr }}) * (({{ scale_type }}){{ input1_scale_expr }}));
@@ -29,53 +30,49 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     const uint64_t shift_half =
         frac_bits > 0 ? ((uint64_t)1u << (frac_bits - 1)) : (uint64_t)0u;
 {% endif %}
-{% for idx in range(output_loop_vars | length) %}
-    {% for indent in range(loop.index0) %}    {% endfor %}for (idx_t {{ output_loop_vars[idx] }} = 0; {{ output_loop_vars[idx] }} < {{ output_loop_bounds[idx] }}; ++{{ output_loop_vars[idx] }}) {
-{% endfor %}
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}int32_t acc = 0;
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}for (idx_t k = 0; k < {{ k }}; ++k) {
-            {% for indent in range(output_loop_vars | length + 1) %}    {% endfor %}acc += ((int32_t){{ input0_index_expr }} - input0_zero) * ((int32_t){{ input1_index_expr }} - input1_zero);
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}}
+{% call axis_loops.loops(loop_nest.loop_vars, loop_nest.loop_sizes) %}
+int32_t acc = 0;
+for (idx_t k = 0; k < {{ k }}; ++k) {
+acc += ((int32_t){{ input0_index_expr }} - input0_zero) * ((int32_t){{ input1_index_expr }} - input1_zero);
+}
 {% if enable_integer_requant %}
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}int64_t quantized;
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}if (use_integer_requant) {
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}int64_t requantized = (int64_t)acc * requant_multiplier;
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}if (frac_bits > 0) {
-            {% for indent in range(output_loop_vars | length + 1) %}    {% endfor %}uint64_t mag = requantized < 0 ? (uint64_t)(-requantized) : (uint64_t)requantized;
-            {% for indent in range(output_loop_vars | length + 1) %}    {% endfor %}uint64_t quotient = mag >> frac_bits;
-            {% for indent in range(output_loop_vars | length + 1) %}    {% endfor %}uint64_t remainder = mag & shift_mask;
-            {% for indent in range(output_loop_vars | length + 1) %}    {% endfor %}if (remainder > shift_half || (remainder == shift_half && (quotient & (uint64_t)1u))) {
-                {% for indent in range(output_loop_vars | length + 2) %}    {% endfor %}++quotient;
-            {% for indent in range(output_loop_vars | length + 1) %}    {% endfor %}}
-            {% for indent in range(output_loop_vars | length + 1) %}    {% endfor %}requantized = requantized < 0 ? -(int64_t)quotient : (int64_t)quotient;
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}}
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}quantized = requantized + (int64_t)output_zero;
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}} else {
-            {% for indent in range(output_loop_vars | length + 1) %}    {% endfor %}{{ compute_type }} scaled = (({{ compute_type }})acc) * ({{ compute_type }})scale + ({{ compute_type }})output_zero;
-            {% for indent in range(output_loop_vars | length + 1) %}    {% endfor %}quantized = (int64_t){{ scalar_fn(SF.LLRINT, compute_dtype) }}(scaled);
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}}
+int64_t quantized;
+if (use_integer_requant) {
+int64_t requantized = (int64_t)acc * requant_multiplier;
+if (frac_bits > 0) {
+uint64_t mag = requantized < 0 ? (uint64_t)(-requantized) : (uint64_t)requantized;
+uint64_t quotient = mag >> frac_bits;
+uint64_t remainder = mag & shift_mask;
+if (remainder > shift_half || (remainder == shift_half && (quotient & (uint64_t)1u))) {
+++quotient;
+}
+requantized = requantized < 0 ? -(int64_t)quotient : (int64_t)quotient;
+}
+quantized = requantized + (int64_t)output_zero;
+} else {
+{{ compute_type }} scaled = (({{ compute_type }})acc) * ({{ compute_type }})scale + ({{ compute_type }})output_zero;
+quantized = (int64_t){{ scalar_fn(SF.LLRINT, compute_dtype) }}(scaled);
+}
 {% else %}
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}{{ compute_type }} scaled = (({{ compute_type }})acc) * ({{ compute_type }})scale + ({{ compute_type }})output_zero;
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}int64_t quantized = (int64_t){{ scalar_fn(SF.LLRINT, compute_dtype) }}(scaled);
+{{ compute_type }} scaled = (({{ compute_type }})acc) * ({{ compute_type }})scale + ({{ compute_type }})output_zero;
+int64_t quantized = (int64_t){{ scalar_fn(SF.LLRINT, compute_dtype) }}(scaled);
 {% endif %}
 {% if output_wrap and output_is_signed %}
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}int32_t wrapped_input = (int32_t)quantized;
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}uint8_t wrapped_u8 = (uint8_t)(wrapped_input + 128);
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}int8_t wrapped_i8 = (int8_t)((int32_t)wrapped_u8 - 128);
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}{{ output_index_expr }} = ({{ output_c_type }})wrapped_i8;
+int32_t wrapped_input = (int32_t)quantized;
+uint8_t wrapped_u8 = (uint8_t)(wrapped_input + 128);
+int8_t wrapped_i8 = (int8_t)((int32_t)wrapped_u8 - 128);
+{{ output_index_expr }} = ({{ output_c_type }})wrapped_i8;
 {% elif output_wrap %}
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}int32_t wrapped_input = (int32_t)quantized;
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}uint8_t wrapped_u8 = (uint8_t)wrapped_input;
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}{{ output_index_expr }} = ({{ output_c_type }})wrapped_u8;
+int32_t wrapped_input = (int32_t)quantized;
+uint8_t wrapped_u8 = (uint8_t)wrapped_input;
+{{ output_index_expr }} = ({{ output_c_type }})wrapped_u8;
 {% else %}
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}if (quantized < (int64_t){{ min_literal }}) {
-            {% for indent in range(output_loop_vars | length + 1) %}    {% endfor %}quantized = (int64_t){{ min_literal }};
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}} else if (quantized > (int64_t){{ max_literal }}) {
-            {% for indent in range(output_loop_vars | length + 1) %}    {% endfor %}quantized = (int64_t){{ max_literal }};
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}}
-        {% for indent in range(output_loop_vars | length) %}    {% endfor %}{{ output_index_expr }} = ({{ output_c_type }})quantized;
+if (quantized < (int64_t){{ min_literal }}) {
+quantized = (int64_t){{ min_literal }};
+} else if (quantized > (int64_t){{ max_literal }}) {
+quantized = (int64_t){{ max_literal }};
+}
+{{ output_index_expr }} = ({{ output_c_type }})quantized;
 {% endif %}
-{% for idx in range(output_loop_vars | length) | reverse %}
-    {% for indent in range(loop.index0) %}    {% endfor %}}
-{% endfor %}
+{% endcall %}
 }
