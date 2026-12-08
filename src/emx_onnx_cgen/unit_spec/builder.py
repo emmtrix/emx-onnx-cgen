@@ -734,12 +734,15 @@ def _code_text(function: FunctionBinding) -> str:
     guarantees = function.guarantees
     parts = []
     if guarantees.accumulation_types:
-        accumulation = "accumulates sums in " + " and ".join(
-            guarantees.accumulation_types
+        # The types the kernel took from the accumulation strategy for its
+        # accumulators; not a claim about every sum it computes.
+        parts.append(
+            "declares its accumulators as "
+            + " and ".join(guarantees.accumulation_types)
+            + " (--fp32-accumulation-strategy, --fp16-accumulation-strategy)"
         )
-        if guarantees.accumulation_order:
-            accumulation += ", " + guarantees.accumulation_order
-        parts.append(accumulation)
+    if guarantees.accumulation_order:
+        parts.append("adds up its sums " + guarantees.accumulation_order)
     if guarantees.writes_outputs_once:
         parts.append("writes every output element once and does not read it")
     elif guarantees.writes_outputs_once is False:

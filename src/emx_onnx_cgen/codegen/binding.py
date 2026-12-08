@@ -195,8 +195,10 @@ def build_binding_manifest(text: str, facts: BindingFacts) -> BindingManifest:
                 )
             )
         )
-    for name in sorted(signatures):
-        if name.startswith(_HELPER_PREFIX):
+    # Only the helpers the generated functions use (not e.g. the testbench).
+    used = bodies.reachable([function.name for function in functions])
+    for name in sorted(used):
+        if name.startswith(_HELPER_PREFIX) and name in signatures:
             functions.append(bodies.annotate(_helper_function(signatures[name])))
     return BindingManifest(
         model_function=facts.model_function,
@@ -408,46 +410,61 @@ def arg_tensor_names(
 
 
 def function_bodies(text: str) -> dict[str, str]:
-    """The body of every function definition, by name, without the braces."""
+    """The body of every function definition, by name, without the braces.
+
+    Comments and string or character literals in the body are blanked out,
+    so that neither their braces nor names in them count.
+    """
+    code = _blank_comments_and_literals(text)
     bodies: dict[str, str] = {}
     for match in _SIGNATURE_RE.finditer(text):
-        end = _closing_brace(text, match.end())
-        bodies[match["name"]] = text[match.end() : end]
+        end = _closing_brace(code, match.end())
+        bodies[match["name"]] = code[match.end() : end]
     return bodies
 
 
-def _closing_brace(text: str, start: int) -> int:
-    """The index of the brace that closes the block opened before ``start``;
-    braces in comments and string or character literals do not count."""
-    depth = 1
-    index = start
+def _blank_comments_and_literals(text: str) -> str:
+    """``text`` with comments and literals replaced by spaces (same length,
+    newlines kept)."""
+    chars = list(text)
+    index = 0
     while index < len(text):
-        char = text[index]
         if text.startswith("/*", index):
-            index = text.find("*/", index + 2)
-            if index < 0:
-                break
-            index += 2
-            continue
-        if text.startswith("//", index):
-            index = text.find("\n", index)
-            if index < 0:
-                break
-            continue
-        if char in "\"'":
-            index += 1
-            while index < len(text) and text[index] != char:
-                index += 2 if text[index] == "\\" else 1
+            stop = text.find("*/", index + 2)
+            stop = len(text) if stop < 0 else stop + 2
+        elif text.startswith("//", index):
+            stop = text.find("\n", index)
+            stop = len(text) if stop < 0 else stop
+        elif text[index] in "\"'":
+            quote = text[index]
+            stop = index + 1
+            while stop < len(text) and text[stop] != quote:
+                stop += 2 if text[stop] == "\\" else 1
+            stop = min(stop + 1, len(text))
+        else:
             index += 1
             continue
-        if char == "{":
+        for position in range(index, stop):
+            if chars[position] != "\n":
+                chars[position] = " "
+        index = stop
+    return "".join(chars)
+
+
+def _closing_brace(code: str, start: int) -> int:
+    """The index of the brace that closes the block opened before ``start``."""
+    depth = 1
+    for index in range(start, len(code)):
+        if code[index] == "{":
             depth += 1
-        elif char == "}":
+        elif code[index] == "}":
             depth -= 1
             if depth == 0:
                 return index
-        index += 1
-    raise CodegenError("Binding manifest: unbalanced braces in the emitted code")
+    raise CodegenError(
+        "Binding manifest: unbalanced braces in the emitted code. Hint: this "
+        "is a bug in emx-onnx-cgen; compile without --spec-out meanwhile"
+    )
 
 
 class CallGraph:
@@ -467,16 +484,29 @@ class CallGraph:
             if callee.startswith(_HELPER_PREFIX) and callee in self._calls
         )
 
+    def reachable(self, roots: Sequence[str]) -> set[str]:
+        """The defined functions that ``roots`` call, directly or not,
+        including the roots."""
+        seen: set[str] = set()
+        stack = [root for root in roots if root in self._calls]
+        while stack:
+            name = stack.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            stack.extend(
+                callee for callee in self._calls[name] if callee in self._calls
+            )
+        return seen
+
     def allocates(self, name: str) -> bool:
         """Whether the function or a defined function it calls calls an
         allocator."""
         if name not in self._allocates:
-            self._allocates[name] = False  # breaks cycles
-            calls = self._calls.get(name, ())
             self._allocates[name] = any(
                 callee in _ALLOCATORS
-                or (callee in self._calls and self.allocates(callee))
-                for callee in calls
+                for reached in self.reachable((name,))
+                for callee in self._calls[reached]
             )
         return self._allocates[name]
 

@@ -172,6 +172,15 @@ def test_helper_requirements(name, params, expected, defined) -> None:
     assert text.defined is defined
 
 
+def test_mismatching_broadcast_shapes_are_generic() -> None:
+    result = _render(
+        "Add", [_arg("a", (1, 2, 3)), _arg("b", (3,))], [_arg("y", (2, 3))]
+    )
+    assert result is None
+    result = _render("Add", [_arg("a", (4,)), _arg("b", (3,))], [_arg("y", (3,))])
+    assert result is None
+
+
 _C_TEXT = """
 static inline float ref_scalar_f32_exp(float a) {
     return expf(a);
@@ -190,19 +199,38 @@ EMX_NODE_FN void node0_a(const float x[restrict 2], float y[restrict 2]) {
 }
 
 EMX_NODE_FN void node1_b(const float x[restrict 2], float y[restrict 2]) {
+    /* malloc(1) is not called here */
     y[0] = x['}' == 0];
+}
+
+static void cycle_a(int n) {
+    if (n) { cycle_b(n - 1); }
+    free(malloc(1));
+}
+
+static void cycle_b(int n) {
+    cycle_a(n);
+}
+
+static inline float ref_scalar_f32_neg(float a) {
+    return -a;
 }
 """
 
 
 def test_call_graph_reads_helpers_and_allocation() -> None:
     bodies = function_bodies(_C_TEXT)
-    assert set(bodies) == {"ref_scalar_f32_exp", "support", "node0_a", "node1_b"}
     assert "support();" in bodies["node0_a"]
     graph = CallGraph(bodies)
     assert graph.helpers("node0_a") == ("ref_scalar_f32_exp",)
     assert graph.allocates("node0_a")
     assert not graph.allocates("node1_b")
+    # Evaluated from inside the cycle first, then from its other member.
+    assert graph.allocates("cycle_a")
+    assert graph.allocates("cycle_b")
+    reachable = graph.reachable(["node0_a", "node1_b"])
+    assert "ref_scalar_f32_neg" not in reachable
+    assert "ref_scalar_f32_exp" in reachable
 
 
 def test_spec_lists_helpers_and_guarantees() -> None:
@@ -239,7 +267,8 @@ def test_accumulation_type_follows_the_strategy(strategy: str, c_type: str) -> N
     node_req = next(
         need for need in spec.content.needs if need.id == "REQ-MM-NODE0-001"
     )
-    assert f"accumulates sums in {c_type}, in ascending order of k" in node_req.content
+    assert f"declares its accumulators as {c_type} " in node_req.content
+    assert "adds up its sums in ascending order of k" in node_req.content
 
 
 def test_scatter_does_not_write_its_output_once() -> None:

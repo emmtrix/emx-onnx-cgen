@@ -262,7 +262,7 @@
         "REQ-CONV_EXPLICIT_PADDING-NODE1-001": {
           "class_names": null,
           "constraint": null,
-          "content": "node1_conv computes Conv for a node that emx-onnx-cgen created while importing or lowering the model (for example a Pad of --explicit-padding or a step of an unrolled loop). The model has no such node, so this requirement comes from the lowering and is not independent of the generated code.\n\nParameters: input0 = x_padded (input 0), weights = w (input 1), output = y (output 0).\n\nGenerated code: node1_conv accumulates sums in float; writes every output element once and does not read it; does not allocate memory.",
+          "content": "node1_conv computes Conv for a node that emx-onnx-cgen created while importing or lowering the model (for example a Pad of --explicit-padding or a step of an unrolled loop). The model has no such node, so this requirement comes from the lowering and is not independent of the generated code.\n\nParameters: input0 = x_padded (input 0), weights = w (input 1), output = y (output 0).\n\nGenerated code: node1_conv declares its accumulators as float (--fp32-accumulation-strategy, --fp16-accumulation-strategy); writes every output element once and does not read it; does not allocate memory.",
           "element": null,
           "function": "node1_conv",
           "id": "REQ-CONV_EXPLICIT_PADDING-NODE1-001",

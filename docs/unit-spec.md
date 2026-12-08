@@ -156,13 +156,16 @@ do (weight file, heap buffers).
   shape) keeps the generic requirement with the tag `generic-template`.
 - **Generated code.** A separate paragraph states what emx guarantees beyond
   ONNX, so that a reviewer sees which statements come from where: the C
-  types a kernel accumulates sums in (from `--fp32-accumulation-strategy`
-  and `--fp16-accumulation-strategy`, recorded when the kernel is emitted)
-  and their order where the op declares one (`OpBase.accumulation_order`),
-  whether it writes every output element once and does not read it
-  (`OpBase.writes_outputs_once`; false for Scatter, ScatterElements,
-  ScatterND and GroupQueryAttention), and whether the function or a
-  function it calls allocates heap memory (read from the function bodies).
+  types a kernel declares its accumulators as (taken from
+  `--fp32-accumulation-strategy` and `--fp16-accumulation-strategy`,
+  recorded when the kernel is emitted; a kernel may keep other sums in the
+  element type), the order of its sums where the op declares one
+  (`OpBase.accumulation_order`), whether it writes every output element
+  once and does not read it (`OpBase.writes_outputs_once`; false for
+  Scatter, ScatterElements, ScatterND and GroupQueryAttention), and whether
+  the function or a function it calls allocates heap memory (read from the
+  function bodies, without comments and literals). Only the helpers that
+  the generated functions call are listed.
 - **Scalar helpers** (`ref_scalar_*`) have no ONNX node. Each gets a
   requirement with its mathematical definition, with
   `semantics_source: helper` and the functions that call it

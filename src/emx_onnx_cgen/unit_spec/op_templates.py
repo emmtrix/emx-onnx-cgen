@@ -81,11 +81,13 @@ def binary(data: TemplateInput) -> RequirementText | None:
     assert a.shape is not None and b.shape is not None and y.shape is not None
     variables = index_vars(len(y.shape))
     operator = _BINARY_OPERATORS[data.node.op_type]
+    a_indices = broadcast_indices(a.shape, y.shape, variables)
+    b_indices = broadcast_indices(b.shape, y.shape, variables)
+    if a_indices is None or b_indices is None:
+        return None
     formula = (
-        f"{subscript(y.ref, variables)} = "
-        f"{subscript(a.ref, broadcast_indices(a.shape, y.shape, variables))} "
-        f"{operator} "
-        f"{subscript(b.ref, broadcast_indices(b.shape, y.shape, variables))}"
+        f"{subscript(y.ref, variables)} = {subscript(a.ref, a_indices)} "
+        f"{operator} {subscript(b.ref, b_indices)}"
     )
     paragraphs = [every_element(y, formula, variables), shapes_paragraph((a, b, y))]
     if a.shape != y.shape or b.shape != y.shape:
@@ -125,7 +127,10 @@ def gemm(data: TemplateInput) -> RequirementText | None:
     if c is not None and beta != 0:
         if c.shape is None:
             return None
-        c_term = subscript(c.ref, broadcast_indices(c.shape, y.shape, ["i", "j"]))
+        c_indices = broadcast_indices(c.shape, y.shape, ["i", "j"])
+        if c_indices is None:
+            return None
+        c_term = subscript(c.ref, c_indices)
         formula += f" + {c_term}" if beta == 1 else f" + {number(beta)} * {c_term}"
     paragraphs = [
         f"For every element of {y.text}, that is for "
@@ -163,12 +168,10 @@ def matmul(data: TemplateInput) -> RequirementText | None:
     if len(b.shape) >= 2:
         out_vars.append("j")
     batch_shape = y.shape[:batch_rank]
-    a_batch = (
-        broadcast_indices(a.shape[:-2], batch_shape, batch) if len(a.shape) > 2 else []
-    )
-    b_batch = (
-        broadcast_indices(b.shape[:-2], batch_shape, batch) if len(b.shape) > 2 else []
-    )
+    a_batch = broadcast_indices(a.shape[:-2], batch_shape, batch)
+    b_batch = broadcast_indices(b.shape[:-2], batch_shape, batch)
+    if a_batch is None or b_batch is None:
+        return None
     a_term = subscript(a.ref, [*a_batch, "i", "k"] if len(a.shape) >= 2 else ["k"])
     b_term = subscript(b.ref, [*b_batch, "k", "j"] if len(b.shape) >= 2 else ["k"])
     formula = (

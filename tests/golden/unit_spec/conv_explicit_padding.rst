@@ -75,7 +75,7 @@ node1_conv
 
    Parameters: input0 = x_padded (input 0), weights = w (input 1), output = y (output 0).
 
-   Generated code: node1_conv accumulates sums in float; writes every output element once and does not read it; does not allocate memory.
+   Generated code: node1_conv declares its accumulators as float (--fp32-accumulation-strategy, --fp16-accumulation-strategy); writes every output element once and does not read it; does not allocate memory.
 
 .. spec:: node1_conv: input0 value domain
    :id: IF-CONV_EXPLICIT_PADDING-NODE1-INPUT0

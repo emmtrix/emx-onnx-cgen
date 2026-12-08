@@ -77,7 +77,7 @@ node0__fc1_gemm
 
    Parameters: input_a = features (input 0), input_b = fc1.weight (input 1), input_c = fc1.bias (input 2), output = h (output 0).
 
-   Generated code: node0__fc1_gemm accumulates sums in float, in ascending order of k; writes every output element once and does not read it; does not allocate memory.
+   Generated code: node0__fc1_gemm declares its accumulators as float (--fp32-accumulation-strategy, --fp16-accumulation-strategy); adds up its sums in ascending order of k; writes every output element once and does not read it; does not allocate memory.
 
 .. spec:: node0__fc1_gemm: input_a value domain
    :id: IF-MLP-NODE0-INPUT_A
@@ -219,7 +219,7 @@ node3__fc2_matmul
 
    Parameters: input0 = r (input 0), input1 = w2t (input 1), output = logits (output 0).
 
-   Generated code: node3__fc2_matmul accumulates sums in float, in ascending order of k; writes every output element once and does not read it; does not allocate memory.
+   Generated code: node3__fc2_matmul declares its accumulators as float (--fp32-accumulation-strategy, --fp16-accumulation-strategy); adds up its sums in ascending order of k; writes every output element once and does not read it; does not allocate memory.
 
 .. spec:: node3__fc2_matmul: input0 value domain
    :id: IF-MLP-NODE3-INPUT0

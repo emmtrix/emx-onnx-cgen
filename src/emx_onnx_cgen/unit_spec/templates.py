@@ -152,14 +152,22 @@ def broadcast_indices(
     arg_shape: Sequence[int | str],
     out_shape: Sequence[int | str],
     out_vars: Sequence[str],
-) -> list[str]:
+) -> list[str] | None:
     """The subscripts of an input for output index ``out_vars`` under
-    multidirectional (numpy) broadcasting."""
+    multidirectional (numpy) broadcasting; None if the shapes do not
+    broadcast to ``out_shape`` (the template then does not apply)."""
     offset = len(out_shape) - len(arg_shape)
+    if offset < 0:
+        return None
     indices = []
     for axis, dim in enumerate(arg_shape):
         out_dim = out_shape[axis + offset]
-        indices.append("0" if dim == 1 and out_dim != 1 else out_vars[axis + offset])
+        if dim == 1 and out_dim != 1:
+            indices.append("0")
+        elif dim == out_dim or isinstance(dim, str) or isinstance(out_dim, str):
+            indices.append(out_vars[axis + offset])
+        else:
+            return None
     return indices
 
 
