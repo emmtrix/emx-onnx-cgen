@@ -143,7 +143,6 @@ class CastOp(RenderableOpBase):
         output_dim_names = emitter.dim_names_for(self.output)
         shape = CEmitterCompat.shape_dim_exprs(output_shape_raw, output_dim_names)
         loop_nest = ElementLoopNest.over(shape)
-        loop_vars = loop_nest.index_vars
         array_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
@@ -166,7 +165,6 @@ class CastOp(RenderableOpBase):
                 output_c_type=output_dtype.c_type,
                 array_suffix=array_suffix,
                 shape=shape,
-                loop_vars=loop_vars,
                 loop_nest=loop_nest,
                 dim_args=dim_args,
                 cast_prefix=cast_prefix,
@@ -2711,7 +2709,7 @@ class TileOp(RenderableOpBase):
             output_shape_raw, output_dim_names
         )
         loop_nest = ElementLoopNest.over(output_shape)
-        loop_vars = loop_nest.index_vars
+        index_vars = loop_nest.index_vars
         input_suffix = emitter.param_array_suffix(
             input_shape, emitter.dim_names_for(self.input0)
         )
@@ -2737,7 +2735,7 @@ class TileOp(RenderableOpBase):
         )
         input_expr = params["input0"] + "".join(
             "[0]" if dim == 1 else f"[{var} % {dim}]"
-            for var, dim in zip(loop_vars, input_dims)
+            for var, dim in zip(index_vars, input_dims)
         )
         rendered = (
             state.templates["broadcast_copy"]
@@ -2747,7 +2745,6 @@ class TileOp(RenderableOpBase):
                 output=params["output"],
                 params=param_decls,
                 output_shape=output_shape,
-                loop_vars=loop_vars,
                 loop_nest=loop_nest,
                 input_expr=input_expr,
             )

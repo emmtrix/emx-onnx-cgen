@@ -6,6 +6,6 @@ const {{ output_c_type }} min_value = {{ min_expr }};
 const {{ output_c_type }} max_value = {{ max_expr }};
 value = {{ scalar_fn(SF.MAXIMUM, dtype) }}(value, min_value);
 value = {{ scalar_fn(SF.MINIMUM, dtype) }}(value, max_value);
-{{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = value;
+{{ output }}{{ loop_nest.index }} = value;
 {% endcall %}
 }

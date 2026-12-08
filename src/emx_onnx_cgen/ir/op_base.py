@@ -623,7 +623,7 @@ class ShapeLikeOpBase(RenderableOpBase):
             output_shape_raw, output_dim_names
         )
         loop_nest = ElementLoopNest.over(output_shape)
-        loop_vars = loop_nest.index_vars
+        index_vars = loop_nest.index_vars
         input_shape = emitter.ctx_shape(self._shape_data())
         input_suffix = emitter.param_array_suffix(
             input_shape, emitter.dim_names_for(self._shape_data())
@@ -636,7 +636,7 @@ class ShapeLikeOpBase(RenderableOpBase):
             ]
         )
         input_expr = CEmitterCompat.broadcast_index_expr(
-            params["input0"], input_shape, output_shape_raw, loop_vars
+            params["input0"], input_shape, output_shape_raw, index_vars
         )
         rendered = (
             state.templates["broadcast_copy"]
@@ -646,7 +646,6 @@ class ShapeLikeOpBase(RenderableOpBase):
                 output=params["output"],
                 params=param_decls,
                 output_shape=output_shape,
-                loop_vars=loop_vars,
                 loop_nest=loop_nest,
                 input_expr=input_expr,
             )

@@ -106,7 +106,7 @@ class BinaryOp(ElementwiseOpBase):
         output_dim_names = emitter.dim_names_for(self.output)
         shape = CEmitterCompat.shape_dim_exprs(output_shape, output_dim_names)
         loop_nest = ElementLoopNest.over(shape)
-        loop_vars = loop_nest.index_vars
+        index_vars = loop_nest.index_vars
         output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
         input0_suffix = emitter.param_array_suffix(
             input0_shape, emitter.dim_names_for(self.input0), dtype=input_dtype
@@ -130,7 +130,6 @@ class BinaryOp(ElementwiseOpBase):
             "element_count": CEmitterCompat.element_count_expr(shape),
             "array_suffix": output_suffix,
             "shape": shape,
-            "loop_vars": loop_vars,
             "loop_nest": loop_nest,
             "input_c_type": input_c_type,
             "output_c_type": output_c_type,
@@ -142,7 +141,7 @@ class BinaryOp(ElementwiseOpBase):
             params["input0"],
             input0_shape,
             output_shape,
-            loop_vars,
+            index_vars,
         )
         prelu_axis = None
         if self.function == ScalarFunction.PRELU:
@@ -154,10 +153,10 @@ class BinaryOp(ElementwiseOpBase):
                 params["input1"],
                 input1_shape,
                 output_shape,
-                loop_vars,
+                index_vars,
             )
         else:
-            right_expr = f"{params['input1']}[{loop_vars[prelu_axis]}]"
+            right_expr = f"{params['input1']}[{index_vars[prelu_axis]}]"
         operator_expr = None
         operator = op_spec.operator
         operator_kind = self.operator_kind
@@ -346,7 +345,7 @@ class MultiInputBinaryOp(VariadicOp):
         output_dim_names = emitter.dim_names_for(self.output)
         shape = CEmitterCompat.shape_dim_exprs(output_shape_raw, output_dim_names)
         loop_nest = ElementLoopNest.over(shape)
-        loop_vars = loop_nest.index_vars
+        index_vars = loop_nest.index_vars
         output_array_suffix = emitter.param_array_suffix(
             output_shape_raw, output_dim_names, dtype=output_dtype
         )
@@ -379,7 +378,6 @@ class MultiInputBinaryOp(VariadicOp):
             "element_count": CEmitterCompat.element_count_expr(shape),
             "array_suffix": output_array_suffix,
             "shape": shape,
-            "loop_vars": loop_vars,
             "loop_nest": loop_nest,
             "input_c_type": input_c_type,
             "output_c_type": output_c_type,
@@ -389,11 +387,11 @@ class MultiInputBinaryOp(VariadicOp):
         }
         input_exprs = [
             CEmitterCompat.broadcast_index_expr(
-                name, shape, output_shape_raw, loop_vars
+                name, shape, output_shape_raw, index_vars
             )
             for name, shape in zip(input_names, input_shapes)
         ]
-        output_expr = f"{params['output']}" + "".join(f"[{var}]" for var in loop_vars)
+        output_expr = f"{params['output']}" + loop_nest.index
         operator = op_spec.operator
         operator_kind = self.operator_kind
         mean_scale = None
@@ -466,7 +464,7 @@ class WhereOp(ElementwiseOpBase):
             output_shape_raw, output_dim_names
         )
         loop_nest = ElementLoopNest.over(output_shape)
-        loop_vars = loop_nest.index_vars
+        index_vars = loop_nest.index_vars
         output_array_suffix = emitter.param_array_suffix(
             output_shape_raw, output_dim_names
         )
@@ -483,15 +481,15 @@ class WhereOp(ElementwiseOpBase):
             params["condition"],
             condition_shape,
             output_shape_raw,
-            loop_vars,
+            index_vars,
         )
         x_expr = CEmitterCompat.broadcast_index_expr(
-            params["input_x"], x_shape, output_shape_raw, loop_vars
+            params["input_x"], x_shape, output_shape_raw, index_vars
         )
         y_expr = CEmitterCompat.broadcast_index_expr(
-            params["input_y"], y_shape, output_shape_raw, loop_vars
+            params["input_y"], y_shape, output_shape_raw, index_vars
         )
-        output_expr = f"{params['output']}" + "".join(f"[{var}]" for var in loop_vars)
+        output_expr = f"{params['output']}" + loop_nest.index
         param_decls = emitter.build_param_decls(
             [
                 (
@@ -516,7 +514,6 @@ class WhereOp(ElementwiseOpBase):
                 model_name=model.name,
                 op_name=op_name,
                 output_shape=output_shape,
-                loop_vars=loop_vars,
                 loop_nest=loop_nest,
                 condition=params["condition"],
                 input_x=params["input_x"],
@@ -612,7 +609,6 @@ class UnaryOp(ElementwiseOpBase):
         output_dim_names = emitter.dim_names_for(self.output)
         shape = CEmitterCompat.shape_dim_exprs(output_shape_raw, output_dim_names)
         loop_nest = ElementLoopNest.over(shape)
-        loop_vars = loop_nest.index_vars
         array_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
@@ -647,7 +643,6 @@ class UnaryOp(ElementwiseOpBase):
             "element_count": CEmitterCompat.element_count_expr(shape),
             "array_suffix": array_suffix,
             "shape": shape,
-            "loop_vars": loop_vars,
             "loop_nest": loop_nest,
             "input_c_type": input_dtype.c_type,
             "output_c_type": output_dtype.c_type,
@@ -713,7 +708,6 @@ class SwiGLUOp(ElementwiseOpBase):
         dim_names = emitter.dim_names_for(self.output)
         shape = CEmitterCompat.shape_dim_exprs(shape_raw, dim_names)
         loop_nest = ElementLoopNest.over(shape)
-        loop_vars = loop_nest.index_vars
         array_suffix = emitter.param_array_suffix(shape_raw, dim_names)
         param_decls = emitter.build_param_decls(
             [
@@ -722,7 +716,7 @@ class SwiGLUOp(ElementwiseOpBase):
                 (params["output"], dtype.c_type, array_suffix, False),
             ]
         )
-        index = "".join(f"[{var}]" for var in loop_vars)
+        index = loop_nest.index
         swish_fn = emitter.scalar_fn(ScalarFunction.SWISH, dtype, params=(self.alpha,))
         mul_fn = emitter.scalar_fn(ScalarFunction.MUL, dtype)
         operator_expr = (
@@ -736,7 +730,6 @@ class SwiGLUOp(ElementwiseOpBase):
                 dim_args=emitter.dim_args_str(),
                 params=param_decls,
                 shape=shape,
-                loop_vars=loop_vars,
                 loop_nest=loop_nest,
                 output=params["output"],
                 operator_kind=OperatorKind.EXPR.value,
@@ -810,19 +803,19 @@ class ClipOp(ElementwiseOpBase):
             output_shape_raw, output_dim_names
         )
         loop_nest = ElementLoopNest.over(output_shape)
-        loop_vars = loop_nest.index_vars
+        index_vars = loop_nest.index_vars
         input_expr = CEmitterCompat.broadcast_index_expr(
             params["input0"],
             input_shape,
             output_shape_raw,
-            loop_vars,
+            index_vars,
         )
         min_expr = (
             CEmitterCompat.broadcast_index_expr(
                 params["input_min"],
                 min_shape,
                 output_shape_raw,
-                loop_vars,
+                index_vars,
             )
             if min_shape is not None
             else (
@@ -836,7 +829,7 @@ class ClipOp(ElementwiseOpBase):
                 params["input_max"],
                 max_shape,
                 output_shape_raw,
-                loop_vars,
+                index_vars,
             )
             if max_shape is not None
             else (
@@ -902,7 +895,6 @@ class ClipOp(ElementwiseOpBase):
                 max_suffix=max_suffix,
                 output_suffix=output_suffix,
                 shape=output_shape,
-                loop_vars=loop_vars,
                 loop_nest=loop_nest,
                 input_expr=input_expr,
                 min_expr=min_expr,
@@ -966,7 +958,6 @@ class IdentityOp(ElementwiseOpBase):
         output_dim_names = emitter.dim_names_for(self.output)
         shape = CEmitterCompat.shape_dim_exprs(output_shape_raw, output_dim_names)
         loop_nest = ElementLoopNest.over(shape)
-        loop_vars = loop_nest.index_vars
         output_dtype = emitter.ctx_dtype(self.output)
         output_suffix = emitter.param_array_suffix(
             output_shape_raw, output_dim_names, dtype=output_dtype
@@ -1001,7 +992,6 @@ class IdentityOp(ElementwiseOpBase):
                     input_suffix=input_suffix,
                     output_suffix=output_suffix,
                     shape=shape,
-                    loop_vars=loop_vars,
                     loop_nest=loop_nest,
                 )
                 .rstrip()
