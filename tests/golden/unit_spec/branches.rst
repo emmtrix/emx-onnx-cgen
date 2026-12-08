@@ -17,6 +17,8 @@ branches
 
    branches shall compute the outputs y of the ONNX graph branches (opsets ai.onnx 17) from the inputs flag, x, as the ONNX operator definitions specify. It calls the node functions node0_choose_then_double, node1_choose_else_node_0, node2_choose_select_0 in this order.
 
+   Generated code: branches does not allocate memory.
+
 .. spec:: branches: flag value domain
    :id: IF-BRANCHES-API-FLAG
    :function: branches
@@ -54,11 +56,19 @@ node0_choose_then_double
    :onnx_outputs: output
    :semantics_source: onnx
    :source_model: branches.onnx
-   :tags: generated, emx-onnx-cgen, generic-template
+   :tags: generated, emx-onnx-cgen
 
    node0_choose_then_double shall compute the ONNX operator Add-17 as node choose/then_branch/double of the model does, with the attributes in onnx_attributes.
 
+   For every element of output (shape [3]), that is for 0 <= i0 < 3: ``output[i0] = input0[i0] + input1[i0]``.
+
+   Shapes: input0 [3] (float), input1 [3] (float), output [3] (unknown type).
+
+   The operator ``+`` is the IEEE 754 operation in the element type (round to nearest even).
+
    Parameters: input0 = x (input 0), input1 = x (input 1), output = t (output 0).
+
+   Generated code: node0_choose_then_double writes every output element once and does not read it; does not allocate memory.
 
 .. spec:: node0_choose_then_double: input0 value domain
    :id: IF-BRANCHES-NODE0-INPUT0
@@ -103,6 +113,8 @@ node1_choose_else_node_0
 
    Parameters: input0 = x (input 0), output = e (output 0).
 
+   Generated code: node1_choose_else_node_0 writes every output element once and does not read it; does not allocate memory.
+
 .. spec:: node1_choose_else_node_0: input0 value domain
    :id: IF-BRANCHES-NODE1-INPUT0
    :function: node1_choose_else_node_0
@@ -129,6 +141,8 @@ node2_choose_select_0
    node2_choose_select_0 computes Where for a node that emx-onnx-cgen created while importing or lowering the model (for example a Pad of --explicit-padding or a step of an unrolled loop). The model has no such node, so this requirement comes from the lowering and is not independent of the generated code.
 
    Parameters: condition = flag (input 0), input_x = choose_then_value_0_0 (input 1), input_y = choose_else_value_0_0 (input 2), output = y (output 0).
+
+   Generated code: node2_choose_select_0 writes every output element once and does not read it; does not allocate memory.
 
 .. spec:: node2_choose_select_0: condition value domain
    :id: IF-BRANCHES-NODE2-CONDITION
@@ -165,6 +179,64 @@ node2_choose_select_0
 
    Intermediate tensor choose_else_value_0_0.
    No range: an intermediate tensor gets one from calibration data, which the spec does not support yet.
+
+ref_scalar_f32_add
+------------------
+
+.. req:: Scalar helper ref_scalar_f32_add
+   :id: REQ-BRANCHES-REF_F32_ADD-001
+   :function: ref_scalar_f32_add
+   :semantics_source: helper
+   :source_model: branches.onnx
+   :tags: generated, emx-onnx-cgen
+
+   ref_scalar_f32_add(a, b) shall return a + b, the IEEE 754 operation in float (round to nearest even).
+
+   Called by node0_choose_then_double.
+
+.. spec:: ref_scalar_f32_add: a value domain
+   :id: IF-BRANCHES-REF_F32_ADD-A
+   :function: ref_scalar_f32_add
+   :element: a
+   :source_model: branches.onnx
+   :links: REQ-BRANCHES-REF_F32_ADD-001
+   :tags: generated, emx-onnx-cgen
+
+   No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.
+
+.. spec:: ref_scalar_f32_add: b value domain
+   :id: IF-BRANCHES-REF_F32_ADD-B
+   :function: ref_scalar_f32_add
+   :element: b
+   :source_model: branches.onnx
+   :links: REQ-BRANCHES-REF_F32_ADD-001
+   :tags: generated, emx-onnx-cgen
+
+   No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.
+
+ref_scalar_f32_neg
+------------------
+
+.. req:: Scalar helper ref_scalar_f32_neg
+   :id: REQ-BRANCHES-REF_F32_NEG-001
+   :function: ref_scalar_f32_neg
+   :semantics_source: helper
+   :source_model: branches.onnx
+   :tags: generated, emx-onnx-cgen
+
+   ref_scalar_f32_neg(a) shall return -a, a with the sign flipped (also for 0 and NaN).
+
+   Called by node1_choose_else_node_0.
+
+.. spec:: ref_scalar_f32_neg: a value domain
+   :id: IF-BRANCHES-REF_F32_NEG-A
+   :function: ref_scalar_f32_neg
+   :element: a
+   :source_model: branches.onnx
+   :links: REQ-BRANCHES-REF_F32_NEG-001
+   :tags: generated, emx-onnx-cgen
+
+   No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.
 
 branches_load
 -------------

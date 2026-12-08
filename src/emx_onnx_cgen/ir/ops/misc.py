@@ -1509,6 +1509,10 @@ class ScatterNDOp(RenderableOpBase):
     output: str
     reduction: str
 
+    def writes_outputs_once(self) -> bool:
+        # The output starts as a copy of data, then the updates overwrite it.
+        return False
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -1620,6 +1624,10 @@ class ScatterElementsOp(RenderableOpBase):
     axis: int
     reduction: str
 
+    def writes_outputs_once(self) -> bool:
+        # The output starts as a copy of data, then the updates overwrite it.
+        return False
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -1693,6 +1701,10 @@ class ScatterOp(RenderableOpBase):
     updates: str
     output: str
     axis: int
+
+    def writes_outputs_once(self) -> bool:
+        # The output starts as a copy of data, then the updates overwrite it.
+        return False
 
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()

@@ -19,13 +19,21 @@ from ..binding_manifest import (
     ParamBinding,
 )
 from ..errors import UnitSpecError
+from .helper_templates import helper_requirement
 from .metadata import SPEC_PREFIX
 from .needs import TAGS, Need, Section, rst_escape
 from .onnx_spec import OnnxNode, OnnxSpec, OnnxTensor
 from .ranges import ValueRange, union_range
+from .templates import (
+    RequirementText,
+    TemplateInput,
+    TensorArg,
+    requirement_template,
+)
 
 GENERIC_TAG = "generic-template"
 _LOGIT_READERS = frozenset({"Softmax", "LogSoftmax"})
+_HELPER_PREFIX = "ref_scalar_"
 _BUG_HINT = (
     " Hint: this is a bug in emx-onnx-cgen; please report it with the "
     "model, and compile without --spec-out meanwhile"
@@ -85,6 +93,10 @@ class SpecBuilder:
         sections = [
             self._api_section(),
             *(self._node_section(by_name[name]) for name in ordered),
+            *(
+                self._helper_section(function)
+                for function in self._binding.by_kind("helper")
+            ),
             self._load_section(),
             self._unload_section(),
         ]
@@ -165,6 +177,14 @@ class SpecBuilder:
                 f"Precondition: {self._load_name()} returned 1 (true) before the "
                 "first call."
             )
+        text.append(
+            f"Generated code: {name} "
+            + (
+                "allocates heap memory."
+                if function.guarantees.allocates
+                else "does not allocate memory."
+            )
+        )
         if self._spec.doc:
             text.append(rst_escape(self._spec.doc))
         if meta.get("class_labels"):
@@ -258,6 +278,9 @@ class SpecBuilder:
             f"as node {rst_escape(node.path)} of the model does, with the "
             "attributes in onnx_attributes."
         ]
+        template = self._template_text(function.name, named, node)
+        if template is not None:
+            text.extend(template.paragraphs)
         carried = [
             f"{param.name} = {rst_escape(self._call_tensor(named, param)[0])} "
             f"({param.role} {param.index})"
@@ -280,6 +303,7 @@ class SpecBuilder:
         others = function.calls[1:]
         if others:
             text.append(self._sharing_text(node, others))
+        text.append(_code_text(function))
         return Need(
             kind="req",
             id=self._req_id(subject, 1),
@@ -293,8 +317,60 @@ class SpecBuilder:
                 onnx_inputs=", ".join(onnx_inputs),
                 onnx_outputs=", ".join(onnx_outputs),
                 semantics_source="onnx",
+                precondition=template.precondition if template else None,
+                postcondition=template.postcondition if template else None,
             ),
-            tags=(*TAGS, GENERIC_TAG),
+            tags=TAGS if template is not None else (*TAGS, GENERIC_TAG),
+        )
+
+    def _template_text(
+        self, function: str, call: NodeCall, node: OnnxNode
+    ) -> RequirementText | None:
+        template = requirement_template(node.domain, node.op_type)
+        if template is None:
+            return None
+        return template(
+            TemplateInput(
+                node=node,
+                function=function,
+                inputs=tuple(
+                    self._tensor_arg(call, "input", index, name)
+                    for index, name in enumerate(node.inputs)
+                ),
+                outputs=tuple(
+                    self._tensor_arg(call, "output", index, name)
+                    for index, name in enumerate(node.outputs)
+                ),
+            )
+        )
+
+    def _tensor_arg(
+        self, call: NodeCall, role: str, index: int, name: str
+    ) -> TensorArg:
+        """An input or output of a node; the shape from ONNX shape inference,
+        else from the dims of the C parameter."""
+        param = next(
+            (
+                param
+                for param in call.params
+                if param.carries == "tensor"
+                and param.role == role
+                and param.index == index
+            ),
+            None,
+        )
+        tensor = self._spec.tensor(name) if name else None
+        shape: tuple[int | str, ...] | None = None
+        if tensor is not None and tensor.shape is not None:
+            if all(dim is not None for dim in tensor.shape):
+                shape = tuple(dim for dim in tensor.shape if dim is not None)
+        if shape is None and param is not None and "*" not in param.c_type:
+            shape = tuple(int(dim) if dim.isdigit() else dim for dim in param.dims)
+        return TensorArg(
+            name=name,
+            param=param.name if param is not None else None,
+            shape=shape,
+            elem_type=tensor.elem_type if tensor is not None else None,
         )
 
     def _sharing_text(self, node: OnnxNode, others: Sequence[NodeCall]) -> str:
@@ -332,6 +408,7 @@ class SpecBuilder:
         ]
         if carried:
             text.append("Parameters: " + ", ".join(carried) + ".")
+        text.append(_code_text(function))
         return Need(
             kind="req",
             id=self._req_id(subject, 1),
@@ -344,6 +421,43 @@ class SpecBuilder:
             ),
             tags=(*TAGS, GENERIC_TAG),
         )
+
+    # -- scalar helpers ------------------------------------------------------
+
+    def _helper_section(self, function: FunctionBinding) -> Section:
+        subject = "REF_" + _id_part(function.name.removeprefix(_HELPER_PREFIX))
+        params = tuple(param.name for param in function.params)
+        helper = helper_requirement(function.name, params)
+        text = [rst_escape(helper.text)]
+        callers = self._binding.callers(function.name)
+        if callers:
+            text.append("Called by " + ", ".join(callers) + ".")
+        needs = [
+            Need(
+                kind="req",
+                id=self._req_id(subject, 1),
+                title=f"Scalar helper {function.name}",
+                content="\n\n".join(text),
+                fields=self._fields(function.name, semantics_source="helper"),
+                tags=TAGS if helper.defined else (*TAGS, GENERIC_TAG),
+            )
+        ]
+        for param in function.params:
+            needs.append(
+                Need(
+                    kind="spec",
+                    id=self._spec_id(subject, param.name),
+                    title=f"{function.name}: {param.name} value domain",
+                    content=(
+                        "No range yet: the range of a helper argument follows "
+                        "from the ranges of its callers (derived ranges), which "
+                        "the spec does not support yet."
+                    ),
+                    fields=self._fields(function.name, element=param.name),
+                    links=(self._req_id(subject, 1),),
+                )
+            )
+        return Section(function.name, tuple(needs))
 
     # -- load / unload -------------------------------------------------------
 
@@ -613,6 +727,27 @@ class SpecBuilder:
             self._spec_ids[key] = spec_id
             self._used_spec_ids.add(spec_id)
         return spec_id
+
+
+def _code_text(function: FunctionBinding) -> str:
+    """What emx guarantees about the generated function beyond ONNX."""
+    guarantees = function.guarantees
+    parts = []
+    if guarantees.accumulation_types:
+        accumulation = "accumulates sums in " + " and ".join(
+            guarantees.accumulation_types
+        )
+        if guarantees.accumulation_order:
+            accumulation += ", " + guarantees.accumulation_order
+        parts.append(accumulation)
+    if guarantees.writes_outputs_once:
+        parts.append("writes every output element once and does not read it")
+    elif guarantees.writes_outputs_once is False:
+        parts.append("may write an output element more than once and read it back")
+    parts.append(
+        "allocates heap memory" if guarantees.allocates else "does not allocate memory"
+    )
+    return f"Generated code: {function.name} " + "; ".join(parts) + "."
 
 
 def _check_unique_ids(sections: Sequence[Section]) -> None:

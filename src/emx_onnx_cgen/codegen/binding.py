@@ -3,17 +3,19 @@
 The function signatures are read back from the emitted C text, so that the
 manifest names exactly the parameters the C code declares. Which tensor a
 parameter carries follows from the arguments of the call in the model
-function, which the emitter passes in positional order.
+function, which the emitter passes in positional order. Which helpers a
+function calls and whether it allocates are read from the function bodies.
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Mapping, Sequence
 
 from ..binding_manifest import (
     BindingManifest,
+    CodeGuarantees,
     DimBinding,
     FunctionBinding,
     NodeCall,
@@ -30,6 +32,9 @@ _DIMS_RE = re.compile(r"^(?P<head>.*?)(?P<dims>(?:\[[^\]]*\])*)$", re.DOTALL)
 _NAME_RE = re.compile(r"^(?P<type>.*?)(?P<name>[A-Za-z_]\w*)\s*$", re.DOTALL)
 _ARRAY_POINTER_RE = re.compile(r"^(?P<type>.*)\(\s*\*\s*(?P<name>[A-Za-z_]\w*)\s*\)$")
 _DIM_QUALIFIERS = ("restrict", "static", "const")
+_HELPER_PREFIX = "ref_scalar_"
+_CALL_RE = re.compile(r"\b([A-Za-z_]\w*)\s*\(")
+_ALLOCATORS = frozenset({"malloc", "calloc", "realloc"})
 
 
 @dataclass(frozen=True)
@@ -69,6 +74,11 @@ class NodeCallFacts:
     # Per argument of the call (dims first): the lowered tensor it passes,
     # or None for a dim or anything else.
     arg_tensors: tuple[str | None, ...]
+    # The C types the kernel asked for to accumulate in, and what the op
+    # declares (OpBase.accumulation_order, OpBase.writes_outputs_once).
+    accumulation_types: tuple[str, ...] = ()
+    accumulation_order: str | None = None
+    writes_outputs_once: bool = True
 
 
 @dataclass(frozen=True)
@@ -149,10 +159,17 @@ def parse_param(text: str) -> CParam:
 
 def build_binding_manifest(text: str, facts: BindingFacts) -> BindingManifest:
     signatures = parse_signatures(text)
+    bodies = CallGraph(function_bodies(text))
     functions = [
-        _model_function(_signature(signatures, facts.model_function), facts),
-        _plain_function(_signature(signatures, facts.load_function), "load"),
-        _plain_function(_signature(signatures, facts.unload_function), "unload"),
+        bodies.annotate(
+            _model_function(_signature(signatures, facts.model_function), facts)
+        ),
+        bodies.annotate(
+            _plain_function(_signature(signatures, facts.load_function), "load")
+        ),
+        bodies.annotate(
+            _plain_function(_signature(signatures, facts.unload_function), "unload")
+        ),
     ]
     calls_by_function: dict[str, list[NodeCallFacts]] = {}
     for call in facts.node_calls:
@@ -160,15 +177,27 @@ def build_binding_manifest(text: str, facts: BindingFacts) -> BindingManifest:
     for name, calls in calls_by_function.items():
         signature = _signature(signatures, name)
         node_calls = tuple(_node_call(signature, call, facts) for call in calls)
+        # Shared functions have the same code, so the first call stands for all.
+        first = calls[0]
         functions.append(
-            FunctionBinding(
-                kind="node",
-                name=name,
-                return_type=signature.return_type,
-                params=node_calls[0].params,
-                calls=node_calls,
+            bodies.annotate(
+                FunctionBinding(
+                    kind="node",
+                    name=name,
+                    return_type=signature.return_type,
+                    params=node_calls[0].params,
+                    calls=node_calls,
+                    guarantees=CodeGuarantees(
+                        accumulation_types=first.accumulation_types,
+                        accumulation_order=first.accumulation_order,
+                        writes_outputs_once=first.writes_outputs_once,
+                    ),
+                )
             )
         )
+    for name in sorted(signatures):
+        if name.startswith(_HELPER_PREFIX):
+            functions.append(bodies.annotate(_helper_function(signatures[name])))
     return BindingManifest(
         model_function=facts.model_function,
         functions=tuple(functions),
@@ -210,6 +239,24 @@ def _plain_function(signature: CSignature, kind: str) -> FunctionBinding:
                 c_type=param.c_type,
                 dims=param.dims,
                 direction=_plain_direction(param),  # type: ignore[arg-type]
+                carries="other",
+            )
+            for param in signature.params
+        ),
+    )
+
+
+def _helper_function(signature: CSignature) -> FunctionBinding:
+    return FunctionBinding(
+        kind="helper",
+        name=signature.name,
+        return_type=signature.return_type,
+        params=tuple(
+            ParamBinding(
+                name=param.name,
+                c_type=param.c_type,
+                dims=param.dims,
+                direction="in",
                 carries="other",
             )
             for param in signature.params
@@ -358,3 +405,86 @@ def arg_tensor_names(
         plain = arg.lstrip("&")
         names.append(reverse_name_map.get(plain))
     return tuple(names)
+
+
+def function_bodies(text: str) -> dict[str, str]:
+    """The body of every function definition, by name, without the braces."""
+    bodies: dict[str, str] = {}
+    for match in _SIGNATURE_RE.finditer(text):
+        end = _closing_brace(text, match.end())
+        bodies[match["name"]] = text[match.end() : end]
+    return bodies
+
+
+def _closing_brace(text: str, start: int) -> int:
+    """The index of the brace that closes the block opened before ``start``;
+    braces in comments and string or character literals do not count."""
+    depth = 1
+    index = start
+    while index < len(text):
+        char = text[index]
+        if text.startswith("/*", index):
+            index = text.find("*/", index + 2)
+            if index < 0:
+                break
+            index += 2
+            continue
+        if text.startswith("//", index):
+            index = text.find("\n", index)
+            if index < 0:
+                break
+            continue
+        if char in "\"'":
+            index += 1
+            while index < len(text) and text[index] != char:
+                index += 2 if text[index] == "\\" else 1
+            index += 1
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return index
+        index += 1
+    raise CodegenError("Binding manifest: unbalanced braces in the emitted code")
+
+
+class CallGraph:
+    """Which defined functions a function calls, and whether it allocates."""
+
+    def __init__(self, bodies: Mapping[str, str]) -> None:
+        self._calls = {
+            name: tuple(dict.fromkeys(_CALL_RE.findall(body)))
+            for name, body in bodies.items()
+        }
+        self._allocates: dict[str, bool] = {}
+
+    def helpers(self, name: str) -> tuple[str, ...]:
+        return tuple(
+            callee
+            for callee in self._calls.get(name, ())
+            if callee.startswith(_HELPER_PREFIX) and callee in self._calls
+        )
+
+    def allocates(self, name: str) -> bool:
+        """Whether the function or a defined function it calls calls an
+        allocator."""
+        if name not in self._allocates:
+            self._allocates[name] = False  # breaks cycles
+            calls = self._calls.get(name, ())
+            self._allocates[name] = any(
+                callee in _ALLOCATORS
+                or (callee in self._calls and self.allocates(callee))
+                for callee in calls
+            )
+        return self._allocates[name]
+
+    def annotate(self, function: FunctionBinding) -> FunctionBinding:
+        return replace(
+            function,
+            helpers=self.helpers(function.name),
+            guarantees=replace(
+                function.guarantees, allocates=self.allocates(function.name)
+            ),
+        )

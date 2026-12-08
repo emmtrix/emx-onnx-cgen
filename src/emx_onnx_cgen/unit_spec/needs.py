@@ -35,6 +35,7 @@ EXTRA_FIELDS = (
     "range_source",
     "range_sound",
     "class_names",
+    "precondition",
     "postcondition",
 )
 LINK_FIELDS = ("links", "satisfies")

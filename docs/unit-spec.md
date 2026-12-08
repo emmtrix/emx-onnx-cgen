@@ -21,9 +21,8 @@ a unit specification next to the C file:
   hold the same needs.
 
 The C code is the same with and without `--spec-out`. Not supported yet:
-`--emit-data-file`, scalar helpers (`ref_scalar_*`), requirement templates
-per op, calibrated and derived ranges, equivalence classes beyond the
-specified ones (see `docs/plans/unit-spec.md`). `verify --spec-out` rejects
+`--emit-data-file`, calibrated and derived ranges, equivalence classes
+beyond the specified ones (see `docs/plans/unit-spec.md`). `verify --spec-out` rejects
 `--per-node-accuracy` and `--verification segmented|local`, which compile the
 model with its intermediate tensors as extra outputs.
 
@@ -54,7 +53,9 @@ ONNX model ──> stage 1: ONNX spec (per node, per tensor) ──┐
   `/fc1/Gemm`". The parameters are read back from the emitted signatures.
   If the binding were wrong, the test tool would compute the ONNX result
   for that binding, the kernel something else, and the test would fail: a
-  wrong binding cannot make a wrong kernel pass.
+  wrong binding cannot make a wrong kernel pass. The binding also lists the
+  scalar helpers (`ref_scalar_*`), which helpers each function calls, and
+  what emx guarantees about each function beyond ONNX (see "Requirements").
 
 The package `emx_onnx_cgen.unit_spec` does not import `lowering`, `ir` or
 `codegen` (`tests/test_unit_spec.py` checks that).
@@ -113,7 +114,8 @@ specified ranges, and `--spec-out` warns.
 **IDs:** `REQ-<P>-<SUBJECT>-<NNN>` and `IF-<P>-<SUBJECT>-<PARAM>`. `<P>` is
 `--spec-id-prefix`, else `com.emmtrix.spec.id_prefix`, else the model name,
 in upper case. Subjects: `API` (model function), `LOAD`, `UNLOAD`,
-`NODE<i>` (the index in the node function's name). The index changes when
+`NODE<i>` (the index in the node function's name), `REF_<TYPE>_<FUNCTION>`
+(the scalar helper `ref_scalar_<type>_<function>`). The index changes when
 the graph changes; the ONNX node path stays in `onnx_node`, so two specs
 can be compared by node.
 
@@ -123,17 +125,55 @@ JSON): `function`, `element` (the parameter of a `spec`), `constraint`,
 `onnx_outputs` (the C parameters in ONNX order, `-` for an input that is
 no parameter because the code uses its constant value), `onnx_tensor`,
 `semantics_source` (`onnx`; `lowering` for a node without ONNX origin;
-`emx` for `_load`/`_unload`, which ONNX does not define), `source_model`
-(`<file> sha256:<hash>` of the ONNX file), `range_source`, `range_sound`
-(reserved), `class_names`, `postcondition`, the link fields `links` (a
-`spec` to the `req` of its function) and `satisfies`, and the tags
-`generated, emx-onnx-cgen` (plus `generic-template` on node requirements).
+`emx` for `_load`/`_unload`, which ONNX does not define; `helper` for the
+scalar helpers), `source_model` (`<file> sha256:<hash>` of the ONNX file),
+`range_source`, `range_sound` (reserved), `class_names`, `precondition` and
+`postcondition` (of a function's `req`), the link fields `links` (a `spec`
+to the `req` of its function) and `satisfies`, and the tags
+`generated, emx-onnx-cgen` (plus `generic-template` on requirements without
+a template).
 Free text from the model is escaped for RST.
 
-**Requirements.** Every node function gets a generic requirement: it shall
-compute the ONNX operator `<Op>-<opset>` as the named node does, with its
-attributes, inputs and outputs as fields. `_load` and `_unload` state what
-the generated functions do (weight file, heap buffers).
+**Requirements.** Every node function shall compute the ONNX operator
+`<Op>-<opset>` as the named node does, with its attributes, inputs and
+outputs as fields. `_load` and `_unload` state what the generated functions
+do (weight file, heap buffers).
+
+- **Templates per op** (`unit_spec/templates.py`, registered with
+  `register_requirement_template` in `unit_spec/op_templates.py`) add the
+  ONNX semantics for the concrete shapes and attributes: a formula for every
+  output element (`output[i, j] = sum(k = 0 .. 2) input_a[i, k] *
+  input_b[j, k] + input_c[j]`), the shapes, and the attributes that matter.
+  Tensors are named by the C parameter that carries them, or by their quoted
+  ONNX name if the code uses their constant value. Shapes come from ONNX
+  shape inference, else from the dims of the C parameter. A template
+  describes ONNX, not the kernel; where the generated code may differ from
+  ONNX on special values, it states a `precondition` instead (Softmax:
+  every input element finite). Templates exist for Gemm, MatMul, Relu,
+  Softmax, LogSoftmax, Add, Sub, Mul, Div and the unary float ops (Abs,
+  Ceil, Cos, Erf, Exp, Floor, Log, Neg, Reciprocal, Sigmoid, Sin, Sqrt,
+  Tanh); a node they do not cover (another op, an integer type, an unknown
+  shape) keeps the generic requirement with the tag `generic-template`.
+- **Generated code.** A separate paragraph states what emx guarantees beyond
+  ONNX, so that a reviewer sees which statements come from where: the C
+  types a kernel accumulates sums in (from `--fp32-accumulation-strategy`
+  and `--fp16-accumulation-strategy`, recorded when the kernel is emitted)
+  and their order where the op declares one (`OpBase.accumulation_order`),
+  whether it writes every output element once and does not read it
+  (`OpBase.writes_outputs_once`; false for Scatter, ScatterElements,
+  ScatterND and GroupQueryAttention), and whether the function or a
+  function it calls allocates heap memory (read from the function bodies).
+- **Scalar helpers** (`ref_scalar_*`) have no ONNX node. Each gets a
+  requirement with its mathematical definition, with
+  `semantics_source: helper` and the functions that call it
+  (`unit_spec/helper_templates.py`): the C99 `<math.h>` function for the
+  float or double type (`ref_scalar_f32_exp(a)` returns `expf(a)`), the IEEE
+  754 operation for `add`, `sub`, `mul` and `div`, and the definitions of
+  `neg`, `relu`, `reciprocal` and `sigmoid`. The definitions are written
+  independently of the code that generates the helpers
+  (`shared/scalar_functions.py`). Helpers of other types or functions keep
+  a generic requirement. Their parameters get no range yet: it would be
+  derived from the callers.
 
 **Outputs get no constraint**, only a `postcondition` on the function's
 `req`: a constraint describes test data, and on an output it would make the

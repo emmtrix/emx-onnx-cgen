@@ -11,7 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-FunctionKind = Literal["model", "load", "unload", "node"]
+# helper: a scalar function (``ref_scalar_*``) that other functions call.
+FunctionKind = Literal["model", "load", "unload", "node", "helper"]
 Direction = Literal["in", "out", "inout"]
 # tensor: an ONNX tensor (of the node, or a graph input/output of the model
 # function); dim: a dim parameter; other: anything else (flags, counts, path).
@@ -50,6 +51,21 @@ class NodeCall:
 
 
 @dataclass(frozen=True)
+class CodeGuarantees:
+    """What emx guarantees about a function beyond the ONNX semantics."""
+
+    # C types the kernel accumulates sums in (--fp32-accumulation-strategy,
+    # --fp16-accumulation-strategy), and in which order, if it declares one.
+    accumulation_types: tuple[str, ...] = ()
+    accumulation_order: str | None = None
+    # Whether the function or a function it calls allocates heap memory.
+    allocates: bool = False
+    # Whether it writes every output element once and never reads it;
+    # None where emx states nothing (model, load and unload functions).
+    writes_outputs_once: bool | None = None
+
+
+@dataclass(frozen=True)
 class FunctionBinding:
     kind: FunctionKind
     name: str
@@ -58,6 +74,9 @@ class FunctionBinding:
     # kind == "node": the node the function is named after first, then the
     # other nodes that call it (--share-node-functions).
     calls: tuple[NodeCall, ...] = ()
+    # The helper functions its body calls, by name.
+    helpers: tuple[str, ...] = ()
+    guarantees: CodeGuarantees = CodeGuarantees()
 
 
 @dataclass(frozen=True)
@@ -88,3 +107,9 @@ class BindingManifest:
 
     def by_kind(self, kind: FunctionKind) -> tuple[FunctionBinding, ...]:
         return tuple(function for function in self.functions if function.kind == kind)
+
+    def callers(self, helper: str) -> tuple[str, ...]:
+        """The functions whose body calls ``helper``, in binding order."""
+        return tuple(
+            function.name for function in self.functions if helper in function.helpers
+        )

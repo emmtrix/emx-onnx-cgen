@@ -575,6 +575,9 @@ class CEmitter:
         if fp16_accumulation_strategy not in {"simple", "fp32"}:
             raise CodegenError("fp16_accumulation_strategy must be 'simple' or 'fp32'")
         self._fp16_accumulation_strategy = fp16_accumulation_strategy
+        # Set while a kernel is emitted: the accumulation types it asks for.
+        self._accumulation_log: set[str] | None = None
+        self._op_accumulation_types: list[tuple[str, ...]] = []
         if truncate_weights_after is not None and truncate_weights_after < 1:
             raise CodegenError("truncate_weights_after must be >= 1")
         self._truncate_weights_after = truncate_weights_after
@@ -716,6 +719,12 @@ class CEmitter:
         return mapped
 
     def _accumulation_dtype(self, dtype: ScalarType) -> ScalarType:
+        result = self._resolve_accumulation_dtype(dtype)
+        if self._accumulation_log is not None:
+            self._accumulation_log.add(result.c_type)
+        return result
+
+    def _resolve_accumulation_dtype(self, dtype: ScalarType) -> ScalarType:
         if dtype == ScalarType.F32:
             return (
                 ScalarType.F32
@@ -2051,6 +2060,9 @@ class CEmitter:
                     inputs=info.inputs,
                     outputs=info.outputs,
                     arg_tensors=arg_tensor_names(args, reverse_name_map),
+                    accumulation_types=self._op_accumulation_types[index],
+                    accumulation_order=op.accumulation_order(),
+                    writes_outputs_once=op.writes_outputs_once(),
                 )
             )
         return BindingFacts(
@@ -4187,7 +4199,10 @@ class CEmitter:
         """
 
         rendered_ops: list[str] = []
+        # Which accumulation types each kernel asks for (binding manifest).
+        self._op_accumulation_types = []
         for index, op in enumerate(resolved_ops):
+            self._accumulation_log = set()
             try:
                 rendered_ops.append(op.emit(self, EmitContext(op_index=index)))
             except CompilerError as exc:
@@ -4197,6 +4212,11 @@ class CEmitter:
                     op_index=index,
                 )
                 raise type(exc)(f"{exc} ({summary})") from exc
+            finally:
+                self._op_accumulation_types.append(
+                    tuple(sorted(self._accumulation_log))
+                )
+                self._accumulation_log = None
         indices = range(len(rendered_ops))
         names = tuple(self._op_function_name(model, index) for index in indices)
         # Before sharing: nodes with other aliasing get other (variant) code.

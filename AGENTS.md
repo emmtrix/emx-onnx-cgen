@@ -576,6 +576,14 @@ When adding support for a new operator:
    `UPDATE_REFS=1 pytest -q tests/test_golden_operators.py`. That picks a verified
    ONNX file for the operator (`tests/golden/operators/manifest.json`) and writes
    `tests/golden/operators/<operator>.c`.
+8. **Unit spec (optional):** a requirement template in
+   `src/emx_onnx_cgen/unit_spec/op_templates.py` gives the op's ONNX
+   semantics for the concrete shapes in `--spec-out` (`docs/unit-spec.md`);
+   write it from the ONNX spec, not from the kernel. If the kernel adds a
+   sum in a fixed order, declare it in `OpBase.accumulation_order`; if it
+   writes an output element more than once or reads it back (the exceptions
+   of "Generated kernels: write outputs only"), override
+   `OpBase.writes_outputs_once`.
 
 ## Maintaining this document (AGENTS.md)
 

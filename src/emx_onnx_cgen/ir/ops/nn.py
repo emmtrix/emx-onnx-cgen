@@ -128,6 +128,9 @@ class MatMulOp(MatMulLikeOpBase):
     input1: str
     output: str
 
+    def accumulation_order(self) -> str | None:
+        return "in ascending order of k"
+
     def infer_types(self, ctx: OpContext) -> None:
         input0_dtype = ctx.dtype(self.input0)
         input1_dtype = ctx.dtype(self.input1)
@@ -1569,6 +1572,9 @@ class GemmOp(GemmLikeOpBase):
     trans_b: int
     alpha: float | int
     beta: float | int
+
+    def accumulation_order(self) -> str | None:
+        return "in ascending order of k"
 
     @staticmethod
     def _normalize_attrs(
@@ -3459,6 +3465,10 @@ class GroupQueryAttentionOp(RenderableOpBase):
     # in place and past_* is no parameter.
     in_place_key: bool = False
     in_place_value: bool = False
+
+    def writes_outputs_once(self) -> bool:
+        # present_key/present_value get the new rows appended and are read.
+        return False
 
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}

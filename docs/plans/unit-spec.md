@@ -1,30 +1,18 @@
 # Unit specification: remaining steps
 
-**Status**: in progress. Step 1 (stage 1, node origins, binding manifest,
-`--spec-out` with generic requirements and specified/initializer ranges) is
-implemented; the design and usage are in `docs/unit-spec.md`.
+**Status**: in progress. Implemented (see `docs/unit-spec.md`): stage 1,
+node origins, binding manifest, `--spec-out` with specified/initializer
+ranges, requirement templates for the first ops, emx's guarantees per
+function, and the scalar helpers.
 
 ## Problem
 
-`--spec-out` writes one generic requirement per node function ("computes
-ONNX `<Op>`-<opset>"), and constraints only for graph inputs with a
-specified range and for constants. A test tool needs more: the formula of
-each op for the concrete shapes and attributes, the ranges of the
-intermediate tensors, the classes at the boundaries where an op changes its
-behavior, the scalar helpers as their own units, and a header for the
-caller.
+Intermediate tensors and the arguments of the scalar helpers have no value
+range, so a test tool has no test data for most node functions. There are
+no classes at the boundaries where an op changes its behavior, no header for
+the caller, and most ops still have only the generic requirement.
 
 ## Options
-
-**Where the per-op requirement templates and class rules live**
-
-- `docs/operator-metadata.json`: already one entry per op, but it is
-  documentation input for `SUPPORT_OPS.md`, not part of the wheel, and a
-  text template cannot express the formulas (they depend on attributes such
-  as `transB`, on the rank and on optional inputs).
-- Code in the package: one template class per op type in a registry, like
-  the lowering registry. Chosen. `operator-metadata.json` gets a flag per op
-  that has a template, so `SUPPORT_OPS.md` can show the coverage.
 
 **Range of intermediate tensors**
 
@@ -36,46 +24,6 @@ caller.
   computed.
 
 ## Decision
-
-### Requirement templates per op
-
-A registry `register_requirement_template(op_type)` in `unit_spec`. A
-template gets the stage 1 data of the node (shapes, types, attributes,
-input ranges) and the C parameter names from the binding, and returns title,
-text and postcondition. Rules:
-
-- The text states the ONNX semantics for the concrete shapes and
-  attributes, "for every element" rather than an index pattern that only
-  fits one rank. It does not describe what the kernel does.
-- Values that ONNX defines but the schema has no default for (`pads`,
-  `strides`, `dilations`, `kernel_shape` from the weight) are completed from
-  the operator definition by the template, not taken from the lowering.
-- Where stage 1 has no shape (many contrib ops, some dynamic models), the
-  template uses the dims of the bound C parameters; a wrong dim still fails
-  the test, because the test tool derives the output shape from the input
-  dims with ONNX semantics.
-- emx's own guarantees follow in a separate paragraph ("Generated code: …"),
-  so a reviewer sees which statements come from ONNX and which from emx.
-  The binding gets them per function: accumulation type and order
-  (`--fp32-accumulation-strategy`), whether it may allocate (the model
-  function when it holds heap temporaries, a kernel whose template calls
-  `malloc` such as ImageDecoder; kernels declare this, like
-  `in_place_input_fields`), outputs written once.
-- Accidental behavior does not go in: where the generated code differs
-  from ONNX on special values, the requirement states a precondition
-  instead.
-- Ops without a template keep the generic requirement and the tag
-  `generic-template`.
-
-First templates: Gemm, MatMul, Relu, Softmax and the elementwise ops; the
-rest is added by need. The operator checklist in `AGENTS.md` gets the step
-once the registry exists.
-
-**Scalar helpers** (`ref_scalar_*`) have no ONNX node. The binding lists
-them (kind `helper`, subject `REF_<…>`), and their requirement comes from a
-template per scalar function that states its mathematical definition (e.g.
-`expf` of C99 with float32 rounding), with `semantics_source: helper`; their
-input ranges are `derived` from the callers through the binding.
 
 ### Calibrated and derived ranges
 
@@ -127,23 +75,24 @@ mismatch between prototype and definition is a compile error.
 
 ## Consequences
 
-- A new op needs a requirement template to get more than the generic
-  requirement.
 - Golden `.json`/`.rst` in `tests/golden/unit_spec/` grow with every
-  template.
+  template and every range source.
 
 ## Steps
 
 Each step is one PR and usable on its own:
 
-1. Requirement templates for the first ops, emx's guarantees in the
-   binding, the scalar helpers.
-2. Calibration (`--calibration-data`), derived ranges and `range_sound`.
-3. Equivalence classes.
-4. Header file.
-5. Smaller gaps of step 1: `--spec-out` with `--emit-data-file`; the hashes
-   of external data files in `source_model`; values of constant tensors
-   inside subgraphs (only the main graph is evaluated).
+1. Calibration (`--calibration-data`), derived ranges (also for the
+   arguments of the scalar helpers) and `range_sound`.
+2. Equivalence classes.
+3. Header file.
+4. More requirement templates, added by need (Conv, pooling, reductions,
+   Reshape/Transpose/Concat, quantization ops), and their coverage in
+   `SUPPORT_OPS.md` from the template registry.
+5. Smaller gaps: `--spec-out` with `--emit-data-file`; the hashes of
+   external data files in `source_model`; values of constant tensors inside
+   subgraphs (only the main graph is evaluated); definitions of the scalar
+   helpers of the other types (float16, integers, bool).
 
 ## Open questions
 

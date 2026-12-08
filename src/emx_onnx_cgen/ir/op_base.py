@@ -207,6 +207,19 @@ class OpBase(ABC):
         """
         return {}
 
+    def accumulation_order(self) -> str | None:
+        """The order in which the kernel adds up a sum, if it guarantees one.
+
+        The unit specification states it as a property of the generated code,
+        e.g. "in ascending order of k".
+        """
+        return None
+
+    def writes_outputs_once(self) -> bool:
+        """Whether the kernel writes every output element once and never
+        reads it back ("Generated kernels: write outputs only" in AGENTS.md)."""
+        return True
+
     def value_source_inputs(self) -> tuple[str, ...]:
         """Return the inputs whose element values the outputs only copy.
 

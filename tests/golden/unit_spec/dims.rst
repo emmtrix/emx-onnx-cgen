@@ -17,6 +17,8 @@ dims
 
    dims shall compute the outputs y of the ONNX graph dims (opsets ai.onnx 17) from the inputs x, as the ONNX operator definitions specify. It calls the node functions node0_scale in this order.
 
+   Generated code: dims does not allocate memory.
+
 .. spec:: dims: N value domain
    :id: IF-DIMS-API-N
    :function: dims
@@ -54,11 +56,21 @@ node0_scale
    :onnx_outputs: output
    :semantics_source: onnx
    :source_model: dims.onnx
-   :tags: generated, emx-onnx-cgen, generic-template
+   :tags: generated, emx-onnx-cgen
 
    node0_scale shall compute the ONNX operator Mul-17 as node scale of the model does, with the attributes in onnx_attributes.
 
+   For every element of output (shape [N, 3]), that is for 0 <= i0 < N and 0 <= i1 < 3: ``output[i0, i1] = input0[i0, i1] * input1[i1]``.
+
+   Shapes: input0 [N, 3] (float), input1 [3] (float), output [N, 3] (float).
+
+   The inputs are broadcast to the output shape as in numpy (multidirectional broadcasting): an axis of extent 1 is read at index 0, missing leading axes are not indexed.
+
+   The operator ``*`` is the IEEE 754 operation in the element type (round to nearest even).
+
    Parameters: input0 = x (input 0), input1 = scale (input 1), output = y (output 0).
+
+   Generated code: node0_scale writes every output element once and does not read it; does not allocate memory.
 
 .. spec:: node0_scale: N value domain
    :id: IF-DIMS-NODE0-N
@@ -97,6 +109,40 @@ node0_scale
 
    Constant initializer scale of the model; in the integrated model node0_scale always receives these values.
    Range: min/max of the 3 values of scale.
+
+ref_scalar_f32_mul
+------------------
+
+.. req:: Scalar helper ref_scalar_f32_mul
+   :id: REQ-DIMS-REF_F32_MUL-001
+   :function: ref_scalar_f32_mul
+   :semantics_source: helper
+   :source_model: dims.onnx
+   :tags: generated, emx-onnx-cgen
+
+   ref_scalar_f32_mul(a, b) shall return a \* b, the IEEE 754 operation in float (round to nearest even).
+
+   Called by node0_scale.
+
+.. spec:: ref_scalar_f32_mul: a value domain
+   :id: IF-DIMS-REF_F32_MUL-A
+   :function: ref_scalar_f32_mul
+   :element: a
+   :source_model: dims.onnx
+   :links: REQ-DIMS-REF_F32_MUL-001
+   :tags: generated, emx-onnx-cgen
+
+   No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.
+
+.. spec:: ref_scalar_f32_mul: b value domain
+   :id: IF-DIMS-REF_F32_MUL-B
+   :function: ref_scalar_f32_mul
+   :element: b
+   :source_model: dims.onnx
+   :links: REQ-DIMS-REF_F32_MUL-001
+   :tags: generated, emx-onnx-cgen
+
+   No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.
 
 dims_load
 ---------
