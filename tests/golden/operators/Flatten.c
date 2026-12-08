@@ -67,11 +67,7 @@
  *   axis: 1
  */
 EMX_NODE_FN void node0_flatten(const float input0[restrict 1], float output[restrict 1][1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        for (idx_t i1 = 0; i1 < 1; ++i1) {
-            output[i0][i1] = input0[0];
-        }
-    }
+    output[0][0] = input0[0];
 }
 
 _Bool model_load(const char *path) {
