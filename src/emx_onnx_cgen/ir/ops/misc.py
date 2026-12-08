@@ -15,6 +15,7 @@ from shared.scalar_types import ScalarType
 from ...errors import CodegenError, ShapeInferenceError, UnsupportedOpError
 from ..model import SequenceType
 from ..axis_loops import ConcatPart, ElementLoopNest
+from ..tensor_param import TensorParam
 from ..op_base import (
     CEmitterCompat,
     EmitContext,
@@ -501,6 +502,7 @@ class DynamicQuantizeLinearOp(RenderableOpBase):
 
 @dataclass(frozen=True)
 class DequantizeLinearOp(RenderableOpBase):
+    __scalar_rank0__ = True
     __io_inputs__ = ("input0", "scale", "zero_point")
     __io_outputs__ = ("output",)
     input0: str
@@ -531,8 +533,11 @@ class DequantizeLinearOp(RenderableOpBase):
         shape = CEmitterCompat.shape_dim_exprs(input_shape, output_dim_names)
         loop_nest = ElementLoopNest.over(shape)
         loop_vars = loop_nest.index_vars
-        input_suffix = emitter.param_array_suffix(
-            input_shape, emitter.dim_names_for(self.input0)
+        input_param = emitter.tensor_param(
+            self, self.input0, params["input0"], is_output=False
+        )
+        output_param = emitter.tensor_param(
+            self, self.output, params["output"], is_output=True
         )
         if self.axis is None:
             scale_shape = ()
@@ -548,28 +553,40 @@ class DequantizeLinearOp(RenderableOpBase):
         zero_point_suffix = emitter.param_array_suffix(
             scale_shape, emitter.dim_names_for(self.zero_point or "")
         )
+        # A per-tensor scale and zero point are scalars or of shape [1].
+        scale_param = (
+            emitter.tensor_param(self, self.scale, params["scale"], is_output=False)
+            if self.axis is None
+            else TensorParam(params["scale"], scale_dtype.c_type, scale_suffix, False)
+        )
+        zero_point_param = None
+        if params["zero_point"] and self.zero_point is not None:
+            zero_point_param = (
+                emitter.tensor_param(
+                    self, self.zero_point, params["zero_point"], is_output=False
+                )
+                if self.axis is None
+                else TensorParam(
+                    params["zero_point"], input_dtype.c_type, zero_point_suffix, False
+                )
+            )
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], input_dtype.c_type, input_suffix, True),
-                (params["scale"], scale_dtype.c_type, scale_suffix, True),
+                input_param.decl_spec(),
+                scale_param.decl_spec(),
                 (
-                    (
-                        params["zero_point"],
-                        input_dtype.c_type,
-                        zero_point_suffix,
-                        True,
-                    )
-                    if params["zero_point"]
+                    zero_point_param.decl_spec()
+                    if zero_point_param is not None
                     else (None, "", "", True)
                 ),
-                (params["output"], output_dtype.c_type, input_suffix, False),
+                output_param.decl_spec(),
             ]
         )
         compute_type = "double" if output_dtype == ScalarType.F64 else "float"
-        input_expr = f"{params['input0']}" + "".join(f"[{var}]" for var in loop_vars)
-        output_expr = f"{params['output']}" + "".join(f"[{var}]" for var in loop_vars)
+        input_expr = input_param.ref(loop_nest.index)
+        output_expr = output_param.ref(loop_nest.index)
         if self.axis is None:
-            scale_expr = f"{params['scale']}[0]"
+            scale_expr = scale_param.ref("[0]")
         elif self.block_size:
             scale_indices = list(loop_vars)
             scale_indices[self.axis] = _block_index(
@@ -581,9 +598,9 @@ class DequantizeLinearOp(RenderableOpBase):
         else:
             scale_index = loop_vars[self.axis]
             scale_expr = f"{params['scale']}[{scale_index}]"
-        if params["zero_point"]:
+        if zero_point_param is not None:
             if self.axis is None:
-                zero_expr = f"{params['zero_point']}[0]"
+                zero_expr = zero_point_param.ref("[0]")
             elif self.block_size:
                 scale_indices = list(loop_vars)
                 scale_indices[self.axis] = _block_index(
@@ -5566,6 +5583,7 @@ class LoopSequenceMapOp(RenderableOpBase):
 
 @dataclass(frozen=True)
 class RangeOp(RenderableOpBase):
+    __scalar_rank0__ = True
     __io_inputs__ = ("start", "limit", "delta")
     __io_outputs__ = ("output",)
     start: str
@@ -5588,16 +5606,24 @@ class RangeOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        scalar_suffix = emitter.param_array_suffix(())
         output_shape = emitter.ctx_shape(self.output)
         output_dim_names = emitter.dim_names_for(self.output)
         output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
-        (length,) = CEmitterCompat.shape_dim_exprs(output_shape, output_dim_names)
+        loop_nest = ElementLoopNest.over(
+            CEmitterCompat.shape_dim_exprs(output_shape, output_dim_names)
+        )
+        # The inputs are scalars; an export may give them the shape [1].
+        scalars = {
+            name: emitter.tensor_param(self, tensor, params[name], is_output=False)
+            for name, tensor in (
+                ("start", self.start),
+                ("limit", self.limit),
+                ("delta", self.delta),
+            )
+        }
         param_decls = emitter.build_param_decls(
             [
-                (params["start"], c_type, scalar_suffix, True),
-                (params["limit"], c_type, scalar_suffix, True),
-                (params["delta"], c_type, scalar_suffix, True),
+                *(param.decl_spec() for param in scalars.values()),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -5606,15 +5632,13 @@ class RangeOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                start=params["start"],
+                start=scalars["start"].ref("[0]"),
                 limit=params["limit"],
-                delta=params["delta"],
+                delta=scalars["delta"].ref("[0]"),
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
-                input_suffix=scalar_suffix,
-                output_suffix=output_suffix,
-                length=length,
+                loop_nest=loop_nest,
             )
             .rstrip()
         )

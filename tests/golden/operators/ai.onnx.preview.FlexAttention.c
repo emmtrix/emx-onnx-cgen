@@ -221,12 +221,12 @@ EMX_NODE_FN void node6_shape(const float input0[restrict 2][4][8][16], int64_t o
  * Attrs:
  *   axis: 0
  */
-EMX_NODE_FN void node7_gather(const int64_t data[restrict 4], const int64_t indices[restrict 1], int64_t output[restrict 1]) {
-    idx_t gather_index = indices[0];
+EMX_NODE_FN void node7_gather(const int64_t data[restrict 4], const int64_t indices, int64_t *restrict output) {
+    idx_t gather_index = indices;
     if (gather_index < 0) {
         gather_index += 4;
     }
-    output[0] = data[gather_index];
+    *output = data[gather_index];
 }
 
 /*
@@ -540,7 +540,7 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
     /* Node 5: Reshape (_flexattn_0_VExpanded, _flexattn_0_VAlignedShape -> _flexattn_0_VAligned) */
     node2_reshape(tmp4__flexattn_0_VExpanded, tmp5__flexattn_0_VAligned);
     node6_shape(Q, tmp6__flexattn_0_QShapeAll);
-    node7_gather(tmp6__flexattn_0_QShapeAll, weight3__flexattn_0_idx3head, tmp7__flexattn_0_QKHeadSize);
+    node7_gather(tmp6__flexattn_0_QShapeAll, weight3__flexattn_0_idx3head[0], tmp7__flexattn_0_QKHeadSize);
     node8_cast(tmp7__flexattn_0_QKHeadSize, tmp8__flexattn_0_QKHeadSizeF);
     /* Node 9: Sqrt (_flexattn_0_QKHeadSizeF -> _flexattn_0_SqrtHeadSize) */
     node9_sqrt(tmp8__flexattn_0_QKHeadSizeF[0], tmp9__flexattn_0_SqrtHeadSize);

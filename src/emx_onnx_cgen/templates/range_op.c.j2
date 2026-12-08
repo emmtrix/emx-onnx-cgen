@@ -1,8 +1,9 @@
+{% import "axis_loops.c.j2" as axis_loops %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     (void){{ limit }};
-    const {{ c_type }} start_value = {{ start }}[0];
-    const {{ c_type }} delta_value = {{ delta }}[0];
-    for (idx_t idx = 0; idx < {{ length }}; ++idx) {
-        {{ output }}[idx] = start_value + (({{ c_type }})idx * delta_value);
-    }
+    const {{ c_type }} start_value = {{ start }};
+    const {{ c_type }} delta_value = {{ delta }};
+{% call axis_loops.loops(loop_nest.loop_vars, loop_nest.loop_sizes) %}
+{{ output }}{{ loop_nest.index }} = start_value + (({{ c_type }}){{ loop_nest.index_vars[0] }} * delta_value);
+{% endcall %}
 }

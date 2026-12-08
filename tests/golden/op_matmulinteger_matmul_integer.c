@@ -109,9 +109,9 @@ const EMX_UNUSED uint8_t weight3_b_zero_point[1] = {
  * Outputs: out
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_matmulinteger(const uint8_t input0[restrict 2][3], const uint8_t input1[restrict 3][4], const uint8_t input0_zero_point[restrict 1], const uint8_t input1_zero_point[restrict 1], int32_t output[restrict 2][4]) {
-    const int32_t input0_zero = (int32_t)input0_zero_point[0];
-    const int32_t input1_zero = (int32_t)input1_zero_point[0];
+EMX_NODE_FN void node0_matmulinteger(const uint8_t input0[restrict 2][3], const uint8_t input1[restrict 3][4], const uint8_t input0_zero_point, const uint8_t input1_zero_point, int32_t output[restrict 2][4]) {
+    const int32_t input0_zero = (int32_t)input0_zero_point;
+    const int32_t input1_zero = (int32_t)input1_zero_point;
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             int32_t acc = 0;
@@ -132,5 +132,5 @@ void model_unload(void) {
 }
 
 void model(const uint8_t in0[restrict 2][3], int32_t out[restrict 2][4]) {
-    node0_matmulinteger(in0, weight1_in1, weight2_a_zero_point, weight3_b_zero_point, out);
+    node0_matmulinteger(in0, weight1_in1, weight2_a_zero_point[0], weight3_b_zero_point[0], out);
 }
