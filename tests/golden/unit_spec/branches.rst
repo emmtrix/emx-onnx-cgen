@@ -166,7 +166,7 @@ node2_choose_select_0
    :tags: generated, emx-onnx-cgen
 
    Intermediate tensor choose_then_value_0_0.
-   No range: an intermediate tensor gets one from calibration data, which the spec does not support yet.
+   No range: no node of the main ONNX graph computes it (emx-onnx-cgen created it, or a subgraph computes it), so interval propagation does not reach it.
 
 .. spec:: node2_choose_select_0: input_y value domain
    :id: IF-BRANCHES-NODE2-INPUT_Y
@@ -178,7 +178,7 @@ node2_choose_select_0
    :tags: generated, emx-onnx-cgen
 
    Intermediate tensor choose_else_value_0_0.
-   No range: an intermediate tensor gets one from calibration data, which the spec does not support yet.
+   No range: no node of the main ONNX graph computes it (emx-onnx-cgen created it, or a subgraph computes it), so interval propagation does not reach it.
 
 ref_scalar_f32_add
 ------------------
@@ -202,7 +202,7 @@ ref_scalar_f32_add
    :links: REQ-BRANCHES-REF_F32_ADD-001
    :tags: generated, emx-onnx-cgen
 
-   No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.
+   No range: an input of Add choose/then_branch/double has no range (or its shape is unknown).
 
 .. spec:: ref_scalar_f32_add: b value domain
    :id: IF-BRANCHES-REF_F32_ADD-B
@@ -212,7 +212,7 @@ ref_scalar_f32_add
    :links: REQ-BRANCHES-REF_F32_ADD-001
    :tags: generated, emx-onnx-cgen
 
-   No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.
+   No range: an input of Add choose/then_branch/double has no range (or its shape is unknown).
 
 ref_scalar_f32_neg
 ------------------
@@ -236,7 +236,7 @@ ref_scalar_f32_neg
    :links: REQ-BRANCHES-REF_F32_NEG-001
    :tags: generated, emx-onnx-cgen
 
-   No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.
+   No range: an input of Neg choose/else_branch/Neg#0 has no range (or its shape is unknown).
 
 branches_load
 -------------

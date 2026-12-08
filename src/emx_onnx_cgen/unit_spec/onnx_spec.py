@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, Mapping
 
 import numpy as np
@@ -20,6 +20,7 @@ from onnx import helper, numpy_helper
 from ..node_paths import iter_node_paths
 from .metadata import MODEL_KEYS, VALUE_KEYS, ValueMetadata, spec_props
 from .ranges import ValueRange, exact_range, specified_range
+from .sound import Bound, sound_bounds
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -77,6 +78,10 @@ class OnnxTensor:
     value_count: int | None = None
     # The node that computes a constant or intermediate tensor.
     producer: str | None = None
+    # Bound of every value for graph inputs within their specified ranges,
+    # by interval arithmetic (``sound``); None where an op on the way has no
+    # rule or an input has no specified range.
+    sound_range: Bound | None = None
 
 
 @dataclass(frozen=True)
@@ -153,6 +158,7 @@ def build_onnx_spec(model: onnx.ModelProto) -> OnnxSpec:
     for name, info in value_infos.items():
         if name not in tensors:
             tensors[name] = _value_tensor(info, "intermediate", producers.get(name))
+    _add_sound_ranges(model, tensors, constants, opsets)
     return OnnxSpec(
         graph_name=model.graph.name,
         doc=model.doc_string or model.graph.doc_string,
@@ -164,6 +170,39 @@ def build_onnx_spec(model: onnx.ModelProto) -> OnnxSpec:
         graph_inputs=input_names,
         graph_outputs=output_names,
     )
+
+
+def _add_sound_ranges(
+    model: onnx.ModelProto,
+    tensors: dict[str, OnnxTensor],
+    constants: Mapping[str, tuple[np.ndarray, TensorKind]],
+    opsets: Mapping[str, int],
+) -> None:
+    """Computed here, while the constant arrays are at hand; only the bounds
+    are kept."""
+    inputs = {
+        name: (tensor.value_range.low, tensor.value_range.high)
+        for name, tensor in tensors.items()
+        if tensor.kind == "input" and tensor.value_range is not None
+    }
+    if not inputs:
+        return
+    bounds = sound_bounds(
+        model.graph,
+        inputs,
+        {name: values for name, (values, _) in constants.items()},
+        {
+            name: tensor.shape
+            for name, tensor in tensors.items()
+            if tensor.shape is not None
+        },
+        {name: tensor.elem_type for name, tensor in tensors.items()},
+        opsets.get("", opsets.get("ai.onnx", 1)),
+    )
+    for name, bound in bounds.items():
+        tensor = tensors.get(name)
+        if tensor is not None:
+            tensors[name] = replace(tensor, sound_range=bound)
 
 
 def _infer_shapes(model: onnx.ModelProto) -> onnx.ModelProto:

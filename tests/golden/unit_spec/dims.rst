@@ -132,7 +132,7 @@ ref_scalar_f32_mul
    :links: REQ-DIMS-REF_F32_MUL-001
    :tags: generated, emx-onnx-cgen
 
-   No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.
+   No range: an input of Mul scale has no range (or its shape is unknown).
 
 .. spec:: ref_scalar_f32_mul: b value domain
    :id: IF-DIMS-REF_F32_MUL-B
@@ -142,7 +142,7 @@ ref_scalar_f32_mul
    :links: REQ-DIMS-REF_F32_MUL-001
    :tags: generated, emx-onnx-cgen
 
-   No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.
+   No range: an input of Mul scale has no range (or its shape is unknown).
 
 dims_load
 ---------

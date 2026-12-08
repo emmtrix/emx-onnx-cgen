@@ -9,7 +9,7 @@ tensor, so it cannot make a wrong kernel pass.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Sequence
 
 from ..binding_manifest import (
@@ -19,11 +19,20 @@ from ..binding_manifest import (
     ParamBinding,
 )
 from ..errors import UnitSpecError
+from .derived import CallSite, Derivation, derive, has_rule
 from .helper_templates import helper_requirement
 from .metadata import SPEC_PREFIX
 from .needs import TAGS, Need, Section, rst_escape
 from .onnx_spec import OnnxNode, OnnxSpec, OnnxTensor
-from .ranges import ValueRange, union_range
+from .ranges import (
+    SOUND_DECIMALS,
+    ValueRange,
+    decimal_places,
+    derived_range,
+    sound_range,
+    union_range,
+)
+from .sound import FLOAT_TYPES, Bound, reduced_count, supported_ops
 from .templates import (
     RequirementText,
     TemplateInput,
@@ -33,6 +42,8 @@ from .templates import (
 
 GENERIC_TAG = "generic-template"
 _LOGIT_READERS = frozenset({"Softmax", "LogSoftmax"})
+# Ops whose interval rule bounds every output, not only the first.
+_MULTI_OUTPUT_RULES = frozenset({"Split"})
 _HELPER_PREFIX = "ref_scalar_"
 _BUG_HINT = (
     " Hint: this is a bug in emx-onnx-cgen; please report it with the "
@@ -442,22 +453,113 @@ class SpecBuilder:
                 tags=TAGS if helper.defined else (*TAGS, GENERIC_TAG),
             )
         ]
-        for param in function.params:
+        derivations, missing = self._helper_derivations(function)
+        for position, param in enumerate(function.params):
+            value_range = None
+            if derivations:
+                value_range = union_range(
+                    [
+                        self._derived_param_range(derivation, inputs, position)
+                        for _, derivation, inputs in derivations
+                    ]
+                )
+            if value_range is not None:
+                reasons = dict.fromkeys(
+                    f"{caller} passes {derivation.reason}"
+                    for caller, derivation, _ in derivations
+                )
+                content = (
+                    "Range: derived from what the callers pass ("
+                    + "; ".join(rst_escape(reason) for reason in reasons)
+                    + ")"
+                    + (", the union over all calls." if len(derivations) > 1 else ".")
+                )
+            else:
+                content = f"No range: {missing}."
             needs.append(
                 Need(
                     kind="spec",
                     id=self._spec_id(subject, param.name),
                     title=f"{function.name}: {param.name} value domain",
-                    content=(
-                        "No range yet: the range of a helper argument follows "
-                        "from the ranges of its callers (derived ranges), which "
-                        "the spec does not support yet."
+                    content=content,
+                    fields=self._fields(
+                        function.name,
+                        element=param.name,
+                        constraint=value_range.constraint(None)
+                        if value_range
+                        else None,
+                        range_source=value_range.source if value_range else None,
                     ),
-                    fields=self._fields(function.name, element=param.name),
                     links=(self._req_id(subject, 1),),
                 )
             )
         return Section(function.name, tuple(needs))
+
+    def _helper_derivations(
+        self, helper: FunctionBinding
+    ) -> tuple[list[tuple[str, Derivation, Sequence[ValueRange | None]]], str]:
+        """Per call of every caller: the derived argument bounds and the
+        input ranges they come from; empty, with the reason, if one call
+        has no rule or an input without a bound."""
+        results = []
+        count = len(helper.params)
+        for caller_name in self._binding.callers(helper.name):
+            caller = self._binding.function(caller_name)
+            if caller.kind != "node":
+                return [], (
+                    f"{caller_name} calls it, and the spec derives ranges only "
+                    "from node functions"
+                )
+            for call in caller.calls:
+                node = self._origin_node(call)
+                if node is None:
+                    return [], (
+                        f"{caller_name} calls it for a node that emx-onnx-cgen "
+                        "created, which has no ONNX semantics to derive it from"
+                    )
+                where = f"{node.op_type} {rst_escape(node.path)}"
+                if not has_rule(helper.name, count, node.op_type):
+                    return [], f"the spec has no rule for the arguments {where} passes"
+                inputs = [self._range(name) for name in node.inputs]
+                site = CallSite(
+                    node.op_type,
+                    tuple(self._bound(name) for name in node.inputs),
+                    self._reduced_count(node),
+                )
+                derivation = derive(helper.name, count, site)
+                if derivation is None:
+                    return [], (
+                        f"an input of {where} has no range (or its shape is unknown)"
+                    )
+                results.append((caller_name, derivation, inputs))
+        if not results:
+            return [], "no generated function calls it"
+        return results, ""
+
+    def _derived_param_range(
+        self,
+        derivation: Derivation,
+        inputs: Sequence[ValueRange | None],
+        position: int,
+    ) -> ValueRange:
+        """An argument that is an input value keeps the input's range text."""
+        low, high = derivation.bounds[position]
+        known = [item for item in inputs if item is not None]
+        for item in known:
+            if (item.low, item.high) == (low, high):
+                # Equal bounds, maybe of another input: not its classes.
+                return replace(item, source="derived", classes=())
+        decimals = max([SOUND_DECIMALS, *(decimal_places(item.text) for item in known)])
+        return derived_range(low, high, decimals)
+
+    def _reduced_count(self, node: OnnxNode) -> int | None:
+        if node.op_type not in _LOGIT_READERS or not node.inputs:
+            return None
+        tensor = self._spec.tensor(node.inputs[0])
+        axis = node.attributes.get("axis")
+        if tensor is None or tensor.shape is None or not isinstance(axis, int):
+            return None
+        return reduced_count(tensor.shape, axis, node.opset or 1)
 
     # -- load / unload -------------------------------------------------------
 
@@ -538,9 +640,7 @@ class SpecBuilder:
     ) -> Need:
         """The value domain of an input parameter; one tensor per caller."""
         name, tensor, reader = tensors[0]
-        ranges = [
-            item[1].value_range if item[1] is not None else None for item in tensors
-        ]
+        ranges = [self._range(item[0]) for item in tensors]
         value_range: ValueRange | None = None
         if all(item is not None for item in ranges):
             value_range = union_range([item for item in ranges if item is not None])
@@ -617,20 +717,74 @@ class SpecBuilder:
                 return "Range: the union of the ranges of the tensors of all calls."
             if value_range.source == "specified":
                 return "Range: specified by the model owner (ONNX metadata)."
+            if value_range.source == "sound":
+                return (
+                    "Range: bound for all graph inputs within their specified "
+                    "ranges, by interval propagation per element through the "
+                    "model, rounded outward."
+                )
             count = tensor.value_count if tensor is not None else None
             amount = f"the {count} values" if count else "the values"
             return f"Range: min/max of {amount} of {rst_escape(name)}."
         if shared:
             return "No range: not every call passes a tensor with a range."
+        if tensor is not None and tensor.kind in ("initializer", "constant"):
+            return "No range: the constant has no finite numeric values."
         if tensor is not None and tensor.kind == "input":
             return (
                 f"No range: the model specifies none ({SPEC_PREFIX}range of the "
                 "graph input)."
             )
-        return (
-            "No range: an intermediate tensor gets one from calibration data, "
-            "which the spec does not support yet."
+        return f"No range: {self._unbounded_reason(tensor)}."
+
+    def _unbounded_reason(self, tensor: OnnxTensor | None) -> str:
+        """Why interval propagation does not reach a computed tensor."""
+        node = (
+            self._spec.nodes.get(tensor.producer)
+            if tensor is not None and tensor.producer
+            else None
         )
+        if node is None:
+            return (
+                "no node of the main ONNX graph computes it (emx-onnx-cgen "
+                "created it, or a subgraph computes it), so interval "
+                "propagation does not reach it"
+            )
+        where = f"{node.op_type} {rst_escape(node.path)}"
+        if node.domain not in ("", "ai.onnx") or node.op_type not in supported_ops():
+            return f"interval propagation has no rule for {where}"
+        if tensor is not None and node.outputs and tensor.name != node.outputs[0]:
+            if node.op_type not in _MULTI_OUTPUT_RULES:
+                return f"interval propagation bounds only the first output of {where}"
+        if any(name and self._range(name) is None for name in node.inputs):
+            return f"an input of {where} has no range"
+        return (
+            f"interval propagation through {where} gives no finite bound (e.g. "
+            "a divisor interval that contains 0, or an unknown shape)"
+        )
+
+    # -- value ranges --------------------------------------------------------
+
+    def _range(self, name: str) -> ValueRange | None:
+        """The range of a tensor: specified or exact, else its bound by
+        interval propagation."""
+        tensor = self._spec.tensor(name) if name else None
+        if tensor is None:
+            return None
+        if tensor.value_range is not None:
+            return tensor.value_range
+        if tensor.kind in ("initializer", "constant") or tensor.sound_range is None:
+            return None
+        low, high = tensor.sound_range
+        return sound_range(
+            low,
+            high,
+            integer=tensor.elem_type not in (None, *FLOAT_TYPES),
+        )
+
+    def _bound(self, name: str) -> Bound | None:
+        value_range = self._range(name)
+        return None if value_range is None else (value_range.low, value_range.high)
 
     def _plain_spec(
         self, subject: str, function: FunctionBinding, param: ParamBinding
