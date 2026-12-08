@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 from itertools import chain
 import os
@@ -41,7 +41,6 @@ from .invariants import (
 from .ir.context import GraphContext
 from .ir.model import (
     Graph,
-    Initializer,
     Node,
     SequenceType,
     TensorType,
@@ -745,64 +744,67 @@ class Compiler:
         )
 
     def _materialize_initializer_outputs(self, graph: Graph) -> Graph:
-        if graph.nodes:
-            return graph
-        if not graph.outputs:
-            return graph
+        """Copy initializers that are graph outputs into their output parameters.
 
-        initializer_by_name = {
-            initializer.name: initializer for initializer in graph.initializers
-        }
-        output_names = {value.name for value in graph.outputs}
-        if not all(name in initializer_by_name for name in output_names):
+        Such an output would otherwise share its name with the weight, so the generated
+        code never writes it and the nodes that read the initializer read the (unwritten)
+        output parameter instead. The initializer gets a new name, the nodes read it under
+        that name, and an Identity node in front of them writes the output.
+        """
+        input_names = {value.name for value in graph.inputs}
+        initializer_names = {initializer.name for initializer in graph.initializers}
+        constant_outputs = [
+            output.name
+            for output in graph.outputs
+            if output.name in initializer_names and output.name not in input_names
+        ]
+        if not constant_outputs:
             return graph
 
         reserved_names = {
-            *(value.name for value in graph.inputs),
+            *input_names,
             *(value.name for value in graph.outputs),
             *(value.name for value in graph.values),
-            *(initializer.name for initializer in graph.initializers),
+            *initializer_names,
+            *(name for node in graph.nodes for name in (*node.inputs, *node.outputs)),
         }
-        renamed_initializers: list[Initializer] = []
-        initializer_name_map: dict[str, str] = {}
-        for initializer in graph.initializers:
-            if initializer.name not in output_names:
-                renamed_initializers.append(initializer)
-                continue
-            base_name = f"{initializer.name}__const"
-            new_name = base_name
+        renamed: dict[str, str] = {}
+        for name in dict.fromkeys(constant_outputs):
+            new_name = f"{name}__const"
             suffix = 0
             while new_name in reserved_names:
                 suffix += 1
-                new_name = f"{base_name}_{suffix}"
+                new_name = f"{name}__const_{suffix}"
             reserved_names.add(new_name)
-            initializer_name_map[initializer.name] = new_name
-            renamed_initializers.append(
-                Initializer(
-                    name=new_name,
-                    type=initializer.type,
-                    data=initializer.data,
-                )
-            )
+            renamed[name] = new_name
 
         identity_nodes = tuple(
             Node(
                 op_type="Identity",
                 name=f"materialize_output_{index}",
-                inputs=(initializer_name_map[output.name],),
-                outputs=(output.name,),
+                inputs=(const_name,),
+                outputs=(output_name,),
                 attrs={},
             )
-            for index, output in enumerate(graph.outputs)
+            for index, (output_name, const_name) in enumerate(renamed.items())
         )
-
-        return Graph(
-            inputs=graph.inputs,
-            outputs=graph.outputs,
-            nodes=identity_nodes,
-            initializers=tuple(renamed_initializers),
-            values=graph.values,
-            opset_imports=graph.opset_imports,
+        # Subgraphs (If, Loop) that read the initializer from the outer scope keep its old
+        # name and read the output written by the Identity node, which holds the same value.
+        nodes = tuple(
+            replace(
+                node,
+                inputs=tuple(renamed.get(name, name) for name in node.inputs),
+            )
+            for node in graph.nodes
+        )
+        initializers = tuple(
+            replace(initializer, name=renamed.get(initializer.name, initializer.name))
+            for initializer in graph.initializers
+        )
+        return replace(
+            graph,
+            nodes=identity_nodes + nodes,
+            initializers=initializers,
         )
 
     def _validate_graph(self, graph: Graph) -> None:
