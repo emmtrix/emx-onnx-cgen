@@ -25,10 +25,15 @@ ONNX_DOMAINS = frozenset({"", "ai.onnx", "ai.onnx.ml", "ai.onnx.preview.training
 
 @dataclass(frozen=True)
 class RuntimeChoice:
-    """Runtime that computes the reference outputs, and why it was chosen."""
+    """Runtime that computes the reference outputs, and why it was chosen.
+
+    ``fallback`` runs instead if ``runtime`` fails on the model, e.g. because
+    ``onnx.reference`` does not implement one of its operators.
+    """
 
     runtime: str
     note: str | None = None
+    fallback: str | None = None
 
 
 def _subgraphs(node: onnx.NodeProto) -> Iterator[onnx.GraphProto]:
@@ -73,7 +78,9 @@ def select_runtime(requested: str, model: onnx.ModelProto) -> RuntimeChoice:
     """Resolve ``--runtime`` for ``model``.
 
     ``onnx-reference`` cannot run operators outside the ONNX domains, so such a
-    model runs in ONNX Runtime with either setting.
+    model runs in ONNX Runtime with either setting. ``auto`` falls back to
+    ONNX Runtime if the reference implementation fails on the model; an
+    explicit ``onnx-reference`` reports the failure instead.
     """
     if requested == ONNX_RUNTIME:
         return RuntimeChoice(ONNX_RUNTIME)
@@ -91,5 +98,6 @@ def select_runtime(requested: str, model: onnx.ModelProto) -> RuntimeChoice:
         return RuntimeChoice(
             ONNX_REFERENCE,
             "Runtime: auto selected onnx-reference (all operators are ONNX operators)",
+            fallback=ONNX_RUNTIME,
         )
     return RuntimeChoice(ONNX_REFERENCE)

@@ -6451,12 +6451,12 @@ Coverage 15 / 15 ONNX files (100.0%).
 | --- | --- | --- | --- | --- |
 | depth_space_loss_dynamic_batch.onnx | 13 | Random/ONNXRef | ✅ | OK (max ULP 3) |
 | hardmax_legacy_axis_dynamic_batch.onnx (--runtime onnxruntime) | 11 | Random/ORT | ✅ | OK (max ULP 0) |
-| micro_kws_m_qdq.onnx (--runtime onnxruntime) | 15 | Random/ORT | ✅ | OK (max ULP 0) |
+| micro_kws_m_qdq.onnx | 15 | Random/ORT | ✅ | OK (max ULP 0) |
 | micro_kws_m_qoperator_add_shape.onnx (--replicate-ort-bugs) | 15 | Random/ORT | ✅ | OK (max ULP 0) |
 | micro_kws_m_qoperator_avg_pool.onnx (--replicate-ort-bugs) | 15 | Random/ORT | ✅ | OK (max ULP 0) |
 | micro_kws_m_qoperator_softmax.onnx (--replicate-ort-bugs) | 15 | Random/ORT | ✅ | OK (max ULP 0) |
 | micro_kws_m_static_fp32.onnx | 15 | Random/ONNXRef | ✅ | OK (max ULP 4) |
-| micro_kws_m_static_qdq.onnx (--runtime onnxruntime) | 15 | Random/ORT | ✅ | OK (max ULP 0) |
+| micro_kws_m_static_qdq.onnx | 15 | Random/ORT | ✅ | OK (max ULP 0) |
 | micro_kws_m_static_qoperator.onnx (--replicate-ort-bugs) | 15 | Random/ORT | ✅ | OK (max ULP 0) |
 | mixed_ops_dynamic_batch.onnx | 9 | Random/ONNXRef | ✅ | OK (max ULP 0) |
 | ms_qdq_in_if_branch.onnx | 13 | Random/ORT | ✅ | OK (max ULP 0) |

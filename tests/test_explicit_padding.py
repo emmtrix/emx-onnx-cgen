@@ -309,8 +309,17 @@ def _verify_c(model: onnx.ModelProto, tmp_path: Path) -> None:
     onnx.checker.check_model(model)
     model_path = tmp_path / "model.onnx"
     onnx.save(model, model_path)
+    # QLinearConv requantizes in float32 like ONNX Runtime; onnx.reference
+    # computes the scale product in float64 and can round a value the other way.
     result = cli.run_cli_command(
-        ["emx-onnx-cgen", "verify", str(model_path), "--explicit-padding=all"]
+        [
+            "emx-onnx-cgen",
+            "verify",
+            str(model_path),
+            "--explicit-padding=all",
+            "--runtime",
+            "onnxruntime",
+        ]
     )
     assert result.exit_code == 0, result.result
     assert (result.result or "").startswith("OK"), result.result

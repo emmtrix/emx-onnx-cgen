@@ -24,10 +24,13 @@ provides none:
   come from the reference implementation; operators of other domains, such as
   `com.microsoft`, are defined by ONNX Runtime. Operators in subgraphs and in
   the bodies of model-local functions count; an opset that is imported but
-  not used does not.
+  not used does not. If the reference implementation fails on the model (an
+  operator or type it does not implement), `auto` runs ONNX Runtime instead
+  and says so.
 - `onnxruntime` always uses ONNX Runtime.
 - `onnx-reference` uses the reference implementation, and ONNX Runtime for
-  models with operators outside the ONNX domains.
+  models with operators outside the ONNX domains. A failure of the reference
+  implementation fails the verification.
 
 The expectation records the runtime that ran (`ORT` or `ONNXRef` in
 `verification_mode`).
@@ -35,16 +38,26 @@ The expectation records the runtime that ran (`ORT` or `ONNXRef` in
 ### Models pinned to ONNX Runtime
 
 The reference implementation of the pinned onnx version (`requirements-ci.txt`)
-computes some operators of old opsets wrongly or lacks them. Models that hit
-such a bug pin `--runtime onnxruntime` in `extra_cli_args` of their
-expectation:
+computes some operators wrongly. Models that hit such a bug pin
+`--runtime onnxruntime`, in `extra_cli_args` of their expectation or in the
+command line of their test:
 
 | Bug in `onnx.reference` (onnx 1.23.2) | Upstream | Models |
 | --- | --- | --- |
 | `LRN` sums over the batch axis instead of the channels | fixed on main (onnx/onnx#8331) | `light_bvlc_alexnet`, `light_inception_v1`, `light_vgg19`, `light_zfnet512` |
 | `BatchNormalization`-9 always uses the batch statistics | onnx/onnx#8442 | `light_densenet121`, `light_resnet50` |
 | `Softmax`/`Hardmax` before opset 13 ignore the coercion to 2D and the default `axis=1` | onnx/onnx#8607 | `light_squeezenet`, `hardmax_legacy_axis_dynamic_batch` |
-| `DequantizeLinear` has no implementation before opset 19 | onnx/onnx#8970 | `micro_kws_m_qdq`, `micro_kws_m_static_qdq` |
+| `StringNormalizer` drops every empty string, not only the stopwords | not reported | `test_runtime_sized_string_heap_temp_holds_whole_strings` (`tests/test_golden.py`) |
+
+Operators the reference implementation lacks need no pin, since `auto` falls
+back to ONNX Runtime: `DequantizeLinear` before opset 19 (onnx/onnx#8970) in
+`micro_kws_m_qdq` and `micro_kws_m_static_qdq`.
+
+Where the specification leaves the precision open, the generated code follows
+ONNX Runtime. `QLinearConv` requantizes in float32 like ONNX Runtime, while
+the reference implementation computes the scale product in float64 and can
+round a value the other way; the tests in `tests/test_explicit_padding.py`
+therefore verify against ONNX Runtime.
 
 `light_resnet50` may stay pinned after the fix: its constant weights make all
 1000 logits equal at about 1e19, and the reference's float32 `Gemm` (numpy

@@ -107,6 +107,21 @@ def test_select_runtime(requested: str, node: onnx.NodeProto, expected: str) -> 
     assert choice.runtime == expected
 
 
+@pytest.mark.parametrize(
+    ("requested", "node", "fallback"),
+    [
+        ("auto", _relu(), "onnxruntime"),
+        ("auto", _contrib_gelu(), None),
+        ("onnx-reference", _relu(), None),
+        ("onnxruntime", _relu(), None),
+    ],
+)
+def test_only_auto_falls_back(
+    requested: str, node: onnx.NodeProto, fallback: str | None
+) -> None:
+    assert select_runtime(requested, _model([node])).fallback == fallback
+
+
 def test_select_runtime_notes() -> None:
     assert select_runtime("onnxruntime", _model([_relu()])) == RuntimeChoice(
         "onnxruntime"

@@ -320,6 +320,33 @@ def _run_reference_model(
     ]
 
 
+def _run_reference_runtime(
+    runtime_name: str,
+    model: onnx.ModelProto,
+    inputs: dict[str, Any],
+    output_names: Sequence[str],
+    state_pairs: Sequence[StatePair],
+    steps: int,
+) -> list[Any]:
+    """Compute the reference outputs of ``model`` with ``runtime_name``."""
+    if runtime_name == ONNX_RUNTIME:
+        import onnxruntime as ort
+
+        sess = ort.InferenceSession(
+            model.SerializeToString(),
+            sess_options=make_deterministic_session_options(ort),
+            providers=["CPUExecutionProvider"],
+        )
+        return _run_reference_model(sess.run, inputs, output_names, state_pairs, steps)
+    from onnx.reference import ReferenceEvaluator
+
+    with deterministic_reference_runtime():
+        evaluator = ReferenceEvaluator(model)
+        return _run_reference_model(
+            evaluator.run, inputs, output_names, state_pairs, steps
+        )
+
+
 def _env_flag(name: str) -> bool:
     value = os.environ.get(name)
     if value is None:
@@ -3230,60 +3257,52 @@ def _verify_model(
                     opset_version,
                     generated_checksum,
                 )
-            runtime_name = runtime_choice.runtime
             if runtime_choice.note is not None:
                 active_reporter.note(runtime_choice.note)
-            verification_mode.use_runtime_reference(runtime_name)
             reference_output_names = [value.name for value in graph.outputs]
-            runtime_started = active_reporter.start_step(
-                f"  Running {runtime_name} [--runtime={args.runtime}]"
-            )
-            try:
-                if runtime_name == ONNX_RUNTIME:
-                    import onnxruntime as ort
-
-                    sess_options = make_deterministic_session_options(ort)
-                    sess = ort.InferenceSession(
-                        reference_model.SerializeToString(),
-                        sess_options=sess_options,
-                        providers=["CPUExecutionProvider"],
-                    )
-                    runtime_outputs_list = _run_reference_model(
-                        sess.run,
+            runtime_name = runtime_choice.runtime
+            while True:
+                verification_mode.use_runtime_reference(runtime_name)
+                if result_meta is not None:
+                    result_meta[_REFERENCE_RUNTIME_META] = runtime_name
+                runtime_started = active_reporter.start_step(
+                    f"  Running {runtime_name} [--runtime={args.runtime}]"
+                )
+                try:
+                    runtime_outputs_list = _run_reference_runtime(
+                        runtime_name,
+                        reference_model,
                         inputs,
                         reference_output_names,
                         state_pairs,
                         state_steps,
                     )
-                else:
-                    from onnx.reference import ReferenceEvaluator
-
-                    with deterministic_reference_runtime():
-                        evaluator = ReferenceEvaluator(reference_model)
-                        runtime_outputs_list = _run_reference_model(
-                            evaluator.run,
-                            inputs,
-                            reference_output_names,
-                            state_pairs,
-                            state_steps,
+                    break
+                except Exception as exc:
+                    active_reporter.step_fail(str(exc))
+                    message = str(exc)
+                    fallback = runtime_choice.fallback
+                    if fallback is not None and runtime_name != fallback:
+                        active_reporter.note(
+                            f"Runtime: {runtime_name} failed, falling back to "
+                            f"{fallback}"
                         )
-            except Exception as exc:
-                active_reporter.step_fail(str(exc))
-                message = str(exc)
-                if runtime_name == ONNX_RUNTIME and "NOT_IMPLEMENTED" in message:
-                    active_reporter.note(
-                        f"Skipping verification for {model_path}: "
-                        "ONNX Runtime does not support the model "
-                        f"({message})"
+                        runtime_name = fallback
+                        continue
+                    if runtime_name == ONNX_RUNTIME and "NOT_IMPLEMENTED" in message:
+                        active_reporter.note(
+                            f"Skipping verification for {model_path}: "
+                            "ONNX Runtime does not support the model "
+                            f"({message})"
+                        )
+                        return "", None, operators, opset_version, generated_checksum
+                    return (
+                        None,
+                        f"{runtime_name} failed to run {model_path}: {message}",
+                        operators,
+                        opset_version,
+                        generated_checksum,
                     )
-                    return "", None, operators, opset_version, generated_checksum
-                return (
-                    None,
-                    f"{runtime_name} failed to run {model_path}: {message}",
-                    operators,
-                    opset_version,
-                    generated_checksum,
-                )
             active_reporter.step_ok(runtime_started)
             runtime_outputs = {
                 value.name: output

@@ -1379,6 +1379,10 @@ def test_runtime_sized_string_heap_temp_holds_whole_strings(tmp_path: Path) -> N
             str(tmp_path),
             "--large-temp-threshold",
             "1",
+            # onnx.reference 1.23.2 drops every empty string in
+            # StringNormalizer, not only the stopwords (docs/verification.md).
+            "--runtime",
+            "onnxruntime",
         ]
     )
     assert result.exit_code == 0, result.result
