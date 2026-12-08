@@ -9,10 +9,10 @@
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
  * Memory:
- *   weights: 16 bytes
+ *   weights: 0 bytes
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
- *   total: 16 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 9754eac43aa405d342edf884c8addaffb10cc16a7c90274578c26168e3cc70d6
  * Model name: model
  * Graph name: reshape_graph
@@ -56,19 +56,6 @@
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
-
-extern const int64_t weight1_shape[2];
-
-/*
- * Weight 1:
- * Name: weight1_shape
- * Shape: (2,)
- * Elements: 2
- * Dtype: int64
- */
-const EMX_UNUSED int64_t weight1_shape[2] = {
-    0LL, -1LL
-};
 
 /*
  * Node 0:

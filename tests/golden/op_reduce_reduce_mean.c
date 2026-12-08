@@ -9,10 +9,10 @@
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
  * Memory:
- *   weights: 8 bytes
+ *   weights: 0 bytes
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
- *   total: 8 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): b087823f2d63abb3c12849f279cf8e5450c2d994c48572c9ac4a12372a49c1df
  * Model name: model
  * Graph name: reducemean_graph
@@ -57,19 +57,6 @@
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
-
-extern const int64_t weight1_axes[1];
-
-/*
- * Weight 1:
- * Name: weight1_axes
- * Shape: (1,)
- * Elements: 1
- * Dtype: int64
- */
-const EMX_UNUSED int64_t weight1_axes[1] = {
-    1LL
-};
 
 static inline float ref_scalar_f32_abs(float a) {
     return fabsf(a);

@@ -9,10 +9,10 @@
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
  * Memory:
- *   weights: 64 bytes
+ *   weights: 0 bytes
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
- *   total: 64 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): f95eabcda454d5c91f7335ddea2c05b88c3d9d90b682984da011e9558bbb3c97
  * Model name: model
  * Graph name: slice_graph
@@ -55,55 +55,6 @@
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
-
-extern const int64_t weight1_starts[2];
-extern const int64_t weight2_ends[2];
-extern const int64_t weight3_axes[2];
-extern const int64_t weight4_steps[2];
-
-/*
- * Weight 1:
- * Name: weight1_starts
- * Shape: (2,)
- * Elements: 2
- * Dtype: int64
- */
-const EMX_UNUSED int64_t weight1_starts[2] = {
-    0LL, 1LL
-};
-
-/*
- * Weight 2:
- * Name: weight2_ends
- * Shape: (2,)
- * Elements: 2
- * Dtype: int64
- */
-const EMX_UNUSED int64_t weight2_ends[2] = {
-    2LL, 3LL
-};
-
-/*
- * Weight 3:
- * Name: weight3_axes
- * Shape: (2,)
- * Elements: 2
- * Dtype: int64
- */
-const EMX_UNUSED int64_t weight3_axes[2] = {
-    0LL, 2LL
-};
-
-/*
- * Weight 4:
- * Name: weight4_steps
- * Shape: (2,)
- * Elements: 2
- * Dtype: int64
- */
-const EMX_UNUSED int64_t weight4_steps[2] = {
-    1LL, 2LL
-};
 
 /*
  * Node 0:

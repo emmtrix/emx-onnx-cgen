@@ -1,14 +1,10 @@
-# Scalars, axes of extent 1 and dead constants in the generated code
+# Scalars and axes of extent 1 in the generated code
 
 **Status**: in progress. The loops over static axes of extent 1 are done:
 the kernels of `qwen2.5-0.5b` have none left except Slice (runtime bounds),
 Range and Trilu (the loop variable is part of the value); other kernels move
 to `ElementLoopNest`/`AxisLoopNest` when they are changed (AGENTS.md). The
-scalars and the dead constant elimination are open.
-
-Two topics with their own steps and PRs: scalars and axes of extent 1
-(below), and the dead constants found while counting them
-([Dead constant elimination](#dead-constant-elimination)).
+scalars are open.
 
 ## Problem
 
@@ -120,38 +116,6 @@ Loops: option 1. Scalars: option 1, option 3 later.
 - Does a rank-0 output parameter as a pointer change the public API in
   `model.h` (graph outputs of rank 0)? Possibly keep `[1]` for graph inputs
   and outputs and use scalars only inside.
-
-## Dead constant elimination
-
-### Problem
-
-947 of the 2030 one-element weights of `qwen2.5-0.5b` are declared and
-defined, but no kernel reads them. `weight30_onnx__unsqueeze_361`, for
-example, is the `axes` input of the live Unsqueeze node 58: the lowering
-reads `axes` at compile time, and the kernel has no parameter for it. Other
-such inputs are probably the `shape` of Reshape and `starts`/`ends`/`axes`
-of Slice.
-
-The existing dead code passes do not see this. `_prune_unused_nodes`
-(`onnx_import.py`) and `_prune_dead_ops` (`compiler.py`) remove nodes whose
-outputs nobody needs, and the consumer of these constants is live. Only the
-constant is dead, and only after lowering.
-
-### Proposal
-
-A dead constant elimination on the lowered model: keep the constants that a
-kernel call passes, drop the rest. Independent of the topic above.
-
-### Steps
-
-1. One PR: the pass, with a test for a constant that only the lowering reads
-   (Unsqueeze `axes`). Smaller C file, and smaller `model.bin` where weights
-   are loaded from it.
-
-### Open questions
-
-- Do the testbench, the weight loader or `model.bin` offsets expect the
-  dropped names?
 
 ## References
 

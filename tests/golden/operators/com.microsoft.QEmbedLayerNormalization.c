@@ -9,10 +9,10 @@
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
  * Memory:
- *   weights: 64 bytes
+ *   weights: 44 bytes
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
- *   total: 64 bytes
+ *   total: 44 bytes
  * Model checksum (sha256): 80b08f8ceaf99b4dbfab1b9481917b14b0d2410fdcf1839bcd08145a498ba1a9
  * Model name: model
  * Graph name: test
@@ -62,14 +62,6 @@ extern const int8_t weight1_word_embedding_data[6][4];
 extern const int8_t weight2_position_embedding_data[3][4];
 extern const int8_t weight3_gamma[4];
 extern const int8_t weight4_beta[4];
-extern const float weight5_word_embedding_scale[1];
-extern const float weight6_position_embedding_scale[1];
-extern const float weight7_gamma_scale[1];
-extern const float weight8_beta_scale[1];
-extern const int8_t weight9_word_embedding_zero_point[1];
-extern const int8_t weight10_position_embedding_zero_point[1];
-extern const int8_t weight11_gamma_zero_point[1];
-extern const int8_t weight12_beta_zero_point[1];
 
 /*
  * Weight 1:
@@ -138,94 +130,6 @@ const EMX_UNUSED int8_t weight3_gamma[4] = {
  */
 const EMX_UNUSED int8_t weight4_beta[4] = {
     127, 42, 106, -127
-};
-
-/*
- * Weight 5:
- * Name: weight5_word_embedding_scale
- * Shape: []
- * Elements: 1
- * Dtype: float
- */
-const EMX_UNUSED float weight5_word_embedding_scale[1] = {
-    0x1.9cd340p-7f
-};
-
-/*
- * Weight 6:
- * Name: weight6_position_embedding_scale
- * Shape: []
- * Elements: 1
- * Dtype: float
- */
-const EMX_UNUSED float weight6_position_embedding_scale[1] = {
-    0x1.761f72p-7f
-};
-
-/*
- * Weight 7:
- * Name: weight7_gamma_scale
- * Shape: []
- * Elements: 1
- * Dtype: float
- */
-const EMX_UNUSED float weight7_gamma_scale[1] = {
-    0x1.1e65c2p-8f
-};
-
-/*
- * Weight 8:
- * Name: weight8_beta_scale
- * Shape: []
- * Elements: 1
- * Dtype: float
- */
-const EMX_UNUSED float weight8_beta_scale[1] = {
-    0x1.359e70p-8f
-};
-
-/*
- * Weight 9:
- * Name: weight9_word_embedding_zero_point
- * Shape: []
- * Elements: 1
- * Dtype: int8
- */
-const EMX_UNUSED int8_t weight9_word_embedding_zero_point[1] = {
-    32
-};
-
-/*
- * Weight 10:
- * Name: weight10_position_embedding_zero_point
- * Shape: []
- * Elements: 1
- * Dtype: int8
- */
-const EMX_UNUSED int8_t weight10_position_embedding_zero_point[1] = {
-    48
-};
-
-/*
- * Weight 11:
- * Name: weight11_gamma_zero_point
- * Shape: []
- * Elements: 1
- * Dtype: int8
- */
-const EMX_UNUSED int8_t weight11_gamma_zero_point[1] = {
-    24
-};
-
-/*
- * Weight 12:
- * Name: weight12_beta_zero_point
- * Shape: []
- * Elements: 1
- * Dtype: int8
- */
-const EMX_UNUSED int8_t weight12_beta_zero_point[1] = {
-    0
 };
 
 static inline float ref_scalar_f32_sqrt(float a) {

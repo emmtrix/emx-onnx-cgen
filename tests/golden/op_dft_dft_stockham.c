@@ -9,10 +9,10 @@
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
  * Memory:
- *   weights: 16 bytes
+ *   weights: 0 bytes
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
- *   total: 16 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 07a1d1bab00a343fde3f3afc2937d1e27f48f0e768cb0a8ffc695668d1923318
  * Model name: model
  * Graph name: dft_graph
@@ -55,31 +55,6 @@
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
-
-extern const int64_t weight1_dft_length[1];
-extern const int64_t weight2_axis[1];
-
-/*
- * Weight 1:
- * Name: weight1_dft_length
- * Shape: []
- * Elements: 1
- * Dtype: int64
- */
-const EMX_UNUSED int64_t weight1_dft_length[1] = {
-    8LL
-};
-
-/*
- * Weight 2:
- * Name: weight2_axis
- * Shape: []
- * Elements: 1
- * Dtype: int64
- */
-const EMX_UNUSED int64_t weight2_axis[1] = {
-    1LL
-};
 
 /*
  * Node 0:

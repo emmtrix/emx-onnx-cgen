@@ -9,10 +9,10 @@
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
  * Memory:
- *   weights: 36 bytes
+ *   weights: 0 bytes
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
- *   total: 36 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 01d42bff2a59f2dbaaeb53cdd1cf1c03d39dc8d60272645cfcb2b1c185250285
  * Model name: model
  * Graph name: pad_graph
@@ -56,31 +56,6 @@
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
-
-extern const int64_t weight1_pads[4];
-extern const float weight2_value[1];
-
-/*
- * Weight 1:
- * Name: weight1_pads
- * Shape: (4,)
- * Elements: 4
- * Dtype: int64
- */
-const EMX_UNUSED int64_t weight1_pads[4] = {
-    0LL, 1LL, 0LL, 1LL
-};
-
-/*
- * Weight 2:
- * Name: weight2_value
- * Shape: []
- * Elements: 1
- * Dtype: float
- */
-const EMX_UNUSED float weight2_value[1] = {
-    0x0.0p+0f
-};
 
 /*
  * Node 0:

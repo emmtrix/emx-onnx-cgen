@@ -690,6 +690,7 @@ class Compiler:
         )
         self._check_inferred_shapes(ops, node_infos, op_ctx)
         ops, node_infos = self._prune_dead_ops(ops, node_infos, output_names)
+        constants = _live_constants(constants, ops, (*input_names, *output_names))
         refreshed_output_types: list[ValueType] = []
         refreshed_output_shapes: list[tuple[int, ...]] = []
         refreshed_output_dtypes: list[ScalarType] = []
@@ -1299,6 +1300,22 @@ class Compiler:
             initializer_count=len(graph.initializers),
             codegen_settings=tuple(codegen_settings),
         )
+
+
+def _live_constants(
+    constants: Sequence[ConstTensor],
+    ops: Sequence[OpBase],
+    io_names: Sequence[str | None],
+) -> tuple[ConstTensor, ...]:
+    """The constants that a lowered op or the graph interface refers to.
+
+    A lowering may read a constant input at compile time and keep no reference to it
+    (the `axes` of Unsqueeze, the `shape` of Reshape); such a constant is not emitted.
+    """
+    live = {name for name in io_names if name}
+    for op in ops:
+        live.update(op.referenced_names())
+    return tuple(const for const in constants if const.name in live)
 
 
 def _lowered_constants(graph: Graph | GraphContext) -> tuple[ConstTensor, ...]:

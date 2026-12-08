@@ -9,10 +9,10 @@
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
  * Memory:
- *   weights: 24 bytes
+ *   weights: 0 bytes
  *   state: none
  *   temporaries: heap peak 0 bytes, static 0 bytes, stack 0 bytes
- *   total: 24 bytes
+ *   total: 0 bytes
  * Model checksum (sha256): 64f5e44cd32bc296593a2e01f8bf1e59fc218fb53d9f99466360beb164e3e89a
  * Model name: model
  * Graph name: split_graph
@@ -55,19 +55,6 @@
 #ifndef EMX_SEQUENCE_MAX_LEN
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
-
-extern const int64_t weight1_split[3];
-
-/*
- * Weight 1:
- * Name: weight1_split
- * Shape: (3,)
- * Elements: 3
- * Dtype: int64
- */
-const EMX_UNUSED int64_t weight1_split[3] = {
-    2LL, 2LL, 2LL
-};
 
 /*
  * Node 0:
