@@ -59,10 +59,10 @@
 #endif
 
 extern const bool weight1_condition[1];
-extern const float weight2_x_scale[1];
-extern const int8_t weight3_x_zero_point[1];
-extern const float weight4_y_scale[1];
-extern const int8_t weight5_y_zero_point[1];
+extern const float weight2_x_scale;
+extern const int8_t weight3_x_zero_point;
+extern const float weight4_y_scale;
+extern const int8_t weight5_y_zero_point;
 
 /*
  * Weight 1:
@@ -82,9 +82,7 @@ const EMX_UNUSED bool weight1_condition[1] = {
  * Elements: 1
  * Dtype: float
  */
-const EMX_UNUSED float weight2_x_scale[1] = {
-    0x1.3f7ceep-5f
-};
+const EMX_UNUSED float weight2_x_scale = 0x1.3f7ceep-5f;
 
 /*
  * Weight 3:
@@ -93,9 +91,7 @@ const EMX_UNUSED float weight2_x_scale[1] = {
  * Elements: 1
  * Dtype: int8
  */
-const EMX_UNUSED int8_t weight3_x_zero_point[1] = {
-    -121
-};
+const EMX_UNUSED int8_t weight3_x_zero_point = -121;
 
 /*
  * Weight 4:
@@ -104,9 +100,7 @@ const EMX_UNUSED int8_t weight3_x_zero_point[1] = {
  * Elements: 1
  * Dtype: float
  */
-const EMX_UNUSED float weight4_y_scale[1] = {
-    0x1.3f7ceep-5f
-};
+const EMX_UNUSED float weight4_y_scale = 0x1.3f7ceep-5f;
 
 /*
  * Weight 5:
@@ -115,9 +109,7 @@ const EMX_UNUSED float weight4_y_scale[1] = {
  * Elements: 1
  * Dtype: int8
  */
-const EMX_UNUSED int8_t weight5_y_zero_point[1] = {
-    -121
-};
+const EMX_UNUSED int8_t weight5_y_zero_point = -121;
 
 /*
  * Node 0:
@@ -158,5 +150,5 @@ void model_unload(void) {
 }
 
 void model(const int8_t X[restrict 1], const int8_t Y[restrict 1], const float z_scale[restrict 1], const int8_t z_zero_point[restrict 1], int8_t Z[restrict 1]) {
-    node0_node1(weight1_condition, X, weight2_x_scale, weight3_x_zero_point, Y, weight4_y_scale, weight5_y_zero_point, z_scale, z_zero_point, Z);
+    node0_node1(weight1_condition, X, &weight2_x_scale, &weight3_x_zero_point, Y, &weight4_y_scale, &weight5_y_zero_point, z_scale, z_zero_point, Z);
 }

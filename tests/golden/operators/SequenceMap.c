@@ -57,7 +57,7 @@
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
 
-extern const bool weight1_sequencemap_0_cond[1];
+extern const bool weight1_sequencemap_0_cond;
 
 /*
  * Weight 1:
@@ -66,9 +66,7 @@ extern const bool weight1_sequencemap_0_cond[1];
  * Elements: 1
  * Dtype: bool
  */
-const EMX_UNUSED bool weight1_sequencemap_0_cond[1] = {
-    true
-};
+const EMX_UNUSED bool weight1_sequencemap_0_cond = true;
 
 /*
  * Node 0:
@@ -120,8 +118,8 @@ void model_unload(void) {
 }
 
 void model(const float x[EMX_SEQUENCE_MAX_LEN][10], idx_t x__count, float y[EMX_SEQUENCE_MAX_LEN][10], idx_t *y__count) {
-    int64_t tmp0_SequenceMap_0_trip_count[1];
+    int64_t tmp0_SequenceMap_0_trip_count;
 
-    node0_sequencemap_0_length(x, x__count, tmp0_SequenceMap_0_trip_count);
-    node1_sequencemap_0_loop(tmp0_SequenceMap_0_trip_count, weight1_sequencemap_0_cond, x, x__count, y, y__count);
+    node0_sequencemap_0_length(x, x__count, &tmp0_SequenceMap_0_trip_count);
+    node1_sequencemap_0_loop(&tmp0_SequenceMap_0_trip_count, &weight1_sequencemap_0_cond, x, x__count, y, y__count);
 }

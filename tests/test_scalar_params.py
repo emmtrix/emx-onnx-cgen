@@ -1,13 +1,17 @@
-"""Kernels that opt in take rank-0 tensors as C scalars."""
+"""Rank-0 tensors as C scalars: kernel parameters, temporaries and weights."""
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import onnx
+import pytest
 from onnx import TensorProto, helper
 
 from dynamic_dim_verify import verify_for_dims
+from emx_onnx_cgen import cli
+from emx_onnx_cgen.codegen.c_emitter import LARGE_TEMP_STORAGE_CHOICES
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
 from emx_onnx_cgen.ir.state import StatePair
 
@@ -51,10 +55,17 @@ def test_rank0_inputs_by_value_and_outputs_through_pointers(tmp_path: Path) -> N
     ) in generated
     assert "output[i0] = ref_scalar_f32_add(input0[i0], input1);" in generated
     assert "output[i0] = condition[i0] ? input_x[i0] : input_y;" in generated
-    # The buffers stay one-element arrays: the call passes the value of an input
-    # and the array of an output.
-    assert "node0_mul(a[0], weight1_s[0], tmp0_m);" in generated
-    assert "node5_neg(tmp1_r[0], n);" in generated
+    # Temporaries and weights of rank 0 are scalar variables; the call passes
+    # the value to a scalar input and the address to an output. Graph inputs and
+    # outputs stay one-element arrays (model.h).
+    lines = generated.splitlines()
+    assert "    float tmp0_m;" in lines
+    assert "    float tmp1_r;" in lines
+    assert "extern const float weight1_s;" in generated
+    assert "const EMX_UNUSED float weight1_s = 0x1.000000p+1f;" in generated
+    assert "node0_mul(a[0], weight1_s, &tmp0_m);" in generated
+    assert "node1_sqrt(tmp0_m, &tmp1_r);" in generated
+    assert "node5_neg(tmp1_r, n);" in generated
     verify_for_dims(model, tmp_path, [{}])
 
 
@@ -81,7 +92,7 @@ def test_rank0_state_updated_in_place_stays_an_array() -> None:
         "void node0_add(const float input0[1], const float input1, float output[1]) {"
         in generated
     )
-    assert "node0_add(model_state_count_in, weight1_one[0], model_state_count_in);" in (
+    assert "node0_add(model_state_count_in, weight1_one, model_state_count_in);" in (
         generated
     )
 
@@ -160,3 +171,79 @@ def test_rank0_indices_quantization_params_and_range_bounds(tmp_path: Path) -> N
         generated
     )
     verify_for_dims(model, tmp_path, [{}])
+
+
+def _scalar_temp_into_legacy_kernel_model() -> onnx.ModelProto:
+    """A rank-0 temporary read by a kernel that declares it as an array."""
+    float_type = TensorProto.FLOAT
+    graph = helper.make_graph(
+        [
+            helper.make_node("Mul", ["a", "s"], ["m"]),
+            helper.make_node("Reshape", ["m", "shape"], ["y"]),
+        ],
+        "rank0_legacy",
+        [helper.make_tensor_value_info("a", float_type, [])],
+        [helper.make_tensor_value_info("y", float_type, [1])],
+        initializer=[
+            helper.make_tensor("s", float_type, [], [2.0]),
+            helper.make_tensor("shape", TensorProto.INT64, [1], [1]),
+        ],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 13)])
+    model.ir_version = 8
+    return model
+
+
+def test_scalar_temp_passed_by_address_to_an_array_parameter(tmp_path: Path) -> None:
+    model = _scalar_temp_into_legacy_kernel_model()
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert "(&tmp0_m, y);" in generated
+    verify_for_dims(model, tmp_path, [{}])
+
+
+@pytest.mark.parametrize("storage", LARGE_TEMP_STORAGE_CHOICES)
+def test_large_rank0_temps_stay_arrays(tmp_path: Path, storage: str) -> None:
+    """Above --large-temp-threshold a temporary is static, pooled or on the heap."""
+    args = ["--large-temp-threshold", "1", "--large-temp-storage", storage]
+    generated = Compiler(
+        CompilerOptions(large_temp_threshold_bytes=1, large_temp_storage=storage)
+    ).compile(_rank0_model())
+    assert "    float tmp0_m;" not in generated
+    verify_for_dims(_rank0_model(), tmp_path, [{}], args)
+
+
+@pytest.mark.parametrize("storage", ["static", "malloc"])
+def test_weight_file_rank0_weights_stay_arrays(tmp_path: Path, storage: str) -> None:
+    """Weights from the weight file are read into arrays by _load."""
+    args = ["--large-weight-threshold", "1", "--weight-storage", storage]
+    generated = Compiler(
+        CompilerOptions(large_weight_threshold=1, weight_storage=storage)
+    ).compile(_rank0_model())
+    assert "weight1_s[0]" in generated
+    verify_for_dims(_rank0_model(), tmp_path, [{}], args)
+
+
+def test_scalar_weights_in_a_separate_data_file(tmp_path: Path) -> None:
+    compiler_cmd = cli._resolve_compiler(None)
+    if compiler_cmd is None:
+        pytest.skip("No C compiler available")
+    main, data = Compiler(CompilerOptions()).compile_with_data_file(_rank0_model())
+    assert "extern const float weight1_s;" in main
+    assert "const EMX_UNUSED float weight1_s = 0x1.000000p+1f;" in data
+    for name, source in (("model.c", main), ("model_data.c", data)):
+        (tmp_path / name).write_text(source, encoding="utf-8")
+    subprocess.run(
+        [
+            *compiler_cmd,
+            "-std=c99",
+            "-Wall",
+            "-Werror",
+            "-c",
+            "model.c",
+            "model_data.c",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+    )
