@@ -8,6 +8,7 @@ import onnx
 from onnx import TensorProto, helper
 
 from dynamic_dim_verify import verify_for_dims
+from golden_utils import assert_golden
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
 
 
@@ -48,6 +49,9 @@ def test_initializer_output_with_consumer(tmp_path: Path) -> None:
     generated = Compiler(CompilerOptions()).compile(model)
     assert "node0_materialize_output_0(weight1_c__const, c);" in generated
     assert "node1_add(x, weight1_c__const, y);" in generated
+    assert_golden(
+        generated, Path(__file__).parent / "golden" / "initializer_output_model.c"
+    )
     verify_for_dims(model, tmp_path, [{}])
 
 
