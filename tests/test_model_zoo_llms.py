@@ -312,6 +312,28 @@ def test_chat_build_command_compiles_the_chat_sources(tmp_path: Path) -> None:
     assert command[-4:] == ["model.c", "-o", "chat", "-lm"]
 
 
+def test_cflags_come_after_the_default_flags(tmp_path: Path) -> None:
+    cflags = llms.chat_cflags({"CFLAGS": "-O2 -march=x86-64-v3 '-DNAME=a b'"})
+    assert cflags == ["-O2", "-march=x86-64-v3", "-DNAME=a b"]
+    command = llms.chat_build_command("gcc", tmp_path, cflags)
+    assert command[1:7] == ["-O3", "-march=native", "-std=gnu11", *cflags]
+    assert llms.chat_cflags({}) == []
+    with pytest.raises(llms.ModelZooError, match="CFLAGS"):
+        llms.chat_cflags({"CFLAGS": "-DNAME='a"})
+
+
+def test_gcc_without_the_bug_fix_gets_a_warning() -> None:
+    gcc = "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nCopyright (C) 2023 FSF"
+    warning = llms.gcc_bug_warning(gcc, "13.3.0\n")
+    assert warning is not None and "gcc 13.3.0" in warning and "113787" in warning
+    for version in ("11.4.0", "12.4.0"):
+        assert llms.gcc_bug_warning(gcc, version) is not None
+    for version in ("10.5.0", "12.5.0", "13.4.0", "14.2.0", ""):
+        assert llms.gcc_bug_warning(gcc, version) is None
+    clang = "Ubuntu clang version 18.1.3 (1ubuntu1)"
+    assert llms.gcc_bug_warning(clang, "13.3.0") is None
+
+
 def test_requested_compiler_that_is_missing_is_an_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -321,14 +343,3 @@ def test_requested_compiler_that_is_missing_is_an_error(
     monkeypatch.setenv("CC", "no-such-cc")
     with pytest.raises(llms.ModelZooError, match="no-such-cc not found"):
         llms.find_c_compiler(None)
-
-
-def test_gcc_builds_without_ipa_modref() -> None:
-    gcc = "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nCopyright (C) 2023 Free Software Foundation"
-    assert llms.compiler_workaround_flags(gcc, "13.3.0\n") == ["-fno-ipa-modref"]
-    assert llms.compiler_workaround_flags(gcc, "9.4.0\n") == []
-    clang = "Ubuntu clang version 18.1.3 (1ubuntu1)"
-    assert llms.compiler_workaround_flags(clang, "18.1.3\n") == []
-    assert llms.chat_build_command("gcc", Path("out"), ["-fno-ipa-modref"])[4] == (
-        "-fno-ipa-modref"
-    )

@@ -28,12 +28,13 @@ import hashlib
 import http.client
 import json
 import os
+import shlex
 import shutil
 import string
 import subprocess
 import sys
 import urllib.request
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -322,43 +323,59 @@ def find_c_compiler(requested: str | None) -> str:
     )
 
 
-def compiler_workaround_flags(version_text: str, gcc_version: str) -> list[str]:
-    """Flags for `cc`, given its ``--version`` and ``-dumpfullversion`` output.
-
-    gcc 13 miscompiles the generated model.c of qwen2.5-0.5b at -O2 and above
-    (wrong answers): ipa-modref mishandles an ipa-cp clone of a Concat kernel
-    whose arguments are all addresses in the temporary pool. ipa-modref exists
-    from gcc 11 on; clang has neither pass.
-    """
+def gcc_bug_warning(version_text: str, full_version: str) -> str | None:
+    """A warning if `cc` (its ``--version`` and ``-dumpfullversion`` output)
+    is a gcc that miscompiles model.c: GCC bug 113787 (ipa-modref with an
+    ipa-cp clone), fixed in 12.5, 13.4 and 14; ipa-modref exists from 11 on."""
     if "clang" in version_text.lower():
-        return []
+        return None
     try:
-        major = int(gcc_version.strip().split(".")[0])
+        major, minor = (int(part) for part in full_version.strip().split(".")[:2])
     except ValueError:
-        return []
-    return ["-fno-ipa-modref"] if major >= 11 else []
+        return None
+    fixed_minor = {11: 99, 12: 5, 13: 4}.get(major)
+    if fixed_minor is None or minor >= fixed_minor:
+        return None
+    return (
+        f"gcc {full_version.strip()} may miscompile model.c at -O2 and above "
+        "(GCC bug 113787, fixed in 12.5, 13.4 and 14); if the chat gives "
+        "wrong answers, build it with gcc 14 or clang (--cc)"
+    )
 
 
-def _compiler_flags(cc: str) -> list[str]:
+def _gcc_bug_warning(cc: str) -> str | None:
     def output(*args: str) -> str:
         result = subprocess.run(
             [cc, *args], capture_output=True, text=True, check=False
         )
         return result.stdout
 
-    return compiler_workaround_flags(output("--version"), output("-dumpfullversion"))
+    return gcc_bug_warning(output("--version"), output("-dumpfullversion"))
+
+
+def chat_cflags(environ: Mapping[str, str]) -> list[str]:
+    """The flags of ``$CFLAGS``, split like the shell does (a backslash
+    escapes: write paths with forward slashes)."""
+    try:
+        return shlex.split(environ.get("CFLAGS", ""))
+    except ValueError as error:
+        raise ModelZooError(f"cannot split $CFLAGS: {error}") from error
 
 
 def chat_build_command(
-    cc: str, build_dir: Path, extra_flags: Sequence[str] = ()
+    cc: str, build_dir: Path, cflags: Sequence[str] = ()
 ) -> list[str]:
-    """Builds ``chat`` in `build_dir` (run there: model.c is relative)."""
+    """Builds ``chat`` in `build_dir` (run there: model.c is relative).
+
+    `cflags` come after the defaults, so that ``-O2`` or ``-march=...`` there
+    replaces them.
+    """
     return [
         cc,
         "-O3",
         "-march=native",
         "-std=gnu11",
-        *extra_flags,
+        *cflags,
         # forward slashes: Cygwin's gcc takes them in Windows paths
         f"-I{build_dir.resolve().as_posix()}",
         f"-I{chatgen.CHAT_DIR.as_posix()}",
@@ -371,7 +388,7 @@ def chat_build_command(
 
 
 def _build_chat(command: list[str], build_dir: Path, log: Log) -> None:
-    log(" ".join(command))
+    log(shlex.join(command))
     result = subprocess.run(command, cwd=build_dir, check=False)
     if result.returncode != 0:
         raise ModelZooError(f"{command[0]} failed to build the chat")
@@ -495,7 +512,11 @@ def _build_parser() -> argparse.ArgumentParser:
             )
         if name == "chat":
             command.add_argument(
-                "--cc", help="C compiler (default: $CC, else gcc, cc or clang)"
+                "--cc",
+                help=(
+                    "C compiler (default: $CC, else gcc, cc or clang); "
+                    "$CFLAGS adds flags"
+                ),
             )
             command.add_argument(
                 "--no-build",
@@ -580,9 +601,11 @@ def _make_chat(model: LlmModel, args: argparse.Namespace) -> None:
         print(f"{model.name}: chat sources in {build_dir}")
         return
     cc = find_c_compiler(args.cc)
-    _build_chat(
-        chat_build_command(cc, build_dir, _compiler_flags(cc)), build_dir, print
-    )
+    warning = _gcc_bug_warning(cc)
+    if warning:
+        print(f"warning: {warning}", file=sys.stderr)
+    command = chat_build_command(cc, build_dir, chat_cflags(os.environ))
+    _build_chat(command, build_dir, print)
     print(f"{model.name}: start the chat with: cd {build_dir} && ./chat")
 
 
