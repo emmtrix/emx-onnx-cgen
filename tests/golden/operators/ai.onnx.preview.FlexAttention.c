@@ -9,7 +9,7 @@
  *   large_temp_threshold: 1024
  *   large_weight_threshold: 102400
  * Memory:
- *   weights: 100 bytes
+ *   weights: 92 bytes
  *   state: none
  *   temporaries: heap peak 0 bytes, static 15.0 KiB, stack 64 bytes
  *   total: 15.2 KiB
@@ -75,9 +75,8 @@
 
 extern const int64_t weight1__flexattn_0_kexpanded_folded_input_1[5];
 extern const int64_t weight2__flexattn_0_vexpanded_folded_input_1[5];
-extern const int64_t weight3__flexattn_0_axis2[1];
-extern const int64_t weight4__flexattn_0_idx3head[1];
-extern const float weight5__flexattn_0_onef[1];
+extern const int64_t weight3__flexattn_0_idx3head[1];
+extern const float weight4__flexattn_0_onef[1];
 
 /*
  * Weight 1:
@@ -103,34 +102,23 @@ const EMX_UNUSED int64_t weight2__flexattn_0_vexpanded_folded_input_1[5] = {
 
 /*
  * Weight 3:
- * Name: weight3__flexattn_0_axis2
- * Shape: (1,)
- * Elements: 1
- * Dtype: int64
- */
-const EMX_UNUSED int64_t weight3__flexattn_0_axis2[1] = {
-    2LL
-};
-
-/*
- * Weight 4:
- * Name: weight4__flexattn_0_idx3head
+ * Name: weight3__flexattn_0_idx3head
  * Shape: []
  * Elements: 1
  * Dtype: int64
  */
-const EMX_UNUSED int64_t weight4__flexattn_0_idx3head[1] = {
+const EMX_UNUSED int64_t weight3__flexattn_0_idx3head[1] = {
     3LL
 };
 
 /*
- * Weight 5:
- * Name: weight5__flexattn_0_onef
+ * Weight 4:
+ * Name: weight4__flexattn_0_onef
  * Shape: []
  * Elements: 1
  * Dtype: float
  */
-const EMX_UNUSED float weight5__flexattn_0_onef[1] = {
+const EMX_UNUSED float weight4__flexattn_0_onef[1] = {
     0x1.000000p+0f
 };
 
@@ -552,11 +540,11 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
     /* Node 5: Reshape (_flexattn_0_VExpanded, _flexattn_0_VAlignedShape -> _flexattn_0_VAligned) */
     node2_reshape(tmp4__flexattn_0_VExpanded, tmp5__flexattn_0_VAligned);
     node6_shape(Q, tmp6__flexattn_0_QShapeAll);
-    node7_gather(tmp6__flexattn_0_QShapeAll, weight4__flexattn_0_idx3head, tmp7__flexattn_0_QKHeadSize);
+    node7_gather(tmp6__flexattn_0_QShapeAll, weight3__flexattn_0_idx3head, tmp7__flexattn_0_QKHeadSize);
     node8_cast(tmp7__flexattn_0_QKHeadSize, tmp8__flexattn_0_QKHeadSizeF);
     /* Node 9: Sqrt (_flexattn_0_QKHeadSizeF -> _flexattn_0_SqrtHeadSize) */
     node9_sqrt(tmp8__flexattn_0_QKHeadSizeF, tmp9__flexattn_0_SqrtHeadSize);
-    node10_div(weight5__flexattn_0_onef, tmp9__flexattn_0_SqrtHeadSize, tmp10__flexattn_0_CalculatedScale);
+    node10_div(weight4__flexattn_0_onef, tmp9__flexattn_0_SqrtHeadSize, tmp10__flexattn_0_CalculatedScale);
     node11_identity(tmp10__flexattn_0_CalculatedScale, tmp11__flexattn_0_ScaleFactorF32);
     /* Node 12: Sqrt (_flexattn_0_ScaleFactorF32 -> _flexattn_0_ScaleFactorSqrtF32) */
     node9_sqrt(tmp11__flexattn_0_ScaleFactorF32, tmp12__flexattn_0_ScaleFactorSqrtF32);
