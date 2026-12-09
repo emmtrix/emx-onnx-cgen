@@ -10,6 +10,7 @@ import pytest
 from onnx import TensorProto, helper, numpy_helper
 
 from dynamic_dim_verify import verify_for_dims
+from emx_onnx_cgen import cli
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
 from emx_onnx_cgen.ir.ops import TransposeOp
 from emx_onnx_cgen.ir.state import StatePair
@@ -170,11 +171,12 @@ def test_transpose_folds_into_matmul_with_dynamic_rows(tmp_path: Path) -> None:
 
 
 def test_transpose_with_a_consumer_without_view_stays() -> None:
+    # Reshape reads its input flat (ONNX defines it on the row-major order).
     model = _model(
         [
             helper.make_node("Transpose", ["x"], ["t"], perm=[1, 0]),
             helper.make_node("Add", ["t", "y"], ["z"]),
-            helper.make_node("Relu", ["t"], ["r"]),
+            helper.make_node("Reshape", ["t", "shape"], ["r"]),
         ],
         [
             helper.make_tensor_value_info("x", FLOAT, [2, 3]),
@@ -182,8 +184,9 @@ def test_transpose_with_a_consumer_without_view_stays() -> None:
         ],
         [
             helper.make_tensor_value_info("z", FLOAT, [3, 2]),
-            helper.make_tensor_value_info("r", FLOAT, [3, 2]),
+            helper.make_tensor_value_info("r", FLOAT, [6]),
         ],
+        (numpy_helper.from_array(np.array([6], dtype=np.int64), "shape"),),
     )
     assert _has_transpose_kernel(Compiler(CompilerOptions()).compile(model))
 
@@ -305,6 +308,227 @@ def test_tensor_views_off_keeps_the_transpose() -> None:
     )
     assert _has_transpose_kernel(generated)
     assert "tensor_views" in generated
+
+
+MS_DOMAIN = "com.microsoft"
+
+
+def _info(name: str, elem_type: int, shape: list[int]) -> onnx.ValueInfoProto:
+    return helper.make_tensor_value_info(name, elem_type, shape)
+
+
+def _const(name: str, array: np.ndarray) -> onnx.TensorProto:
+    return numpy_helper.from_array(array, name)
+
+
+def _scales(prefix: str, scale: float, zero_point: int, dtype: type) -> list:
+    return [
+        _const(f"{prefix}_scale", np.array(scale, dtype=np.float32)),
+        _const(f"{prefix}_zero_point", np.array(zero_point, dtype=dtype)),
+    ]
+
+
+# Every case reads `t`, the transpose of a graph input or constant, with an op
+# that takes a view: (nodes, inputs, outputs, initializers, opsets).
+_ELEMENTWISE_VIEW_CASES = {
+    "unary": (
+        [helper.make_node("Relu", ["t"], ["y"])],
+        [_info("x", FLOAT, [2, 3])],
+        [_info("y", FLOAT, [3, 2])],
+        [],
+        {"": 13},
+    ),
+    "cast": (
+        [helper.make_node("Cast", ["t"], ["y"], to=TensorProto.DOUBLE)],
+        [_info("x", FLOAT, [2, 3])],
+        [_info("y", TensorProto.DOUBLE, [3, 2])],
+        [],
+        {"": 13},
+    ),
+    "clip": (
+        [helper.make_node("Clip", ["t", "lo", "hi"], ["y"])],
+        [_info("x", FLOAT, [2, 3])],
+        [_info("y", FLOAT, [3, 2])],
+        [
+            _const("lo", np.array(-0.5, dtype=np.float32)),
+            _const("hi", np.array(0.5, dtype=np.float32)),
+        ],
+        {"": 13},
+    ),
+    # x is read twice, once through the view: one view per element of `inputs`.
+    "variadic": (
+        [
+            helper.make_node("Sum", ["x", "t", "z"], ["s"]),
+            helper.make_node("Max", ["t", "s", "t"], ["y"]),
+        ],
+        [_info("x", FLOAT, [3, 3]), _info("z", FLOAT, [3])],
+        [_info("y", FLOAT, [3, 3])],
+        [],
+        {"": 13},
+    ),
+    "prelu_per_channel": (
+        [helper.make_node("PRelu", ["t", "slope"], ["y"])],
+        [_info("x", FLOAT, [4, 3, 2])],
+        [_info("y", FLOAT, [2, 3, 4])],
+        [_const("slope", np.array([0.1, -0.2, 0.3], dtype=np.float32))],
+        {"": 13},
+    ),
+    "string_concat": (
+        [helper.make_node("StringConcat", ["t", "b"], ["y"])],
+        [
+            _info("x", TensorProto.STRING, [2, 3]),
+            _info("b", TensorProto.STRING, [3, 1]),
+        ],
+        [_info("y", TensorProto.STRING, [3, 2])],
+        [],
+        {"": 20},
+    ),
+    "swiglu": (
+        [helper.make_node("SwiGLU", ["t", "b"], ["y"])],
+        [_info("x", FLOAT, [2, 3]), _info("b", FLOAT, [3, 2])],
+        [_info("y", FLOAT, [3, 2])],
+        [],
+        {"": 28},
+    ),
+    "quantize_per_axis": (
+        [helper.make_node("QuantizeLinear", ["t", "q_scale", "q_zp"], ["y"], axis=1)],
+        [_info("x", FLOAT, [2, 3])],
+        [_info("y", TensorProto.INT8, [3, 2])],
+        [
+            _const("q_scale", np.array([0.02, 0.05], dtype=np.float32)),
+            _const("q_zp", np.array([1, -2], dtype=np.int8)),
+        ],
+        {"": 13},
+    ),
+    "dequantize_per_axis": (
+        [
+            helper.make_node(
+                "QuantizeLinear", ["x0", "q_scale", "q_zero_point"], ["x"]
+            ),
+            helper.make_node(
+                "DequantizeLinear", ["t", "d_scale", "d_zp"], ["y"], axis=1
+            ),
+        ],
+        [_info("x0", FLOAT, [2, 3])],
+        [_info("y", FLOAT, [3, 2])],
+        [
+            *_scales("q", 0.02, 3, np.int8),
+            _const("d_scale", np.array([0.5, 2.0], dtype=np.float32)),
+            _const("d_zp", np.array([-1, 4], dtype=np.int8)),
+        ],
+        {"": 13},
+    ),
+    # Data and blockwise scale both read through a view.
+    "dequantize_blockwise": (
+        [
+            helper.make_node(
+                "QuantizeLinear", ["x0", "q_scale", "q_zero_point"], ["x"]
+            ),
+            helper.make_node("Transpose", ["s"], ["s_t"], perm=[1, 0]),
+            helper.make_node(
+                "DequantizeLinear", ["t", "s_t"], ["y"], axis=0, block_size=2
+            ),
+        ],
+        [_info("x0", FLOAT, [4, 6])],
+        [_info("y", FLOAT, [6, 4])],
+        [
+            *_scales("q", 0.02, 0, np.int8),
+            _const(
+                "s",
+                np.arange(1, 13, dtype=np.float32).reshape(4, 3) / 8,
+            ),
+        ],
+        {"": 21},
+    ),
+    "qlinear_add": (
+        [
+            helper.make_node(
+                "QLinearAdd",
+                ["t", "a_scale", "a_zero_point", "b", "b_scale", "b_zero_point"]
+                + ["y_scale", "y_zero_point"],
+                ["y"],
+                domain=MS_DOMAIN,
+            )
+        ],
+        [_info("x", TensorProto.UINT8, [2, 3]), _info("b", TensorProto.UINT8, [3, 1])],
+        [_info("y", TensorProto.UINT8, [3, 2])],
+        [
+            *_scales("a", 0.25, 10, np.uint8),
+            *_scales("b", 0.5, 3, np.uint8),
+            *_scales("y", 0.75, 20, np.uint8),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    "qlinear_mul": (
+        [
+            helper.make_node(
+                "QLinearMul",
+                ["t", "a_scale", "a_zero_point", "b", "b_scale", "b_zero_point"]
+                + ["y_scale", "y_zero_point"],
+                ["y"],
+                domain=MS_DOMAIN,
+            )
+        ],
+        [_info("x", TensorProto.UINT8, [2, 3]), _info("b", TensorProto.UINT8, [3, 2])],
+        [_info("y", TensorProto.UINT8, [3, 2])],
+        [
+            *_scales("a", 0.25, 10, np.uint8),
+            *_scales("b", 0.5, 3, np.uint8),
+            *_scales("y", 8.0, 20, np.uint8),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    "qlinear_sigmoid": (
+        [
+            helper.make_node(
+                "QLinearSigmoid",
+                ["t", "a_scale", "a_zero_point", "y_scale", "y_zero_point"],
+                ["y"],
+                domain=MS_DOMAIN,
+            )
+        ],
+        [_info("x", TensorProto.UINT8, [2, 3])],
+        [_info("y", TensorProto.UINT8, [3, 2])],
+        [*_scales("a", 0.05, 128, np.uint8), *_scales("y", 1 / 256, 0, np.uint8)],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_ELEMENTWISE_VIEW_CASES))
+def test_transpose_folds_into_elementwise_op(case: str, tmp_path: Path) -> None:
+    nodes, inputs, outputs, initializers, opsets = _ELEMENTWISE_VIEW_CASES[case]
+    perm = list(range(len(inputs[0].type.tensor_type.shape.dim)))[::-1]
+    graph = helper.make_graph(
+        [
+            *(node for node in nodes if "x" in node.output),
+            helper.make_node("Transpose", ["x"], ["t"], perm=perm),
+            *(node for node in nodes if "x" not in node.output),
+        ],
+        "views",
+        inputs,
+        outputs,
+        initializer=initializers,
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid(domain, version)
+            for domain, version in opsets.items()
+        ],
+    )
+    model.ir_version = 10
+    if opsets[""] > onnx.defs.onnx_opset_version():
+        pytest.skip(f"needs ONNX opset {opsets['']}")
+    model = onnx.shape_inference.infer_shapes(model)
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert not _has_transpose_kernel(generated)
+    onnx.save(model, tmp_path / "model.onnx")
+    result = cli.run_cli_command(
+        ["verify", "--model-base-dir", str(tmp_path), "model.onnx"]
+    )
+    assert result.exit_code == 0, result.result
+    assert result.result is not None and result.result.startswith("OK")
 
 
 def test_permutation_view() -> None:

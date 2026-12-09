@@ -9,6 +9,7 @@ from ...ops import COMPARE_FUNCTIONS, OperatorKind, binary_op_symbol, unary_op_s
 from ...errors import CodegenError, ShapeInferenceError, UnsupportedOpError
 from ..op_base import (
     BroadcastingOpBase,
+    OpBase,
     CEmitterCompat,
     ElementwiseOpBase,
     EmitContext,
@@ -19,8 +20,32 @@ from ..op_base import (
 from ..axis_loops import ElementLoopNest
 from ..helper_calls import HelperCall, InputElement
 from ..tensor_param import TensorParam
-from ..tensor_view import input_views
+from ..tensor_view import input_views, seen_shape, view_key
 from ..op_context import OpContext
+
+
+def _broadcast_operand(
+    emitter: Emitter,
+    op: OpBase,
+    field: str,
+    tensor: str,
+    param: str,
+    seen_shape: tuple[int, ...],
+    output_shape: tuple[int, ...],
+    loop_vars: tuple[str, ...],
+) -> tuple[str, str]:
+    """`(array suffix, element expression)` of an input that is broadcast to
+    the output and may be read through a view: declared with the shape of
+    its tensor, subscripted in the shape the op sees (`seen_shape`)."""
+    view = input_views(emitter, op).get(field)
+    shape = seen_shape if view is None else emitter.ctx_shape(tensor)
+    suffix = emitter.param_array_suffix(shape)
+    operand = TensorParam(
+        param, emitter.ctx_dtype(tensor).c_type, suffix, False, view=view
+    )
+    return suffix, operand.ref_at(
+        CEmitterCompat.broadcast_subscripts(seen_shape, output_shape, loop_vars)
+    )
 
 
 @dataclass(frozen=True)
@@ -55,9 +80,6 @@ class BinaryOp(ElementwiseOpBase):
         return self.function in COMPARE_FUNCTIONS
 
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
-        # PRelu indexes a per-channel slope by one loop variable.
-        if self.function == ScalarFunction.PRELU:
-            return ()
         return ("input0", "input1")
 
     def helper_calls(self, emitter: Emitter) -> tuple[HelperCall, ...]:
@@ -101,12 +123,8 @@ class BinaryOp(ElementwiseOpBase):
         views = input_views(emitter, self)
         input0_view = views.get("input0")
         input1_view = views.get("input1")
-        input0_shape = emitter.ctx_shape(self.input0)
-        input1_shape = emitter.ctx_shape(self.input1)
-        if input0_view is not None:
-            input0_shape = input0_view.shape(input0_shape)
-        if input1_view is not None:
-            input1_shape = input1_view.shape(input1_shape)
+        input0_shape = seen_shape(emitter.ctx_shape(self.input0), input0_view)
+        input1_shape = seen_shape(emitter.ctx_shape(self.input1), input1_view)
         output_shape = emitter.ctx_shape(self.output)
         input_dtype = emitter.ctx_dtype(self.input0)
         output_dtype = emitter.ctx_dtype(self.output)
@@ -177,7 +195,7 @@ class BinaryOp(ElementwiseOpBase):
                 )
             )
         else:
-            right_expr = f"{params['input1']}[{index_vars[prelu_axis]}]"
+            right_expr = input1_param.ref_at((index_vars[prelu_axis],))
         operator_expr = None
         operator = op_spec.operator
         operator_kind = self.operator_kind
@@ -330,6 +348,9 @@ class VariadicOp(VariadicLikeOpBase):
             is not None
         )
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("inputs",)
+
 
 class MultiInputBinaryOp(VariadicOp):
     # Folds whose running result is one of the input elements.
@@ -389,19 +410,21 @@ class MultiInputBinaryOp(VariadicOp):
         )
         input_c_type = input_dtype.c_type
         output_c_type = output_dtype.c_type
+        views = input_views(emitter, self)
         input_names = [params[f"input{idx}"] for idx in range(len(self.inputs))]
-        input_shapes = [emitter.ctx_shape(name) for name in self.inputs]
-        input_dim_names = [emitter.dim_names_for(name) for name in self.inputs]
-        input_array_suffixes = [
-            emitter.param_array_suffix(shape, dim_names, dtype=input_dtype)
-            for shape, dim_names in zip(input_shapes, input_dim_names)
+        input_params = [
+            emitter.tensor_param(
+                self,
+                tensor,
+                params[f"input{idx}"],
+                is_output=False,
+                view=views.get(view_key("inputs", idx)),
+            )
+            for idx, tensor in enumerate(self.inputs)
         ]
         param_decls = emitter.build_param_decls(
             [
-                *(
-                    (name, input_c_type, array_suffix, True)
-                    for name, array_suffix in zip(input_names, input_array_suffixes)
-                ),
+                *(param.decl_spec() for param in input_params),
                 (
                     params["output"],
                     output_c_type,
@@ -424,10 +447,14 @@ class MultiInputBinaryOp(VariadicOp):
             "params": param_decls,
         }
         input_exprs = [
-            CEmitterCompat.broadcast_index_expr(
-                name, shape, output_shape_raw, index_vars
+            param.ref_at(
+                CEmitterCompat.broadcast_subscripts(
+                    seen_shape(emitter.ctx_shape(tensor), param.view),
+                    output_shape_raw,
+                    index_vars,
+                )
             )
-            for name, shape in zip(input_names, input_shapes)
+            for tensor, param in zip(self.inputs, input_params)
         ]
         output_expr = f"{params['output']}" + loop_nest.index
         operator = op_spec.operator
@@ -512,8 +539,7 @@ class WhereOp(ElementwiseOpBase):
             ("input_y", self.input_y),
         ):
             view = views.get(field)
-            shape = emitter.ctx_shape(tensor)
-            input_shapes[field] = shape if view is None else view.shape(shape)
+            input_shapes[field] = seen_shape(emitter.ctx_shape(tensor), view)
             input_params[field] = emitter.tensor_param(
                 self, tensor, params[field], is_output=False, view=view
             )
@@ -621,6 +647,9 @@ class UnaryOp(ElementwiseOpBase):
             ),
         )
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -642,7 +671,11 @@ class UnaryOp(ElementwiseOpBase):
         shape = CEmitterCompat.shape_dim_exprs(output_shape_raw, output_dim_names)
         loop_nest = ElementLoopNest.over(shape)
         input_param = emitter.tensor_param(
-            self, self.input0, params["input0"], is_output=False
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=input_views(emitter, self).get("input0"),
         )
         output_param = emitter.tensor_param(
             self, self.output, params["output"], is_output=True
@@ -687,7 +720,7 @@ class UnaryOp(ElementwiseOpBase):
             state.templates["unary"]
             .render(
                 **common,
-                input_expr=input_param.ref(loop_nest.index),
+                input_expr=input_param.ref_at(loop_nest.index_vars),
                 output_expr=output_param.ref(loop_nest.index),
                 operator=scalar_operator or operator_symbol,
             )
@@ -726,6 +759,9 @@ class SwiGLUOp(ElementwiseOpBase):
         ctx.set_shape(self.output, a_shape)
         return None
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input_a", "input_b")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -742,10 +778,20 @@ class SwiGLUOp(ElementwiseOpBase):
         shape = CEmitterCompat.shape_dim_exprs(shape_raw, dim_names)
         loop_nest = ElementLoopNest.over(shape)
         array_suffix = emitter.param_array_suffix(shape_raw, dim_names)
+        views = input_views(emitter, self)
+        a_param, b_param = (
+            emitter.tensor_param(
+                self, tensor, params[field], is_output=False, view=views.get(field)
+            )
+            for field, tensor in (
+                ("input_a", self.input_a),
+                ("input_b", self.input_b),
+            )
+        )
         param_decls = emitter.build_param_decls(
             [
-                (params["input_a"], dtype.c_type, array_suffix, True),
-                (params["input_b"], dtype.c_type, array_suffix, True),
+                a_param.decl_spec(),
+                b_param.decl_spec(),
                 (params["output"], dtype.c_type, array_suffix, False),
             ]
         )
@@ -753,8 +799,8 @@ class SwiGLUOp(ElementwiseOpBase):
         swish_fn = emitter.scalar_fn(ScalarFunction.SWISH, dtype, params=(self.alpha,))
         mul_fn = emitter.scalar_fn(ScalarFunction.MUL, dtype)
         operator_expr = (
-            f"{mul_fn}({swish_fn}({params['input_a']}{index}), "
-            f"{params['input_b']}{index})"
+            f"{mul_fn}({swish_fn}({a_param.ref_at(loop_nest.index_vars)}), "
+            f"{b_param.ref_at(loop_nest.index_vars)})"
         )
         rendered = (
             state.templates["binary"]
@@ -808,21 +854,17 @@ class ClipOp(ElementwiseOpBase):
         super().validate(ctx)
         return None
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "input_min", "input_max")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
         dim_args = emitter.dim_args_str()
-        input_shape = emitter.ctx_shape(self.input0)
         output_shape_raw = emitter.ctx_shape(self.output)
         input_dtype = emitter.ctx_dtype(self.input0)
         output_dtype = emitter.ctx_dtype(self.output)
-        min_shape = (
-            emitter.ctx_shape(self.input_min) if self.input_min is not None else None
-        )
-        max_shape = (
-            emitter.ctx_shape(self.input_max) if self.input_max is not None else None
-        )
         params = emitter.shared_param_map(
             [
                 ("input0", self.input0),
@@ -837,76 +879,48 @@ class ClipOp(ElementwiseOpBase):
         )
         loop_nest = ElementLoopNest.over(output_shape)
         index_vars = loop_nest.index_vars
-        input_expr = CEmitterCompat.broadcast_index_expr(
-            params["input0"],
-            input_shape,
-            output_shape_raw,
-            index_vars,
-        )
-        min_expr = (
-            CEmitterCompat.broadcast_index_expr(
-                params["input_min"],
-                min_shape,
-                output_shape_raw,
-                index_vars,
+        views = input_views(emitter, self)
+        input_params: dict[str, TensorParam] = {}
+        input_exprs: dict[str, str] = {}
+        for field, tensor in (
+            ("input0", self.input0),
+            ("input_min", self.input_min),
+            ("input_max", self.input_max),
+        ):
+            if tensor is None:
+                continue
+            view = views.get(field)
+            param = emitter.tensor_param(
+                self, tensor, params[field], is_output=False, view=view
             )
-            if min_shape is not None
-            else (
-                emitter.format_literal(output_dtype, self.min_value)
-                if self.min_value is not None
-                else output_dtype.min_literal
+            input_params[field] = param
+            input_exprs[field] = param.ref_at(
+                CEmitterCompat.broadcast_subscripts(
+                    seen_shape(emitter.ctx_shape(tensor), view),
+                    output_shape_raw,
+                    index_vars,
+                )
             )
+        min_expr = input_exprs.get("input_min") or (
+            emitter.format_literal(output_dtype, self.min_value)
+            if self.min_value is not None
+            else output_dtype.min_literal
         )
-        max_expr = (
-            CEmitterCompat.broadcast_index_expr(
-                params["input_max"],
-                max_shape,
-                output_shape_raw,
-                index_vars,
-            )
-            if max_shape is not None
-            else (
-                emitter.format_literal(output_dtype, self.max_value)
-                if self.max_value is not None
-                else output_dtype.max_literal
-            )
-        )
-        input_suffix = emitter.param_array_suffix(
-            input_shape, emitter.dim_names_for(self.input0)
-        )
-        min_suffix = (
-            emitter.param_array_suffix(min_shape, emitter.dim_names_for(self.input_min))
-            if min_shape is not None
-            else ""
-        )
-        max_suffix = (
-            emitter.param_array_suffix(max_shape, emitter.dim_names_for(self.input_max))
-            if max_shape is not None
-            else ""
+        max_expr = input_exprs.get("input_max") or (
+            emitter.format_literal(output_dtype, self.max_value)
+            if self.max_value is not None
+            else output_dtype.max_literal
         )
         output_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], input_dtype.c_type, input_suffix, True),
-                (
+                *(
                     (
-                        params["input_min"],
-                        input_dtype.c_type,
-                        min_suffix,
-                        True,
+                        input_params[field].decl_spec()
+                        if field in input_params
+                        else (None, "", "", True)
                     )
-                    if params["input_min"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (
-                        params["input_max"],
-                        input_dtype.c_type,
-                        max_suffix,
-                        True,
-                    )
-                    if params["input_max"]
-                    else (None, "", "", True)
+                    for field in ("input0", "input_min", "input_max")
                 ),
                 (params["output"], output_dtype.c_type, output_suffix, False),
             ]
@@ -916,20 +930,12 @@ class ClipOp(ElementwiseOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
-                input_min=params["input_min"],
-                input_max=params["input_max"],
                 output=params["output"],
                 params=param_decls,
-                input_c_type=input_dtype.c_type,
                 output_c_type=output_dtype.c_type,
-                input_suffix=input_suffix,
-                min_suffix=min_suffix,
-                max_suffix=max_suffix,
-                output_suffix=output_suffix,
                 shape=output_shape,
                 loop_nest=loop_nest,
-                input_expr=input_expr,
+                input_expr=input_exprs["input0"],
                 min_expr=min_expr,
                 max_expr=max_expr,
                 dtype=input_dtype,
@@ -1076,6 +1082,9 @@ class QLinearMulOp(RenderableOpBase):
             includes.add("#include <limits.h>")
         return includes
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "input1")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -1098,20 +1107,26 @@ class QLinearMulOp(RenderableOpBase):
         output_index_expr = f"{params['output']}" + "".join(
             f"[{var}]" for var in output_loop_vars
         )
-        input0_index_expr = CEmitterCompat.broadcast_index_expr(
+        input0_suffix, input0_index_expr = _broadcast_operand(
+            emitter,
+            self,
+            "input0",
+            self.input0,
             params["input0"],
             self.input0_shape,
             self.output_shape,
             output_loop_vars,
         )
-        input1_index_expr = CEmitterCompat.broadcast_index_expr(
+        input1_suffix, input1_index_expr = _broadcast_operand(
+            emitter,
+            self,
+            "input1",
+            self.input1,
             params["input1"],
             self.input1_shape,
             self.output_shape,
             output_loop_vars,
         )
-        input0_suffix = emitter.param_array_suffix(self.input0_shape)
-        input1_suffix = emitter.param_array_suffix(self.input1_shape)
         input0_scale_suffix = emitter.param_array_suffix(self.input0_scale_shape)
         input1_scale_suffix = emitter.param_array_suffix(self.input1_scale_shape)
         output_scale_suffix = emitter.param_array_suffix(self.output_scale_shape)
@@ -1275,6 +1290,9 @@ class QLinearAddOp(RenderableOpBase):
             includes.add("#include <limits.h>")
         return includes
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "input1")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -1297,14 +1315,26 @@ class QLinearAddOp(RenderableOpBase):
         output_index_expr = f"{params['output']}" + "".join(
             f"[{var}]" for var in output_loop_vars
         )
-        input0_index_expr = CEmitterCompat.broadcast_index_expr(
-            params["input0"], self.input0_shape, self.output_shape, output_loop_vars
+        input0_suffix, input0_index_expr = _broadcast_operand(
+            emitter,
+            self,
+            "input0",
+            self.input0,
+            params["input0"],
+            self.input0_shape,
+            self.output_shape,
+            output_loop_vars,
         )
-        input1_index_expr = CEmitterCompat.broadcast_index_expr(
-            params["input1"], self.input1_shape, self.output_shape, output_loop_vars
+        input1_suffix, input1_index_expr = _broadcast_operand(
+            emitter,
+            self,
+            "input1",
+            self.input1,
+            params["input1"],
+            self.input1_shape,
+            self.output_shape,
+            output_loop_vars,
         )
-        input0_suffix = emitter.param_array_suffix(self.input0_shape)
-        input1_suffix = emitter.param_array_suffix(self.input1_shape)
         input0_scale_suffix = emitter.param_array_suffix(self.input0_scale_shape)
         input1_scale_suffix = emitter.param_array_suffix(self.input1_scale_shape)
         output_scale_suffix = emitter.param_array_suffix(self.output_scale_shape)
@@ -1452,6 +1482,9 @@ class QLinearWhereOp(RenderableOpBase):
     def infer_shapes(self, ctx: OpContext) -> None:
         ctx.set_shape(self.output, self.output_shape)
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("condition", "input_x", "input_y")
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -1475,22 +1508,37 @@ class QLinearWhereOp(RenderableOpBase):
         output_index_expr = params["output"] + "".join(
             f"[{v}]" for v in output_loop_vars
         )
-        condition_index_expr = CEmitterCompat.broadcast_index_expr(
+        condition_suffix, condition_index_expr = _broadcast_operand(
+            emitter,
+            self,
+            "condition",
+            self.condition,
             params["condition"],
             self.condition_shape,
             self.output_shape,
             output_loop_vars,
         )
-        x_index_expr = CEmitterCompat.broadcast_index_expr(
-            params["input_x"], self.x_shape, self.output_shape, output_loop_vars
+        x_suffix, x_index_expr = _broadcast_operand(
+            emitter,
+            self,
+            "input_x",
+            self.input_x,
+            params["input_x"],
+            self.x_shape,
+            self.output_shape,
+            output_loop_vars,
         )
-        y_index_expr = CEmitterCompat.broadcast_index_expr(
-            params["input_y"], self.y_shape, self.output_shape, output_loop_vars
+        y_suffix, y_index_expr = _broadcast_operand(
+            emitter,
+            self,
+            "input_y",
+            self.input_y,
+            params["input_y"],
+            self.y_shape,
+            self.output_shape,
+            output_loop_vars,
         )
         scale_index = "0"
-        condition_suffix = emitter.param_array_suffix(self.condition_shape)
-        x_suffix = emitter.param_array_suffix(self.x_shape)
-        y_suffix = emitter.param_array_suffix(self.y_shape)
         scalar_suffix = emitter.param_array_suffix(())
         output_suffix = emitter.param_array_suffix(self.output_shape)
         param_decls = emitter.build_param_decls(
