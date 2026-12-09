@@ -792,6 +792,48 @@ def test_softmax_before_opset_13_flattens_the_trailing_axes(op_type) -> None:
     assert high - low < interval[1] - interval[0]
 
 
+def test_dequantize_keeps_out_of_range_bounds_in_the_type() -> None:
+    """An int8 range of [-200..200] holds every int8 value: the bounds are
+    clipped to [-128..127] before they go into the evaluation (a cast would
+    wrap -200 to 56). Opset 13, as most quantized models."""
+    bounds = _bounds(
+        [
+            helper.make_node("DequantizeLinear", ["x", "scale", "zero"], ["y"]),
+            helper.make_node("QuantizeLinear", ["y", "scale", "zero"], ["q"]),
+        ],
+        {"x": (-200.0, 200.0)},
+        {"scale": np.array(0.5, np.float32), "zero": np.array(0, np.int8)},
+        shapes={"x": (2,), "y": (2,)},
+        opset=13,  # onnx.reference implements both from opset 19 on
+        elem_types={"x": "int8", "q": "int8"},
+    )
+    assert bounds["y"] == (-64.0, 63.5)
+    assert bounds["q"] == (-128.0, 127.0)
+
+
+def test_attention_output_needs_only_the_values() -> None:
+    """K comes from an op without a rule: Y still lies within the values."""
+    q = np.zeros((1, 1, 2, 2), np.float32)
+    bounds = _bounds(
+        [
+            helper.make_node("Tan", ["k_in"], ["k"]),
+            helper.make_node("Attention", ["q", "k", "v"], ["y", "pk", "pv"]),
+        ],
+        {"k_in": (0.0, 1.0), "v": (-2.0, 3.0)},
+        {"q": q},
+        shapes={
+            "q": q.shape,
+            "k_in": (1, 1, 2, 2),
+            "k": (1, 1, 2, 2),
+            "v": (1, 1, 2, 2),
+        },
+        opset=23,
+    )
+    assert bounds["y"] == (-2.0, 3.0)
+    assert bounds["pv"] == (-2.0, 3.0)
+    assert "pk" not in bounds
+
+
 def test_zonotopes_narrow_attention() -> None:
     """The scores as a product of two zonotopes, their Softmax and its
     product with V: sound, and narrower than by interval propagation."""

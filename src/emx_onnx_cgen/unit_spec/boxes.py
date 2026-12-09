@@ -96,8 +96,9 @@ class NodeContext:
         return self.elem_types.get(self.node.output[0])
 
 
-def node_evaluator(ctx: NodeContext):
-    """The node alone as a model of the graph's opset, for onnx.reference."""
+def node_evaluator(ctx: NodeContext, opset: int | None = None):
+    """The node alone as a model of the graph's opset (or ``opset``), for
+    onnx.reference."""
     from onnx.reference import ReferenceEvaluator
 
     node = ctx.node
@@ -108,6 +109,8 @@ def node_evaluator(ctx: NodeContext):
         [helper.make_value_info(name, TypeProto()) for name in node.output if name],
     )
     model = helper.make_model(
-        graph, opset_imports=[helper.make_operatorsetid("", ctx.opset)], ir_version=8
+        graph,
+        opset_imports=[helper.make_operatorsetid("", opset or ctx.opset)],
+        ir_version=8,
     )
     return ReferenceEvaluator(model)

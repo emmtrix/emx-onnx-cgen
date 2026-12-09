@@ -253,6 +253,9 @@ _NON_NEGATIVE_ATTRIBUTES = {
 # Increasing in input 0 for a constant positive scale (input 1) and a
 # constant zero point; QuantizeLinear rounds and saturates, both monotone.
 _POSITIVE_SCALE = ("QuantizeLinear", "DequantizeLinear")
+# onnx.reference implements them from opset 19 on, which kept the integer
+# semantics of the earlier versions and added float8 and block quantization.
+_EVALUATION_OPSET = dict.fromkeys(_POSITIVE_SCALE, 19)
 # Ops whose outputs are values of the data inputs (or their means): with
 # non-constant indices, the hull of the data inputs still bounds them.
 _WITHIN_HULL = frozenset(
@@ -331,14 +334,13 @@ def _monotone(ctx: NodeContext) -> Result:
     for index, box in boxes.items():
         assert box is not None
         low, high = (box.low, box.high) if signs[index] > 0 else (box.high, box.low)
-        dtype = (
-            _feed_type(ctx.elem_types.get(ctx.name(index)))
-            if op_type == "DequantizeLinear"
-            else np.float64
-        )
-        feeds_low[ctx.name(index)] = np.ascontiguousarray(low, dtype)
-        feeds_high[ctx.name(index)] = np.ascontiguousarray(high, dtype)
-    evaluator = node_evaluator(ctx)
+        if op_type == "DequantizeLinear":
+            low, high = _in_type(low, high, ctx.elem_types.get(ctx.name(index)))
+        else:
+            low, high = np.asarray(low, np.float64), np.asarray(high, np.float64)
+        feeds_low[ctx.name(index)] = np.ascontiguousarray(low)
+        feeds_high[ctx.name(index)] = np.ascontiguousarray(high)
+    evaluator = node_evaluator(ctx, max(ctx.opset, _EVALUATION_OPSET.get(op_type, 0)))
     lows = evaluator.run(None, feeds_low)
     highs = evaluator.run(None, feeds_high)
     results: list[Box | None] = []
@@ -399,17 +401,23 @@ def _cast_is_monotone(ctx: NodeContext) -> bool:
     return limits.min <= np.trunc(low) and np.trunc(high) <= limits.max
 
 
-def _feed_type(elem_type: str | None) -> np.dtype:
-    """The integer type of the bounds for DequantizeLinear, which requires it
-    (integer bounds are integral). Other ops get float64: integer arithmetic
-    would wrap around, and ``_typed`` drops such bounds instead."""
-    if elem_type is None or elem_type in FLOAT_TYPES:
-        return np.dtype(np.float64)
+def _in_type(
+    low: np.ndarray, high: np.ndarray, elem_type: str | None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Bounds of an integer input in its type, which DequantizeLinear
+    requires, within the type's limits (no value lies beyond them). Other
+    ops get float64: integer arithmetic would wrap around, and ``_typed``
+    drops such bounds instead."""
     try:
-        dtype = np.dtype(elem_type)
+        dtype = np.dtype(elem_type or "")
     except TypeError:
-        return np.dtype(np.float64)
-    return dtype if np.issubdtype(dtype, np.integer) else np.dtype(np.float64)
+        dtype = np.dtype(np.float64)
+    if not np.issubdtype(dtype, np.integer):
+        return np.asarray(low, np.float64), np.asarray(high, np.float64)
+    limits = np.iinfo(dtype)
+    low = np.clip(np.ceil(low), limits.min, limits.max)
+    high = np.clip(np.floor(high), limits.min, limits.max)
+    return low.astype(dtype), high.astype(dtype)
 
 
 def _hull(ctx: NodeContext, signs: Mapping[int, int]) -> Box | None:
@@ -738,29 +746,18 @@ def _attention(ctx: NodeContext) -> Result:
     lies within the values of its head and column over all keys (and 0 for
     a fully masked row). The present key/value are the concatenations."""
     q_shape = ctx.static_shape(0)
-    keys, values = ctx.full(1), ctx.full(2)
-    if q_shape is None or keys is None or values is None:
+    if q_shape is None or len(q_shape) not in (3, 4):
         return None
     if len(q_shape) == 4:
-        if keys.low.ndim != 4 or values.low.ndim != 4:
-            return None
-        q_heads, q_length = q_shape[1], q_shape[2]
-    elif len(q_shape) == 3:
+        q_heads, q_length, kv_heads = q_shape[1], q_shape[2], None
+    else:
         q_heads, q_length = int(ctx.attribute("q_num_heads", 0)), q_shape[1]  # type: ignore[arg-type]
         kv_heads = int(ctx.attribute("kv_num_heads", 0))  # type: ignore[arg-type]
         if q_heads <= 0 or kv_heads <= 0:
             return None
-        keys, values = _heads(keys, kv_heads), _heads(values, kv_heads)
-        if keys is None or values is None:
-            return None
-    else:
-        return None
-    pasts = [ctx.full(index) if ctx.name(index) else None for index in (4, 5)]
-    if any(ctx.name(index) and past is None for index, past in zip((4, 5), pasts)):
-        return None
-    keys, values = (_concat(past, box) for past, box in zip(pasts, (keys, values)))
-    if keys is None or values is None or q_heads % values.low.shape[1]:
-        return None
+    keys, values = (_cache(ctx, index, kv_heads) for index in (1, 2))
+    if values is None or q_heads % values.low.shape[1]:
+        return [None, keys, values]
     group = q_heads // values.low.shape[1]
     low = np.repeat(values.low.min(axis=2, keepdims=True), group, axis=1)
     high = np.repeat(values.high.max(axis=2, keepdims=True), group, axis=1)
@@ -779,6 +776,27 @@ def _attention(ctx: NodeContext) -> Result:
     return [Box(low, high), keys, values]
 
 
+def _cache(ctx: NodeContext, index: int, heads: int | None) -> Box | None:
+    """K or V (input 1 or 2) as (batch, heads, length, size), after its past
+    (input 4 or 5); ``heads`` splits a 3-D input."""
+    box = ctx.full(index)
+    if box is None:
+        return None
+    if heads is not None:
+        box = _heads(box, heads)
+    elif box.low.ndim != 4:
+        return None
+    if box is None or not ctx.name(index + 3):
+        return box
+    past = ctx.full(index + 3)
+    if past is None or past.low.ndim != 4:
+        return None
+    return Box(
+        np.concatenate([past.low, box.low], axis=2),
+        np.concatenate([past.high, box.high], axis=2),
+    )
+
+
 def _heads(box: Box, heads: int) -> Box | None:
     """(batch, length, heads * size) as (batch, heads, length, size)."""
     if box.low.ndim != 3 or box.low.shape[2] % heads:
@@ -794,15 +812,3 @@ def _heads(box: Box, heads: int) -> Box | None:
 def _merge_heads(values: np.ndarray) -> np.ndarray:
     batch, heads, length, size = values.shape
     return values.transpose(0, 2, 1, 3).reshape(batch, length, heads * size)
-
-
-def _concat(past: Box | None, box: Box) -> Box | None:
-    """The past and the new rows along the sequence axis 2."""
-    if past is None:
-        return box
-    if past.low.ndim != 4 or box.low.ndim != 4:
-        return None
-    return Box(
-        np.concatenate([past.low, box.low], axis=2),
-        np.concatenate([past.high, box.high], axis=2),
-    )
