@@ -4735,11 +4735,20 @@ class CEmitter:
                     ("output", op.output),
                 ]
             )
-            input_shape_raw = self._ctx_shape(op.input0)
+            view = input_views(self, op).get("input0")
+            input_param = TensorParam(
+                name_params["input0"],
+                c_type,
+                self._param_array_suffix(self._ctx_shape(op.input0)),
+                False,
+                view=view,
+            )
             output_shape_raw = self._ctx_shape(op.output)
             output_shape = CEmitter._codegen_shape(output_shape_raw)
             output_loop_vars = CEmitter._loop_vars(output_shape)
-            input_shape = CEmitter._codegen_shape(input_shape_raw)
+            input_shape = CEmitter._codegen_shape(
+                seen_shape(self._ctx_shape(op.input0), view)
+            )
             input_loop_vars = CEmitter._loop_vars(input_shape)
             axes_shape = (
                 self._ctx_shape(op.axes_input) if op.axes_input is not None else ()
@@ -4757,7 +4766,7 @@ class CEmitter:
             )
             input_indices = "".join(f"[{var}]" for var in input_loop_vars)
             output_loop_index_expr = "".join(f"[{var}]" for var in output_loop_vars)
-            value_expr = f"{name_params['input0']}{input_indices}"
+            value_expr = input_param.ref_at(input_loop_vars)
             update_expr = None
             init_literal = None
             post_expr = None
@@ -4818,12 +4827,11 @@ class CEmitter:
                 update_expr = f"acc += {value_expr} * {value_expr};"
             else:
                 raise CodegenError(f"Unsupported reduce kind {op.reduce_kind}")
-            input_suffix = self._param_array_suffix(input_shape_raw)
             output_suffix = self._param_array_suffix(output_shape_raw)
             axes_suffix = self._param_array_suffix(axes_shape) if axes_shape else ""
             params = self._build_param_decls(
                 [
-                    (name_params["input0"], c_type, input_suffix, True),
+                    input_param.decl_spec(),
                     (
                         (
                             name_params["axes_input"],
@@ -4843,7 +4851,7 @@ class CEmitter:
                     model_name=model.name,
                     op_name=op_name,
                     params=params,
-                    input0=name_params["input0"],
+                    input_ref=value_expr,
                     axes_input=name_params["axes_input"],
                     output=name_params["output"],
                     c_type=c_type,

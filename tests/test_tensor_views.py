@@ -17,6 +17,7 @@ from emx_onnx_cgen.ir.state import StatePair
 from emx_onnx_cgen.ir.tensor_view import INPUT_VIEWS_KEY, TensorView, ViewAxis
 
 FLOAT = TensorProto.FLOAT
+INT64 = TensorProto.INT64
 
 
 def _model(
@@ -621,6 +622,38 @@ _VIEW_CASES = {
         ],
         {"": 13},
     ),
+    # `axes`, `starts` and `ends` are graph inputs: the kernels for runtime
+    # parameters (values in _FIXED_INPUTS).
+    "reduce_runtime_axes": (
+        [helper.make_node("ReduceSum", ["t", "axes"], ["y"], keepdims=0)],
+        [_info("x", FLOAT, [2, 3, 4]), _info("axes", INT64, [2])],
+        [_info("y", FLOAT, [3])],
+        [],
+        {"": 18},
+    ),
+    "slice_runtime_starts": (
+        [helper.make_node("Slice", ["t", "starts", "ends", "axes", "steps"], ["y"])],
+        [
+            _info("x", FLOAT, [2, 3, 5]),
+            _info("starts", INT64, [2]),
+            _info("ends", INT64, [2]),
+        ],
+        [_info("y", FLOAT, [2, 3, 2])],
+        [
+            _const("axes", np.array([0, 1], dtype=np.int64)),
+            _const("steps", np.array([2, -1], dtype=np.int64)),
+        ],
+        {"": 13},
+    ),
+}
+
+# Inputs that cannot be drawn at random: the output shape depends on them.
+_FIXED_INPUTS = {
+    "reduce_runtime_axes": {"axes": np.array([0, 2], dtype=np.int64)},
+    "slice_runtime_starts": {
+        "starts": np.array([1, 2], dtype=np.int64),
+        "ends": np.array([5, -4], dtype=np.int64),
+    },
 }
 
 
@@ -658,12 +691,30 @@ def test_transpose_folds_into_kernel(case: str, tmp_path: Path) -> None:
     generated = Compiler(CompilerOptions()).compile(model)
     assert not _has_transpose_kernel(generated)
     onnx.save(model, tmp_path / "model.onnx")
-    runtime = ["--runtime", "onnxruntime"] if case in _ORT_REFERENCE_CASES else []
+    args = ["--runtime", "onnxruntime"] if case in _ORT_REFERENCE_CASES else []
+    if case in _FIXED_INPUTS:
+        _write_inputs(inputs, _FIXED_INPUTS[case], tmp_path / "test_data_set_0")
+        args += ["--test-data-dir", "test_data_set_0", "--test-data-inputs-only"]
     result = cli.run_cli_command(
-        ["verify", *runtime, "--model-base-dir", str(tmp_path), "model.onnx"]
+        ["verify", *args, "--model-base-dir", str(tmp_path), "model.onnx"]
     )
     assert result.exit_code == 0, result.result
     assert result.result is not None and result.result.startswith("OK")
+
+
+def _write_inputs(
+    inputs: list[onnx.ValueInfoProto], fixed: dict[str, np.ndarray], data_dir: Path
+) -> None:
+    """`fixed` values, random floats for the other graph inputs."""
+    data_dir.mkdir()
+    rng = np.random.default_rng(0)
+    for index, info in enumerate(inputs):
+        shape = [dim.dim_value for dim in info.type.tensor_type.shape.dim]
+        array = fixed.get(info.name)
+        if array is None:
+            array = rng.standard_normal(shape).astype(np.float32)
+        tensor = numpy_helper.from_array(array, info.name)
+        (data_dir / f"input_{index}.pb").write_bytes(tensor.SerializeToString())
 
 
 def test_permutation_view() -> None:

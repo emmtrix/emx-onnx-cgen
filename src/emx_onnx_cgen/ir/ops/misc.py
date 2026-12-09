@@ -3241,9 +3241,6 @@ class SliceOp(RenderableOpBase):
         return dtypes
 
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
-        # The kernel for runtime starts and steps builds its own subscripts.
-        if self.starts is None or self.steps is None:
-            return ()
         return ("input0",)
 
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
@@ -3263,9 +3260,21 @@ class SliceOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        input_shape_raw = emitter.ctx_shape(self.input0)
+        view = input_views(emitter, self).get("input0")
+        input_param = TensorParam(
+            name_params["input0"],
+            c_type,
+            emitter.param_array_suffix(
+                emitter.ctx_shape(self.input0),
+                emitter.dim_names_for(self.input0),
+                dtype=output_dtype,
+            ),
+            False,
+            view=view,
+        )
+        input_shape_raw = seen_shape(emitter.ctx_shape(self.input0), view)
         output_shape_raw = emitter.ctx_shape(self.output)
-        input_dim_names = emitter.dim_names_for(self.input0)
+        input_dim_names = seen_dim_names(emitter.dim_names_for(self.input0), view)
         output_dim_names = emitter.dim_names_for(self.output)
         output_shape = CEmitterCompat.shape_dim_exprs(
             output_shape_raw, output_dim_names
@@ -3281,15 +3290,6 @@ class SliceOp(RenderableOpBase):
                         input_indices.append(f"{start} + {loop_var}")
                 else:
                     input_indices.append(f"{start} + {step} * {loop_var}")
-            input_param = TensorParam(
-                name_params["input0"],
-                c_type,
-                emitter.param_array_suffix(
-                    input_shape_raw, input_dim_names, dtype=output_dtype
-                ),
-                False,
-                view=input_views(emitter, self).get("input0"),
-            )
             output_suffix = emitter.param_array_suffix(
                 output_shape_raw, output_dim_names, dtype=output_dtype
             )
@@ -3315,15 +3315,12 @@ class SliceOp(RenderableOpBase):
                 .rstrip()
             )
             return emitter.with_node_comment(model, ctx.op_index, rendered)
-        input_suffix = emitter.param_array_suffix(
-            input_shape_raw, input_dim_names, dtype=output_dtype
-        )
         output_suffix = emitter.param_array_suffix(
             output_shape_raw, output_dim_names, dtype=output_dtype
         )
         params = emitter.build_param_decls(
             [
-                (name_params["input0"], c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (
                     (
                         name_params["starts_input"],
@@ -3376,7 +3373,12 @@ class SliceOp(RenderableOpBase):
                 model_name=model.name,
                 op_name=op_name,
                 params=params,
-                input0=name_params["input0"],
+                input_ref=input_param.ref_at(
+                    tuple(
+                        f"start_indices[{axis}] + ({var} * step_values[{axis}])"
+                        for axis, var in enumerate(loop_vars)
+                    )
+                ),
                 starts_input=name_params["starts_input"],
                 ends_input=name_params["ends_input"],
                 axes_input=name_params["axes_input"],
