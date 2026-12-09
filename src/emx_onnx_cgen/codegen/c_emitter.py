@@ -69,7 +69,12 @@ from ..ir.op_base import (
 )
 from ..ir.axis_loops import ElementLoopNest
 from ..ir.tensor_param import TensorParam
-from ..ir.tensor_view import TensorView, input_views, seen_shape
+from ..ir.tensor_view import (
+    TensorView,
+    input_views,
+    seen_dim_names,
+    seen_shape,
+)
 from ..ir.op_context import OpContext
 from ..ir.model import SequenceType, TensorType, ValueType
 from ..ir.state import StateBinding, index_input_bounds
@@ -4591,9 +4596,7 @@ class CEmitter:
             input_param = self.tensor_param(
                 op, op.input0, params["input0"], is_output=False, view=view
             )
-            input_dim_names = self.dim_names_for(op.input0)
-            if view is not None:
-                input_dim_names = view.dim_names(input_dim_names)
+            input_dim_names = seen_dim_names(self.dim_names_for(op.input0), view)
             output_dim_names = self.dim_names_for(op.output)
             loop_nest = ElementLoopNest.over(
                 CEmitter._codegen_shape(

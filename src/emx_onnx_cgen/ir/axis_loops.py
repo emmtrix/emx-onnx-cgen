@@ -133,15 +133,15 @@ class ConcatPart:
     """One part of a tensor that is concatenated from (or split into) parts along `axis`.
 
     The loops run over the part, without loops over its static axes of extent 1 (see
-    `ElementLoopNest`); the part is indexed with `part_index` (`[i0][i1][i2]`), the whole
-    tensor with `whole_index`, which shifts the axis by the sizes of the preceding parts
-    (`[i0][i1 + 3][i2]`, `[i0][3][i2]` for a part of extent 1).
+    `ElementLoopNest`); the part is indexed with `part_subscripts` (`[i0][i1][i2]`), the
+    whole tensor with `whole_subscripts`, which shift the axis by the sizes of the
+    preceding parts (`[i0][i1 + 3][i2]`, `[i0][3][i2]` for a part of extent 1).
     """
 
     loop_vars: tuple[str, ...]
     loop_sizes: tuple[str | int, ...]
-    part_index: str
-    whole_index: str
+    part_subscripts: tuple[str, ...]
+    whole_subscripts: tuple[str, ...]
 
     @staticmethod
     def along(
@@ -161,14 +161,22 @@ class ConcatPart:
                 ConcatPart(
                     loop_vars=nest.loop_vars,
                     loop_sizes=nest.loop_sizes,
-                    part_index=nest.index,
-                    whole_index="".join(
-                        f"[{_offset_expr(var, offset) if dim == axis else var}]"
+                    part_subscripts=nest.index_vars,
+                    whole_subscripts=tuple(
+                        _offset_expr(var, offset) if dim == axis else var
                         for dim, var in enumerate(nest.index_vars)
                     ),
                 )
             )
         return tuple(parts)
+
+    @property
+    def part_index(self) -> str:
+        return "".join(f"[{var}]" for var in self.part_subscripts)
+
+    @property
+    def whole_index(self) -> str:
+        return "".join(f"[{var}]" for var in self.whole_subscripts)
 
 
 def _offset_expr(var: str, offset: str) -> str:

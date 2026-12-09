@@ -5,6 +5,6 @@ idx_t gather_index = {{ indices_expr }};
 if (gather_index < 0) {
     gather_index += {{ axis_dim }};
 }
-{{ output_expr }} = {{ data }}{% for idx in data_indices %}[{{ idx }}]{% endfor %};
+{{ output_expr }} = {{ data_expr }};
 {% endcall %}
 }
