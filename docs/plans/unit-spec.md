@@ -33,7 +33,10 @@ Each step is one PR and usable on its own:
 1. Range rules for more ops, added by need: the contrib ops
    (GroupQueryAttention, SkipLayerNormalization, RotaryEmbedding, the Gelu
    variants, MatMulNBits, …; interval propagation skips every node outside
-   the default domain so far, so it needs rules keyed by domain), the
+   the default domain so far, so it needs rules keyed by domain; onnx has
+   no schema of them, so `coverage.py` needs another source for the version
+   check, e.g. the contrib schemas of onnxruntime, and a declared number of
+   inputs, since contrib ops gain inputs without a new version), the
    default-domain ops without a rule (Gelu, RMSNormalization,
    RotaryEmbedding, the comparisons, …), the QLinear contrib ops (QLinearAdd,
    QLinearMul, …), zonotope rules for

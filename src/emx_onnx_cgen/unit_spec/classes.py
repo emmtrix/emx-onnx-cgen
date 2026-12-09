@@ -16,10 +16,11 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, localcontext
-from typing import Callable, Sequence
+from typing import Callable, Iterable, Mapping, Sequence
 
 import numpy as np
 
+from .coverage import RuleRegistry
 from .metadata import Interval
 from .onnx_spec import OnnxNode
 from .ranges import PRECISION, ValueRange
@@ -70,27 +71,33 @@ class ClassInput:
 
 
 OpRule = Callable[[ClassInput], Sequence[Boundary]]
-_OP_RULES: dict[tuple[str, str, int], OpRule] = {}
+# Per op: the rule of each input it has one for.
+_OP_RULES: RuleRegistry[Mapping[int, OpRule]] = RuleRegistry("class rule")
 _HELPER_RULES: dict[tuple[str, int], tuple[Boundary, ...]] = {}
 
 
 def register_class_rule(
-    op_type: str, *, inputs: Sequence[int] = (0,), domain: str = ""
+    op_type: str,
+    *,
+    attributes: Iterable[str] | None,
+    inputs: Sequence[int] = (0,),
+    domain: str = "",
 ) -> Callable[[OpRule], OpRule]:
+    """Register the rule of ``inputs`` of ``op_type``, which handles
+    ``attributes`` (``coverage.py``)."""
+
     def register(rule: OpRule) -> OpRule:
-        for index in inputs:
-            key = (domain, op_type, index)
-            if key in _OP_RULES:
-                raise ValueError(f"Class rule for {op_type} input {index} exists")
-            _OP_RULES[key] = rule
+        rules = dict.fromkeys(inputs, rule)
+        _OP_RULES.add((op_type,), rules, attributes=attributes, domain=domain)
         return rule
 
     return register
 
 
 def op_boundaries(data: ClassInput) -> tuple[Boundary, ...]:
-    domain = "" if data.node.domain == "ai.onnx" else data.node.domain
-    rule = _OP_RULES.get((domain, data.node.op_type, data.index))
+    node = data.node
+    rules = _OP_RULES.lookup(node.op_type, node.domain, node.opset, node.attributes)
+    rule = rules.get(data.index) if rules is not None else None
     return tuple(rule(data)) if rule is not None else ()
 
 
@@ -207,27 +214,27 @@ def _float32(value: object) -> Decimal | None:
 # -- rules --------------------------------------------------------------------
 
 
-@register_class_rule("Relu")
+@register_class_rule("Relu", attributes=())
 def _relu(data: ClassInput) -> Sequence[Boundary]:
     return [starts_upper(Decimal(0), "Relu outputs 0 below 0")]
 
 
-@register_class_rule("LeakyRelu")
+@register_class_rule("LeakyRelu", attributes=("alpha",))
 def _leaky_relu(data: ClassInput) -> Sequence[Boundary]:
     return [starts_upper(Decimal(0), "LeakyRelu multiplies by alpha below 0")]
 
 
-@register_class_rule("PRelu")
+@register_class_rule("PRelu", attributes=())
 def _prelu(data: ClassInput) -> Sequence[Boundary]:
     return [starts_upper(Decimal(0), "PRelu multiplies by slope below 0")]
 
 
-@register_class_rule("Abs")
+@register_class_rule("Abs", attributes=())
 def _abs(data: ClassInput) -> Sequence[Boundary]:
     return [starts_upper(Decimal(0), "Abs negates below 0")]
 
 
-@register_class_rule("ThresholdedRelu")
+@register_class_rule("ThresholdedRelu", attributes=("alpha",))
 def _thresholded_relu(data: ClassInput) -> Sequence[Boundary]:
     alpha = _float32(data.attribute("alpha"))
     if alpha is None:
@@ -235,7 +242,7 @@ def _thresholded_relu(data: ClassInput) -> Sequence[Boundary]:
     return [ends_lower(alpha, f"ThresholdedRelu outputs 0 up to alpha = {alpha}")]
 
 
-@register_class_rule("Clip")
+@register_class_rule("Clip", attributes=("min", "max"))
 def _clip(data: ClassInput) -> Sequence[Boundary]:
     if data.node.opset is not None and data.node.opset < 11:
         low = _float32(data.attribute("min"))

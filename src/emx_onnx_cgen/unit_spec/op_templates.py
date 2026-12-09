@@ -42,7 +42,7 @@ _FUNCTIONS_TEXT = (
 )
 
 
-@register_requirement_template(*_UNARY_FORMULAS)
+@register_requirement_template(*_UNARY_FORMULAS, attributes=())
 def unary(data: TemplateInput) -> RequirementText | None:
     x, y = data.input(0), data.output(0)
     if not shapes_known(x, y) or not (x.is_float and y.is_float):
@@ -58,7 +58,7 @@ def unary(data: TemplateInput) -> RequirementText | None:
     return RequirementText(tuple(paragraphs))
 
 
-@register_requirement_template("Relu")
+@register_requirement_template("Relu", attributes=())
 def relu(data: TemplateInput) -> RequirementText | None:
     x, y = data.input(0), data.output(0)
     if not shapes_known(x, y):
@@ -72,7 +72,7 @@ def relu(data: TemplateInput) -> RequirementText | None:
     )
 
 
-@register_requirement_template(*_BINARY_OPERATORS)
+@register_requirement_template(*_BINARY_OPERATORS, attributes=())
 def binary(data: TemplateInput) -> RequirementText | None:
     a, b, y = data.input(0), data.input(1), data.output(0)
     if not shapes_known(a, b, y) or not (a.is_float and b.is_float):
@@ -104,7 +104,9 @@ def binary(data: TemplateInput) -> RequirementText | None:
     return RequirementText(tuple(paragraphs))
 
 
-@register_requirement_template("Gemm")
+@register_requirement_template(
+    "Gemm", attributes=("alpha", "beta", "transA", "transB", "broadcast")
+)
 def gemm(data: TemplateInput) -> RequirementText | None:
     a, b, c, y = data.input(0), data.input(1), data.input(2), data.output(0)
     if not shapes_known(a, b, y) or not (a.is_float and b.is_float):
@@ -147,7 +149,7 @@ def gemm(data: TemplateInput) -> RequirementText | None:
     return RequirementText(tuple(paragraphs))
 
 
-@register_requirement_template("MatMul")
+@register_requirement_template("MatMul", attributes=())
 def matmul(data: TemplateInput) -> RequirementText | None:
     a, b, y = data.input(0), data.input(1), data.output(0)
     if not shapes_known(a, b, y):
@@ -196,7 +198,7 @@ def matmul(data: TemplateInput) -> RequirementText | None:
     return RequirementText(tuple(paragraphs))
 
 
-@register_requirement_template("Softmax", "LogSoftmax")
+@register_requirement_template("Softmax", "LogSoftmax", attributes=("axis",))
 def softmax(data: TemplateInput) -> RequirementText | None:
     x, y = data.input(0), data.output(0)
     if not shapes_known(x, y) or not (x.is_float and y.is_float):

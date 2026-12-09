@@ -18,6 +18,7 @@ import onnx
 from onnx import helper, numpy_helper
 
 from ..node_paths import iter_node_paths
+from .attributes import attribute_json, elem_type_name
 from .metadata import MODEL_KEYS, VALUE_KEYS, ValueMetadata, spec_props
 from .ranges import ValueRange, exact_range, specified_range
 from .sound import Bound, sound_bounds
@@ -37,8 +38,6 @@ _NONDETERMINISTIC_OPS = frozenset(
         "RandomUniformLike",
     }
 )
-# Tensor attributes with more elements are summarized (dtype and shape).
-_MAX_LISTED_TENSOR_ELEMENTS = 16
 _SUBGRAPH_ATTRS = (onnx.AttributeProto.GRAPH, onnx.AttributeProto.GRAPHS)
 
 
@@ -145,9 +144,7 @@ def build_onnx_spec(model: onnx.ModelProto, *, zonotopes: bool = True) -> OnnxSp
         tensors[name] = OnnxTensor(
             name=name,
             kind=kind,
-            elem_type=_elem_type_name(
-                onnx.helper.np_dtype_to_tensor_dtype(values.dtype)
-            )
+            elem_type=elem_type_name(onnx.helper.np_dtype_to_tensor_dtype(values.dtype))
             if values.dtype != object
             else "string",
             shape=tuple(values.shape),
@@ -254,7 +251,7 @@ def _value_tensor(
     if info.type.HasField("tensor_type"):
         tensor_type = info.type.tensor_type
         if tensor_type.elem_type:
-            elem_type = _elem_type_name(tensor_type.elem_type)
+            elem_type = elem_type_name(tensor_type.elem_type)
         if tensor_type.HasField("shape"):
             shape = tuple(
                 dim.dim_value if dim.HasField("dim_value") else (dim.dim_param or None)
@@ -270,10 +267,6 @@ def _value_tensor(
         value_range=None,
         producer=producer,
     )
-
-
-def _elem_type_name(elem_type: int) -> str:
-    return onnx.TensorProto.DataType.Name(elem_type).lower()
 
 
 def _onnx_node(
@@ -318,35 +311,10 @@ def _attributes(
         for name, attr in schema.attributes.items():
             default = attr.default_value
             if default.type != onnx.AttributeProto.UNDEFINED:
-                values[name] = _json_value(helper.get_attribute_value(default))
+                values[name] = attribute_json(default)
     for attr in node.attribute:
-        values[attr.name] = _json_value(helper.get_attribute_value(attr))
+        values[attr.name] = attribute_json(attr)
     return dict(sorted(values.items()))
-
-
-def _json_value(value: object) -> object:
-    if isinstance(value, bytes):
-        return value.decode("utf-8", errors="replace")
-    if isinstance(value, float):
-        # ONNX float attributes are float32: the shortest float32 spelling.
-        return float(str(np.float32(value)))
-    if isinstance(value, onnx.TensorProto):
-        array = numpy_helper.to_array(value)
-        if array.size > _MAX_LISTED_TENSOR_ELEMENTS:
-            return {
-                "tensor": {
-                    "dtype": _elem_type_name(value.data_type),
-                    "shape": list(array.shape),
-                }
-            }
-        return _json_value(array.tolist())
-    if isinstance(value, onnx.GraphProto):
-        return {"graph": value.name}
-    if isinstance(value, (list, tuple)):
-        return [_json_value(item) for item in value]
-    if isinstance(value, (onnx.SparseTensorProto, onnx.TypeProto)):
-        return {"value": type(value).__name__}
-    return value
 
 
 def _constant_values(

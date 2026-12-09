@@ -59,6 +59,28 @@ ONNX model ──> stage 1: ONNX spec (per node, per tensor) ──┐
 The package `emx_onnx_cgen.unit_spec` does not import `lowering`, `ir` or
 `codegen` (`tests/test_unit_spec.py` checks that).
 
+**What a rule covers.** For the same reason the rules of the spec (interval
+and zonotope rules, requirement templates, class rules) live in
+`unit_spec`, not with the kernels. So that a new attribute or input of an
+op does not go unnoticed there, every rule declares what it was written
+for (`unit_spec/coverage.py`):
+
+- the attributes it handles, for any value (`attributes=` at its
+  registration; `EVERY_ATTRIBUTE` for a rule that evaluates the node with
+  `onnx.reference`). Any other attribute it covers only at its schema
+  default;
+- for the default domain, the schema version its op follows
+  (`REVIEWED_VERSIONS`, one per op for all its rules).
+
+A node outside of this gets nothing from the rule: no bound (the spec names
+the reason, e.g. "the interval rule does not cover Gemm fc: the rule does
+not handle the attribute …" or "… the node is Relu-14, the rule follows
+Relu-6"), the generic
+requirement, no classes. `tests/test_unit_spec_coverage.py` fails when the
+installed onnx defines a newer version of an op with a rule and lists its
+new attributes and inputs: when the `onnx==` pin is raised, review the
+rules of the op, then raise its version in `REVIEWED_VERSIONS`.
+
 **Consistency check.** The builder checks that every bound node exists in
 stage 1, that the op types match, that every bound input or output exists,
 and that a node function writes an output of its node. A mismatch is a bug

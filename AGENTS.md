@@ -585,7 +585,10 @@ When adding support for a new operator:
 8. **Unit spec (optional):** a requirement template in
    `src/emx_onnx_cgen/unit_spec/op_templates.py` gives the op's ONNX
    semantics for the concrete shapes in `--spec-out` (`docs/unit-spec.md`);
-   write it from the ONNX spec, not from the kernel. If the kernel calls
+   write it from the ONNX spec, not from the kernel. Every rule of the
+   spec (template, interval, zonotope and class rule) declares the
+   attributes it handles at its registration, and the op's schema version
+   goes into `REVIEWED_VERSIONS` (`unit_spec/coverage.py`). If the kernel calls
    scalar helpers (`ref_scalar_*`), declare what it passes to them in
    `OpBase.helper_calls` (`ir/helper_calls.py`) so that their arguments get
    ranges. If the kernel adds a sum in a fixed order, declare it in

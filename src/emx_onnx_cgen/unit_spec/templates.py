@@ -16,8 +16,9 @@ the generated code uses its constant value.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Sequence
+from typing import Callable, Iterable, Sequence
 
+from .coverage import RuleRegistry
 from .needs import rst_escape
 from .onnx_spec import OnnxNode
 
@@ -86,31 +87,33 @@ class RequirementText:
 
 
 Template = Callable[[TemplateInput], "RequirementText | None"]
-_TEMPLATES: dict[tuple[str, str], Template] = {}
+_TEMPLATES: RuleRegistry[Template] = RuleRegistry("requirement template")
 
 
 def register_requirement_template(
-    *op_types: str, domain: str = ""
+    *op_types: str, attributes: Iterable[str] | None, domain: str = ""
 ) -> Callable[[Template], Template]:
+    """Register a template for ``op_types``, which handles ``attributes``
+    (``coverage.py``)."""
+
     def register(template: Template) -> Template:
-        for op_type in op_types:
-            key = (domain, op_type)
-            if key in _TEMPLATES:
-                raise ValueError(f"Requirement template for {op_type} exists")
-            _TEMPLATES[key] = template
+        _TEMPLATES.add(op_types, template, attributes=attributes, domain=domain)
         return template
 
     return register
 
 
-def requirement_template(domain: str, op_type: str) -> Template | None:
-    return _TEMPLATES.get(("" if domain == "ai.onnx" else domain, op_type))
+def requirement_template(node: OnnxNode) -> Template | None:
+    """The template for a node, if it covers the node."""
+    return _TEMPLATES.lookup(node.op_type, node.domain, node.opset, node.attributes)
 
 
 def template_ops() -> tuple[str, ...]:
     """The ops with a template, as ``op`` or ``domain.op``."""
     return tuple(
-        sorted(op if not domain else f"{domain}.{op}" for domain, op in _TEMPLATES)
+        sorted(
+            op if not domain else f"{domain}.{op}" for domain, op in _TEMPLATES.keys()
+        )
     )
 
 
