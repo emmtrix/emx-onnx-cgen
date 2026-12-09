@@ -81,7 +81,9 @@ and write every element (`Softmax`, `LogSoftmax`, `Hardmax`,
 `QLinearSoftmax`, `LpNormalization`), the reductions (`ReduceSum` and the
 other `Reduce*`, also with an `axes` input, `ArgMax`, `ArgMin`), the copy
 kernels (`Expand`, `Tile`, `Gather` with data and indices, `Concat`, `Split`,
-`Slice`), `MatMul` and `MatMulInteger`. A kernel with runtime parameters
+`Slice`) and the MatMul family (`MatMul`, `MatMulInteger`,
+`MatMulInteger16`, `QLinearMatMul`, `FusedMatMul`, `Gemm` with A, B and C).
+A kernel with runtime parameters
 (`Slice` with a `starts` input, a reduction with an `axes` input) passes
 its runtime subscripts (`start_indices[0] + (i0 * step_values[0])`) to
 `ref_at` like any other.

@@ -622,6 +622,74 @@ _VIEW_CASES = {
         ],
         {"": 13},
     ),
+    "gemm": (
+        [helper.make_node("Gemm", ["t", "b", "c"], ["y"], alpha=0.5, beta=2.0)],
+        [_info("x", FLOAT, [4, 3]), _info("b", FLOAT, [4, 2])],
+        [_info("y", FLOAT, [3, 2])],
+        [_const("c", np.arange(6, dtype=np.float32).reshape(3, 2))],
+        {"": 13},
+    ),
+    # A transposed twice (view and transA); the bias is a row vector.
+    "gemm_trans_a": (
+        [helper.make_node("Gemm", ["t", "b", "c"], ["y"], transA=1)],
+        [_info("x", FLOAT, [4, 3]), _info("b", FLOAT, [3, 2])],
+        [_info("y", FLOAT, [4, 2])],
+        [_const("c", np.array([1.0, -1.0], dtype=np.float32))],
+        {"": 13},
+    ),
+    # The bias C reads through the view.
+    "gemm_bias_view": (
+        [helper.make_node("Gemm", ["a", "b", "t"], ["y"])],
+        [
+            _info("x", FLOAT, [2, 3]),
+            _info("a", FLOAT, [3, 4]),
+            _info("b", FLOAT, [4, 2]),
+        ],
+        [_info("y", FLOAT, [3, 2])],
+        [],
+        {"": 13},
+    ),
+    "fused_matmul": (
+        [
+            helper.make_node(
+                "FusedMatMul",
+                ["t", "b"],
+                ["y"],
+                domain=MS_DOMAIN,
+                alpha=0.5,
+                transA=1,
+            )
+        ],
+        [_info("x", FLOAT, [2, 3, 4]), _info("b", FLOAT, [3, 5])],
+        [_info("y", FLOAT, [4, 2, 5])],
+        [],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    "qlinear_matmul": (
+        [
+            helper.make_node(
+                "QLinearMatMul",
+                ["t", "a_scale", "a_zero_point", "b", "b_scale", "b_zero_point"]
+                + ["y_scale", "y_zero_point"],
+                ["y"],
+            )
+        ],
+        [_info("x", TensorProto.UINT8, [3, 4]), _info("b", TensorProto.UINT8, [3, 2])],
+        [_info("y", TensorProto.UINT8, [4, 2])],
+        [
+            *_scales("a", 0.25, 10, np.uint8),
+            *_scales("b", 0.5, 3, np.uint8),
+            *_scales("y", 64.0, 20, np.uint8),
+        ],
+        {"": 13},
+    ),
+    "matmul_integer16": (
+        [helper.make_node("MatMulInteger16", ["t", "b"], ["y"], domain=MS_DOMAIN)],
+        [_info("x", TensorProto.INT16, [3, 4]), _info("b", TensorProto.INT16, [3, 2])],
+        [_info("y", TensorProto.INT32, [4, 2])],
+        [],
+        {"": 13, MS_DOMAIN: 1},
+    ),
     # `axes`, `starts` and `ends` are graph inputs: the kernels for runtime
     # parameters (values in _FIXED_INPUTS).
     "reduce_runtime_axes": (
