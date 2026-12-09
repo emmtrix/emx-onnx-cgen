@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 import math
+from types import MappingProxyType
 from typing import Callable, Dict, List, Mapping, Set
 
 from shared.scalar_types import ScalarFunctionError, ScalarType
@@ -326,6 +327,13 @@ class ScalarFunction(str, Enum):
                 f"unknown scalar function op name: {op_name}"
             ) from exc
 
+    @property
+    def monotonicity(self) -> tuple[int, ...] | None:
+        """Per argument: 1 if the function never decreases when the argument
+        grows (the others fixed), -1 if it never increases; None unless it is
+        monotone in every argument over its whole domain."""
+        return _MONOTONICITY.get(self)
+
     @classmethod
     def from_onnx_op(cls, op_type: str) -> "ScalarFunction":
         canonical = _normalize_op_name(op_type)
@@ -464,6 +472,47 @@ _ONNX_OP_TO_SCALAR_FUNCTION = {
     "Tanh": ScalarFunction.TANH,
     "ThresholdedRelu": ScalarFunction.THRESHOLDED_RELU,
     "Xor": ScalarFunction.LOGICAL_XOR,
+}
+
+
+def onnx_scalar_functions() -> Mapping[str, ScalarFunction]:
+    """The ONNX ops that apply one scalar function per element."""
+    return MappingProxyType(_ONNX_OP_TO_SCALAR_FUNCTION)
+
+
+_MONOTONICITY: Dict[ScalarFunction, tuple[int, ...]] = {
+    **dict.fromkeys(
+        (
+            ScalarFunction.POSITIVE,
+            ScalarFunction.RELU,
+            ScalarFunction.EXP,
+            ScalarFunction.TANH,
+            ScalarFunction.SIGMOID,
+            ScalarFunction.ERF,
+            ScalarFunction.FLOOR,
+            ScalarFunction.CEIL,
+            ScalarFunction.NEARBYINT,
+            ScalarFunction.SOFTPLUS,
+            ScalarFunction.SOFTSIGN,
+            ScalarFunction.SQRT,
+            ScalarFunction.LOG,
+            ScalarFunction.ATAN,
+            ScalarFunction.SINH,
+            ScalarFunction.ASINH,
+        ),
+        (1,),
+    ),
+    ScalarFunction.NEG: (-1,),
+    **dict.fromkeys(
+        (
+            ScalarFunction.ADD,
+            ScalarFunction.MAXIMUM,
+            ScalarFunction.MINIMUM,
+            ScalarFunction.MEAN,
+        ),
+        (1, 1),
+    ),
+    ScalarFunction.SUB: (1, -1),
 }
 
 
@@ -3128,6 +3177,10 @@ class ScalarFunctionRegistry:
             self._key_to_name[key] = name
         self._register_key(key)
         return name
+
+    def requested_name(self, key: ScalarFunctionKey) -> str | None:
+        """The name of a function that was requested, without requesting it."""
+        return self._key_to_name.get(key) if key in self._requested_set else None
 
     def _register_key(self, key: ScalarFunctionKey) -> None:
         if key in self._requested_set:

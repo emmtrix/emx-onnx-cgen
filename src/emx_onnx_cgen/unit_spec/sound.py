@@ -26,6 +26,7 @@ from typing import Callable, Mapping, Sequence
 import numpy as np
 import onnx
 from onnx import TypeProto, helper
+from shared.scalar_functions import onnx_scalar_functions
 
 Bound = tuple[float, float]
 FLOAT_TYPES = frozenset({"float", "double", "float16", "bfloat16"})
@@ -210,6 +211,24 @@ def _typed(box: Box, elem_type: str | None) -> Box | None:
 # decreasing); every other input must be a constant. Outputs are input
 # values, constants, or increasing functions of them.
 _INCREASING_FIRST = {0: 1}
+
+
+def _scalar_signs() -> dict[str, Mapping[int, int] | None]:
+    """The elementwise ops of a scalar function that is monotone in every
+    argument (``ScalarFunction.monotonicity``)."""
+    signs: dict[str, Mapping[int, int] | None] = {}
+    for op_type, function in onnx_scalar_functions().items():
+        monotonicity = function.monotonicity
+        if monotonicity is None:
+            continue
+        # An increasing binary function folds increasingly over any number
+        # of inputs (Sum, Max).
+        increasing = len(monotonicity) > 1 and set(monotonicity) == {1}
+        signs[op_type] = None if increasing else dict(enumerate(monotonicity))
+    return signs
+
+
+_SCALAR_SIGNS = _scalar_signs()
 _MONOTONE: dict[str, Mapping[int, int] | None] = {
     **dict.fromkeys(
         (
@@ -238,31 +257,15 @@ _MONOTONE: dict[str, Mapping[int, int] | None] = {
             "AveragePool",
             "GlobalMaxPool",
             "GlobalAveragePool",
-            "Relu",
             "Clip",
-            "Exp",
-            "Tanh",
-            "Sigmoid",
-            "Erf",
-            "Floor",
-            "Ceil",
-            "Round",
-            "Softplus",
-            "Softsign",
-            "Sqrt",
-            "Log",
-            "Atan",
-            "Sinh",
-            "Asinh",
             "Cast",
         ),
         _INCREASING_FIRST,
     ),
     # Every input is a data input.
-    **dict.fromkeys(("Concat", "Max", "Min", "Mean", "Sum", "Add"), None),
-    "Sub": {0: 1, 1: -1},
-    "Neg": {0: -1},
+    "Concat": None,
     "Where": {1: 1, 2: 1},
+    **_SCALAR_SIGNS,
 }
 # Increasing only for these attribute values.
 _NON_NEGATIVE_ATTRIBUTES = {
@@ -360,31 +363,10 @@ def _monotone(ctx: _Context) -> Result:
 
 _ELEMENTWISE = frozenset(
     {
+        *_SCALAR_SIGNS,
         "Identity",
-        "Relu",
         "Clip",
-        "Exp",
-        "Tanh",
-        "Sigmoid",
-        "Erf",
-        "Floor",
-        "Ceil",
-        "Round",
-        "Softplus",
-        "Softsign",
-        "Sqrt",
-        "Log",
-        "Atan",
-        "Sinh",
-        "Asinh",
         "Cast",
-        "Max",
-        "Min",
-        "Mean",
-        "Sum",
-        "Add",
-        "Sub",
-        "Neg",
         "Where",
         "LeakyRelu",
         "Elu",
@@ -627,23 +609,3 @@ def _log_sum_with(own: np.ndarray, others: np.ndarray, axis: int) -> np.ndarray:
     total = np.sum(np.exp(others - shift), axis=axis, keepdims=True)
     rest = np.maximum(total - np.exp(others - shift), 0.0)
     return shift + np.log(np.exp(own - shift) + rest)
-
-
-# -- helpers -------------------------------------------------------------------
-
-
-def reduced_count(
-    shape: tuple[int | str | None, ...], axis: int, opset: int
-) -> int | None:
-    """The number of elements a Softmax or LogSoftmax sums over: the axis
-    from opset 13 on, the trailing axes from ``axis`` before."""
-    rank = len(shape)
-    if not -rank <= axis < rank:
-        return None
-    axis = axis + rank if axis < 0 else axis
-    count = 1
-    for dim in shape[axis:] if opset < 13 else shape[axis : axis + 1]:
-        if not isinstance(dim, int) or dim <= 0:
-            return None
-        count *= dim
-    return count

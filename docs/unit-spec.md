@@ -210,16 +210,17 @@ stable number formatting. `creator.version` is the emx-onnx-cgen version.
   get integer bounds. Units: `logit` for an input of Softmax or LogSoftmax,
   `activation` otherwise. See below.
 - `derived`: the arguments of a scalar helper, from the ranges of the
-  inputs of its callers (`unit_spec/derived.py`). A rule per op states what
-  the op's kernel passes: the input element for the elementwise unary ops
-  (`ref_scalar_f32_relu(input0[i0][i1])`), both input elements for Add,
-  Sub, Mul, Div, Pow and Mod, the inputs and the running result for
-  Max/Min, and for Softmax/LogSoftmax the input and the running maximum
-  (`maximum`), `x - max(x)` in `[lo - hi..0]` (`exp`) and the sum of the
-  exponentials over `n` elements in `[1..n]` (`log`). The tests check each
-  rule against the generated code. An argument is the union over all calls
-  of all callers; if one call has no rule (e.g. MaxPool, whose running
-  maximum starts at -inf) or an input without range, it gets none.
+  inputs of its callers. Each op declares what its kernel passes to the
+  helpers it calls (`OpBase.helper_calls`, `ir/helper_calls.py`), and the
+  binding manifest keeps it per node function: the input element for the
+  elementwise unary and binary ops (`ref_scalar_f32_relu(input0[i0][i1])`),
+  the inputs and the running result for Max/Min, and for Softmax/LogSoftmax
+  the input and the running maximum (`maximum`), `x - max(x)` in
+  `[lo - hi..0]` (`exp`) and the sum of the exponentials over `n` elements
+  in `[1..n]` (`log`). The tests check the declarations against the
+  generated code. An argument is the union over all calls of all callers;
+  if one call has no declaration (e.g. MaxPool, whose running maximum
+  starts at -inf) or an input without range, it gets none.
 
 Ranges belong to ONNX tensors (stage 1) and reach a parameter through the
 binding.
@@ -241,7 +242,9 @@ rule (column `Range analysis`):
   `onnx.reference`, so the data movement ops (Reshape, Transpose, Gather,
   Slice, Concat, Pad, …), the reductions and pools, Relu, Clip and the
   monotone unary ops (Exp, Tanh, Sigmoid, Erf, Sqrt, Log, …) share one
-  rule. With non-constant indices, the ops that select values (Gather,
+  rule. For the elementwise ops of one scalar function, the direction in
+  each input comes from the scalar function library
+  (`ScalarFunction.monotonicity` in `shared/scalar_functions.py`). With non-constant indices, the ops that select values (Gather,
   Slice, ReduceMax, …) still give the hull of their data inputs;
 - Mul, Div (not for integers, and not for a divisor interval that contains
   0), Reciprocal and Abs per element;
