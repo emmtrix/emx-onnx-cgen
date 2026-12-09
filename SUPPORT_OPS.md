@@ -49,7 +49,7 @@ Supported operators: 266 / 266
 | Constant | ✅ |  |  |  |
 | ConstantOfShape | ✅ |  |  |  |
 | Conv | ✅ | [Notes](docs/operator-notes.md#convolution-family-conv-convtranspose-deformconv) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval, zonotope |
-| ConvInteger | ✅ |  |  |  |
+| ConvInteger | ✅ |  |  | interval |
 | ConvTranspose | ✅ | [Notes](docs/operator-notes.md#convolution-family-conv-convtranspose-deformconv) |  |  |
 | Cos | ✅ |  |  | interval |
 | Cosh | ✅ |  |  |  |
@@ -63,7 +63,7 @@ Supported operators: 266 / 266
 | Det | ✅ |  |  |  |
 | Div | ✅ |  |  | interval, zonotope |
 | Dropout | ✅ |  |  | interval, zonotope |
-| DynamicQuantizeLinear | ✅ |  |  |  |
+| DynamicQuantizeLinear | ✅ |  |  | interval |
 | DynamicSlice | ✅ |  |  |  |
 | Einsum | ✅ | [Notes](docs/operator-notes.md#einsum) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | Elu | ✅ |  |  | interval |
@@ -111,7 +111,7 @@ Supported operators: 266 / 266
 | LpNormalization | ✅ |  |  |  |
 | LpPool | ✅ |  |  |  |
 | MatMul | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval, zonotope |
-| MatMulInteger | ✅ |  |  |  |
+| MatMulInteger | ✅ |  |  | interval |
 | Max | ✅ |  |  | interval, zonotope |
 | MaxPool | ✅ |  |  | interval |
 | MaxUnpool | ✅ | [Notes](docs/operator-notes.md#reconstruction-col2im-maxunpool) |  |  |
@@ -134,8 +134,8 @@ Supported operators: 266 / 266
 | PRelu | ✅ |  |  |  |
 | Pad | ✅ |  |  | interval, zonotope |
 | Pow | ✅ |  |  | interval, zonotope |
-| QLinearConv | ✅ |  |  |  |
-| QLinearMatMul | ✅ |  |  |  |
+| QLinearConv | ✅ |  |  | interval |
+| QLinearMatMul | ✅ |  |  | interval |
 | QuantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  | interval |
 | RMSNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) |  |  |
 | RNN | ✅ | [Notes](docs/operator-notes.md#recurrent-networks-lstm-gru-rnn) |  |  |

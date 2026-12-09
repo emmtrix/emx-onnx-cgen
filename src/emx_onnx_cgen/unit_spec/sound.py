@@ -13,7 +13,9 @@ applied to the lower bounds gives the lower bound of every output element,
 and the same for the upper bounds (``_MONOTONE``). Linear ops with
 constant weights (MatMul, Gemm, Conv) are exact per element in
 midpoint-radius form; Softmax and LogSoftmax are exact per element too.
-Pow, Sin, Cos, LayerNormalization and Attention have rules of their own.
+Pow, Sin, Cos, LayerNormalization and Attention have rules of their own;
+the quantized MatMul and Conv ops dequantize, multiply in midpoint-radius
+form and quantize again.
 
 A tensor whose shape is unknown keeps one interval for all elements (a box
 of rank 0), as long as the ops keep their values within it.
@@ -21,10 +23,12 @@ of rank 0), as long as the ops keep their values within it.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Callable, Mapping, Sequence
 
 import numpy as np
 import onnx
+from onnx import helper
 from shared.scalar_functions import onnx_scalar_functions
 
 from .boxes import FLOAT_MAX, FLOAT_TYPES, Bound, Box, NodeContext, node_evaluator
@@ -365,7 +369,8 @@ def _one_step_wider(box: Box | None, elem_type: str | None) -> Box | None:
     except (TypeError, ValueError):  # float8 and 4-bit types
         return None
     return Box(
-        np.maximum(box.low - 1, limits.min), np.minimum(box.high + 1, limits.max)
+        np.clip(box.low - 1, limits.min, limits.max),
+        np.clip(box.high + 1, limits.min, limits.max),
     )
 
 
@@ -593,23 +598,191 @@ def _interval_matmul(a: Box, b: Box) -> Box:
 def _conv(ctx: NodeContext) -> Result:
     """Exact per element: the weights are constants, padding adds zeros."""
     x, weights = ctx.full(0), ctx.constant(1)
-    if x is None or weights is None or x.low.ndim < 3:
-        return None
     bias = ctx.constant(2) if ctx.name(2) else None
-    if ctx.name(2) and bias is None:
+    if x is None or weights is None or (ctx.name(2) and bias is None):
         return None
+    return _conv_box(ctx, x, weights, bias)
+
+
+def _conv_box(
+    ctx: NodeContext, x: Box, weights: np.ndarray, bias: np.ndarray | None
+) -> Box | None:
+    """A Conv with the attributes of the node (also ConvInteger and
+    QLinearConv, which share them), in midpoint-radius form."""
+    if x.low.ndim < 3:
+        return None
+    inputs = ["x", "w", "b"] if bias is not None else ["x", "w"]
+    node = helper.make_node("Conv", inputs, ["y"])
+    node.attribute.extend(ctx.node.attribute)
+    evaluator = node_evaluator(replace(ctx, node=node))
     mid, rad = x.mid_rad()
-    evaluator = node_evaluator(ctx)
-    names = [name for name in ctx.node.input if name]
-    feeds = {names[0]: mid, names[1]: np.asarray(weights, np.float64)}
+    weights = np.asarray(weights, np.float64)
+    feeds = {"x": mid, "w": weights}
     if bias is not None:
-        feeds[names[2]] = np.asarray(bias, np.float64)
+        feeds["b"] = np.asarray(bias, np.float64)
     out_mid = np.asarray(evaluator.run(None, feeds)[0], np.float64)
-    feeds = {names[0]: rad, names[1]: np.abs(np.asarray(weights, np.float64))}
+    feeds = {"x": rad, "w": np.abs(weights)}
     if bias is not None:
-        feeds[names[2]] = np.zeros(bias.shape)
+        feeds["b"] = np.zeros(bias.shape)
     out_rad = np.asarray(evaluator.run(None, feeds)[0], np.float64)
     return Box(out_mid - out_rad, out_mid + out_rad)
+
+
+# -- quantized MatMul and Conv ---------------------------------------------------
+
+
+@_rule("MatMulInteger")
+def _matmul_integer(ctx: NodeContext) -> Result:
+    """``(a - a_zero_point) @ (b - b_zero_point)``; the zero points may be
+    computed (DynamicQuantizeLinear)."""
+    a = _shifted(ctx, 0, 2, per_row=True)
+    b = _shifted(ctx, 1, 3, per_row=False)
+    if a is None or b is None or a.low.ndim == 0 or b.low.ndim == 0:
+        return None
+    return _interval_matmul(a, b)
+
+
+@_rule("QLinearMatMul")
+def _qlinear_matmul(ctx: NodeContext) -> Result:
+    a = _dequantized(ctx, 0, 1, 2, per_row=True)
+    b = _dequantized(ctx, 3, 4, 5, per_row=False)
+    if a is None or b is None or a.low.ndim == 0 or b.low.ndim == 0:
+        return None
+    return _requantized(ctx, _interval_matmul(a, b), 6, 7)
+
+
+@_rule("ConvInteger")
+def _conv_integer(ctx: NodeContext) -> Result:
+    x = _shifted(ctx, 0, 2, per_row=False)
+    weights = _constant_weights(ctx, 1, 3)
+    if x is None or weights is None:
+        return None
+    return _conv_box(ctx, x, weights, None)
+
+
+@_rule("QLinearConv")
+def _qlinear_conv(ctx: NodeContext) -> Result:
+    x = _dequantized(ctx, 0, 1, 2, per_row=False)
+    weights = _constant_weights(ctx, 3, 5)
+    x_scale, w_scale = _positive(ctx, 1), _positive(ctx, 4)
+    if x is None or weights is None or x_scale is None or w_scale is None:
+        return None
+    w_scale = _per_channel(w_scale, weights.ndim)
+    bias = None
+    if ctx.name(8):
+        bias = ctx.constant(8)
+        if bias is None:
+            return None
+        bias = np.asarray(bias, np.float64) * x_scale * w_scale.reshape(-1)
+    real = _conv_box(ctx, x, weights * w_scale, bias)
+    return None if real is None else _requantized(ctx, real, 6, 7)
+
+
+@_rule("DynamicQuantizeLinear")
+def _dynamic_quantize_linear(ctx: NodeContext) -> Result:
+    """y and its zero point are uint8. The scale is
+    ``(max(0, max x) - min(0, min x)) / 255``: the largest element is at
+    least the largest lower bound, the smallest at most the smallest upper
+    bound."""
+    x = ctx.box(0)
+    if x is None:
+        return None
+    largest = (float(np.max(x.low)), float(np.max(x.high)))
+    smallest = (float(np.min(x.low)), float(np.min(x.high)))
+    spread = (
+        max(0.0, largest[0]) - min(0.0, smallest[1]),
+        max(0.0, largest[1]) - min(0.0, smallest[0]),
+    )
+    if smallest[0] >= 0:
+        zero_point = Box.interval(0, 0)
+    elif largest[1] <= 0:
+        zero_point = Box.interval(255, 255)
+    else:
+        zero_point = Box.interval(0, 255)
+    return [
+        Box.interval(0, 255),
+        Box.interval(spread[0] / 255, spread[1] / 255),
+        zero_point,
+    ]
+
+
+def _shifted(ctx: NodeContext, index: int, zero_index: int, *, per_row: bool):
+    """Input ``index`` minus its zero point, in float64 (integer arithmetic
+    would wrap around). A 1-D zero point of the first factor of a matrix
+    product is per row."""
+    box = ctx.full(index)
+    if box is None:
+        return None
+    low = np.asarray(box.low, np.float64)
+    # Constant weights: one float64 copy for both bounds.
+    high = low if box.high is box.low else np.asarray(box.high, np.float64)
+    if not ctx.name(zero_index):
+        return Box(low, high)
+    zero = ctx.box(zero_index)
+    if zero is None:
+        return None
+    zero_low = np.asarray(zero.low, np.float64)
+    zero_high = np.asarray(zero.high, np.float64)
+    if per_row and zero_low.ndim == 1 and low.ndim >= 2:
+        zero_low, zero_high = zero_low.reshape(-1, 1), zero_high.reshape(-1, 1)
+    return Box(low - zero_high, high - zero_low)
+
+
+def _dequantized(
+    ctx: NodeContext, index: int, scale_index: int, zero_index: int, *, per_row: bool
+) -> Box | None:
+    """``(x - zero_point) * scale`` for a constant positive scale."""
+    shifted = _shifted(ctx, index, zero_index, per_row=per_row)
+    scale = _positive(ctx, scale_index)
+    if shifted is None or scale is None:
+        return None
+    if per_row and scale.ndim == 1 and shifted.low.ndim >= 2:
+        scale = scale.reshape(-1, 1)
+    return Box(shifted.low * scale, shifted.high * scale)
+
+
+def _constant_weights(
+    ctx: NodeContext, index: int, zero_index: int
+) -> np.ndarray | None:
+    """Constant Conv weights minus their (per output channel) zero point."""
+    weights = ctx.constant(index)
+    if weights is None:
+        return None
+    weights = np.asarray(weights, np.float64)
+    if not ctx.name(zero_index):
+        return weights
+    zero = ctx.constant(zero_index)
+    if zero is None:
+        return None
+    return weights - _per_channel(np.asarray(zero, np.float64), weights.ndim)
+
+
+def _per_channel(values: np.ndarray, rank: int) -> np.ndarray:
+    """A 1-D parameter along the output channels of Conv weights."""
+    return values.reshape((-1,) + (1,) * (rank - 1)) if values.ndim == 1 else values
+
+
+def _positive(ctx: NodeContext, index: int) -> np.ndarray | None:
+    scale = ctx.constant(index)
+    if scale is None:
+        return None
+    scale = np.asarray(scale, np.float64)
+    return scale if np.all(scale > 0) else None
+
+
+def _requantized(
+    ctx: NodeContext, real: Box, scale_index: int, zero_index: int
+) -> Box | None:
+    """``saturate(round(real / scale) + zero_point)`` to the output type,
+    one step wider for the rounding of the kernel's float arithmetic."""
+    scale = _positive(ctx, scale_index)
+    zero = ctx.constant(zero_index) if ctx.name(zero_index) else np.zeros(())
+    if scale is None or zero is None:
+        return None
+    zero = np.asarray(zero, np.float64)
+    low = np.rint(real.low / scale) + zero
+    high = np.rint(real.high / scale) + zero
+    return _one_step_wider(Box(low, high), ctx.output_type())
 
 
 @_rule("BatchNormalization")

@@ -285,6 +285,14 @@ rule (column `Range analysis`):
 - MatMul, Gemm and Conv in midpoint-radius form, exact per element where
   the weights are constants (padding adds zeros); BatchNormalization in
   inference form;
+- MatMulInteger and ConvInteger as the product of `x - zero_point` (the
+  zero point may be computed, as by DynamicQuantizeLinear); QLinearMatMul
+  and QLinearConv dequantize with constant positive scales (per row of `a`,
+  per column of `b`, per output channel of the Conv weights), multiply and
+  quantize again, one step wider as QuantizeLinear (Conv weights constant).
+  DynamicQuantizeLinear: `y` and its zero point within uint8 (the zero
+  point exactly 0 or 255 where `x` has one sign), the scale from the bounds
+  of the largest and the smallest element;
 - Softmax and LogSoftmax exact per element: `x_i` at its bound, every
   other `x_j` at the opposite one;
 - LayerNormalization: `d = x_i - mean` exactly from the bounds; since the

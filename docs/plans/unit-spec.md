@@ -30,8 +30,13 @@ only the generic requirement.
 
 Each step is one PR and usable on its own:
 
-1. Range rules for more ops, added by need: the QLinear ops, the contrib
-   ops (GroupQueryAttention, SkipLayerNormalization, …), zonotope rules for
+1. Range rules for more ops, added by need: the contrib ops
+   (GroupQueryAttention, SkipLayerNormalization, RotaryEmbedding, the Gelu
+   variants, MatMulNBits, …; interval propagation skips every node outside
+   the default domain so far, so it needs rules keyed by domain), the
+   default-domain ops without a rule (Gelu, RMSNormalization,
+   RotaryEmbedding, the comparisons, …), the QLinear contrib ops (QLinearAdd,
+   QLinearMul, …), zonotope rules for
    LayerNormalization and Attention, and for a MatMul behind Softmax, that
    the weights add up to 1 (the decomposed attention stays at the interval
    bound of `weights @ V`).
