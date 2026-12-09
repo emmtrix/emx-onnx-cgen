@@ -20,8 +20,8 @@ a unit specification next to the C file:
   `<base>.rst` (Sphinx-Needs directives for a documentation project). Both
   hold the same needs.
 
-The C code is the same with and without `--spec-out`. Not supported yet: `--emit-data-file`, equivalence
-classes beyond the specified ones (see `docs/plans/unit-spec.md`). `verify --spec-out` rejects
+The C code is the same with and without `--spec-out`. Not supported yet:
+`--emit-data-file` (see `docs/plans/unit-spec.md`). `verify --spec-out` rejects
 `--per-node-accuracy` and `--verification segmented|local`, which compile the
 model with its intermediate tensors as extra outputs.
 
@@ -343,6 +343,34 @@ intervals; auto_LiRPA gave no CROWN bound for it (a shape error in the
 product of two variables). Neither propagation knows that the softmax
 weights add up to 1, so `weights @ V` stays at the interval bound; the
 Attention op's rule uses it.
+
+## Equivalence classes
+
+A range becomes classes where the function that reads the value changes
+its behavior, so that a test covers both sides of every boundary. A class
+rule (`unit_spec/classes.py`) belongs to the op that reads a tensor and the
+input it reads it as, or to a scalar helper and its parameter:
+
+- Relu, LeakyRelu, PRelu and Abs input 0 at 0 (`[lo..-step]`, `[0..hi]`);
+  ThresholdedRelu at `alpha` (which belongs to the lower class); Clip at a
+  constant `min` (in the upper class) and `max` (in the lower class), from
+  the inputs or, before opset 11, the attributes;
+- the `relu` and `abs` helpers at 0; the `exp` helper where its result
+  rounds to 0, becomes subnormal and overflows in float or double. These
+  boundaries are four places from the limit on either side
+  (`[..-103.9721]`, `[-103.9720..]` around `ln(2^-150)` for float), so
+  that the class bounds stay on their side when the test tool rounds them
+  to the parameter type.
+
+The classes of a boundary are one step of the class grid apart (the last
+printed digit of the range, or of the boundary if that has more; the range
+and the classes are then spelled with as many places). A boundary splits
+the class that contains it, so specified classes of a graph input that a
+node reads directly are split further, and lose their `class_names`. A
+boundary at or outside the range leaves it whole, and a range with one
+class has no `Classes:`. The `spec` says which rule split it. The model
+function keeps the specified classes of its inputs; a shared function gets
+the boundaries of all its calls.
 
 `tools/compare_range_bounds.py` checks the bounds of a model with
 `com.emmtrix.spec.range` on its graph inputs: per tensor it prints the

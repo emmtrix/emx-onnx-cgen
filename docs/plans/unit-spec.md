@@ -2,27 +2,16 @@
 
 **Status**: in progress. Implemented (see `docs/unit-spec.md`): stage 1,
 node origins, binding manifest, `--spec-out` with specified, initializer,
-sound (interval and zonotope propagation) and derived ranges, requirement
-templates for the first ops, emx's guarantees per function, and the scalar
-helpers.
+sound (interval and zonotope propagation) and derived ranges, equivalence
+classes, requirement templates for the first ops, emx's guarantees per
+function, and the scalar helpers.
 
 ## Problem
 
-Ops without a range rule stop the propagation. There are no classes at
-the boundaries where an op changes its behavior, no header for the caller,
-and most ops still have only the generic requirement.
+Ops without a range rule stop the propagation. There is no header for the
+caller, and most ops still have only the generic requirement.
 
 ## Decision
-
-### Equivalence classes
-
-A registry of class rules, keyed by the op that **reads** the tensor and
-the input: Relu `input0` splits at 0 (`[lo..-step]`, `[0..hi]`), the `exp`
-helper at the flush-to-zero and subnormal limits of float32, Clip at its
-min/max. Classes outside the range are dropped; if one class remains, the
-constraint has no `Classes:`. Adjacent classes are one step apart, so test
-values land on both sides of every boundary. (Graph inputs already take
-`com.emmtrix.spec.classes`.)
 
 ### Header file
 
@@ -51,19 +40,19 @@ mismatch between prototype and definition is a compile error.
 
 Each step is one PR and usable on its own:
 
-1. Equivalence classes.
-2. Header file.
-3. Range rules for more ops, added by need: the QLinear ops, the contrib
+1. Header file.
+2. Range rules for more ops, added by need: the QLinear ops, the contrib
    ops (GroupQueryAttention, SkipLayerNormalization, …), zonotope rules for
    LayerNormalization and Attention, and for a MatMul behind Softmax, that
    the weights add up to 1 (the decomposed attention stays at the interval
    bound of `weights @ V`).
-4. More requirement templates, added by need (Conv, pooling, reductions,
+3. More requirement templates, added by need (Conv, pooling, reductions,
    Reshape/Transpose/Concat, quantization ops), and their coverage in
    `SUPPORT_OPS.md` from the template registry, and derivation rules for
    the helper arguments of more ops (pooling, reductions, Clip) once their
-   kernels are checked.
-5. Smaller gaps: `--spec-out` with `--emit-data-file`; the hashes of
+   kernels are checked. Class rules for more ops along with them (e.g. the
+   saturation of Sigmoid and Tanh, the domain limits of Log and Sqrt).
+4. Smaller gaps: `--spec-out` with `--emit-data-file`; the hashes of
    external data files in `source_model`; values of constant tensors inside
    subgraphs (only the main graph is evaluated); definitions of the scalar
    helpers of the other types (float16, integers, bool).

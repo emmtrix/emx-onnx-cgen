@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from typing import Sequence
 
 from ..binding_manifest import (
@@ -19,6 +20,13 @@ from ..binding_manifest import (
     ParamBinding,
 )
 from ..errors import UnitSpecError
+from .classes import (
+    Boundary,
+    ClassInput,
+    helper_boundaries,
+    op_boundaries,
+    split_classes,
+)
 from .helper_templates import helper_requirement
 from .metadata import SPEC_PREFIX
 from .needs import TAGS, Need, Section, rst_escape
@@ -271,7 +279,14 @@ class SpecBuilder:
                     self._call_tensor(call, call.params[position])
                     for call in function.calls
                 ]
-                needs.append(self._tensor_spec(subject, function, param, tensors))
+                boundaries = [
+                    boundary
+                    for call in function.calls
+                    for boundary in self._boundaries(call, call.params[position])
+                ]
+                needs.append(
+                    self._tensor_spec(subject, function, param, tensors, boundaries)
+                )
             else:
                 needs.append(self._plain_spec(subject, function, param))
         return Section(function.name, tuple(needs))
@@ -482,6 +497,11 @@ class SpecBuilder:
                     + ")"
                     + (", the union over all calls." if len(derivations) > 1 else ".")
                 )
+                value_range, splits = split_classes(
+                    value_range, helper_boundaries(function.name, position)
+                )
+                if splits:
+                    content += " " + _classes_text(splits)
             else:
                 content = f"No range: {missing}."
             needs.append(
@@ -646,13 +666,17 @@ class SpecBuilder:
         function: FunctionBinding,
         param: ParamBinding,
         tensors: Sequence[tuple[str, OnnxTensor | None, OnnxNode | None]],
+        boundaries: Sequence[Boundary] = (),
     ) -> Need:
-        """The value domain of an input parameter; one tensor per caller."""
+        """The value domain of an input parameter; one tensor per caller,
+        split into classes where the reading node changes its behavior."""
         name, tensor, reader = tensors[0]
         ranges = [self._range(item[0]) for item in tensors]
         value_range: ValueRange | None = None
+        splits: tuple[str, ...] = ()
         if all(item is not None for item in ranges):
             value_range = union_range([item for item in ranges if item is not None])
+            value_range, splits = split_classes(value_range, boundaries)
         units = _units(tensor, reader)
         text = [self._tensor_text(function.name, name, tensor)]
         others = sorted({item[0] for item in tensors[1:]} - {name})
@@ -664,7 +688,9 @@ class SpecBuilder:
             )
         text.append(self._range_text(name, tensor, value_range, bool(others)))
         class_names = None
-        if value_range is not None and len(value_range.classes) > 1:
+        if splits:
+            text.append(_classes_text(splits))
+        elif value_range is not None and len(value_range.classes) > 1:
             class_names = tensor.metadata.class_names if tensor is not None else None
             if class_names:
                 text.append(f"Classes: {rst_escape(class_names)}.")
@@ -791,6 +817,31 @@ class SpecBuilder:
             integer=tensor.elem_type not in (None, *FLOAT_TYPES),
         )
 
+    def _boundaries(self, call: NodeCall, param: ParamBinding) -> tuple[Boundary, ...]:
+        """Where the node of ``call`` changes its behavior in the input
+        ``param`` carries."""
+        node = self._origin_node(call)
+        if node is None or param.role != "input" or param.index is None:
+            return ()
+        return op_boundaries(
+            ClassInput(
+                node=node,
+                index=param.index,
+                constant=lambda index: self._single_value(node, index),
+            )
+        )
+
+    def _single_value(self, node: OnnxNode, index: int) -> Decimal | None:
+        """The value of a constant input of ``node`` with one value."""
+        name = node.inputs[index] if index < len(node.inputs) else ""
+        tensor = self._spec.tensor(name) if name else None
+        if tensor is None or tensor.kind not in ("initializer", "constant"):
+            return None
+        value_range = tensor.value_range
+        if value_range is None or value_range.low != value_range.high:
+            return None
+        return Decimal(value_range.text.strip("[]").split("..")[0])
+
     def _bound(self, name: str) -> Bound | None:
         value_range = self._range(name)
         return None if value_range is None else (value_range.low, value_range.high)
@@ -914,6 +965,14 @@ def _code_text(function: FunctionBinding) -> str:
         "allocates heap memory" if guarantees.allocates else "does not allocate memory"
     )
     return f"Generated code: {function.name} " + "; ".join(parts) + "."
+
+
+def _classes_text(reasons: Sequence[str]) -> str:
+    return (
+        "Classes: split where the behavior changes: "
+        + "; ".join(rst_escape(reason) for reason in reasons)
+        + "."
+    )
 
 
 def _check_unique_ids(sections: Sequence[Section]) -> None:
