@@ -125,21 +125,6 @@ def _view_suffix(
     return view.shape(source_shape), emitter.param_array_suffix(source_shape, dim_names)
 
 
-def _viewed_param(
-    emitter: Emitter, tensor: str, name: str, c_type: str, view: TensorView | None
-) -> TensorParam:
-    """An input parameter declared with its source shape, read through `view`."""
-    return TensorParam(
-        name,
-        c_type,
-        emitter.param_array_suffix(
-            emitter.ctx_shape(tensor), emitter.dim_names_for(tensor)
-        ),
-        False,
-        view=view,
-    )
-
-
 def _matmul_output_vars(
     loop_nest: ElementLoopNest,
     batch_rank: int,
@@ -1745,16 +1730,28 @@ class GemmOp(GemmLikeOpBase):
         output_shape_exprs = CEmitterCompat.shape_dim_exprs((m, n), output_dim_names)
         m_expr = output_shape_exprs[0]
         views = input_views(emitter, self)
-        a_param = _viewed_param(
-            emitter, self.input_a, params["input_a"], c_type, views.get("input_a")
+        a_param = emitter.tensor_param(
+            self,
+            self.input_a,
+            params["input_a"],
+            is_output=False,
+            view=views.get("input_a"),
         )
-        b_param = _viewed_param(
-            emitter, self.input_b, params["input_b"], c_type, views.get("input_b")
+        b_param = emitter.tensor_param(
+            self,
+            self.input_b,
+            params["input_b"],
+            is_output=False,
+            view=views.get("input_b"),
         )
         output_suffix = emitter.param_array_suffix((m, n), output_dim_names)
         c_param = (
-            _viewed_param(
-                emitter, self.input_c, params["input_c"], c_type, views.get("input_c")
+            emitter.tensor_param(
+                self,
+                self.input_c,
+                params["input_c"],
+                is_output=False,
+                view=views.get("input_c"),
             )
             if self.input_c is not None and c_shape is not None
             else None

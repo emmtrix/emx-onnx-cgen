@@ -28,8 +28,6 @@ Each step is one PR or a series of PRs, one per group of ops:
    arrays passed on to another function or library; state buffers). Groups
    left:
    - `DynamicQuantizeLinear`, `BitCast`;
-   - the other copy kernels (`GatherElements`, `GatherND`, `ScatterND`,
-     `ScatterElements`, `Pad`, `QLinearConcat`);
    - the A input of `MatMulNBits` and `MatMulBnb4`, `QGemm`, `Einsum`;
    - Conv, ConvTranspose and the pools;
    - `Shape` (reads no element).

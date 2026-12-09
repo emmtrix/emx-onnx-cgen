@@ -2,11 +2,11 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% for dim in output_shape %}
 for (idx_t {{ loop_vars[loop.index0] }} = 0; {{ loop_vars[loop.index0] }} < {{ dim }}; ++{{ loop_vars[loop.index0] }}) {
 {% endfor %}
-idx_t gather_index = {{ indices }}{% for var in loop_vars %}[{{ var }}]{% endfor %};
+idx_t gather_index = {{ indices_ref }};
 if (gather_index < 0) {
     gather_index += {{ axis_dim }};
 }
-{{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = {{ data }}{% for idx in data_indices %}[{{ idx }}]{% endfor %};
+{{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = {{ data_ref }};
 {% for _ in output_shape %}
 }
 {% endfor %}
