@@ -78,7 +78,7 @@ Supported operators: 266 / 266
 | Gather | ✅ |  |  | interval, zonotope |
 | GatherElements | ✅ |  |  | interval, zonotope |
 | GatherND | ✅ |  |  | interval, zonotope |
-| Gelu | ✅ |  |  |  |
+| Gelu | ✅ |  |  | interval |
 | Gemm | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval, zonotope |
 | GlobalAveragePool | ✅ |  |  | interval, zonotope |
 | GlobalMaxPool | ✅ |  |  | interval |
@@ -137,7 +137,7 @@ Supported operators: 266 / 266
 | QLinearConv | ✅ |  |  | interval |
 | QLinearMatMul | ✅ |  |  | interval |
 | QuantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  | interval |
-| RMSNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) |  |  |
+| RMSNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) |  | interval |
 | RNN | ✅ | [Notes](docs/operator-notes.md#recurrent-networks-lstm-gru-rnn) |  |  |
 | RandomUniformLike | ✅ | [Notes](docs/operator-notes.md#random-number-generation-randomuniform-bernoulli) |  |  |
 | Range | ✅ |  |  |  |
@@ -158,7 +158,7 @@ Supported operators: 266 / 266
 | Resize | ✅ | [Notes](docs/operator-notes.md#spatial-sampling-resize-gridsample-roialign) |  |  |
 | ReverseSequence | ✅ |  |  |  |
 | RoiAlign | ✅ | [Notes](docs/operator-notes.md#spatial-sampling-resize-gridsample-roialign) |  |  |
-| RotaryEmbedding | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) |  |  |
+| RotaryEmbedding | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) |  | interval |
 | Round | ✅ |  |  | interval |
 | STFT | ✅ | [Notes](docs/operator-notes.md#fft-related-operators-dft-stft) |  |  |
 | Scale | ✅ |  |  |  |
@@ -223,7 +223,7 @@ Supported operators: 266 / 266
 | ai.onnx.preview.training.Momentum | ✅ |  |  |  |
 | com.microsoft.Attention | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | com.microsoft.AttnLSTM | ✅ |  |  |  |
-| com.microsoft.BiasGelu | ✅ |  |  |  |
+| com.microsoft.BiasGelu | ✅ |  |  | interval |
 | com.microsoft.BifurcationDetector | ✅ |  |  |  |
 | com.microsoft.CDist | ✅ |  |  |  |
 | com.microsoft.CausalConvWithState | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
@@ -236,18 +236,18 @@ Supported operators: 266 / 266
 | com.microsoft.DynamicTimeWarping | ✅ |  |  |  |
 | com.microsoft.EmbedLayerNormalization | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | com.microsoft.ExpandDims | ✅ |  |  |  |
-| com.microsoft.FastGelu | ✅ |  |  |  |
+| com.microsoft.FastGelu | ✅ |  |  | interval |
 | com.microsoft.FusedConv | ✅ | [Notes](docs/operator-notes.md#convolution-family-conv-convtranspose-deformconv) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | com.microsoft.FusedMatMul | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | com.microsoft.GatherBlockQuantized | ✅ |  |  |  |
 | com.microsoft.GridSample | ✅ | [Notes](docs/operator-notes.md#spatial-sampling-resize-gridsample-roialign) |  |  |
-| com.microsoft.GroupQueryAttention | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
+| com.microsoft.GroupQueryAttention | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | com.microsoft.Inverse | ✅ |  |  |  |
 | com.microsoft.LinearAttention | ✅ |  |  |  |
 | com.microsoft.MatMulBnb4 | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | com.microsoft.MatMulInteger16 | ✅ |  |  |  |
 | com.microsoft.MatMulIntegerToFloat | ✅ |  |  |  |
-| com.microsoft.MatMulNBits | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
+| com.microsoft.MatMulNBits | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | com.microsoft.MaxpoolWithMask | ✅ |  |  |  |
 | com.microsoft.MoE | ✅ |  |  |  |
 | com.microsoft.MultiHeadAttention | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
@@ -268,9 +268,9 @@ Supported operators: 266 / 266
 | com.microsoft.QLinearWhere | ✅ |  |  |  |
 | com.microsoft.QMoE | ✅ |  |  |  |
 | com.microsoft.QuantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  |  |
-| com.microsoft.RotaryEmbedding | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) |  |  |
+| com.microsoft.RotaryEmbedding | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) |  | interval |
 | com.microsoft.SampleOp | ✅ |  |  |  |
-| com.microsoft.SkipLayerNormalization | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
+| com.microsoft.SkipLayerNormalization | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | com.microsoft.SparseToDenseMatMul | ✅ |  |  |  |
 | com.microsoft.Tokenizer | ✅ |  |  |  |
 | com.microsoft.Trilu | ✅ |  |  |  |

@@ -69,8 +69,14 @@ for (`unit_spec/coverage.py`):
   registration; `EVERY_ATTRIBUTE` for a rule that evaluates the node with
   `onnx.reference`). Any other attribute it covers only at its schema
   default;
-- for the default domain, the schema version its op follows
-  (`REVIEWED_VERSIONS`, one per op for all its rules).
+- for an op of onnx, the schema version it follows (`REVIEWED_VERSIONS`,
+  one per op for all its rules);
+- for an op of ONNX Runtime that onnx has no schema of (the contrib ops of
+  `com.microsoft`, `SimplifiedLayerNormalization`), its schema as the
+  rules were written for it (`RUNTIME_SCHEMAS`): the attributes with their
+  defaults and the number of inputs. These ops all have version 1 and gain
+  inputs and attributes without a new one, so a node that sets an input
+  beyond the reviewed ones is not covered either.
 
 A node outside of this gets nothing from the rule: no bound (the spec names
 the reason, e.g. "the interval rule does not cover Gemm fc: the rule does
@@ -79,7 +85,9 @@ Relu-6"), the generic
 requirement, no classes. `tests/test_unit_spec_coverage.py` fails when the
 installed onnx defines a newer version of an op with a rule and lists its
 new attributes and inputs: when the `onnx==` pin is raised, review the
-rules of the op, then raise its version in `REVIEWED_VERSIONS`.
+rules of the op, then raise its version in `REVIEWED_VERSIONS`. It also
+compares `RUNTIME_SCHEMAS` with the schemas of the installed onnxruntime
+(the `onnxruntime==` pin of `requirements-ci.txt`).
 
 **Consistency check.** The builder checks that every bound node exists in
 stage 1, that the op types match, that every bound input or output exists,
@@ -326,6 +334,28 @@ rule (column `Range analysis`):
   element lies within the values of V of its head and column over all
   keys (and 0, where a mask can hide every key of a query row); the
   present key and value are concatenations.
+
+The ops of ONNX Runtime exports have rules of their own
+(`unit_spec/sound_contrib.py`):
+
+- Gelu, FastGelu (with bias) and BiasGelu fall to one minimum and rise
+  after it: the values at the bounds, or the minimum where it lies
+  between them;
+- SkipLayerNormalization as LayerNormalization of input + skip + bias;
+  RMSNormalization, SimplifiedLayerNormalization and
+  SkipSimplifiedLayerNormalization: the mean of the squares is at least
+  `(x_i² + s) / n` with `s` the smallest squares of the other elements, so
+  the normalized value is at most `|x_i| / sqrt((x_i² + s) / n + epsilon)`
+  in magnitude (below `sqrt(n)`), with the sign of `x_i`;
+- RotaryEmbedding (both domains): one interval for all elements, the input
+  and `x1 cos ± x2 sin` from the hulls of the input and the caches;
+- GroupQueryAttention: one interval per output; the output within the
+  values over the past and new keys and 0 (smooth softmax and a head sink
+  make the weights add up to less than 1), the present key (rotated with
+  `do_rotary`) and value within the past and the new rows and 0 (the rows
+  beyond them). A quantized KV cache is not covered;
+- MatMulNBits with constant weights, scales and zero points of 2, 4 or 8
+  bits: dequantized, then as MatMul.
 
 A tensor behind an op without a rule, or behind a graph input without
 `range`, gets no range; the `spec` names the op where the propagation

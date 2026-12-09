@@ -16,6 +16,7 @@ midpoint-radius form; Softmax and LogSoftmax are exact per element too.
 Pow, Sin, Cos, LayerNormalization and Attention have rules of their own;
 the quantized MatMul and Conv ops dequantize, multiply in midpoint-radius
 form and quantize again.
+The ops of ONNX Runtime exports have their rules in ``sound_contrib.py``.
 
 A tensor whose shape is unknown keeps one interval for all elements (a box
 of rank 0), as long as the ops keep their values within it.
@@ -40,27 +41,40 @@ Rule = Callable[[NodeContext], Result]
 _RULES: RuleRegistry[Rule] = RuleRegistry("interval rule")
 
 
-def _rule(*op_types: str, attributes: Iterable[str] | None) -> Callable[[Rule], Rule]:
-    """Register a rule for ``op_types``, which handles ``attributes``
-    (``coverage.py``)."""
+def _rule(
+    *op_types: str, attributes: Iterable[str] | None, domain: str = ""
+) -> Callable[[Rule], Rule]:
+    """Register a rule for ``op_types`` of ``domain``, which handles
+    ``attributes`` (``coverage.py``)."""
 
     def register(rule: Rule) -> Rule:
-        _RULES.add(op_types, rule, attributes=attributes)
+        _RULES.add(op_types, rule, attributes=attributes, domain=domain)
         return rule
 
     return register
 
 
 def supported_ops() -> tuple[str, ...]:
-    """The ops (default domain) that interval propagation supports."""
-    return tuple(sorted(op for _, op in _RULES.keys()))
+    """The ops that interval propagation supports, with their domain unless
+    it is the default one (``com.microsoft.FastGelu``)."""
+    return tuple(
+        sorted(f"{domain}.{op}" if domain else op for domain, op in _RULES.keys())
+    )
+
+
+def has_rule(op_type: str, domain: str) -> bool:
+    return _RULES.registration(domain, op_type) is not None
 
 
 def rule_gap(
-    op_type: str, domain: str, opset: int | None, attributes: Mapping[str, object]
+    op_type: str,
+    domain: str,
+    opset: int | None,
+    attributes: Mapping[str, object],
+    inputs: Sequence[str] = (),
 ) -> str | None:
     """Why the interval rule for a node does not cover it (``coverage.py``)."""
-    return _RULES.gap(op_type, domain, opset, attributes)
+    return _RULES.gap(op_type, domain, opset, attributes, inputs)
 
 
 def sound_bounds(
@@ -90,17 +104,15 @@ def sound_bounds(
         if box is not None:
             boxes[name] = box
     for node in graph.node:
-        if (
-            node.domain not in ("", "ai.onnx")
-            or not node.output
-            or all(name in boxes for name in node.output if name)
-        ):
+        if not node.output or all(name in boxes for name in node.output if name):
             if propagation is not None:
                 propagation.release(node)
             continue
         context = NodeContext(node, boxes, constants, shapes, elem_types, opset)
         with np.errstate(all="ignore"):
-            rule = _RULES.lookup(node.op_type, node.domain, opset, NodeAttributes(node))
+            rule = _RULES.lookup(
+                node.op_type, node.domain, opset, NodeAttributes(node), node.input
+            )
             results = _apply(rule, context)
             zonotope_results = (
                 _apply(propagation.apply, context) if propagation is not None else []
@@ -871,20 +883,30 @@ def _log_sum_with(own: np.ndarray, others: np.ndarray, axis: int) -> np.ndarray:
 
 @_rule("LayerNormalization", attributes=("axis", "epsilon", "stash_type"))
 def _layer_normalization(ctx: NodeContext) -> Result:
-    """Per element, ``d = x_i - mean`` from the box exactly; since the
+    x = ctx.full(0)
+    scale = ctx.box(1)
+    bias = ctx.box(2) if ctx.name(2) else None
+    if x is None or scale is None or (ctx.name(2) and bias is None):
+        return None
+    axis = int(ctx.attribute("axis", -1))  # type: ignore[arg-type]
+    epsilon = float(ctx.attribute("epsilon", 1e-5))  # type: ignore[arg-type]
+    return layer_normalized(x, axis, epsilon, scale, bias)
+
+
+def layer_normalized(
+    x: Box, axis: int, epsilon: float, scale: Box, bias: Box | None
+) -> list[Box] | None:
+    """The bounds of LayerNormalization of ``x`` over the axes from ``axis``
+    on: Y, Mean and InvStdDev.
+
+    Per element, ``d = x_i - mean`` from the box exactly; since the
     variance is at least ``d**2 / (n - 1)``, the normalized value is at most
     ``g(|d|) = |d| / sqrt(d**2 / (n - 1) + epsilon)`` in magnitude, with the
     sign of d (and below sqrt(n - 1))."""
-    x = ctx.full(0)
-    scale = ctx.box(1)
-    if x is None or x.low.ndim == 0 or scale is None:
-        return None
     rank = x.low.ndim
-    axis = int(ctx.attribute("axis", -1))  # type: ignore[arg-type]
-    if not -rank <= axis < rank:
+    if rank == 0 or not -rank <= axis < rank:
         return None
     axis %= rank
-    epsilon = float(ctx.attribute("epsilon", 1e-5))  # type: ignore[arg-type]
     shape = x.low.shape
     count = int(np.prod(shape[axis:]))
     if count == 0:
@@ -903,10 +925,7 @@ def _layer_normalization(ctx: NodeContext) -> Result:
     )
     normalized = Box(normalized.low.reshape(shape), normalized.high.reshape(shape))
     y = _product(normalized, scale)
-    if ctx.name(2):
-        bias = ctx.box(2)
-        if bias is None:
-            return None
+    if bias is not None:
         y = Box(y.low + bias.low, y.high + bias.high)
     stats_shape = shape[:axis] + (1,) * (rank - axis)
     mean = Box(
@@ -1012,3 +1031,7 @@ def _heads(box: Box, heads: int) -> Box | None:
 def _merge_heads(values: np.ndarray) -> np.ndarray:
     batch, heads, length, size = values.shape
     return values.transpose(0, 2, 1, 3).reshape(batch, length, heads * size)
+
+
+# The rules of the ops of ONNX Runtime exports register themselves.
+from . import sound_contrib  # noqa: E402, F401

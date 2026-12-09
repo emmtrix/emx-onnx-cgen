@@ -105,7 +105,9 @@ def register_requirement_template(
 
 def requirement_template(node: OnnxNode) -> Template | None:
     """The template for a node, if it covers the node."""
-    return _TEMPLATES.lookup(node.op_type, node.domain, node.opset, node.attributes)
+    return _TEMPLATES.lookup(
+        node.op_type, node.domain, node.opset, node.attributes, node.inputs
+    )
 
 
 def template_ops() -> tuple[str, ...]:

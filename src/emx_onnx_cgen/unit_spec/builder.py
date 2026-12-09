@@ -39,7 +39,7 @@ from .ranges import (
     sound_range,
     union_range,
 )
-from .sound import FLOAT_TYPES, Bound, rule_gap, supported_ops
+from .sound import FLOAT_TYPES, Bound, has_rule, rule_gap
 from .templates import (
     RequirementText,
     TemplateInput,
@@ -786,9 +786,11 @@ class SpecBuilder:
                 "propagation does not reach it"
             )
         where = f"{node.op_type} {rst_escape(node.path)}"
-        if node.domain not in ("", "ai.onnx") or node.op_type not in supported_ops():
+        if not has_rule(node.op_type, node.domain):
             return f"interval propagation has no rule for {where}"
-        gap = rule_gap(node.op_type, node.domain, node.opset, node.attributes)
+        gap = rule_gap(
+            node.op_type, node.domain, node.opset, node.attributes, node.inputs
+        )
         if gap is not None:
             return f"the interval rule does not cover {where}: {rst_escape(gap)}"
         if tensor is not None and node.outputs and tensor.name != node.outputs[0]:
