@@ -150,8 +150,21 @@ class _DerivedLookup(Protocol):
     def maybe_derived(self, op: object, key: str) -> object | None: ...
 
 
+def seen_shape(
+    source_shape: tuple[int, ...], view: TensorView | None
+) -> tuple[int, ...]:
+    """The shape of the tensor an op reads through `view` (or directly)."""
+    return source_shape if view is None else view.shape(source_shape)
+
+
+def view_key(field: str, index: int | None = None) -> str:
+    """The key of an input's view in `input_views`: the field name, or
+    `field[index]` for element `index` of a tuple field (`inputs[1]`)."""
+    return field if index is None else f"{field}[{index}]"
+
+
 def input_views(lookup: _DerivedLookup, op: object) -> Mapping[str, TensorView]:
-    """The views of `op`'s input fields, by field name (none for most ops)."""
+    """The views of `op`'s inputs, by `view_key` (none for most ops)."""
     views = lookup.maybe_derived(op, INPUT_VIEWS_KEY)
     if views is None:
         return {}

@@ -41,6 +41,8 @@ class TensorParam:
 
     def ref_at(self, subscripts: Sequence[str]) -> str:
         """The element at `subscripts` (one per axis of the tensor the op sees)."""
+        if self.is_scalar:
+            return self.ref("")
         if self.view is not None:
             subscripts = self.view.source_subscripts(subscripts)
         return self.ref("".join(f"[{subscript}]" for subscript in subscripts))

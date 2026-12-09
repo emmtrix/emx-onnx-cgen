@@ -16,7 +16,7 @@ from .codegen.c_emitter import NodeInfo
 from .ir.op_base import OpBase
 from .ir.op_context import OpContext
 from .ir.ops import TransposeOp
-from .ir.tensor_view import INPUT_VIEWS_KEY, TensorView, input_views
+from .ir.tensor_view import INPUT_VIEWS_KEY, TensorView, input_views, view_key
 
 # `--tensor-views`: `on` folds, `off` keeps every op that only moves data.
 TENSOR_VIEWS_CHOICES = ("on", "off")
@@ -55,10 +55,10 @@ def fold_transposes(
         if consumers is None:
             continue
         view = TensorView.permutation(op.perm)
-        for consumer_index, fields in consumers:
+        for consumer_index, keys in consumers:
             consumer = ops[consumer_index]
             ops[consumer_index] = _read_through_view(
-                consumer, fields, op.input0, op.output, op.perm, view, op_ctx
+                consumer, keys, op.input0, op.output, op.perm, view, op_ctx
             )
             info = node_infos[consumer_index]
             node_infos[consumer_index] = dataclasses.replace(
@@ -83,7 +83,7 @@ def _view_consumers(
     transpose: TransposeOp,
     op_ctx: OpContext,
 ) -> list[tuple[int, tuple[str, ...]]] | None:
-    """`(op index, input fields)` of every reader of the Transpose output, or
+    """`(op index, view keys)` of every reader of the Transpose output, or
     `None` if one of them cannot read it through a view."""
     consumers: list[tuple[int, tuple[str, ...]]] = []
     for index, op in enumerate(ops):
@@ -96,13 +96,30 @@ def _view_consumers(
             op.view_input_fields(op_ctx)
         ):
             return None
-        consumers.append((index, fields))
+        consumers.append((index, _view_keys(op, fields, transpose.output)))
     return consumers or None
+
+
+def _view_keys(op: OpBase, fields: tuple[str, ...], name: str) -> tuple[str, ...]:
+    """The `view_key` of every input slot of `op` in `fields` that reads `name`:
+    the field, or each element of a tuple field."""
+    keys: list[str] = []
+    for field in fields:
+        value = getattr(op, field)
+        if isinstance(value, tuple):
+            keys.extend(
+                view_key(field, index)
+                for index, element in enumerate(value)
+                if element == name
+            )
+        else:
+            keys.append(view_key(field))
+    return tuple(keys)
 
 
 def _read_through_view(
     consumer: OpBase,
-    fields: tuple[str, ...],
+    keys: tuple[str, ...],
     source: str,
     transposed: str,
     transposed_perm: tuple[int, ...],
@@ -121,7 +138,7 @@ def _read_through_view(
         return composed
     rewritten = consumer.remap_names({transposed: source})
     views = dict(input_views(op_ctx, consumer))
-    views.update(dict.fromkeys(fields, view))
+    views.update(dict.fromkeys(keys, view))
     op_ctx.copy_derived(consumer, rewritten)
     op_ctx.set_derived(rewritten, INPUT_VIEWS_KEY, views)
     return rewritten

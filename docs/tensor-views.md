@@ -71,9 +71,19 @@ not qualify (its mapping needs `/` and `%`), nor do `DepthToSpace`,
 `OpBase.view_input_fields` returns the input fields whose kernel can read a
 view. A field qualifies only if the kernel renders every access to it through
 a view-aware helper (`TensorParam.ref_at`, `CEmitterCompat.matmul_index_exprs`)
-and takes its shape from the view (`input_views`). Today these are the binary
-elementwise ops (not PRelu, whose kernel indexes the slope by one loop
-variable), `Where`, `MatMul` and `MatMulInteger`.
+and takes its shape from the view (`input_views`, `seen_shape`). Today these
+are the elementwise ops (unary, binary including PRelu, `Clip`, `Cast`, the
+variadic ops `Sum`/`Max`/`Min`/`Mean`, `SwiGLU`, `Where`, `StringConcat`),
+`QuantizeLinear` and `DequantizeLinear` (the data, and a per-axis or
+blockwise scale and zero point), `QLinearAdd`, `QLinearMul`, `QLinearWhere`,
+`QLinearSigmoid`/`QLinearLeakyRelu`, `MatMul` and `MatMulInteger`.
+
+A kernel that sees a shape other than its input's (stored in the op, or
+computed from `ctx_shape(input)`) takes it from the output or from
+`seen_shape(ctx_shape(input), view)`, and declares the parameter with the
+shape of the tensor it is passed. A tuple field such as `inputs` of `Sum`
+has one view per element (`view_key("inputs", 1)`): `Sum(x, Transpose(x))`
+reads `x` twice, once through the view.
 
 The fold is a rule on the graph, not a runtime estimate: a Transpose folds
 whenever all of its consumers can read the view, whatever the shapes. A
