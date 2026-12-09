@@ -9,7 +9,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% for dim in input_shape %}
         for (idx_t {{ input_loop_vars[loop.index0] }} = 0; {{ input_loop_vars[loop.index0] }} < {{ dim }}; ++{{ input_loop_vars[loop.index0] }}) {
 {% endfor %}
-        {{ output }}{{ input_index_expr }} = {{ input0 }}{{ input_index_expr }};
+        {{ output }}{{ input_index_expr }} = {{ input_ref }};
 {% for _ in input_shape %}
         }
 {% endfor %}

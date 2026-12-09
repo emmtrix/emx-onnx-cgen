@@ -3,7 +3,7 @@
 **Status**: in progress. A `TensorView` maps every source axis to one
 subscript (permutation, offset and step, fixed subscript); a Transpose folds
 into the elementwise ops, the quantization ops, the Softmax family, the
-reductions with constant axes, the copy kernels, `MatMul` and `MatMulInteger`
+reductions, the copy kernels, `MatMul` and `MatMulInteger`
 (`view_folding.py`, `--tensor-views`; the list is in
 [`docs/tensor-views.md`](../tensor-views.md)). Left: the steps below.
 
@@ -28,9 +28,6 @@ Each step is one PR or a series of PRs, one per group of ops:
    arrays passed on to another function or library; state buffers). Groups
    left:
    - `DynamicQuantizeLinear`, `BitCast`;
-   - the kernels with runtime parameters that build their own subscripts:
-     the reductions with an `axes` input that is no constant, `Slice` with
-     runtime starts or steps;
    - the other copy kernels (`GatherElements`, `GatherND`, `ScatterND`,
      `ScatterElements`, `Pad`, `QLinearConcat`);
    - the rest of the MatMul family (`QLinearMatMul`, `FusedMatMul`),

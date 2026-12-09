@@ -78,10 +78,13 @@ variadic ops `Sum`/`Max`/`Min`/`Mean`, `SwiGLU`, `Where`, `StringConcat`),
 blockwise scale and zero point), `QLinearAdd`, `QLinearMul`, `QLinearWhere`,
 `QLinearSigmoid`/`QLinearLeakyRelu`, the ops that reduce over an axis range
 and write every element (`Softmax`, `LogSoftmax`, `Hardmax`,
-`QLinearSoftmax`, `LpNormalization`), the reductions with constant axes
-(`ReduceSum` and the other `Reduce*`, `ArgMax`, `ArgMin`), the copy
+`QLinearSoftmax`, `LpNormalization`), the reductions (`ReduceSum` and the
+other `Reduce*`, also with an `axes` input, `ArgMax`, `ArgMin`), the copy
 kernels (`Expand`, `Tile`, `Gather` with data and indices, `Concat`, `Split`,
-`Slice` with constant starts and steps), `MatMul` and `MatMulInteger`.
+`Slice`), `MatMul` and `MatMulInteger`. A kernel with runtime parameters
+(`Slice` with a `starts` input, a reduction with an `axes` input) passes
+its runtime subscripts (`start_indices[0] + (i0 * step_values[0])`) to
+`ref_at` like any other.
 
 `AxisLoopNest` gives the subscripts of the current and of the first reduced
 element as tuples (`subscripts`, `first_subscripts`), `ConcatPart` those of

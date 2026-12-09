@@ -57,8 +57,7 @@ class ReduceOp(ReduceOpBase):
         ctx.set_derived(self, "axes", axes)
 
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
-        # The kernel for runtime axes builds its own subscripts.
-        return ("input0",) if self.axes_input is None else ()
+        return ("input0",)
 
     def c_op_inputs(
         self, emitter: "Emitter"
