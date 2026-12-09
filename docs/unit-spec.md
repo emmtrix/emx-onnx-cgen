@@ -247,14 +247,28 @@ rule (column `Range analysis`):
   each input comes from the scalar function library
   (`ScalarFunction.monotonicity` in `shared/scalar_functions.py`). With
   non-constant indices, the ops that select values (Gather, Slice,
-  ReduceMax, …) still give the hull of their data inputs;
+  ReduceMax, …) still give the hull of their data inputs. QuantizeLinear
+  and DequantizeLinear are monotone for a constant positive scale;
 - Mul, Div (not for integers, and not for a divisor interval that contains
   0), Reciprocal and Abs per element;
+- Pow with a constant exponent (the extremes lie at the bounds or at 0; a
+  fractional power of a negative base has no bound), Sin and Cos (the
+  values at the bounds, or ±1 where a maximum or minimum lies between
+  them);
 - MatMul, Gemm and Conv in midpoint-radius form, exact per element where
   the weights are constants (padding adds zeros); BatchNormalization in
   inference form;
 - Softmax and LogSoftmax exact per element: `x_i` at its bound, every
-  other `x_j` at the opposite one.
+  other `x_j` at the opposite one;
+- LayerNormalization: `d = x_i - mean` exactly from the bounds; since the
+  variance of `n` elements is at least `d² / (n - 1)`, the normalized
+  value is at most `|d| / sqrt(d² / (n - 1) + epsilon)` in magnitude (below
+  `sqrt(n - 1)`), then scale and bias. Mean from the bounds, InvStdDev from
+  the largest variance (a quarter of the squared range);
+- Attention: the softmax weights are a convex combination, so each output
+  element lies within the values of V of its head and column over all
+  keys (and 0, where a mask can hide every key of a query row); the
+  present key and value are concatenations.
 
 A tensor behind an op without a rule, or behind a graph input without
 `range`, gets no range; the `spec` names the op where the propagation
@@ -279,18 +293,30 @@ gets the intersection of both bounds (column `Range analysis`, value
   the generators of the element it copies), Cast to a float type at least
   as wide, Add, Sub, Sum, Mean, Neg, BatchNormalization, Mul and Div by a
   constant, and MatMul, Gemm, Conv, AveragePool, GlobalAveragePool,
-  ReduceSum and ReduceMean with constant weights;
+  ReduceSum and ReduceMean with constant weights; Pow with exponent 1;
 - Relu gets the minimal-area band of DeepZ, with a new symbol per element
   whose sign is not fixed; LeakyRelu, Clip, Max and Min are built from it
   (`max(x, y) = y + relu(x - y)`);
 - the monotone smooth ops (Sigmoid, Tanh, Erf, Atan, Asinh, Softsign, Exp,
-  Softplus, Sinh, Log, Sqrt) take as slope their smallest derivative over
-  the input bounds, so the rest `f(x) - slope·x` is increasing and lies
-  between its values at the bounds; that band becomes a new symbol;
-- Mul of two zonotopes keeps the affine part and bounds the product of the
-  noise parts by the product of their radii (`[0..r²]` for `x * x`).
+  Softplus, Sinh, Log, Sqrt, and Pow with a constant exponent where it is
+  monotone) take as slope their smallest derivative over the input bounds
+  (the largest for a decreasing one), so the rest `f(x) - slope·x` is
+  monotone and lies between its values at the bounds; that band becomes a
+  new symbol;
+- Mul of two zonotopes keeps the affine part; in the product of the noise
+  parts `Σ a_p·b_r·ε_p·ε_r`, the terms of one symbol (`ε_p² ∈ [0..1]`) lie
+  between 0 and their coefficient, the others within ± their magnitude
+  (`[0..r²]` for `x * x`, also Pow with exponent 2). MatMul and Gemm of two
+  zonotopes (`Q @ Kᵀ` in attention) do the same per output element with
+  the coefficients summed over the inner axis, for up to 4 million
+  coefficients (symbols² × elements; beyond, per element of the inner
+  axis);
+- Softmax and LogSoftmax as `1 / s_i` and `-log(s_i)` with
+  `s_i = Σ_j exp(x_j - x_i)`: the differences are affine, exp gets its
+  band, whose errors add up to one new symbol per `s_i`, and `1/s` and
+  `-log(s)` the band of their largest slope over the bounds of `s`.
 
-An op without a zonotope rule (Softmax, MaxPool, Div by a non-constant, …)
+An op without a zonotope rule (MaxPool, Div by a non-constant, Attention, …)
 continues from its interval bound with a new symbol per element. The
 relaxations take the tighter of the zonotope and the interval bound of
 their input. The generators of a tensor are limited to 4 million entries
@@ -309,6 +335,14 @@ neuron from the second layer of a small MLP on. Compared with auto_LiRPA
 | 4-layer ReLU MLP, input `[-1..1]` | 166 | 46 | 47 | 31 |
 | 2 Conv + Relu, Gemm | 12.5 | 5.7 | 5.3 | 4.5 |
 | Gemm, Relu, MatMul, Softmax | 1.27 | 1.11 | 1.19 | 1.06 |
+| self-attention (`Q @ Kᵀ`, Softmax, `@ V`, `@ W`) | 17.5 | 13.2 | – | – |
+
+For the self-attention block (4×8 inputs in `[-1..1]`), the scores
+`Q @ Kᵀ` are 3.5 times the sampled width with zonotopes and 9.1 with
+intervals; auto_LiRPA gave no CROWN bound for it (a shape error in the
+product of two variables). Neither propagation knows that the softmax
+weights add up to 1, so `weights @ V` stays at the interval bound; the
+Attention op's rule uses it.
 
 `tools/compare_range_bounds.py` checks the bounds of a model with
 `com.emmtrix.spec.range` on its graph inputs: per tensor it prints the
