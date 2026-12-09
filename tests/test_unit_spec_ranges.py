@@ -1045,3 +1045,121 @@ def test_secondary_outputs_say_why_they_have_no_range() -> None:
     _, _, spec = _unit_spec(model, "pool")
     content = _needs(spec)["IF-POOL-NODE1-INPUT0"]["content"]
     assert "bounds only the first output of MaxPool pool" in content
+
+
+def _quantized_model() -> tuple[onnx.ModelProto, dict[str, np.ndarray], dict]:
+    """QLinearMatMul, MatMulInteger, QLinearConv, ConvInteger and
+    DynamicQuantizeLinear on x of shape [2, 3], quantized to int8."""
+    rng = np.random.default_rng(5)
+    f32 = np.float32
+    constants = {
+        "xs": np.array(0.02, f32),
+        "xz": np.array(-5, np.int8),
+        "w": rng.integers(-120, 120, (3, 4)).astype(np.int8),
+        "ws": np.array([0.01, 0.02, 0.005, 0.03], f32),
+        "wz": np.array([1, -2, 0, 3], np.int8),
+        "ys": np.array(0.05, f32),
+        "yz": np.array(10, np.int8),
+        "wu": rng.integers(0, 255, (3, 4)).astype(np.uint8),
+        "wuz": np.array(128, np.uint8),
+        "shape4": np.array([1, 1, 2, 3], np.int64),
+        "cw": rng.integers(-100, 100, (2, 1, 2, 2)).astype(np.int8),
+        "cws": np.array([0.01, 0.04], f32),
+        "cwz": np.array([0, 0], np.int8),
+        "cb": np.array([300, -200], np.int32),
+        "cys": np.array(0.03, f32),
+        "cyz": np.array(-20, np.int8),
+    }
+    node = helper.make_node
+    nodes = [
+        node("QuantizeLinear", ["x", "xs", "xz"], ["qx"]),
+        node("QLinearMatMul", ["qx", "xs", "xz", "w", "ws", "wz", "ys", "yz"], ["qmm"]),
+        node("MatMulInteger", ["qx", "w", "xz", "wz"], ["mmi"]),
+        node("DynamicQuantizeLinear", ["x"], ["dy", "dys", "dyz"]),
+        node("MatMulInteger", ["dy", "wu", "dyz", "wuz"], ["dmi"]),
+        node("Reshape", ["qx", "shape4"], ["qx4"]),
+        node(
+            "QLinearConv",
+            ["qx4", "xs", "xz", "cw", "cws", "cwz", "cys", "cyz", "cb"],
+            ["qconv"],
+            pads=[1, 0, 1, 1],
+        ),
+        node("ConvInteger", ["qx4", "cw", "xz"], ["iconv"], pads=[0, 1, 0, 1]),
+    ]
+    outputs = [name for n in nodes for name in n.output]
+    elem = {
+        "qx": TensorProto.INT8,
+        "qmm": TensorProto.INT8,
+        "mmi": TensorProto.INT32,
+        "dy": TensorProto.UINT8,
+        "dys": TensorProto.FLOAT,
+        "dyz": TensorProto.UINT8,
+        "dmi": TensorProto.INT32,
+        "qx4": TensorProto.INT8,
+        "qconv": TensorProto.INT8,
+        "iconv": TensorProto.INT32,
+    }
+    types = {
+        name: onnx.helper.tensor_dtype_to_np_dtype(t).name for name, t in elem.items()
+    }
+    types = {
+        name: "float" if value == "float32" else value for name, value in types.items()
+    }
+    types |= {name: values.dtype.name for name, values in constants.items()}
+    types = {
+        name: "float" if value == "float32" else value for name, value in types.items()
+    }
+    model = _model(
+        nodes,
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 3])],
+        [helper.make_tensor_value_info(name, elem[name], None) for name in outputs],
+        [numpy_helper.from_array(values, name) for name, values in constants.items()],
+        opset=21,
+    )
+    return model, constants, types
+
+
+@pytest.mark.parametrize("zonotopes", [True, False])
+def test_quantized_op_bounds_hold_for_sampled_inputs(zonotopes) -> None:
+    model, constants, types = _quantized_model()
+    bounds = _model_bounds(
+        model, constants, (-1.0, 2.0), types=types, zonotopes=zonotopes
+    )
+    _sampled_bounds_hold(model, constants, bounds, (-1.0, 2.0))
+
+
+def test_quantized_op_bounds() -> None:
+    model, constants, types = _quantized_model()
+    bounds = _model_bounds(model, constants, (-1.0, 2.0), types=types)
+    # x / 0.02 - 5 in [-55..95], one step wider.
+    assert bounds["qx"] == (-56.0, 96.0)
+    assert bounds["dy"] == (0.0, 255.0)
+    assert bounds["dys"] == pytest.approx((0.0, 3.0 / 255))
+    assert bounds["dyz"] == (0.0, 255.0)
+    for name in ("qmm", "mmi", "dmi", "qconv", "iconv"):
+        assert name in bounds, name
+    # Products up to 2 * 3 * 120 * 0.03 / 0.05: saturated at the int8 limits.
+    assert bounds["qmm"] == (-128.0, 127.0)
+    # (qx - xz) in [-51..101] times the constant columns of w - wz.
+    w = constants["w"].astype(np.float64) - constants["wz"]
+    high = (np.where(w > 0, 101.0, -51.0) * w).sum(axis=0).max()
+    assert bounds["mmi"][1] == high
+
+
+def test_saturated_quantization_stays_at_the_type_limit() -> None:
+    """All of x maps beyond int8: the bound is the limit, not an empty box."""
+    model = _model(
+        [helper.make_node("QuantizeLinear", ["x", "s", "z"], ["q"])],
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 3])],
+        [helper.make_tensor_value_info("q", TensorProto.INT8, None)],
+        [
+            numpy_helper.from_array(np.array(0.01, np.float32), "s"),
+            numpy_helper.from_array(np.array(0, np.int8), "z"),
+        ],
+        opset=21,
+    )
+    constants = {"s": np.array(0.01, np.float32), "z": np.array(0, np.int8)}
+    bounds = _model_bounds(
+        model, constants, (10.0, 20.0), types={"q": "int8", "z": "int8"}
+    )
+    assert bounds["q"] == (126.0, 127.0)
