@@ -637,6 +637,18 @@ _VIEW_CASES = {
         [_const("c", np.array([1.0, -1.0], dtype=np.float32))],
         {"": 13},
     ),
+    # The bias C reads through the view.
+    "gemm_bias_view": (
+        [helper.make_node("Gemm", ["a", "b", "t"], ["y"])],
+        [
+            _info("x", FLOAT, [2, 3]),
+            _info("a", FLOAT, [3, 4]),
+            _info("b", FLOAT, [4, 2]),
+        ],
+        [_info("y", FLOAT, [3, 2])],
+        [],
+        {"": 13},
+    ),
     "fused_matmul": (
         [
             helper.make_node(
