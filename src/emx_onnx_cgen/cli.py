@@ -74,6 +74,7 @@ from .input_dim_overrides import (
 )
 from .onnxruntime_utils import make_deterministic_session_options
 from .unit_spec import SpecOptions, UnitSpec, build_unit_spec
+from .unit_spec.header import HeaderOptions, build_api_header
 from .verification_runtime import (
     AUTO,
     ONNX_REFERENCE,
@@ -1431,6 +1432,27 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     compile_parser.add_argument(
+        "--header-out",
+        type=Path,
+        default=None,
+        metavar="FILE",
+        help=(
+            "Write the API header (prototypes of the model, load and unload "
+            "functions, sizes of the graph inputs and outputs, class labels) "
+            "to FILE; the C file includes it by its file name. With "
+            "--spec-out it names the need IDs; see docs/unit-spec.md"
+        ),
+    )
+    compile_parser.add_argument(
+        "--class-macro-prefix",
+        type=str,
+        default=None,
+        help=(
+            "Prefix of the class label macros in the --header-out header "
+            "(default: <MODEL>_CLASS_)"
+        ),
+    )
+    compile_parser.add_argument(
         "--emit-data-file",
         action="store_true",
         help=(
@@ -1814,6 +1836,9 @@ def _handle_compile(args: argparse.Namespace) -> int:
             output_path.with_name(header).write_text(text, encoding="utf-8")
     if compile_result.unit_spec is not None:
         _write_unit_spec(args.spec_out, compile_result.unit_spec)
+    if compile_result.api_header is not None:
+        args.header_out.parent.mkdir(parents=True, exist_ok=True)
+        args.header_out.write_text(compile_result.api_header, encoding="utf-8")
     if compile_result.shape_inference_json is not None:
         shape_json_path: Path = args.shape_inference_json
         shape_json_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1832,6 +1857,7 @@ class _CompileModelResult:
     support_files: dict[str, str] | None = None
     shape_inference_json: str | None = None
     unit_spec: UnitSpec | None = None
+    api_header: str | None = None
     error: str | None = None
 
 
@@ -1874,6 +1900,7 @@ def _compile_model(
     )
     active_reporter.info("")
     codegen_started = active_reporter.start_step("Generating C code")
+    header_out: Path | None = getattr(args, "header_out", None)
     try:
         separate_testbench = bool(args.testbench_file)
         options = CompilerOptions(
@@ -1902,27 +1929,47 @@ def _compile_model(
             large_weight_threshold=args.large_weight_threshold,
             state_pairs=_state_pairs(args, model),
             state_testbench=StateTestbenchData(steps=_state_steps(args)),
+            api_header=header_out.name if header_out is not None else None,
             timings=timings,
         )
         compiler = Compiler(options)
         unit_spec = None
+        api_header = None
         if args.emit_data_file:
-            if args.spec_out is not None:
-                raise UnitSpecError(
-                    "--spec-out does not support --emit-data-file yet. "
-                    "Hint: compile without --emit-data-file"
-                )
+            for flag, value in (
+                ("--spec-out", args.spec_out),
+                ("--header-out", header_out),
+            ):
+                if value is not None:
+                    raise UnitSpecError(
+                        f"{flag} does not support --emit-data-file yet. "
+                        "Hint: compile without --emit-data-file"
+                    )
             generated, data_source, weight_data = (
                 compiler.compile_with_data_file_and_weight_data(model)
             )
-        elif args.spec_out is not None:
+        elif args.spec_out is not None or header_out is not None:
             generated, weight_data, binding = (
                 compiler.compile_with_weight_data_and_binding(model)
             )
             data_source = None
-            unit_spec = _build_unit_spec(
-                args, model, binding, model_name, model_path, model_checksum
-            )
+            if args.spec_out is not None:
+                unit_spec = _build_unit_spec(
+                    args, model, binding, model_name, model_path, model_checksum
+                )
+            if header_out is not None:
+                api_header = build_api_header(
+                    generated,
+                    binding,
+                    model,
+                    HeaderOptions(
+                        file_name=header_out.name,
+                        c_file_name=(args.output or model_path.with_suffix(".c")).name,
+                        model_name=model_name,
+                        class_macro_prefix=args.class_macro_prefix,
+                    ),
+                    unit_spec.content.needs if unit_spec is not None else (),
+                )
         else:
             generated, weight_data = compiler.compile_with_weight_data(model)
             data_source = None
@@ -1992,6 +2039,8 @@ def _compile_model(
     if unit_spec is not None:
         for path, text in _unit_spec_files(args.spec_out, unit_spec):
             artifacts.append((str(path), len(text.encode("utf-8"))))
+    if api_header is not None:
+        artifacts.append((str(header_out), len(api_header.encode("utf-8"))))
     _report_generated_artifacts(active_reporter, artifacts=artifacts)
     _report_memory(active_reporter, generated)
     active_reporter.info(
@@ -2005,6 +2054,7 @@ def _compile_model(
         support_files=support_files,
         shape_inference_json=shape_inference_json,
         unit_spec=unit_spec,
+        api_header=api_header,
     )
 
 
