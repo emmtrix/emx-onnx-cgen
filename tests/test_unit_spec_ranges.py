@@ -717,6 +717,34 @@ def test_large_inputs_keep_the_interval_bounds() -> None:
     assert both == interval and "r" in both
 
 
+def test_zonotopes_keep_the_rounding_of_a_narrowing_cast() -> None:
+    """1000.3 is 1000.5 in float16: the bound includes the rounded value."""
+    model = _model(
+        [helper.make_node("Cast", ["x"], ["h"], to=TensorProto.FLOAT16)],
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2])],
+        [helper.make_tensor_value_info("h", TensorProto.FLOAT16, [2])],
+    )
+    shapes = {"x": (2,), "h": (2,)}
+    types = {"x": "float", "h": "float16"}
+    bounds = sound_bounds(model.graph, {"x": (1000.3, 1000.3)}, {}, shapes, types, 17)
+    assert bounds["h"] == (1000.5, 1000.5)
+
+
+def test_integer_inputs_get_no_zonotope() -> None:
+    """Integer division truncates; an output of unknown type keeps the
+    interval rule (none for Div), not the real quotient."""
+    model = _model(
+        [helper.make_node("Div", ["x", "three"], ["q"])],
+        [helper.make_tensor_value_info("x", TensorProto.INT64, [2])],
+        [helper.make_tensor_value_info("q", TensorProto.INT64, [2])],
+    )
+    constants = {"three": np.array(3, np.int64)}
+    shapes = {"x": (2,), "q": (2,), "three": ()}
+    types = {"x": "int64", "three": "int64"}
+    bounds = sound_bounds(model.graph, {"x": (4.0, 4.0)}, constants, shapes, types, 17)
+    assert "q" not in bounds
+
+
 def test_sound_ranges_hold_for_inputs_in_the_specified_range() -> None:
     """Sampled inputs (corners included) stay within the sound bounds."""
     model = _mlp_model()

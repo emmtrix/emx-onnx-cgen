@@ -276,10 +276,10 @@ gets the intersection of both bounds (column `Range analysis`, value
 
 - affine ops are exact: the data movement ops (evaluated on the centers and
   on the element numbers of their data inputs, so an output element takes
-  the generators of the element it copies), Add, Sub, Sum, Mean, Neg,
-  BatchNormalization, Mul and Div by a constant, and MatMul, Gemm, Conv,
-  AveragePool, GlobalAveragePool, ReduceSum and ReduceMean with constant
-  weights;
+  the generators of the element it copies), Cast to a float type at least
+  as wide, Add, Sub, Sum, Mean, Neg, BatchNormalization, Mul and Div by a
+  constant, and MatMul, Gemm, Conv, AveragePool, GlobalAveragePool,
+  ReduceSum and ReduceMean with constant weights;
 - Relu gets the minimal-area band of DeepZ, with a new symbol per element
   whose sign is not fixed; LeakyRelu, Clip, Max and Min are built from it
   (`max(x, y) = y + relu(x - y)`);

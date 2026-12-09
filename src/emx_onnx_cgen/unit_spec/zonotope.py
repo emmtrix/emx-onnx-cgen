@@ -178,8 +178,14 @@ class ZonotopePropagation:
         self._zonotopes: dict[str, Zonotope] = {}
         self._uses = Counter(name for node in graph.node for name in node.input)
 
-    def add_input(self, name: str, box: Box, shape: tuple[int, ...] | None) -> None:
-        if shape is None:
+    def add_input(
+        self,
+        name: str,
+        box: Box,
+        shape: tuple[int, ...] | None,
+        elem_type: str | None,
+    ) -> None:
+        if shape is None or elem_type not in FLOAT_TYPES:
             return
         try:
             full = Box(
@@ -236,6 +242,9 @@ class ZonotopePropagation:
         return self._zonotopes.get(name)
 
     def _store_box(self, name: str, box: Box) -> None:
+        size = int(np.prod(np.shape(box.low)))
+        if size * size > MAX_GENERATOR_ENTRIES:
+            return  # too many elements: the interval bound only
         try:
             self._store(name, _from_box(box, self._symbols))
         except _TooLarge:
@@ -462,6 +471,9 @@ def _square(z: Zonotope, symbols: _Symbols) -> Zonotope:
 
 @_rule("Div")
 def _div(zc: _ZContext) -> Result:
+    # Integer division truncates: not affine.
+    if zc.ctx.output_type() not in FLOAT_TYPES:
+        return None
     a, divisor = zc.zonotope(0), zc.ctx.constant(1)
     if a is None or divisor is None:
         return None
@@ -487,9 +499,20 @@ def _batch_normalization(zc: _ZContext) -> Result:
     return x.affine(factor.reshape(channel), (bias - mean * factor).reshape(channel))
 
 
+# Float types in order of precision: a cast to one at least as wide is exact.
+_FLOAT_WIDTH = {"bfloat16": 0, "float16": 0, "float": 1, "double": 2}
+
+
 @_rule("Cast")
 def _cast(zc: _ZContext) -> Result:
-    # Only to a float type (``apply`` checks the output type).
+    """Exact between float types when the target keeps every value; a
+    narrowing cast rounds, which the interval rule's bound includes."""
+    source = zc.ctx.elem_types.get(zc.ctx.name(0))
+    target = zc.ctx.output_type()
+    if source not in _FLOAT_WIDTH or target not in _FLOAT_WIDTH:
+        return None
+    if source != target and _FLOAT_WIDTH[target] <= _FLOAT_WIDTH[source]:
+        return None
     return zc.zonotope(0)
 
 

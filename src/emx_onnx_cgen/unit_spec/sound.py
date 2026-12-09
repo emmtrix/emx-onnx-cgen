@@ -67,15 +67,21 @@ def sound_bounds(
     propagation = ZonotopePropagation(graph) if zonotopes else None
     if propagation is not None:
         for name, box in boxes.items():
-            propagation.add_input(name, box, _static(shapes.get(name)))
+            propagation.add_input(
+                name, box, _static(shapes.get(name)), elem_types.get(name)
+            )
     for name, values in constants.items():
         box = _constant_box(values)
         if box is not None:
             boxes[name] = box
     for node in graph.node:
-        if node.domain not in ("", "ai.onnx"):
-            continue
-        if not node.output or all(name in boxes for name in node.output if name):
+        if (
+            node.domain not in ("", "ai.onnx")
+            or not node.output
+            or all(name in boxes for name in node.output if name)
+        ):
+            if propagation is not None:
+                propagation.release(node)
             continue
         context = NodeContext(node, boxes, constants, shapes, elem_types, opset)
         with np.errstate(all="ignore"):
@@ -130,7 +136,14 @@ def _apply(rule: Callable | None, context: NodeContext) -> list:
 
 
 def _intersection(a: Box, b: Box) -> Box:
-    return Box(np.maximum(a.low, b.low), np.minimum(a.high, b.high))
+    """Both bounds hold, so they overlap; where float rounding of two tight
+    bounds crosses them, their union."""
+    low, high = np.maximum(a.low, b.low), np.minimum(a.high, b.high)
+    crossed = low > high
+    if np.any(crossed):
+        low = np.where(crossed, np.minimum(a.low, b.low), low)
+        high = np.where(crossed, np.maximum(a.high, b.high), high)
+    return Box(low, high)
 
 
 def _static(shape: tuple[int | str | None, ...] | None) -> tuple[int, ...] | None:
