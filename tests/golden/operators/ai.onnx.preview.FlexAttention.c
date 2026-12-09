@@ -327,41 +327,21 @@ EMX_NODE_FN void node15_mul(const float input0[restrict 2][4][6][16], const floa
 
 /*
  * Node 16:
- * OpType: Transpose
- * Name: n/a
- * Inputs: _flexattn_0_KScaled
- * Outputs: _flexattn_0_KTranspose
- * Attrs:
- *   perm: [0, 1, 3, 2]
- */
-EMX_NODE_FN void node16_transpose(const float input0[restrict 2][4][6][16], float output[restrict 2][4][16][6]) {
-    for (idx_t i0 = 0; i0 < 2; ++i0) {
-        for (idx_t i1 = 0; i1 < 4; ++i1) {
-            for (idx_t i2 = 0; i2 < 16; ++i2) {
-                for (idx_t i3 = 0; i3 < 6; ++i3) {
-                    output[i0][i1][i2][i3] = input0[i0][i1][i3][i2];
-                }
-            }
-        }
-    }
-}
-
-/*
- * Node 17:
  * OpType: MatMul
  * Name: n/a
  * Inputs: _flexattn_0_QScaled, _flexattn_0_KTranspose
  * Outputs: _flexattn_0_Score
  * Attrs: n/a
+ * Reads _flexattn_0_KTranspose as _flexattn_0_KScaled with the axes permuted [0, 1, 3, 2] (Transpose folded into this node)
  */
-EMX_NODE_FN void node17_matmul(const float input0[restrict 2][4][8][16], const float input1[restrict 2][4][16][6], float output[restrict 2][4][8][6]) {
+EMX_NODE_FN void node16_matmul(const float input0[restrict 2][4][8][16], const float input1[restrict 2][4][6][16], float output[restrict 2][4][8][6]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             for (idx_t i2 = 0; i2 < 8; ++i2) {
                 for (idx_t i3 = 0; i3 < 6; ++i3) {
                     float acc = 0.0f;
                     for (idx_t k = 0; k < 16; ++k) {
-                        acc += input0[i0][i1][i2][k] * input1[i0][i1][k][i3];
+                        acc += input0[i0][i1][i2][k] * input1[i0][i1][i3][k];
                     }
                     output[i0][i1][i2][i3] = acc;
                 }
@@ -371,7 +351,7 @@ EMX_NODE_FN void node17_matmul(const float input0[restrict 2][4][8][16], const f
 }
 
 /*
- * Node 18:
+ * Node 17:
  * OpType: Cast
  * Name: n/a
  * Inputs: _flexattn_0_Score
@@ -379,7 +359,7 @@ EMX_NODE_FN void node17_matmul(const float input0[restrict 2][4][8][16], const f
  * Attrs:
  *   to: 1
  */
-EMX_NODE_FN void node18_cast(const float input0[restrict 2][4][8][6], float output[restrict 2][4][8][6]) {
+EMX_NODE_FN void node17_cast(const float input0[restrict 2][4][8][6], float output[restrict 2][4][8][6]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             for (idx_t i2 = 0; i2 < 8; ++i2) {
@@ -392,12 +372,12 @@ EMX_NODE_FN void node18_cast(const float input0[restrict 2][4][8][6], float outp
 }
 
 /*
- * Shared by nodes 19, 21
- * Named after node 19, the first of them
+ * Shared by nodes 18, 20
+ * Named after node 18, the first of them
  * OpType: Identity
  * Attrs: n/a
  */
-EMX_NODE_FN void node19_identity(const float input0[restrict 2][4][8][6], float output[restrict 2][4][8][6]) {
+EMX_NODE_FN void node18_identity(const float input0[restrict 2][4][8][6], float output[restrict 2][4][8][6]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             for (idx_t i2 = 0; i2 < 8; ++i2) {
@@ -410,7 +390,7 @@ EMX_NODE_FN void node19_identity(const float input0[restrict 2][4][8][6], float 
 }
 
 /*
- * Node 20:
+ * Node 19:
  * OpType: Softmax
  * Name: n/a
  * Inputs: _flexattn_0_ScoreAfterScoreMod
@@ -418,7 +398,7 @@ EMX_NODE_FN void node19_identity(const float input0[restrict 2][4][8][6], float 
  * Attrs:
  *   axis: 3
  */
-EMX_NODE_FN void node20_softmax(const float input0[restrict 2][4][8][6], float output[restrict 2][4][8][6]) {
+EMX_NODE_FN void node19_softmax(const float input0[restrict 2][4][8][6], float output[restrict 2][4][8][6]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             for (idx_t i2 = 0; i2 < 8; ++i2) {
@@ -442,14 +422,14 @@ EMX_NODE_FN void node20_softmax(const float input0[restrict 2][4][8][6], float o
 }
 
 /*
- * Node 22:
+ * Node 21:
  * OpType: MatMul
  * Name: n/a
  * Inputs: _flexattn_0_ProbAfterProbMod, _flexattn_0_VAligned
  * Outputs: Y
  * Attrs: n/a
  */
-EMX_NODE_FN void node22_matmul(const float input0[restrict 2][4][8][6], const float input1[restrict 2][4][6][16], float output[restrict 2][4][8][16]) {
+EMX_NODE_FN void node21_matmul(const float input0[restrict 2][4][8][6], const float input1[restrict 2][4][6][16], float output[restrict 2][4][8][16]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 4; ++i1) {
             for (idx_t i2 = 0; i2 < 8; ++i2) {
@@ -484,7 +464,7 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
     float tmp13__flexattn_0_ScaleFactorSqrt;
 
 #ifndef EMX_LARGE_TEMPS_ON_STACK
-    /* pool: 15360 bytes for 14 temporaries, 36352 without sharing */
+    /* pool: 15360 bytes for 13 temporaries, 33280 without sharing */
     static EMX_POOL_ALIGN unsigned char tmp_pool[15360];
 #endif
 
@@ -561,47 +541,40 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
     node15_mul(tmp2__flexattn_0_KAligned, tmp13__flexattn_0_ScaleFactorSqrt, tmp15__flexattn_0_KScaled);
 
 #ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp16__flexattn_0_KTranspose[2][4][16][6];
+    float tmp16__flexattn_0_Score[2][4][8][6];
 #else
-    float (*tmp16__flexattn_0_KTranspose)[4][16][6] = (void *)(tmp_pool + 4096);
+    float (*tmp16__flexattn_0_Score)[4][8][6] = (void *)(tmp_pool + 4096);
 #endif
-    node16_transpose(tmp15__flexattn_0_KScaled, tmp16__flexattn_0_KTranspose);
+    node16_matmul(tmp14__flexattn_0_QScaled, tmp15__flexattn_0_KScaled, tmp16__flexattn_0_Score);
 
 #ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp17__flexattn_0_Score[2][4][8][6];
+    float tmp17__flexattn_0_SoftmaxCast[2][4][8][6];
 #else
-    float (*tmp17__flexattn_0_Score)[4][8][6] = (void *)(tmp_pool + 7168);
+    float (*tmp17__flexattn_0_SoftmaxCast)[4][8][6] = (void *)(tmp_pool + 0);
 #endif
-    node17_matmul(tmp14__flexattn_0_QScaled, tmp16__flexattn_0_KTranspose, tmp17__flexattn_0_Score);
+    node17_cast(tmp16__flexattn_0_Score, tmp17__flexattn_0_SoftmaxCast);
 
 #ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp18__flexattn_0_SoftmaxCast[2][4][8][6];
+    float tmp18__flexattn_0_ScoreAfterScoreMod[2][4][8][6];
 #else
-    float (*tmp18__flexattn_0_SoftmaxCast)[4][8][6] = (void *)(tmp_pool + 0);
+    float (*tmp18__flexattn_0_ScoreAfterScoreMod)[4][8][6] = (void *)(tmp_pool + 1536);
 #endif
-    node18_cast(tmp17__flexattn_0_Score, tmp18__flexattn_0_SoftmaxCast);
+    /* Node 18: Identity (_flexattn_0_SoftmaxCast -> _flexattn_0_ScoreAfterScoreMod) */
+    node18_identity(tmp17__flexattn_0_SoftmaxCast, tmp18__flexattn_0_ScoreAfterScoreMod);
 
 #ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp19__flexattn_0_ScoreAfterScoreMod[2][4][8][6];
+    float tmp19__flexattn_0_Prob[2][4][8][6];
 #else
-    float (*tmp19__flexattn_0_ScoreAfterScoreMod)[4][8][6] = (void *)(tmp_pool + 1536);
+    float (*tmp19__flexattn_0_Prob)[4][8][6] = (void *)(tmp_pool + 0);
 #endif
-    /* Node 19: Identity (_flexattn_0_SoftmaxCast -> _flexattn_0_ScoreAfterScoreMod) */
-    node19_identity(tmp18__flexattn_0_SoftmaxCast, tmp19__flexattn_0_ScoreAfterScoreMod);
+    node19_softmax(tmp18__flexattn_0_ScoreAfterScoreMod, tmp19__flexattn_0_Prob);
 
 #ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp20__flexattn_0_Prob[2][4][8][6];
+    float tmp20__flexattn_0_ProbAfterProbMod[2][4][8][6];
 #else
-    float (*tmp20__flexattn_0_Prob)[4][8][6] = (void *)(tmp_pool + 0);
+    float (*tmp20__flexattn_0_ProbAfterProbMod)[4][8][6] = (void *)(tmp_pool + 1536);
 #endif
-    node20_softmax(tmp19__flexattn_0_ScoreAfterScoreMod, tmp20__flexattn_0_Prob);
-
-#ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp21__flexattn_0_ProbAfterProbMod[2][4][8][6];
-#else
-    float (*tmp21__flexattn_0_ProbAfterProbMod)[4][8][6] = (void *)(tmp_pool + 1536);
-#endif
-    /* Node 21: Identity (_flexattn_0_Prob -> _flexattn_0_ProbAfterProbMod) */
-    node19_identity(tmp20__flexattn_0_Prob, tmp21__flexattn_0_ProbAfterProbMod);
-    node22_matmul(tmp21__flexattn_0_ProbAfterProbMod, tmp5__flexattn_0_VAligned, Y);
+    /* Node 20: Identity (_flexattn_0_Prob -> _flexattn_0_ProbAfterProbMod) */
+    node18_identity(tmp19__flexattn_0_Prob, tmp20__flexattn_0_ProbAfterProbMod);
+    node21_matmul(tmp20__flexattn_0_ProbAfterProbMod, tmp5__flexattn_0_VAligned, Y);
 }

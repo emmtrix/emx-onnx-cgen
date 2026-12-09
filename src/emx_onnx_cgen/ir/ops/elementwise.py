@@ -19,6 +19,7 @@ from ..op_base import (
 from ..axis_loops import ElementLoopNest
 from ..helper_calls import HelperCall, InputElement
 from ..tensor_param import TensorParam
+from ..tensor_view import input_views
 from ..op_context import OpContext
 
 
@@ -52,6 +53,12 @@ class BinaryOp(ElementwiseOpBase):
 
     def _elementwise_compare(self) -> bool:
         return self.function in COMPARE_FUNCTIONS
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        # PRelu indexes a per-channel slope by one loop variable.
+        if self.function == ScalarFunction.PRELU:
+            return ()
+        return ("input0", "input1")
 
     def helper_calls(self, emitter: Emitter) -> tuple[HelperCall, ...]:
         if self.function in COMPARE_FUNCTIONS:
@@ -91,8 +98,15 @@ class BinaryOp(ElementwiseOpBase):
         dim_args = emitter.dim_args_str()
         output_dtype_obj = emitter.op_output_dtype(self)
         zero_literal = output_dtype_obj.zero_literal
+        views = input_views(emitter, self)
+        input0_view = views.get("input0")
+        input1_view = views.get("input1")
         input0_shape = emitter.ctx_shape(self.input0)
         input1_shape = emitter.ctx_shape(self.input1)
+        if input0_view is not None:
+            input0_shape = input0_view.shape(input0_shape)
+        if input1_view is not None:
+            input1_shape = input1_view.shape(input1_shape)
         output_shape = emitter.ctx_shape(self.output)
         input_dtype = emitter.ctx_dtype(self.input0)
         output_dtype = emitter.ctx_dtype(self.output)
@@ -120,10 +134,10 @@ class BinaryOp(ElementwiseOpBase):
         loop_nest = ElementLoopNest.over(shape)
         index_vars = loop_nest.index_vars
         input0_param = emitter.tensor_param(
-            self, self.input0, params["input0"], is_output=False
+            self, self.input0, params["input0"], is_output=False, view=input0_view
         )
         input1_param = emitter.tensor_param(
-            self, self.input1, params["input1"], is_output=False
+            self, self.input1, params["input1"], is_output=False, view=input1_view
         )
         output_param = emitter.tensor_param(
             self, self.output, params["output"], is_output=True
@@ -148,8 +162,8 @@ class BinaryOp(ElementwiseOpBase):
             "dim_args": dim_args,
             "params": param_decls,
         }
-        left_expr = input0_param.ref(
-            CEmitterCompat.broadcast_index(input0_shape, output_shape, index_vars)
+        left_expr = input0_param.ref_at(
+            CEmitterCompat.broadcast_subscripts(input0_shape, output_shape, index_vars)
         )
         prelu_axis = None
         if self.function == ScalarFunction.PRELU:
@@ -157,8 +171,10 @@ class BinaryOp(ElementwiseOpBase):
             if isinstance(derived_axis, int):
                 prelu_axis = derived_axis
         if prelu_axis is None:
-            right_expr = input1_param.ref(
-                CEmitterCompat.broadcast_index(input1_shape, output_shape, index_vars)
+            right_expr = input1_param.ref_at(
+                CEmitterCompat.broadcast_subscripts(
+                    input1_shape, output_shape, index_vars
+                )
             )
         else:
             right_expr = f"{params['input1']}[{index_vars[prelu_axis]}]"
@@ -464,15 +480,16 @@ class WhereOp(ElementwiseOpBase):
     def _elementwise_condition_inputs(self) -> tuple[str, ...]:
         return (self.condition,)
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("condition", "input_x", "input_y")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
         dim_args = emitter.dim_args_str()
         output_shape_raw = emitter.ctx_shape(self.output)
-        condition_shape = emitter.ctx_shape(self.condition)
-        x_shape = emitter.ctx_shape(self.input_x)
-        y_shape = emitter.ctx_shape(self.input_y)
+        views = input_views(emitter, self)
         params = emitter.shared_param_map(
             [
                 ("condition", self.condition),
@@ -487,22 +504,31 @@ class WhereOp(ElementwiseOpBase):
         )
         loop_nest = ElementLoopNest.over(output_shape)
         index_vars = loop_nest.index_vars
-        condition_param = emitter.tensor_param(
-            self, self.condition, params["condition"], is_output=False
-        )
-        x_param = emitter.tensor_param(
-            self, self.input_x, params["input_x"], is_output=False
-        )
-        y_param = emitter.tensor_param(
-            self, self.input_y, params["input_y"], is_output=False
-        )
+        input_params: dict[str, TensorParam] = {}
+        input_shapes: dict[str, tuple[int, ...]] = {}
+        for field, tensor in (
+            ("condition", self.condition),
+            ("input_x", self.input_x),
+            ("input_y", self.input_y),
+        ):
+            view = views.get(field)
+            shape = emitter.ctx_shape(tensor)
+            input_shapes[field] = shape if view is None else view.shape(shape)
+            input_params[field] = emitter.tensor_param(
+                self, tensor, params[field], is_output=False, view=view
+            )
+        condition_param = input_params["condition"]
+        x_param = input_params["input_x"]
+        y_param = input_params["input_y"]
         output_param = emitter.tensor_param(
             self, self.output, params["output"], is_output=True
         )
 
-        def input_expr(param: TensorParam, shape: tuple[int, ...]) -> str:
-            return param.ref(
-                CEmitterCompat.broadcast_index(shape, output_shape_raw, index_vars)
+        def input_expr(field: str) -> str:
+            return input_params[field].ref_at(
+                CEmitterCompat.broadcast_subscripts(
+                    input_shapes[field], output_shape_raw, index_vars
+                )
             )
 
         param_decls = emitter.build_param_decls(
@@ -520,9 +546,9 @@ class WhereOp(ElementwiseOpBase):
                 op_name=op_name,
                 output_shape=output_shape,
                 loop_nest=loop_nest,
-                condition_expr=input_expr(condition_param, condition_shape),
-                x_expr=input_expr(x_param, x_shape),
-                y_expr=input_expr(y_param, y_shape),
+                condition_expr=input_expr("condition"),
+                x_expr=input_expr("input_x"),
+                y_expr=input_expr("input_y"),
                 output_expr=output_param.ref(loop_nest.index),
                 dim_args=dim_args,
                 params=param_decls,

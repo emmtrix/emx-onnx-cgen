@@ -41,6 +41,9 @@ class OpContext:
     def get_derived(self, op: object, key: str, default: object = _MISSING) -> object:
         return self._derived.get(id(op), {}).get(key, default)
 
+    def maybe_derived(self, op: object, key: str) -> object | None:
+        return self._derived.get(id(op), {}).get(key)
+
     def require_derived(self, op: object, key: str) -> object:
         try:
             return self._derived[id(op)][key]

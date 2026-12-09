@@ -19,7 +19,7 @@ mlp
    :satisfies: SYS-1, SYS-2
    :tags: generated, emx-onnx-cgen
 
-   mlp shall compute the outputs probabilities of the ONNX graph mlp (opsets ai.onnx 17) from the inputs features, as the ONNX operator definitions specify. It calls the node functions node0__fc1_gemm, node1__relu_relu, node2__fc2_t, node3__fc2_matmul, node4__softmax in this order.
+   mlp shall compute the outputs probabilities of the ONNX graph mlp (opsets ai.onnx 17) from the inputs features, as the ONNX operator definitions specify. It calls the node functions node0__fc1_gemm, node1__relu_relu, node2__fc2_matmul, node3__softmax in this order.
 
    Generated code: mlp does not allocate memory.
 
@@ -163,100 +163,53 @@ node1__relu_relu
    Intermediate tensor h, computed by node /fc1/Gemm.
    Range: bound for all graph inputs within their specified ranges, by interval and zonotope propagation through the model, rounded outward.
 
-node2__fc2_t
-------------
+node2__fc2_matmul
+-----------------
 
-.. req:: Transpose /fc2/T
+.. req:: MatMul (no ONNX node)
    :id: REQ-MLP-NODE2-001
-   :function: node2__fc2_t
-   :onnx_node: /fc2/T
-   :onnx_op: Transpose
-   :onnx_attributes: {}
-   :onnx_inputs: input0
-   :onnx_outputs: output
-   :semantics_source: onnx
+   :function: node2__fc2_matmul
+   :onnx_op: MatMul
+   :semantics_source: lowering
    :source_model: mlp.onnx
    :tags: generated, emx-onnx-cgen, generic-template
 
-   node2__fc2_t shall compute the ONNX operator Transpose-17 as node /fc2/T of the model does, with the attributes in onnx_attributes.
+   node2__fc2_matmul computes MatMul for a node that emx-onnx-cgen created while importing or lowering the model (for example a Pad of --explicit-padding or a step of an unrolled loop). The model has no such node, so this requirement comes from the lowering and is not independent of the generated code.
 
-   Parameters: input0 = fc2.weight (input 0), output = w2t (output 0).
+   Parameters: input0 = r (input 0), output = logits (output 0).
 
-   Generated code: node2__fc2_t writes every output element once and does not read it; does not allocate memory.
+   Generated code: node2__fc2_matmul declares its accumulators as float (--fp32-accumulation-strategy, --fp16-accumulation-strategy); adds up its sums in ascending order of k; writes every output element once and does not read it; does not allocate memory.
 
-.. spec:: node2__fc2_t: input0 value domain
+.. spec:: node2__fc2_matmul: input0 value domain
    :id: IF-MLP-NODE2-INPUT0
-   :function: node2__fc2_t
-   :element: input0
-   :constraint: Range: [-2.45..1.80] Units: weight
-   :onnx_tensor: fc2.weight
-   :range_source: initializer
-   :source_model: mlp.onnx
-   :links: REQ-MLP-NODE2-001
-   :tags: generated, emx-onnx-cgen
-
-   Constant initializer fc2.weight of the model; in the integrated model node2__fc2_t always receives these values.
-   Range: min/max of the 8 values of fc2.weight.
-
-node3__fc2_matmul
------------------
-
-.. req:: MatMul /fc2/MatMul
-   :id: REQ-MLP-NODE3-001
-   :function: node3__fc2_matmul
-   :onnx_node: /fc2/MatMul
-   :onnx_op: MatMul
-   :onnx_attributes: {}
-   :onnx_inputs: input0, input1
-   :onnx_outputs: output
-   :semantics_source: onnx
-   :source_model: mlp.onnx
-   :tags: generated, emx-onnx-cgen
-
-   node3__fc2_matmul shall compute the ONNX operator MatMul-17 as node /fc2/MatMul of the model does, with the attributes in onnx_attributes.
-
-   For every element of output (shape [1, 2]), that is for 0 <= i < 1 and 0 <= j < 2: ``output[i, j] = sum(k = 0 .. 3) input0[i, k] * input1[k, j]``.
-
-   Shapes: input0 [1, 4] (float), input1 [4, 2] (float), output [1, 2] (float).
-
-   Parameters: input0 = r (input 0), input1 = w2t (input 1), output = logits (output 0).
-
-   Generated code: node3__fc2_matmul declares its accumulators as float (--fp32-accumulation-strategy, --fp16-accumulation-strategy); adds up its sums in ascending order of k; writes every output element once and does not read it; does not allocate memory.
-
-.. spec:: node3__fc2_matmul: input0 value domain
-   :id: IF-MLP-NODE3-INPUT0
-   :function: node3__fc2_matmul
+   :function: node2__fc2_matmul
    :element: input0
    :constraint: Range: [0.0..12.2] Units: activation
    :onnx_tensor: r
    :range_source: sound
    :source_model: mlp.onnx
-   :links: REQ-MLP-NODE3-001
+   :links: REQ-MLP-NODE2-001
    :tags: generated, emx-onnx-cgen
 
    Intermediate tensor r, computed by node /relu/Relu.
    Range: bound for all graph inputs within their specified ranges, by interval and zonotope propagation through the model, rounded outward.
 
-.. spec:: node3__fc2_matmul: input1 value domain
-   :id: IF-MLP-NODE3-INPUT1
-   :function: node3__fc2_matmul
+.. spec:: node2__fc2_matmul: input1 value domain
+   :id: IF-MLP-NODE2-INPUT1
+   :function: node2__fc2_matmul
    :element: input1
-   :constraint: Range: [-2.45..1.80] Units: weight
-   :onnx_tensor: w2t
-   :range_source: initializer
    :source_model: mlp.onnx
-   :links: REQ-MLP-NODE3-001
+   :links: REQ-MLP-NODE2-001
    :tags: generated, emx-onnx-cgen
 
-   Constant tensor w2t, computed from constants by node /fc2/T; in the integrated model node3__fc2_matmul always receives these values.
-   Range: min/max of the 8 values of w2t.
+   Array of the generated code that the binding does not match to an input or output of the node (e.g. a tensor of an enclosing graph or a sequence element); no constraint.
 
-node4__softmax
+node3__softmax
 --------------
 
 .. req:: Softmax /softmax
-   :id: REQ-MLP-NODE4-001
-   :function: node4__softmax
+   :id: REQ-MLP-NODE3-001
+   :function: node3__softmax
    :onnx_node: /softmax
    :onnx_op: Softmax
    :onnx_attributes: {"axis": -1}
@@ -268,7 +221,7 @@ node4__softmax
    :source_model: mlp.onnx
    :tags: generated, emx-onnx-cgen
 
-   node4__softmax shall compute the ONNX operator Softmax-17 as node /softmax of the model does, with the attributes in onnx_attributes.
+   node3__softmax shall compute the ONNX operator Softmax-17 as node /softmax of the model does, with the attributes in onnx_attributes.
 
    For every element of output (shape [1, 2]), that is for 0 <= i0 < 1 and 0 <= i1 < 2: ``output[i0, i1] = exp(input0[i0, i1]) / sum(m1 = 0 .. 1) exp(input0[i0, m1])``.
 
@@ -278,17 +231,17 @@ node4__softmax
 
    Parameters: input0 = logits (input 0), output = probabilities (output 0).
 
-   Generated code: node4__softmax writes every output element once and does not read it; does not allocate memory.
+   Generated code: node3__softmax writes every output element once and does not read it; does not allocate memory.
 
-.. spec:: node4__softmax: input0 value domain
-   :id: IF-MLP-NODE4-INPUT0
-   :function: node4__softmax
+.. spec:: node3__softmax: input0 value domain
+   :id: IF-MLP-NODE3-INPUT0
+   :function: node3__softmax
    :element: input0
    :constraint: Range: [-18.2..17.6] Units: logit
    :onnx_tensor: logits
    :range_source: sound
    :source_model: mlp.onnx
-   :links: REQ-MLP-NODE4-001
+   :links: REQ-MLP-NODE3-001
    :tags: generated, emx-onnx-cgen
 
    Intermediate tensor logits, computed by node /fc2/MatMul.
@@ -306,7 +259,7 @@ ref_scalar_f32_exp
 
    ref_scalar_f32_exp(a) shall return expf(a) as C99 <math.h> defines it for float, including its special values.
 
-   Called by node4__softmax.
+   Called by node3__softmax.
 
 .. spec:: ref_scalar_f32_exp: a value domain
    :id: IF-MLP-REF_F32_EXP-A
@@ -318,7 +271,7 @@ ref_scalar_f32_exp
    :links: REQ-MLP-REF_F32_EXP-001
    :tags: generated, emx-onnx-cgen
 
-   Range: derived from what the callers pass (node4__softmax passes x - max(x) over the Softmax axis, for x of input 0).
+   Range: derived from what the callers pass (node3__softmax passes x - max(x) over the Softmax axis, for x of input 0).
 
 ref_scalar_f32_maximum
 ----------------------
@@ -332,7 +285,7 @@ ref_scalar_f32_maximum
 
    ref_scalar_f32_maximum(a, b) shall return fmaxf(a, b) as C99 <math.h> defines it for float, including its special values (the larger argument; if one argument is NaN, the other).
 
-   Called by node4__softmax.
+   Called by node3__softmax.
 
 .. spec:: ref_scalar_f32_maximum: a value domain
    :id: IF-MLP-REF_F32_MAXIMUM-A
@@ -344,7 +297,7 @@ ref_scalar_f32_maximum
    :links: REQ-MLP-REF_F32_MAXIMUM-001
    :tags: generated, emx-onnx-cgen
 
-   Range: derived from what the callers pass (node4__softmax passes input 0 of Softmax and its running maximum).
+   Range: derived from what the callers pass (node3__softmax passes input 0 of Softmax and its running maximum).
 
 .. spec:: ref_scalar_f32_maximum: b value domain
    :id: IF-MLP-REF_F32_MAXIMUM-B
@@ -356,7 +309,7 @@ ref_scalar_f32_maximum
    :links: REQ-MLP-REF_F32_MAXIMUM-001
    :tags: generated, emx-onnx-cgen
 
-   Range: derived from what the callers pass (node4__softmax passes input 0 of Softmax and its running maximum).
+   Range: derived from what the callers pass (node3__softmax passes input 0 of Softmax and its running maximum).
 
 ref_scalar_f32_relu
 -------------------

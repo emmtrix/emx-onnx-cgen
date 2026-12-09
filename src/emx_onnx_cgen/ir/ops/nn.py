@@ -27,6 +27,7 @@ from ..op_base import (
     window_bounds_checks,
 )
 from ..op_context import OpContext
+from ..tensor_view import TensorView, input_views
 
 
 def _shape_product(shape: tuple[int, ...]) -> int:
@@ -112,6 +113,17 @@ def _resolve_matmul_spec(ctx: OpContext, input0: str, input1: str) -> dict[str, 
     }
 
 
+def _view_suffix(
+    emitter: Emitter, tensor: str, shape: tuple[int, ...], view: TensorView | None
+) -> tuple[tuple[int, ...], str]:
+    """The shape the op sees and the declarator of the parameter (source shape)."""
+    dim_names = emitter.dim_names_for(tensor)
+    if view is None:
+        return shape, emitter.param_array_suffix(shape, dim_names)
+    source_shape = emitter.ctx_shape(tensor)
+    return view.shape(source_shape), emitter.param_array_suffix(source_shape, dim_names)
+
+
 def _matmul_output_vars(
     loop_nest: ElementLoopNest,
     batch_rank: int,
@@ -136,6 +148,9 @@ class MatMulOp(MatMulLikeOpBase):
 
     def accumulation_order(self) -> str | None:
         return "in ascending order of k"
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "input1")
 
     def infer_types(self, ctx: OpContext) -> None:
         input0_dtype = ctx.dtype(self.input0)
@@ -190,10 +205,18 @@ class MatMulOp(MatMulLikeOpBase):
                 ("output", self.output),
             ]
         )
-        input0_shape = emitter.ctx_shape(self.input0)
-        input1_shape = emitter.ctx_shape(self.input1)
+        views = input_views(emitter, self)
+        input0_view = views.get("input0")
+        input1_view = views.get("input1")
+        input0_shape, input0_suffix = _view_suffix(
+            emitter, self.input0, emitter.ctx_shape(self.input0), input0_view
+        )
+        input1_shape, input1_suffix = _view_suffix(
+            emitter, self.input1, emitter.ctx_shape(self.input1), input1_view
+        )
         input0_dim_names = emitter.dim_names_for(self.input0)
-        input1_dim_names = emitter.dim_names_for(self.input1)
+        if input0_view is not None:
+            input0_dim_names = input0_view.dim_names(input0_dim_names)
         output_shape_raw = emitter.ctx_shape(self.output)
         output_dim_names = emitter.dim_names_for(self.output)
         output_shape = CEmitterCompat.shape_dim_exprs(
@@ -223,9 +246,9 @@ class MatMulOp(MatMulLikeOpBase):
             input1_shape=input1_shape,
             input0_batch_shape=input0_batch_shape,
             input1_batch_shape=input1_batch_shape,
+            input0_view=input0_view,
+            input1_view=input1_view,
         )
-        input0_suffix = emitter.param_array_suffix(input0_shape, input0_dim_names)
-        input1_suffix = emitter.param_array_suffix(input1_shape, input1_dim_names)
         output_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
         acc_dtype = emitter.accumulation_dtype(emitter.ctx_dtype(self.output))
         acc_zero_literal = emitter.format_literal(acc_dtype, 0)
@@ -799,6 +822,9 @@ class MatMulIntegerOp(MatMulLikeOpBase):
     input0_zero_shape: tuple[int, ...] | None
     input1_zero_shape: tuple[int, ...] | None
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "input1")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -828,6 +854,9 @@ class MatMulIntegerOp(MatMulLikeOpBase):
         batch_vars, row_var, col_var = _matmul_output_vars(
             loop_nest, batch_rank, self.left_vector, self.right_vector
         )
+        views = input_views(emitter, self)
+        input0_view = views.get("input0")
+        input1_view = views.get("input1")
         input0_index_expr, input1_index_expr = CEmitterCompat.matmul_index_exprs(
             batch_vars,
             row_var,
@@ -841,12 +870,14 @@ class MatMulIntegerOp(MatMulLikeOpBase):
             input1_shape=self.input1_shape,
             input0_batch_shape=self.input0_batch_shape,
             input1_batch_shape=self.input1_batch_shape,
+            input0_view=input0_view,
+            input1_view=input1_view,
         )
-        input0_suffix = emitter.param_array_suffix(
-            self.input0_shape, emitter.dim_names_for(self.input0)
+        _, input0_suffix = _view_suffix(
+            emitter, self.input0, self.input0_shape, input0_view
         )
-        input1_suffix = emitter.param_array_suffix(
-            self.input1_shape, emitter.dim_names_for(self.input1)
+        _, input1_suffix = _view_suffix(
+            emitter, self.input1, self.input1_shape, input1_view
         )
         # The zero points are scalars or of shape [1] (lowering).
         zero_points = [

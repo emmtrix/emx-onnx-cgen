@@ -556,7 +556,11 @@ When adding support for a new operator:
    If the kernel stays correct when an input field and the output are the
    same buffer (each element is read before it is written), override
    `OpBase.in_place_input_fields`; state aliasing (`docs/state-aliasing.md`)
-   only accepts a node that reads and writes a state buffer if it does. A
+   only accepts a node that reads and writes a state buffer if it does.
+   If the kernel reads an input only through `TensorParam.ref_at` or
+   `CEmitterCompat.matmul_index_exprs` and takes its shape from
+   `input_views`, override `OpBase.view_input_fields`, so that a Transpose in
+   front of it folds into the kernel (`docs/tensor-views.md`). A
    growing state (a KV cache appended with Concat) is a buffer declared with
    its capacity and read up to its length; only ops listed in
    `_CAPACITY_VIEW_READERS` (`state_aliasing.py`) may read it, so add a kernel

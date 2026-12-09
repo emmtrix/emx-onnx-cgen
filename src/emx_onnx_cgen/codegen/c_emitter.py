@@ -69,6 +69,7 @@ from ..ir.op_base import (
 )
 from ..ir.axis_loops import ElementLoopNest
 from ..ir.tensor_param import TensorParam
+from ..ir.tensor_view import TensorView
 from ..ir.op_context import OpContext
 from ..ir.model import SequenceType, TensorType, ValueType
 from ..ir.state import StateBinding, index_input_bounds
@@ -365,6 +366,8 @@ class NodeInfo:
     attrs: dict[str, object]
     # Path of the ONNX node (see node_paths), None for a node emx created.
     origin: str | None = None
+    # Lines for the kernel comment on how the node differs from its ONNX node.
+    notes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -2583,6 +2586,7 @@ class CEmitter:
                 lines.append(f"  {key}: {rendered}")
         else:
             lines.append("Attrs: n/a")
+        lines.extend(node_info.notes)
         comment_lines = ["/*"]
         comment_lines.extend(f" * {line}" if line else " *" for line in lines)
         comment_lines.append(" */")
@@ -4311,12 +4315,17 @@ class CEmitter:
 
     @staticmethod
     def _node_call_comment(model: LoweredModel, index: int) -> str:
-        """``/* Node 2: Mul name (in -> out) */`` in front of a shared call."""
+        """``/* Node 2: Mul name (in -> out) */`` in front of a shared call.
+
+        The notes of the node follow, since the shared function's comment
+        cannot name the tensors of each node.
+        """
         node_info = model.node_infos[index]
         name = f" {node_info.name}" if node_info.name else ""
         inputs = ", ".join(node_info.inputs) or "n/a"
         outputs = ", ".join(node_info.outputs) or "n/a"
         text = f"Node {index}: {node_info.op_type}{name} ({inputs} -> {outputs})"
+        text = "; ".join((text, *node_info.notes))
         return "/* " + text.replace("*/", "* /") + " */"
 
     def require_emit_state(self) -> _EmitState:
@@ -4368,7 +4377,13 @@ class CEmitter:
         return self._build_param_decls(params)
 
     def tensor_param(
-        self, op: OpBase, tensor: str, param: str, *, is_output: bool
+        self,
+        op: OpBase,
+        tensor: str,
+        param: str,
+        *,
+        is_output: bool,
+        view: TensorView | None = None,
     ) -> TensorParam:
         dtype = self._ctx_dtype(tensor)
         if self._is_scalar_param(op, tensor):
@@ -4378,7 +4393,7 @@ class CEmitter:
         suffix = self._param_array_suffix(
             self._ctx_shape(tensor), self.dim_names_for(tensor), dtype=dtype
         )
-        return TensorParam(param, dtype.c_type, suffix, is_output)
+        return TensorParam(param, dtype.c_type, suffix, is_output, view=view)
 
     def _is_scalar_param(self, op: OpBase, tensor: str) -> bool:
         """Whether `op`'s kernel takes `tensor` as a C scalar (`TensorParam`).
