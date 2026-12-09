@@ -29,7 +29,7 @@ unary elementwise ops, and to `DequantizeLinear` with per-tensor or per-axis
 parameters (the axis is mapped through the permutation; blocked quantization
 is left alone). Binary ops would need the other operand in the same layout;
 they are left for later, except for scalar operands. The view thus lands at
-the consumer that reuses the data, where the cost rule of the MatMul decides.
+the consumer that reuses the data.
 
 An elementwise op runs in the source layout, so its output carries the view
 only if it is no graph output and all of its users take the view; otherwise
@@ -72,8 +72,6 @@ Each step is one PR:
 
 ## Open questions
 
-- Should the threshold for reusing ops be a fixed number of reads, or should
-  it compare estimated copy and read costs, e.g. from the extents?
 - Does any downstream tool (TESSY, source-level optimizers) mind a parameter
   that is read in a different axis order than it is declared?
 

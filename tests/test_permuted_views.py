@@ -112,7 +112,7 @@ def test_folded_consumer_has_no_origin_and_a_view() -> None:
     assert lowered.node_infos[0].origin is None
 
 
-def test_transpose_of_a_constant_folds_into_matmul_with_one_row(
+def test_transpose_of_a_constant_folds_into_matmul(
     tmp_path: Path,
 ) -> None:
     weight = np.arange(12, dtype=np.float32).reshape(3, 4) / 7
@@ -131,19 +131,41 @@ def test_transpose_of_a_constant_folds_into_matmul_with_one_row(
     verify_for_dims(model, tmp_path, [{}])
 
 
-def test_matmul_with_many_rows_keeps_the_transpose() -> None:
+def test_transpose_folds_into_both_matmul_inputs(tmp_path: Path) -> None:
+    # The fold does not depend on how often the MatMul reads an input.
     model = _model(
         [
+            helper.make_node("Transpose", ["a"], ["at"], perm=[1, 0]),
             helper.make_node("Transpose", ["b"], ["bt"], perm=[1, 0]),
-            helper.make_node("MatMul", ["a", "bt"], ["y"]),
+            helper.make_node("MatMul", ["at", "bt"], ["y"]),
         ],
         [
-            helper.make_tensor_value_info("a", FLOAT, [16, 4]),
+            helper.make_tensor_value_info("a", FLOAT, [4, 16]),
             helper.make_tensor_value_info("b", FLOAT, [3, 4]),
         ],
         [helper.make_tensor_value_info("y", FLOAT, [16, 3])],
     )
-    assert _has_transpose_kernel(Compiler(CompilerOptions()).compile(model))
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert not _has_transpose_kernel(generated)
+    assert "input0[k][i0] * input1[i1][k]" in generated
+    verify_for_dims(model, tmp_path, [{}])
+
+
+def test_transpose_folds_into_matmul_with_dynamic_rows(tmp_path: Path) -> None:
+    model = _model(
+        [
+            helper.make_node("Transpose", ["a"], ["at"], perm=[1, 0]),
+            helper.make_node("MatMul", ["at", "b"], ["y"]),
+        ],
+        [
+            helper.make_tensor_value_info("a", FLOAT, [4, "N"]),
+            helper.make_tensor_value_info("b", FLOAT, [4, 3]),
+        ],
+        [helper.make_tensor_value_info("y", FLOAT, ["N", 3])],
+    )
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert not _has_transpose_kernel(generated)
+    verify_for_dims(model, tmp_path, [{"N": 1}, {"N": 5}])
 
 
 def test_transpose_with_a_consumer_without_view_stays() -> None:

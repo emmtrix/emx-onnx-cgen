@@ -43,26 +43,20 @@ General strides, as `emx-pytorch-cgen` keeps per tensor, cannot be written as
 one subscript per axis; a permutation can. `Reshape` that merges or splits
 axes does not qualify (its mapping needs `/` and `%`).
 
-### Ops opt in, and decide on cost
+### Ops opt in
 
 `OpBase.view_input_fields` returns the input fields whose kernel can read a
 view. A field qualifies only if the kernel renders every access to it through
 a view-aware helper (`TensorParam.ref_at`, `CEmitterCompat.matmul_index_exprs`)
 and takes its shape from the view (`input_views`). Today these are the binary
-elementwise ops (not PRelu), `Where`, `MatMul` and `MatMulInteger`.
+elementwise ops (not PRelu, whose kernel indexes the slope by one loop
+variable), `Where`, `MatMul` and `MatMulInteger`.
 
-The op also decides whether a permuted read is worth it:
-
-- Ops that read each input element a bounded number of times (the
-  elementwise ops, `Where`) gain from every view: the copy disappears, and the
-  consumer touches the same elements as before.
-- A MatMul reads `input1` once per row of `input0` and `input0` once per
-  column of `input1` (and once per batch it is broadcast over). A permuted
-  read can turn the contiguous inner loop over `k` into a strided one: in the
-  Qwen LM head it cost about 26 ms more per row than the contiguous read,
-  against about 390 ms for the copy. MatMul therefore offers an input only
-  while it is read at most 8 times (`_MATMUL_VIEW_MAX_READS`, `ir/ops/nn.py`),
-  and never when a count depends on a runtime dimension.
+The fold is a rule on the graph, not a runtime estimate: a Transpose folds
+whenever all of its consumers can read the view, whatever the shapes. A
+permuted read can be slower than the read of a copy, e.g. when a MatMul reads
+the same input once per row of the other input and the permutation moves the
+axis its inner loop runs over; the compiler does not weigh that.
 
 ### Constraints
 

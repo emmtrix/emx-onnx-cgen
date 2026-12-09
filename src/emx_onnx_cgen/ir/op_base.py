@@ -212,9 +212,8 @@ class OpBase(ABC):
         A field qualifies only if the kernel renders every access to it through
         a view-aware subscript helper (`TensorParam.ref_at`,
         `CEmitterCompat.matmul_index_exprs`) and takes its shape from the view
-        (`input_views`). The op also decides whether a permuted read is worth
-        it: folding a Transpose (`permuted_views.py`) saves a copy, but an op
-        that reads an input many times may read it slower in a permuted order.
+        (`input_views`). Whether a field qualifies depends only on the kernel,
+        not on an estimate of the runtime.
         """
         return ()
 

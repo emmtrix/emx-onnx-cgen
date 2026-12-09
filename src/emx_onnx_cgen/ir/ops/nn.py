@@ -107,41 +107,6 @@ def _resolve_matmul_spec(ctx: OpContext, input0: str, input1: str) -> dict[str, 
     }
 
 
-# A MatMul reads input1 once per row of input0 and input0 once per column of
-# input1 (and once per batch it is broadcast over). A permuted read can turn the
-# contiguous inner loop over k into a strided one, which only beats the copy of
-# a folded Transpose while an input is read a few times: in the Qwen LM head
-# (one row) the strided read cost about 26 ms, the copy about 390 ms.
-_MATMUL_VIEW_MAX_READS = 8
-
-
-def _matmul_view_fields(
-    m: int,
-    n: int,
-    batch_shape: tuple[int, ...],
-    input0_batch_shape: tuple[int, ...],
-    input1_batch_shape: tuple[int, ...],
-) -> tuple[str, ...]:
-    """The MatMul inputs that may be read through a permuted view."""
-
-    def reads(rows: int, own_batch_shape: tuple[int, ...]) -> int | None:
-        count = rows
-        for batch, own in zip(batch_shape, own_batch_shape):
-            if own == 1:
-                count *= batch
-        return count if count > 0 and all(dim > 0 for dim in batch_shape) else None
-
-    fields = []
-    for field, rows, own_batch_shape in (
-        ("input0", n, input0_batch_shape),
-        ("input1", m, input1_batch_shape),
-    ):
-        count = reads(rows, own_batch_shape)
-        if count is not None and count <= _MATMUL_VIEW_MAX_READS:
-            fields.append(field)
-    return tuple(fields)
-
-
 def _view_suffix(
     emitter: Emitter, tensor: str, shape: tuple[int, ...], view: PermutedView | None
 ) -> tuple[tuple[int, ...], str]:
@@ -179,13 +144,7 @@ class MatMulOp(MatMulLikeOpBase):
         return "in ascending order of k"
 
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
-        return _matmul_view_fields(
-            int(ctx.require_derived(self, "m")),
-            int(ctx.require_derived(self, "n")),
-            ctx.require_derived(self, "batch_shape"),
-            ctx.require_derived(self, "input0_batch_shape"),
-            ctx.require_derived(self, "input1_batch_shape"),
-        )
+        return ("input0", "input1")
 
     def infer_types(self, ctx: OpContext) -> None:
         input0_dtype = ctx.dtype(self.input0)
@@ -858,13 +817,7 @@ class MatMulIntegerOp(MatMulLikeOpBase):
     input1_zero_shape: tuple[int, ...] | None
 
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
-        return _matmul_view_fields(
-            self.m,
-            self.n,
-            self.batch_shape,
-            self.input0_batch_shape,
-            self.input1_batch_shape,
-        )
+        return ("input0", "input1")
 
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
