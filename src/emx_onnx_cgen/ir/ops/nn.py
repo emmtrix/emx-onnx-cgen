@@ -21,7 +21,7 @@ from ..op_base import (
     window_bounds_checks,
 )
 from ..op_context import OpContext
-from ..tensor_view import PermutedView, input_views
+from ..tensor_view import TensorView, input_views
 
 
 def _shape_product(shape: tuple[int, ...]) -> int:
@@ -108,7 +108,7 @@ def _resolve_matmul_spec(ctx: OpContext, input0: str, input1: str) -> dict[str, 
 
 
 def _view_suffix(
-    emitter: Emitter, tensor: str, shape: tuple[int, ...], view: PermutedView | None
+    emitter: Emitter, tensor: str, shape: tuple[int, ...], view: TensorView | None
 ) -> tuple[tuple[int, ...], str]:
     """The shape the op sees and the declarator of the parameter (source shape)."""
     dim_names = emitter.dim_names_for(tensor)

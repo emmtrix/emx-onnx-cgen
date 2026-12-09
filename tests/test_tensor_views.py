@@ -1,4 +1,4 @@
-"""Transpose folded into the kernels that read its output (permuted views)."""
+"""Tensor views: Transpose folded into the kernels that read its output."""
 
 from __future__ import annotations
 
@@ -6,13 +6,14 @@ from pathlib import Path
 
 import numpy as np
 import onnx
+import pytest
 from onnx import TensorProto, helper, numpy_helper
 
 from dynamic_dim_verify import verify_for_dims
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
 from emx_onnx_cgen.ir.ops import TransposeOp
 from emx_onnx_cgen.ir.state import StatePair
-from emx_onnx_cgen.ir.tensor_view import INPUT_VIEWS_KEY, PermutedView
+from emx_onnx_cgen.ir.tensor_view import INPUT_VIEWS_KEY, TensorView, ViewAxis
 
 FLOAT = TensorProto.FLOAT
 
@@ -108,7 +109,7 @@ def test_folded_consumer_has_no_origin_and_a_view() -> None:
     (add,) = lowered.ops
     assert add.input0 == "x"
     views = lowered.op_context.maybe_derived(add, INPUT_VIEWS_KEY)
-    assert views == {"input0": PermutedView((1, 0))}
+    assert views == {"input0": TensorView.permutation((1, 0))}
     assert lowered.node_infos[0].origin is None
 
 
@@ -296,3 +297,51 @@ def test_transpose_of_a_state_input_stays() -> None:
     )
     options = CompilerOptions(state_pairs=(StatePair("past", "present"),))
     assert _has_transpose_kernel(Compiler(options).compile(model))
+
+
+def test_tensor_views_off_keeps_the_transpose() -> None:
+    generated = Compiler(CompilerOptions(tensor_views="off")).compile(
+        _transpose_add_model()
+    )
+    assert _has_transpose_kernel(generated)
+    assert "tensor_views" in generated
+
+
+def test_permutation_view() -> None:
+    view = TensorView.permutation((2, 0, 1))
+    assert view.shape((2, 3, 4)) == (4, 2, 3)
+    assert view.source_subscripts(("i0", "i1", "i2")) == ("i1", "i2", "i0")
+    assert view.dim_names({0: "N"}) == {1: "N"}
+
+
+def test_view_with_offsets_and_steps() -> None:
+    # x[2:5, ::-1] of x[6, 8]
+    view = TensorView((ViewAxis(0, 2), ViewAxis(1, 7, -1)), (3, 8))
+    assert view.shape((6, 8)) == (3, 8)
+    assert view.source_subscripts(("i0", "i1")) == ("2 + i0", "7 - i1")
+    assert view.source_subscripts(("0", "i1")) == ("2", "7 - i1")
+
+
+def test_view_with_fixed_and_broadcast_axes() -> None:
+    # Squeeze of x[1, 5] to [5]
+    squeeze = TensorView((ViewAxis(None), ViewAxis(0)), (None,))
+    assert squeeze.shape((1, 5)) == (5,)
+    assert squeeze.source_subscripts(("i0",)) == ("0", "i0")
+    # Expand of x[5] to [4, 5]
+    expand = TensorView((ViewAxis(1),), (4, None))
+    assert expand.shape((5,)) == (4, 5)
+    assert expand.source_subscripts(("i0", "i1")) == ("i1",)
+
+
+def test_views_compose() -> None:
+    # Transpose(x[4, 6]) is [6, 4]; its rows 2..4 are x[:, 2:5] transposed.
+    rows = TensorView((ViewAxis(0, 2), ViewAxis(1)), (3, None))
+    composed = TensorView.permutation((1, 0)).then(rows)
+    assert composed == TensorView((ViewAxis(1), ViewAxis(0, 2)), (3, None))
+    assert composed.shape((4, 6)) == (3, 4)
+    assert composed.source_subscripts(("i0", "i1")) == ("i1", "2 + i0")
+
+
+def test_view_axis_without_extent_needs_a_whole_source_axis() -> None:
+    with pytest.raises(ValueError):
+        TensorView((ViewAxis(0, 1),), (None,))

@@ -69,7 +69,7 @@ from ..ir.op_base import (
 )
 from ..ir.axis_loops import ElementLoopNest
 from ..ir.tensor_param import TensorParam
-from ..ir.tensor_view import PermutedView
+from ..ir.tensor_view import TensorView
 from ..ir.op_context import OpContext
 from ..ir.model import SequenceType, TensorType, ValueType
 from ..ir.state import StateBinding, index_input_bounds
@@ -4358,7 +4358,7 @@ class CEmitter:
         param: str,
         *,
         is_output: bool,
-        view: PermutedView | None = None,
+        view: TensorView | None = None,
     ) -> TensorParam:
         dtype = self._ctx_dtype(tensor)
         if self._is_scalar_param(op, tensor):

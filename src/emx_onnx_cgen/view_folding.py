@@ -1,11 +1,10 @@
-"""Fold Transpose ops into the kernels that read their output.
+"""Fold ops that only move data into the kernels that read their output.
 
 A Transpose copies its input into a new buffer and does no arithmetic. If every
-kernel that reads its output can index a permuted view of the source instead
+kernel that reads its output can index a view of the source instead
 (`OpBase.view_input_fields`), the Transpose and its buffer are dropped: the
-consumers read the source directly, through a `PermutedView` per input field
-(`OpContext` derived value `INPUT_VIEWS_KEY`). See
-docs/permuted-input-views.md.
+consumers read the source directly, through a `TensorView` per input field
+(`OpContext` derived value `INPUT_VIEWS_KEY`). See docs/tensor-views.md.
 """
 
 from __future__ import annotations
@@ -17,7 +16,11 @@ from .codegen.c_emitter import NodeInfo
 from .ir.op_base import OpBase
 from .ir.op_context import OpContext
 from .ir.ops import TransposeOp
-from .ir.tensor_view import INPUT_VIEWS_KEY, PermutedView, input_views
+from .ir.tensor_view import INPUT_VIEWS_KEY, TensorView, input_views
+
+# `--tensor-views`: `on` folds, `off` keeps every op that only moves data.
+TENSOR_VIEWS_CHOICES = ("on", "off")
+DEFAULT_TENSOR_VIEWS = "on"
 
 
 def fold_transposes(
@@ -51,11 +54,11 @@ def fold_transposes(
         consumers = _view_consumers(ops, folded, op, op_ctx)
         if consumers is None:
             continue
-        view = PermutedView(op.perm)
+        view = TensorView.permutation(op.perm)
         for consumer_index, fields in consumers:
             consumer = ops[consumer_index]
             ops[consumer_index] = _read_through_view(
-                consumer, fields, op.input0, op.output, view, op_ctx
+                consumer, fields, op.input0, op.output, op.perm, view, op_ctx
             )
             info = node_infos[consumer_index]
             node_infos[consumer_index] = dataclasses.replace(
@@ -102,14 +105,17 @@ def _read_through_view(
     fields: tuple[str, ...],
     source: str,
     transposed: str,
-    view: PermutedView,
+    transposed_perm: tuple[int, ...],
+    view: TensorView,
     op_ctx: OpContext,
 ) -> OpBase:
     """`consumer` reading `source` through `view` where it read `transposed`."""
     if isinstance(consumer, TransposeOp):
-        # Transpose(Transpose(x, p), q) is Transpose(x, p composed with q).
+        # Transpose(Transpose(x, p), q) is Transpose(x, r) with r[i] = p[q[i]].
         composed = dataclasses.replace(
-            consumer, input0=source, perm=view.then(consumer.perm).perm
+            consumer,
+            input0=source,
+            perm=tuple(transposed_perm[axis] for axis in consumer.perm),
         )
         op_ctx.copy_derived(consumer, composed)
         return composed

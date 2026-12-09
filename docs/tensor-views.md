@@ -1,4 +1,4 @@
-# Permuted input views: reading a Transpose in place
+# Tensor views: reading the source of a copy in place
 
 ## Problem
 
@@ -16,19 +16,41 @@ NCHW and NHWC around elementwise ops.
 
 ## Decision
 
+### A view maps each source axis to one subscript
+
+A `TensorView` (`ir/tensor_view.py`) describes how the tensor an op sees is
+read from a source tensor. Every source axis gets one subscript: `start + step
+* v` with the loop variable `v` of a view axis, or a fixed subscript. Every
+view axis has an extent, or follows a source axis that it reads whole. This
+covers the ops that only move data without merging or splitting axes:
+
+| Op | Subscript of the source | Example |
+|---|---|---|
+| Transpose | permuted axes | `x[i1][i0]` |
+| Slice, Split | offset and step | `x[2 + i0][7 - i1]` |
+| Squeeze, Unsqueeze | fixed `0`, view axis without source axis | `x[0][i0]` |
+| Expand (broadcast) | view axis without source axis | `x[i1]` |
+| Gather with a constant scalar index | fixed subscript | `x[i0][3]` |
+
+Views compose (`TensorView.then`): a view of a view is a view of the first
+source. Today only Transpose folds (`TensorView.permutation`); the other ops
+are steps of the plan (`docs/plans/tensor-views.md`).
+
 ### The view is part of the consumer's input
 
-The pass `fold_transposes` (`permuted_views.py`) runs on the lowered ops after
+The pass `fold_transposes` (`view_folding.py`) runs on the lowered ops after
 dead-op pruning and before state aliasing. It drops a `TransposeOp` when every
-op that reads its output can read a permuted view of the transpose's source
-instead. Such a consumer then refers to the source tensor, and the input field
-carries the permutation as a `PermutedView` (`ir/tensor_view.py`), stored as
-the derived value `input_views` of the op:
+op that reads its output can read a view of the transpose's source instead.
+Such a consumer then refers to the source tensor, and the input field carries
+the view, stored as the derived value `input_views` of the op:
 
 ```
 TransposeOp(src -> t, perm)           MatMulOp(input0=x, input1=src)
-MatMulOp(input0=x, input1=t)    ==>   input_views = {"input1": PermutedView(perm)}
+MatMulOp(input0=x, input1=t)    ==>   input_views = {"input1": TensorView.permutation(perm)}
 ```
+
+`--tensor-views off` (`CompilerOptions.tensor_views`) turns the fold off, for
+`compile` and `verify` alike; every Transpose then copies.
 
 The consumer reads the source, so liveness, buffer planning and the call
 arguments follow without special cases. Its kernel parameter is declared with
@@ -40,8 +62,9 @@ into `b[j][k]`. Kernels keep indexing a multi-dimensional array with one
 subscript per axis (AGENTS.md, "Generated kernels: index arrays directly").
 
 General strides, as `emx-pytorch-cgen` keeps per tensor, cannot be written as
-one subscript per axis; a permutation can. `Reshape` that merges or splits
-axes does not qualify (its mapping needs `/` and `%`).
+one subscript per axis; a view can. `Reshape` that merges or splits axes does
+not qualify (its mapping needs `/` and `%`), nor do `DepthToSpace`,
+`SpaceToDepth` and `Pad`.
 
 ### Ops opt in
 
@@ -90,9 +113,9 @@ axis its inner loop runs over; the compiler does not weigh that.
   expands), but it requires flat strided accesses, which AGENTS.md forbids.
 - **Constant folding of every constant transpose.** It removes the per-call
   copy, but duplicates weights when the constant has other users (the tied
-  embedding: 617 MiB instead of 487 MiB). It remains the right choice for a
-  constant with a single consumer; see the plan
-  (`docs/plans/permuted-input-views.md`).
+  embedding: 617 MiB instead of 487 MiB). Whether a constant should be
+  stored in the layout of one of its readers is an open question of the plan
+  (`docs/plans/tensor-views.md`).
 
 ## Consequences
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from .tensor_view import PermutedView
+from .tensor_view import TensorView
 
 
 @dataclass(frozen=True)
@@ -27,7 +27,7 @@ class TensorParam:
     suffix: str
     is_output: bool
     restrict: bool = False
-    view: PermutedView | None = None
+    view: TensorView | None = None
 
     @property
     def is_scalar(self) -> bool:

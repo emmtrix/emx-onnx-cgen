@@ -39,6 +39,7 @@ from .codegen.c_emitter import (
     WEIGHT_STORAGE_CHOICES,
 )
 from .explicit_padding import DEFAULT_EXPLICIT_PADDING, EXPLICIT_PADDING_MODES
+from .view_folding import DEFAULT_TENSOR_VIEWS, TENSOR_VIEWS_CHOICES
 from .input_values import apply_input_values, parse_input_values
 from .codegen.memory_report import (
     MEMORY_TITLE,
@@ -1141,6 +1142,19 @@ def _build_parser() -> argparse.ArgumentParser:
             ),
         )
 
+    def add_tensor_views_flag(subparser: argparse.ArgumentParser) -> None:
+        subparser.add_argument(
+            "--tensor-views",
+            choices=TENSOR_VIEWS_CHOICES,
+            default=DEFAULT_TENSOR_VIEWS,
+            help=(
+                "Whether kernels read the source of an op that only moves data "
+                "through a view instead of a copy: on (a Transpose whose readers "
+                "all accept a view is dropped) or off (every such op copies) "
+                "(default: %(default)s)"
+            ),
+        )
+
     def add_fp32_accumulation_strategy_flag(
         subparser: argparse.ArgumentParser,
     ) -> None:
@@ -1476,6 +1490,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     add_restrict_flags(compile_parser)
     add_share_node_functions_flag(compile_parser)
+    add_tensor_views_flag(compile_parser)
     add_inline_node_functions_flag(compile_parser)
     add_fp32_accumulation_strategy_flag(compile_parser)
     add_fp16_accumulation_strategy_flag(compile_parser)
@@ -1672,6 +1687,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     add_restrict_flags(verify_parser)
     add_share_node_functions_flag(verify_parser)
+    add_tensor_views_flag(verify_parser)
     add_inline_node_functions_flag(verify_parser)
     add_fp32_accumulation_strategy_flag(verify_parser)
     add_fp16_accumulation_strategy_flag(verify_parser)
@@ -1870,6 +1886,7 @@ def _compile_model(
             model_checksum=model_checksum,
             restrict_arrays=args.restrict_arrays,
             share_node_functions=args.share_node_functions,
+            tensor_views=args.tensor_views,
             inline_node_functions=args.inline_node_functions,
             fp32_accumulation_strategy=args.fp32_accumulation_strategy,
             fp16_accumulation_strategy=args.fp16_accumulation_strategy,
@@ -2056,6 +2073,7 @@ def _compile_testbench_declarations(
         state_pairs=state_pairs,
         restrict_arrays=args.restrict_arrays,
         share_node_functions=args.share_node_functions,
+        tensor_views=args.tensor_views,
         inline_node_functions=args.inline_node_functions,
         fp32_accumulation_strategy=args.fp32_accumulation_strategy,
         fp16_accumulation_strategy=args.fp16_accumulation_strategy,
@@ -2918,6 +2936,7 @@ def _verify_model(
             model_checksum=model_checksum,
             restrict_arrays=args.restrict_arrays,
             share_node_functions=args.share_node_functions,
+            tensor_views=args.tensor_views,
             inline_node_functions=args.inline_node_functions,
             fp32_accumulation_strategy=args.fp32_accumulation_strategy,
             fp16_accumulation_strategy=args.fp16_accumulation_strategy,

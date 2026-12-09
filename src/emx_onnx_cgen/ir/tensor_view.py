@@ -1,9 +1,15 @@
-"""A kernel input that reads its source tensor through a permutation of the axes.
+"""A kernel input that reads its source tensor through a view.
 
-A `Transpose` whose output only feeds kernels that can index a permuted view is
-folded into them (`permuted_views.py`, docs/permuted-input-views.md): the
-consumer reads the transpose's source directly. Its parameter is declared with
-the source shape, and every access subscripts the source in its own axis order.
+A view maps every element of the tensor an op sees to an element of a source
+tensor, with one subscript per source axis: `start + step * v` for the loop
+variable `v` of a view axis, or a fixed subscript. This expresses Transpose
+(permuted axes), Slice and Split (offsets and steps), Squeeze/Unsqueeze (fixed
+subscript 0, axes without a source axis) and broadcasting (a view axis no
+source axis follows) without a copy. Kernels keep indexing a multi-dimensional
+array with one subscript per axis.
+
+`view_folding.py` folds ops that only move data into the kernels that read
+their output (docs/tensor-views.md); today it folds Transpose.
 """
 
 from __future__ import annotations
@@ -19,45 +25,132 @@ INPUT_VIEWS_KEY = "input_views"
 
 
 @dataclass(frozen=True)
-class PermutedView:
-    """Axis `i` of the viewed tensor is axis `perm[i]` of the source (ONNX
-    Transpose semantics: `view.shape[i] == source.shape[perm[i]]`)."""
+class ViewAxis:
+    """The subscript of one source axis: `start + step * v` with the loop
+    variable `v` of view axis `view_axis`, or `start` if `view_axis` is None."""
 
-    perm: tuple[int, ...]
+    view_axis: int | None
+    start: int = 0
+    step: int = 1
 
-    def shape(self, source_shape: Sequence[_T]) -> tuple[_T, ...]:
+    @property
+    def is_full(self) -> bool:
+        """Whether the source axis is read whole and in order."""
+        return self.view_axis is not None and self.start == 0 and self.step == 1
+
+    def subscript(self, subscripts: Sequence[str]) -> str:
+        if self.view_axis is None:
+            return str(self.start)
+        variable = subscripts[self.view_axis]
+        if variable == "0":
+            return str(self.start)
+        if self.step == 0:
+            return str(self.start)
+        term = variable if abs(self.step) == 1 else f"{abs(self.step)} * {variable}"
+        if self.start == 0 and self.step > 0:
+            return term
+        sign = "+" if self.step > 0 else "-"
+        return f"{self.start} {sign} {term}"
+
+
+@dataclass(frozen=True)
+class TensorView:
+    """How the tensor an op sees (the view) is read from its source.
+
+    `source_axes` has one entry per source axis. `extents` has one entry per
+    view axis: its extent, or None if a source axis is read whole along it
+    (`ViewAxis.is_full`), so that the extent and a runtime dim name follow
+    the source.
+    """
+
+    source_axes: tuple[ViewAxis, ...]
+    extents: tuple[int | None, ...]
+
+    def __post_init__(self) -> None:
+        for view_axis, extent in enumerate(self.extents):
+            if extent is None and self._full_source_axis(view_axis) is None:
+                raise ValueError(
+                    f"View axis {view_axis} has no extent and no source axis "
+                    "that is read whole along it"
+                )
+        for axis in self.source_axes:
+            if axis.view_axis is not None and not 0 <= axis.view_axis < self.rank:
+                raise ValueError(
+                    f"Source axis maps to view axis {axis.view_axis} of a view "
+                    f"of rank {self.rank}"
+                )
+
+    @classmethod
+    def permutation(cls, perm: Sequence[int]) -> TensorView:
+        """The view of `Transpose(source, perm)`: `view.shape[i] ==
+        source.shape[perm[i]]`."""
+        view_axis_of = {source_axis: axis for axis, source_axis in enumerate(perm)}
+        return cls(
+            tuple(ViewAxis(view_axis_of[axis]) for axis in range(len(perm))),
+            (None,) * len(perm),
+        )
+
+    @property
+    def rank(self) -> int:
+        return len(self.extents)
+
+    def _full_source_axis(self, view_axis: int) -> int | None:
+        for source_axis, axis in enumerate(self.source_axes):
+            if axis.view_axis == view_axis and axis.is_full:
+                return source_axis
+        return None
+
+    def shape(self, source_shape: Sequence[int]) -> tuple[int, ...]:
         """The shape of the view, from the shape of its source."""
-        return tuple(source_shape[axis] for axis in self.perm)
+        return tuple(
+            source_shape[self._full_source_axis(axis)] if extent is None else extent
+            for axis, extent in enumerate(self.extents)
+        )
 
     def dim_names(self, source_names: Mapping[int, _T]) -> dict[int, _T]:
         """Runtime dim names per axis of the view, from those of the source."""
-        return {
-            axis: source_names[source_axis]
-            for axis, source_axis in enumerate(self.perm)
-            if source_axis in source_names
-        }
+        names: dict[int, _T] = {}
+        for axis, extent in enumerate(self.extents):
+            source_axis = self._full_source_axis(axis) if extent is None else None
+            if source_axis is not None and source_axis in source_names:
+                names[axis] = source_names[source_axis]
+        return names
 
     def source_subscripts(self, subscripts: Sequence[str]) -> tuple[str, ...]:
         """The subscripts of the source element at `subscripts` of the view."""
-        if len(subscripts) != len(self.perm):
+        if len(subscripts) != self.rank:
             raise ValueError(
-                f"{len(subscripts)} subscripts for a view of rank {len(self.perm)}"
+                f"{len(subscripts)} subscripts for a view of rank {self.rank}"
             )
-        source = [""] * len(self.perm)
-        for axis, source_axis in enumerate(self.perm):
-            source[source_axis] = subscripts[axis]
-        return tuple(source)
+        return tuple(axis.subscript(subscripts) for axis in self.source_axes)
 
-    def then(self, perm: Sequence[int]) -> PermutedView:
-        """The view of `Transpose(this view, perm)` on the same source."""
-        return PermutedView(tuple(self.perm[axis] for axis in perm))
+    def then(self, view: TensorView) -> TensorView:
+        """`view` read through this view: the source of `view` is this view."""
+        composed: list[ViewAxis] = []
+        for axis in self.source_axes:
+            if axis.view_axis is None:
+                composed.append(axis)
+                continue
+            inner = view.source_axes[axis.view_axis]
+            start = axis.start + axis.step * inner.start
+            if inner.view_axis is None:
+                composed.append(ViewAxis(None, start))
+            else:
+                composed.append(
+                    ViewAxis(inner.view_axis, start, axis.step * inner.step)
+                )
+        extents = tuple(
+            self.extents[view._full_source_axis(axis)] if extent is None else extent
+            for axis, extent in enumerate(view.extents)
+        )
+        return TensorView(tuple(composed), extents)
 
 
 class _DerivedLookup(Protocol):
     def maybe_derived(self, op: object, key: str) -> object | None: ...
 
 
-def input_views(lookup: _DerivedLookup, op: object) -> Mapping[str, PermutedView]:
+def input_views(lookup: _DerivedLookup, op: object) -> Mapping[str, TensorView]:
     """The views of `op`'s input fields, by field name (none for most ops)."""
     views = lookup.maybe_derived(op, INPUT_VIEWS_KEY)
     if views is None:

@@ -560,7 +560,7 @@ When adding support for a new operator:
    If the kernel reads an input only through `TensorParam.ref_at` or
    `CEmitterCompat.matmul_index_exprs` and takes its shape from
    `input_views`, override `OpBase.view_input_fields`, so that a Transpose in
-   front of it folds into the kernel (`docs/permuted-input-views.md`). A
+   front of it folds into the kernel (`docs/tensor-views.md`). A
    growing state (a KV cache appended with Concat) is a buffer declared with
    its capacity and read up to its length; only ops listed in
    `_CAPACITY_VIEW_READERS` (`state_aliasing.py`) may read it, so add a kernel

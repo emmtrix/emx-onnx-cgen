@@ -13,7 +13,7 @@ from ..errors import ShapeInferenceError, UnsupportedOpError
 from .axis_loops import ElementLoopNest
 from .op_context import OpContext
 from .tensor_param import TensorParam
-from .tensor_view import PermutedView, input_views
+from .tensor_view import TensorView, input_views
 
 
 def runtime_dim_name(name: str, axis: int) -> str:
@@ -45,7 +45,7 @@ class Emitter(Protocol):
         param: str,
         *,
         is_output: bool,
-        view: "PermutedView | None" = ...,
+        view: "TensorView | None" = ...,
     ) -> "TensorParam": ...
     def accumulation_dtype(self, dtype) -> "ScalarType": ...
     def format_literal(self, dtype, value: float | int | bool) -> str: ...
@@ -207,7 +207,7 @@ class OpBase(ABC):
         return ()
 
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
-        """Return the input fields whose kernel can read a permuted view.
+        """Return the input fields whose kernel can read a view (`TensorView`).
 
         A field qualifies only if the kernel renders every access to it through
         a view-aware subscript helper (`TensorParam.ref_at`,
@@ -1178,8 +1178,8 @@ class CEmitterCompat:
         input1_shape: tuple[int, ...],
         input0_batch_shape: tuple[int, ...],
         input1_batch_shape: tuple[int, ...],
-        input0_view: PermutedView | None = None,
-        input1_view: PermutedView | None = None,
+        input0_view: TensorView | None = None,
+        input1_view: TensorView | None = None,
     ) -> tuple[str, str]:
         """The accesses `input0[...][k]` and `input1[...][k][...]` of a MatMul.
 
