@@ -347,7 +347,24 @@ def _monotone(ctx: NodeContext) -> Result:
         results.append(Box(np.minimum(low, high), np.maximum(low, high)))
     if op_type in ("MaxPool",):
         return results[:1]  # the indices output is not a value
+    if op_type == "QuantizeLinear":
+        return _one_step_wider(results[0], ctx.output_type())
     return results
+
+
+def _one_step_wider(box: Box | None, elem_type: str | None) -> Box | None:
+    """The evaluation divides in float64; a float32 division can round a
+    quotient near .5 to the other integer, one step away (saturation keeps
+    the limits of the type)."""
+    if box is None:
+        return None
+    try:
+        limits = np.iinfo(np.dtype(elem_type or ""))
+    except (TypeError, ValueError):  # float8 and 4-bit types
+        return None
+    return Box(
+        np.maximum(box.low - 1, limits.min), np.minimum(box.high + 1, limits.max)
+    )
 
 
 _ELEMENTWISE = frozenset(

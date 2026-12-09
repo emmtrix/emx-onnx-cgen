@@ -753,10 +753,43 @@ def test_more_op_bounds() -> None:
     low, high = bounds["ln"]
     assert -2 * math.sqrt(2) - 0.3 <= low and high <= 2 * math.sqrt(2) + 0.1
     assert bounds["ln_mean"] == (-1.0, 2.0)
-    assert bounds["q"] == (-30.0, 70.0)
-    assert bounds["dq"] == pytest.approx((-0.99, 2.01))
+    # One step wider for the rounding of the float32 division.
+    assert bounds["q"] == (-31.0, 71.0)
+    assert bounds["dq"] == pytest.approx((-1.02, 2.04))
     # A fully masked query row gives 0.
     assert bounds["att4"][0] <= 0.0 <= bounds["att4"][1]
+
+
+@pytest.mark.parametrize("op_type", ["Softmax", "LogSoftmax"])
+def test_softmax_before_opset_13_flattens_the_trailing_axes(op_type) -> None:
+    """Before opset 13, axis 1 of a [1, 2, 3] tensor normalizes over all 6
+    elements. onnx.reference normalizes over axis 1 alone (a bug), so the
+    samples come from onnxruntime."""
+    ort = pytest.importorskip("onnxruntime")
+    w = np.random.default_rng(8).standard_normal((3, 3)).astype(np.float32)
+    model = _model(
+        [
+            helper.make_node("MatMul", ["x", "w"], ["m"]),
+            helper.make_node("Unsqueeze", ["m"], ["u"], axes=[0]),
+            helper.make_node(op_type, ["u"], ["y"], axis=1),
+        ],
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 3])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, None)],
+        [numpy_helper.from_array(w, "w")],
+        opset=11,
+    )
+    box = (0.0, 0.5)
+    low, high = _model_bounds(model, {"w": w}, box)["y"]
+    session = ort.InferenceSession(
+        model.SerializeToString(), providers=["CPUExecutionProvider"]
+    )
+    rng = np.random.default_rng(0)
+    for _ in range(300):
+        sample = rng.uniform(*box, (2, 3)).astype(np.float32)
+        (value,) = session.run(None, {"x": sample})
+        assert low - 1e-5 <= value.min() and value.max() <= high + 1e-5
+    interval = _model_bounds(model, {"w": w}, box, zonotopes=False)["y"]
+    assert high - low < interval[1] - interval[0]
 
 
 def test_zonotopes_narrow_attention() -> None:

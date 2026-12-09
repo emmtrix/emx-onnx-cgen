@@ -40,6 +40,9 @@ from .boxes import FLOAT_TYPES, Box, NodeContext, node_evaluator
 MAX_GENERATOR_ENTRIES = 4_000_000
 # A rule may build generators this many times larger before order reduction.
 _TEMPORARY_FACTOR = 4
+# Multiplications for the coefficients of every pair of symbols of a MatMul
+# of two zonotopes; beyond, a looser bound per element of the inner axis.
+_PAIR_OPERATIONS = 2**28
 
 
 class _TooLarge(Exception):
@@ -457,7 +460,7 @@ def _product(a: Zonotope, b: Zonotope, symbols: _Symbols) -> Zonotope:
     (``_noise_product``) as a new symbol."""
     linear = _add([(b.affine(a.center, 0.0), 1.0), (a.affine(b.center, 0.0), 1.0)])
     center = linear.center - a.center * b.center
-    ids, (a_gens, b_gens) = _align([a, b])
+    _, (a_gens, b_gens) = _align([a, b])
     a_gens, b_gens = _expanded(a_gens, center.shape), _expanded(b_gens, center.shape)
     shift, error = _noise_product(
         a_gens * b_gens,
@@ -583,7 +586,11 @@ def _bilinear(a: Zonotope, b: Zonotope, symbols: _Symbols) -> Zonotope | None:
     a_gens, b_gens = _expanded(a_gens, a_shape), _expanded(b_gens, b_shape)
     gens = np.matmul(a.center, b_gens) + np.matmul(a_gens, b.center)
     same = np.matmul(a_gens, b_gens)
-    if len(ids) ** 2 * center.size <= MAX_GENERATOR_ENTRIES:
+    pairs_size = len(ids) ** 2 * center.size
+    if (
+        pairs_size <= MAX_GENERATOR_ENTRIES
+        and pairs_size * a.shape[-1] <= _PAIR_OPERATIONS
+    ):
         # The coefficient of every pair of symbols, summed over k first.
         pairs = np.matmul(a_gens[:, None], b_gens[None, :])
         all_pairs = np.abs(pairs).sum(axis=(0, 1))
@@ -945,6 +952,35 @@ def _pow(zc: _ZContext) -> Result:
     return _band(z, low, high, lambda x: np.power(x, power), slope, zc.symbols)
 
 
+def _sum_of_exp_differences(
+    center: np.ndarray, gens: np.ndarray, low: np.ndarray, high: np.ndarray
+) -> tuple[np.ndarray, ...]:
+    """``s_i = sum_j exp(x_j - x_i)`` over the last axis: its center,
+    generators, error radius (the bands of exp, one new symbol per s_i) and
+    its bounds."""
+    # d[..., i, j] = x_j - x_i
+    d_center = center[..., None, :] - center[..., :, None]
+    d_low = low[..., None, :] - high[..., :, None]
+    d_high = high[..., None, :] - low[..., :, None]
+    diagonal = np.arange(center.shape[-1])
+    d_low[..., diagonal, diagonal] = 0.0  # x_i - x_i
+    d_high[..., diagonal, diagonal] = 0.0
+    if gens.shape[0] * d_center.size <= MAX_GENERATOR_ENTRIES:
+        d_radius = np.abs(gens[..., None, :] - gens[..., :, None]).sum(axis=0)
+        d_low = np.maximum(d_low, d_center - d_radius)
+        d_high = np.minimum(d_high, d_center + d_radius)
+    slope = np.exp(d_low)
+    rest_low, rest_high = np.exp(d_low) - slope * d_low, np.exp(d_high) - slope * d_high
+    _reserve(gens.shape[0], center.shape)
+    s_center = (slope * d_center).sum(axis=-1) + ((rest_low + rest_high) / 2).sum(-1)
+    s_gens = np.einsum("...ij,k...j->k...i", slope, gens) - gens * slope.sum(axis=-1)
+    s_error = ((rest_high - rest_low) / 2).sum(axis=-1)
+    s_radius = np.abs(s_gens).sum(axis=0) + s_error
+    s_low = np.maximum(np.exp(d_low).sum(axis=-1), s_center - s_radius)
+    s_high = np.minimum(np.exp(d_high).sum(axis=-1), s_center + s_radius)
+    return s_center, s_gens, s_error, s_low, s_high
+
+
 @_rule("Softmax", "LogSoftmax")
 def _softmax(zc: _ZContext) -> Result:
     """softmax(x)_i = 1 / s_i and log_softmax(x)_i = -log(s_i) with
@@ -973,26 +1009,9 @@ def _softmax(zc: _ZContext) -> Result:
         axis = 1
     center, low, high = (np.moveaxis(v, axis, -1) for v in (center, low, high))
     gens = np.moveaxis(gens, axis + 1, -1)
-    # d[..., i, j] = x_j - x_i
-    d_center = center[..., None, :] - center[..., :, None]
-    d_low = low[..., None, :] - high[..., :, None]
-    d_high = high[..., None, :] - low[..., :, None]
-    diagonal = np.arange(center.shape[-1])
-    d_low[..., diagonal, diagonal] = 0.0  # x_i - x_i
-    d_high[..., diagonal, diagonal] = 0.0
-    if len(z.ids) * d_center.size <= MAX_GENERATOR_ENTRIES:
-        d_radius = np.abs(gens[..., None, :] - gens[..., :, None]).sum(axis=0)
-        d_low = np.maximum(d_low, d_center - d_radius)
-        d_high = np.minimum(d_high, d_center + d_radius)
-    slope = np.exp(d_low)
-    rest_low, rest_high = np.exp(d_low) - slope * d_low, np.exp(d_high) - slope * d_high
-    _reserve(len(z.ids), center.shape)
-    s_center = (slope * d_center).sum(axis=-1) + ((rest_low + rest_high) / 2).sum(-1)
-    s_gens = np.einsum("...ij,k...j->k...i", slope, gens) - gens * slope.sum(axis=-1)
-    s_error = ((rest_high - rest_low) / 2).sum(axis=-1)
-    s_radius = np.abs(s_gens).sum(axis=0) + s_error
-    s_low = np.maximum(np.exp(d_low).sum(axis=-1), s_center - s_radius)
-    s_high = np.minimum(np.exp(d_high).sum(axis=-1), s_center + s_radius)
+    s_center, s_gens, s_error, s_low, s_high = _sum_of_exp_differences(
+        center, gens, low, high
+    )
     if ctx.node.op_type == "Softmax":
         function, f_slope = (lambda s: 1.0 / s), -1.0 / s_high**2
     else:
