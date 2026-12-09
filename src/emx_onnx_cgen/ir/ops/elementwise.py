@@ -17,6 +17,7 @@ from ..op_base import (
     VariadicLikeOpBase,
 )
 from ..axis_loops import ElementLoopNest
+from ..helper_calls import HelperCall, InputElement
 from ..tensor_param import TensorParam
 from ..tensor_view import input_views
 from ..op_context import OpContext
@@ -58,6 +59,18 @@ class BinaryOp(ElementwiseOpBase):
         if self.function == ScalarFunction.PRELU:
             return ()
         return ("input0", "input1")
+
+    def helper_calls(self, emitter: Emitter) -> tuple[HelperCall, ...]:
+        if self.function in COMPARE_FUNCTIONS:
+            return ()
+        return (
+            HelperCall(
+                self.function,
+                emitter.ctx_dtype(self.input0),
+                (InputElement((0,)), InputElement((1,))),
+                "input 0 and input 1 of {op_type}",
+            ),
+        )
 
     def infer_shapes(self, ctx: OpContext) -> None:
         if self.function != ScalarFunction.PRELU:
@@ -319,6 +332,23 @@ class VariadicOp(VariadicLikeOpBase):
 
 
 class MultiInputBinaryOp(VariadicOp):
+    # Folds whose running result is one of the input elements.
+    _SELECTING_FOLDS = frozenset({ScalarFunction.MAXIMUM, ScalarFunction.MINIMUM})
+
+    def helper_calls(self, emitter: Emitter) -> tuple[HelperCall, ...]:
+        if self.function not in self._SELECTING_FOLDS:
+            return ()
+        # acc starts at an element of input 0 and keeps one of the inputs.
+        element = InputElement(tuple(range(len(self.inputs))))
+        return (
+            HelperCall(
+                self.function,
+                emitter.ctx_dtype(self.inputs[0]),
+                (element, element),
+                "inputs of {op_type} and their running " + self.function.value,
+            ),
+        )
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -579,6 +609,17 @@ class UnaryOp(ElementwiseOpBase):
 
     def _elementwise_compare(self) -> bool:
         return self.function in {ScalarFunction.ISINF, ScalarFunction.ISNAN}
+
+    def helper_calls(self, emitter: Emitter) -> tuple[HelperCall, ...]:
+        return (
+            HelperCall(
+                self.function,
+                emitter.ctx_dtype(self.input0),
+                (InputElement((0,)),),
+                "input 0 of {op_type}",
+                self.params,
+            ),
+        )
 
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()

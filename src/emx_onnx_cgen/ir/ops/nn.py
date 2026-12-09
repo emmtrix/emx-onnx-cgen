@@ -10,6 +10,12 @@ from shared.scalar_types import ScalarType
 
 from ...errors import CodegenError, ShapeInferenceError, UnsupportedOpError
 from ..axis_loops import AxisLoopNest, ElementLoopNest
+from ..helper_calls import (
+    HelperCall,
+    InputElement,
+    MinusMaximum,
+    SumOfExpMinusMaximum,
+)
 from ..op_base import (
     CEmitterCompat,
     ConvLikeOpBase,
@@ -6016,6 +6022,46 @@ class LpPoolOp(RenderableOpBase):
         return (self.batch, self.channels, *self.out_spatial)
 
 
+def _softmax_helper_calls(
+    op: SoftmaxOp | LogSoftmaxOp, emitter: Emitter
+) -> tuple[HelperCall, ...]:
+    """The running maximum starts at an element of the input, and exp()
+    gets x - max(x) (softmax_op.c.j2, logsoftmax_op.c.j2)."""
+    dtype = emitter.ctx_dtype(op.output)
+    element = InputElement((0,))
+    return (
+        HelperCall(
+            ScalarFunction.MAXIMUM,
+            dtype,
+            (element, element),
+            "input 0 of {op_type} and its running maximum",
+        ),
+        HelperCall(
+            ScalarFunction.EXP,
+            dtype,
+            (MinusMaximum(),),
+            "x - max(x) over the {op_type} axis, for x of input 0",
+        ),
+    )
+
+
+def _softmax_reduced_count(
+    op: SoftmaxOp | LogSoftmaxOp, emitter: Emitter
+) -> int | None:
+    """The number of elements the kernel sums over; None for a dynamic axis.
+    Like the kernel, it reads the output's shape."""
+    shape = emitter.ctx_shape(op.output)
+    axis = emitter.derived(op, "axis")
+    end = len(shape) if op.use_legacy_axis_semantics else axis + 1
+    dynamic = emitter.dim_names_for(op.output)
+    count = 1
+    for index in range(axis, end):
+        if index in dynamic:
+            return None
+        count *= shape[index]
+    return count
+
+
 @dataclass(frozen=True)
 class SoftmaxOp(RenderableOpBase):
     __io_inputs__ = ("input0",)
@@ -6127,6 +6173,9 @@ class SoftmaxOp(RenderableOpBase):
         ctx.set_derived(self, "outer", outer)
         ctx.set_derived(self, "axis_size", axis_size)
         ctx.set_derived(self, "inner", inner)
+
+    def helper_calls(self, emitter: Emitter) -> tuple[HelperCall, ...]:
+        return _softmax_helper_calls(self, emitter)
 
 
 @dataclass(frozen=True)
@@ -6373,6 +6422,19 @@ class LogSoftmaxOp(RenderableOpBase):
             )
         ctx.set_shape(self.output, input_shape)
         ctx.set_derived(self, "axis", axis)
+
+    def helper_calls(self, emitter: Emitter) -> tuple[HelperCall, ...]:
+        count = _softmax_reduced_count(self, emitter)
+        return (
+            *_softmax_helper_calls(self, emitter),
+            HelperCall(
+                ScalarFunction.LOG,
+                emitter.ctx_dtype(self.output),
+                (SumOfExpMinusMaximum(count),),
+                f"the sum of exp(x - max(x)) over the {count} elements of the "
+                "{op_type} axis",
+            ),
+        )
 
 
 @dataclass(frozen=True)

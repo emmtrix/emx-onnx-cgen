@@ -11,6 +11,7 @@ from shared.scalar_types import ScalarType
 
 from ..errors import ShapeInferenceError, UnsupportedOpError
 from .axis_loops import ElementLoopNest
+from .helper_calls import HelperCall
 from .op_context import OpContext
 from .tensor_param import TensorParam
 from .tensor_view import TensorView, input_views
@@ -237,6 +238,14 @@ class OpBase(ABC):
         """Whether the kernel writes every output element once and never
         reads it back ("Generated kernels: write outputs only" in AGENTS.md)."""
         return True
+
+    def helper_calls(self, emitter: "Emitter") -> tuple[HelperCall, ...]:
+        """What the kernel passes to the scalar helpers it calls.
+
+        Called after :meth:`emit`. The unit specification bounds a helper's
+        arguments with it; a helper whose call is not declared gets no range.
+        """
+        return ()
 
     def value_source_inputs(self) -> tuple[str, ...]:
         """Return the inputs whose element values the outputs only copy.

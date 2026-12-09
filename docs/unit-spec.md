@@ -20,9 +20,8 @@ a unit specification next to the C file:
   `<base>.rst` (Sphinx-Needs directives for a documentation project). Both
   hold the same needs.
 
-The C code is the same with and without `--spec-out`. Not supported yet:
-`--emit-data-file`, calibrated and derived ranges, equivalence classes
-beyond the specified ones (see `docs/plans/unit-spec.md`). `verify --spec-out` rejects
+The C code is the same with and without `--spec-out`. Not supported yet: `--emit-data-file`, equivalence
+classes beyond the specified ones (see `docs/plans/unit-spec.md`). `verify --spec-out` rejects
 `--per-node-accuracy` and `--verification segmented|local`, which compile the
 model with its intermediate tensors as extra outputs.
 
@@ -127,7 +126,7 @@ no parameter because the code uses its constant value), `onnx_tensor`,
 `semantics_source` (`onnx`; `lowering` for a node without ONNX origin;
 `emx` for `_load`/`_unload`, which ONNX does not define; `helper` for the
 scalar helpers), `source_model` (`<file> sha256:<hash>` of the ONNX file),
-`range_source`, `range_sound` (reserved), `class_names`, `precondition` and
+`range_source`, `class_names`, `precondition` and
 `postcondition` (of a function's `req`), the link fields `links` (a `spec`
 to the `req` of its function) and `satisfies`, and the tags
 `generated, emx-onnx-cgen` (plus `generic-template` on requirements without
@@ -175,8 +174,7 @@ do (weight file, heap buffers).
   `neg`, `relu`, `reciprocal` and `sigmoid`. The definitions are written
   independently of the code that generates the helpers
   (`shared/scalar_functions.py`). Helpers of other types or functions keep
-  a generic requirement. Their parameters get no range yet: it would be
-  derived from the callers.
+  a generic requirement. Their parameters get derived ranges (see below).
 
 **Outputs get no constraint**, only a `postcondition` on the function's
 `req`: a constraint describes test data, and on an output it would make the
@@ -189,7 +187,7 @@ and one set of `spec`s per C function, not per node, because the test tool
 tests functions. The subject is the node the function is named after; the
 `req` lists the other nodes, with their attributes where these differ. An
 input's range is the union of the ranges of all calls, its `range_source`
-the weakest of theirs (`specified` > `initializer` > `calibrated` >
+the weakest of theirs (`specified` > `initializer` > `sound` >
 `derived`); if one call has no range, the parameter gets no constraint.
 
 The files are deterministic: no timestamps, needs sorted by ID in the JSON,
@@ -205,9 +203,76 @@ stable number formatting. `creator.version` is the emx-onnx-cgen version.
   the shortest float32 spelling of the values. Integer tensors get integer
   bounds; a tensor with one value (a scale, a zero point) gets that value
   exactly. Units: `weight`.
-- Intermediate tensors get no constraint yet; the `spec` says so instead of
-  falling back to type limits. Units: `logit` for an input of Softmax or
-  LogSoftmax, `activation` otherwise.
+- `sound`: for a computed tensor (intermediate tensors and graph outputs),
+  the bound of its values for all graph inputs within their specified
+  ranges, by interval propagation (`unit_spec/sound.py`), rounded outward to
+  one decimal (more if the span has fewer than 10 steps); integer tensors
+  get integer bounds. Units: `logit` for an input of Softmax or LogSoftmax,
+  `activation` otherwise. See below.
+- `derived`: the arguments of a scalar helper, from the ranges of the
+  inputs of its callers. Each op declares what its kernel passes to the
+  helpers it calls (`OpBase.helper_calls`, `ir/helper_calls.py`), and the
+  binding manifest keeps it per node function: the input element for the
+  elementwise unary and binary ops (`ref_scalar_f32_relu(input0[i0][i1])`),
+  the inputs and the running result for Max/Min, and for Softmax/LogSoftmax
+  the input and the running maximum (`maximum`), `x - max(x)` in
+  `[lo - hi..0]` (`exp`) and the sum of the exponentials over `n` elements
+  in `[1..n]` (`log`). The tests check the declarations against the
+  generated code. An argument is the union over all calls of all callers;
+  if one call has no declaration (e.g. MaxPool, whose running maximum
+  starts at -inf) or an input without range, it gets none.
 
 Ranges belong to ONNX tensors (stage 1) and reach a parameter through the
 binding.
+
+**Interval propagation.** The range of a computed tensor follows from the
+model and the specified ranges of its graph inputs alone, so it holds for
+every input the specification allows; ranges observed on sample inputs
+would not (an input within its range could produce a value outside), and
+would make the specification depend on a data set. The propagation keeps
+an interval per element (a tensor of unknown shape keeps one interval for
+all of them) and has a rule per op; `SUPPORT_OPS.md` lists the ops with a
+rule (column `Range analysis`):
+
+- ops that are monotone in their data inputs while their other inputs
+  (indices, shapes, axes, Clip limits, the condition of Where) are
+  constants: the op applied to the lower bounds gives the lower bound of
+  every output element, the op applied to the upper bounds the upper one
+  (Neg and the subtrahend of Sub swap them). The op is evaluated with
+  `onnx.reference`, so the data movement ops (Reshape, Transpose, Gather,
+  Slice, Concat, Pad, …), the reductions and pools, Relu, Clip and the
+  monotone unary ops (Exp, Tanh, Sigmoid, Erf, Sqrt, Log, …) share one
+  rule. For the elementwise ops of one scalar function, the direction in
+  each input comes from the scalar function library
+  (`ScalarFunction.monotonicity` in `shared/scalar_functions.py`). With non-constant indices, the ops that select values (Gather,
+  Slice, ReduceMax, …) still give the hull of their data inputs;
+- Mul, Div (not for integers, and not for a divisor interval that contains
+  0), Reciprocal and Abs per element;
+- MatMul, Gemm and Conv in midpoint-radius form, exact per element where
+  the weights are constants (padding adds zeros); BatchNormalization in
+  inference form;
+- Softmax and LogSoftmax exact per element: `x_i` at its bound, every
+  other `x_j` at the opposite one.
+
+A tensor behind an op without a rule, or behind a graph input without
+`range`, gets no range; the `spec` names the op where the propagation
+stops. Integer bounds beyond the limits of the type are dropped, because
+integer arithmetic wraps around. The bounds hold in exact arithmetic; the
+float rounding of the code can exceed them by a few ulp, which the outward
+rounding usually covers.
+
+Interval propagation loses the dependencies between the elements, so its
+bounds widen with every layer that mixes them: in a comparison on small
+ReLU networks they were 2 to 90 times as wide as the values reachable from
+the input box after 2 to 4 layers. Relational methods (zonotopes,
+CROWN-style linear bounds) keep these dependencies; see
+`docs/plans/unit-spec.md`.
+
+`tools/compare_range_bounds.py` checks the bounds of a model with
+`com.emmtrix.spec.range` on its graph inputs: per tensor it prints the
+spec's bound, the bounds of auto_LiRPA (IBP, CROWN, α-CROWN) and the
+min/max over sampled inputs (with every corner of the input box for up to
+12 input elements), and fails if a bound excludes a sampled value. IBP is
+interval propagation per element, so it equals the spec's bound. The tool
+needs torch, onnx2torch and auto_LiRPA (Python 3.11) in an environment of
+its own (see its docstring); they are no dependencies of emx-onnx-cgen.

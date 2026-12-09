@@ -585,11 +585,13 @@ When adding support for a new operator:
 8. **Unit spec (optional):** a requirement template in
    `src/emx_onnx_cgen/unit_spec/op_templates.py` gives the op's ONNX
    semantics for the concrete shapes in `--spec-out` (`docs/unit-spec.md`);
-   write it from the ONNX spec, not from the kernel. If the kernel adds a
-   sum in a fixed order, declare it in `OpBase.accumulation_order`; if it
-   writes an output element more than once or reads it back (the exceptions
-   of "Generated kernels: write outputs only"), override
-   `OpBase.writes_outputs_once`.
+   write it from the ONNX spec, not from the kernel. If the kernel calls
+   scalar helpers (`ref_scalar_*`), declare what it passes to them in
+   `OpBase.helper_calls` (`ir/helper_calls.py`) so that their arguments get
+   ranges. If the kernel adds a sum in a fixed order, declare it in
+   `OpBase.accumulation_order`; if it writes an output element more than
+   once or reads it back (the exceptions of "Generated kernels: write
+   outputs only"), override `OpBase.writes_outputs_once`.
 
 ## Maintaining this document (AGENTS.md)
 

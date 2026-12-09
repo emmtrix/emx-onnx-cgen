@@ -33,7 +33,6 @@ EXTRA_FIELDS = (
     "semantics_source",
     "source_model",
     "range_source",
-    "range_sound",
     "class_names",
     "precondition",
     "postcondition",

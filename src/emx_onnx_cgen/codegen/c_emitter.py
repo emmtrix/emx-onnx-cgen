@@ -35,7 +35,7 @@ import sympy
 from onnx import GraphProto
 
 from ..dim_params import expression_symbols, parse_dim_param
-from ..binding_manifest import BindingManifest
+from ..binding_manifest import BindingManifest, HelperArguments
 from ..errors import CodegenError, CompilerError
 from .binding import (
     BindingFacts,
@@ -582,6 +582,7 @@ class CEmitter:
         # Set while a kernel is emitted: the accumulation types it asks for.
         self._accumulation_log: set[str] | None = None
         self._op_accumulation_types: list[tuple[str, ...]] = []
+        self._op_helper_arguments: list[tuple[HelperArguments, ...]] = []
         if truncate_weights_after is not None and truncate_weights_after < 1:
             raise CodegenError("truncate_weights_after must be >= 1")
         self._truncate_weights_after = truncate_weights_after
@@ -2024,6 +2025,26 @@ class CEmitter:
             load_allocates=load_allocates,
         )
 
+    def _helper_arguments(self, op: OpBase) -> tuple[HelperArguments, ...]:
+        """The helper calls the op declares, named as in the generated code.
+
+        A call of a helper that no kernel requested is left out; the unit
+        spec reads a declaration only for a helper the function body calls.
+        """
+        registry = self.require_emit_state().scalar_registry
+        if registry is None:
+            return ()
+        result = []
+        for call in op.helper_calls(self):
+            name = registry.requested_name(
+                ScalarFunctionKey(
+                    function=call.function, return_type=call.dtype, params=call.params
+                )
+            )
+            if name is not None:
+                result.append(HelperArguments(name, call.arguments, call.reason))
+        return tuple(result)
+
     def _binding_facts(
         self,
         original_model: LoweredModel,
@@ -2067,6 +2088,7 @@ class CEmitter:
                     accumulation_types=self._op_accumulation_types[index],
                     accumulation_order=op.accumulation_order(),
                     writes_outputs_once=op.writes_outputs_once(),
+                    helper_arguments=self._op_helper_arguments[index],
                 )
             )
         return BindingFacts(
@@ -4217,12 +4239,15 @@ class CEmitter:
         """
 
         rendered_ops: list[str] = []
-        # Which accumulation types each kernel asks for (binding manifest).
+        # Which accumulation types each kernel asks for and what it passes to
+        # the scalar helpers (binding manifest).
         self._op_accumulation_types = []
+        self._op_helper_arguments = []
         for index, op in enumerate(resolved_ops):
             self._accumulation_log = set()
             try:
                 rendered_ops.append(op.emit(self, EmitContext(op_index=index)))
+                self._op_helper_arguments.append(self._helper_arguments(op))
             except CompilerError as exc:
                 summary = self._format_codegen_failure_summary(
                     model,

@@ -11,6 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from .ir.helper_calls import HelperArgument
+
 # helper: a scalar function (``ref_scalar_*``) that other functions call.
 FunctionKind = Literal["model", "load", "unload", "node", "helper"]
 Direction = Literal["in", "out", "inout"]
@@ -66,6 +68,16 @@ class CodeGuarantees:
 
 
 @dataclass(frozen=True)
+class HelperArguments:
+    """What a node function passes to one helper (``OpBase.helper_calls``)."""
+
+    helper: str
+    arguments: tuple[HelperArgument, ...]
+    # How the kernel computes them; ``{op_type}`` stands for the node's op type.
+    reason: str
+
+
+@dataclass(frozen=True)
 class FunctionBinding:
     kind: FunctionKind
     name: str
@@ -76,6 +88,9 @@ class FunctionBinding:
     calls: tuple[NodeCall, ...] = ()
     # The helper functions its body calls, by name.
     helpers: tuple[str, ...] = ()
+    # kind == "node": the arguments it passes to the helpers, where the op
+    # declares them.
+    helper_arguments: tuple[HelperArguments, ...] = ()
     guarantees: CodeGuarantees = CodeGuarantees()
 
 
