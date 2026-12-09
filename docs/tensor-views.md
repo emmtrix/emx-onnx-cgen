@@ -76,7 +76,15 @@ are the elementwise ops (unary, binary including PRelu, `Clip`, `Cast`, the
 variadic ops `Sum`/`Max`/`Min`/`Mean`, `SwiGLU`, `Where`, `StringConcat`),
 `QuantizeLinear` and `DequantizeLinear` (the data, and a per-axis or
 blockwise scale and zero point), `QLinearAdd`, `QLinearMul`, `QLinearWhere`,
-`QLinearSigmoid`/`QLinearLeakyRelu`, `MatMul` and `MatMulInteger`.
+`QLinearSigmoid`/`QLinearLeakyRelu`, the ops that reduce over an axis range
+and write every element (`Softmax`, `LogSoftmax`, `Hardmax`,
+`QLinearSoftmax`, `LpNormalization`), the reductions with constant axes
+(`ReduceSum` and the other `Reduce*`, `ArgMax`, `ArgMin`), `MatMul` and
+`MatMulInteger`.
+
+`AxisLoopNest` gives the subscripts of the current and of the first reduced
+element as tuples (`subscripts`, `first_subscripts`), so such a kernel reads
+its input with `ref_at` and the template gets the finished reference.
 
 A kernel that sees a shape other than its input's (stored in the op, or
 computed from `ctx_shape(input)`) takes it from the output or from

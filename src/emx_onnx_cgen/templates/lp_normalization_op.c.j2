@@ -4,16 +4,16 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {{ c_type }} acc = {{ zero_literal }};
 {% call axis_loops.loops(nest.reduce_vars, nest.reduce_sizes) %}
 {% if p == 1 %}
-acc += {{ scalar_fn(SF.ABS, dtype) }}({{ input0 }}{{ nest.index }});
+acc += {{ scalar_fn(SF.ABS, dtype) }}({{ input_ref }});
 {% else %}
-acc += {{ input0 }}{{ nest.index }} * {{ input0 }}{{ nest.index }};
+acc += {{ input_ref }} * {{ input_ref }};
 {% endif %}
 {% endcall %}
 {% if p == 2 %}
 acc = {{ scalar_fn(SF.SQRT, dtype) }}(acc);
 {% endif %}
 {% call axis_loops.loops(nest.reduce_vars, nest.reduce_sizes) %}
-{{ output }}{{ nest.index }} = acc == {{ zero_literal }} ? {{ zero_literal }} : {{ input0 }}{{ nest.index }} / acc;
+{{ output }}{{ nest.index }} = acc == {{ zero_literal }} ? {{ zero_literal }} : {{ input_ref }} / acc;
 {% endcall %}
 {% endcall %}
 }
