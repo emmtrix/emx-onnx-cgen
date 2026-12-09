@@ -14,7 +14,7 @@ from .axis_loops import ElementLoopNest
 from .helper_calls import HelperCall
 from .op_context import OpContext
 from .tensor_param import TensorParam
-from .tensor_view import TensorView, input_views
+from .tensor_view import TensorView, input_views, seen_dim_names, seen_shape
 
 
 def runtime_dim_name(name: str, axis: int) -> str:
@@ -539,8 +539,10 @@ class GatherLikeOpBase(RenderableOpBase):
         )
         loop_nest = ElementLoopNest.over(output_shape if output_shape else (1,))
         output_index_vars = loop_nest.index_vars if output_shape_raw else ()
-        indices_shape = emitter.ctx_shape(self._gather_indices())
-        indices_rank = len(indices_shape)
+        views = input_views(emitter, self)
+        indices_rank = len(
+            seen_shape(emitter.ctx_shape(self._gather_indices()), views.get("indices"))
+        )
         axis = int(emitter.derived(self, "axis"))
         indices_indices = (
             ("0",)
@@ -552,18 +554,32 @@ class GatherLikeOpBase(RenderableOpBase):
             "gather_index",
             *output_index_vars[axis + indices_rank :],
         ]
-        data_shape = emitter.ctx_shape(self._gather_data())
-        data_dims = emitter.dim_names_for(self._gather_data())
-        data_suffix = emitter.param_array_suffix(data_shape, data_dims)
+        data = self._gather_data()
+        data_view = views.get("data")
+        data_param = TensorParam(
+            params["data"],
+            c_type,
+            emitter.param_array_suffix(
+                emitter.ctx_shape(data), emitter.dim_names_for(data)
+            ),
+            False,
+            view=data_view,
+        )
+        data_shape = seen_shape(emitter.ctx_shape(data), data_view)
+        data_dims = seen_dim_names(emitter.dim_names_for(data), data_view)
         indices_param = emitter.tensor_param(
-            self, self._gather_indices(), params["indices"], is_output=False
+            self,
+            self._gather_indices(),
+            params["indices"],
+            is_output=False,
+            view=views.get("indices"),
         )
         output_param = emitter.tensor_param(
             self, self._gather_output(), params["output"], is_output=True
         )
         param_decls = emitter.build_param_decls(
             [
-                (params["data"], c_type, data_suffix, True),
+                data_param.decl_spec(),
                 indices_param.decl_spec(),
                 output_param.decl_spec(),
             ]
@@ -573,12 +589,10 @@ class GatherLikeOpBase(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                data=params["data"],
                 params=param_decls,
                 loop_nest=loop_nest,
-                indices_expr=indices_param.ref(
-                    "".join(f"[{var}]" for var in indices_indices)
-                ),
+                indices_expr=indices_param.ref_at(indices_indices),
+                data_expr=data_param.ref_at(data_indices),
                 output_expr=output_param.ref(loop_nest.index),
                 data_indices=data_indices,
                 # A negative index counts from the end of a runtime axis too.
@@ -590,6 +604,9 @@ class GatherLikeOpBase(RenderableOpBase):
 
     __io_inputs__ = ("data", "indices")
     __io_outputs__ = ("output",)
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("data", "indices")
 
     def _gather_data(self) -> str:
         raise NotImplementedError
@@ -686,19 +703,30 @@ class ShapeLikeOpBase(RenderableOpBase):
         )
         loop_nest = ElementLoopNest.over(output_shape)
         index_vars = loop_nest.index_vars
-        input_shape = emitter.ctx_shape(self._shape_data())
-        input_suffix = emitter.param_array_suffix(
-            input_shape, emitter.dim_names_for(self._shape_data())
+        data = self._shape_data()
+        view = input_views(emitter, self).get("input0")
+        input_param = TensorParam(
+            params["input0"],
+            c_type,
+            emitter.param_array_suffix(
+                emitter.ctx_shape(data), emitter.dim_names_for(data)
+            ),
+            False,
+            view=view,
         )
         output_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
-        input_expr = CEmitterCompat.broadcast_index_expr(
-            params["input0"], input_shape, output_shape_raw, index_vars
+        input_expr = input_param.ref_at(
+            CEmitterCompat.broadcast_subscripts(
+                seen_shape(emitter.ctx_shape(data), view),
+                output_shape_raw,
+                index_vars,
+            )
         )
         rendered = (
             state.templates["broadcast_copy"]

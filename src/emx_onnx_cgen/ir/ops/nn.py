@@ -28,7 +28,7 @@ from ..op_base import (
 )
 from ..op_context import OpContext
 from ..tensor_param import TensorParam
-from ..tensor_view import TensorView, input_views
+from ..tensor_view import TensorView, input_views, seen_dim_names
 
 
 def _shape_product(shape: tuple[int, ...]) -> int:
@@ -215,9 +215,9 @@ class MatMulOp(MatMulLikeOpBase):
         input1_shape, input1_suffix = _view_suffix(
             emitter, self.input1, emitter.ctx_shape(self.input1), input1_view
         )
-        input0_dim_names = emitter.dim_names_for(self.input0)
-        if input0_view is not None:
-            input0_dim_names = input0_view.dim_names(input0_dim_names)
+        input0_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.input0), input0_view
+        )
         output_shape_raw = emitter.ctx_shape(self.output)
         output_dim_names = emitter.dim_names_for(self.output)
         output_shape = CEmitterCompat.shape_dim_exprs(

@@ -3,7 +3,7 @@
 **Status**: in progress. A `TensorView` maps every source axis to one
 subscript (permutation, offset and step, fixed subscript); a Transpose folds
 into the elementwise ops, the quantization ops, the Softmax family, the
-reductions with constant axes, `MatMul` and `MatMulInteger`
+reductions with constant axes, the copy kernels, `MatMul` and `MatMulInteger`
 (`view_folding.py`, `--tensor-views`; the list is in
 [`docs/tensor-views.md`](../tensor-views.md)). Left: the steps below.
 
@@ -13,8 +13,8 @@ Most kernels cannot read a view yet, and Transpose is the only op that folds.
 Every other op that only moves data (Slice, Split, Squeeze, Unsqueeze,
 Expand, Identity, Gather with a constant index) still copies, and a Transpose
 stays whenever one of its readers builds its subscripts itself. In
-Qwen2.5-0.5B the attention transposes stay because they feed `Slice`,
-`Concat` and `Reshape`.
+Qwen2.5-0.5B the attention transposes stay because they feed `Reshape`
+or a state.
 
 ## Steps
 
@@ -28,9 +28,11 @@ Each step is one PR or a series of PRs, one per group of ops:
    arrays passed on to another function or library; state buffers). Groups
    left:
    - `DynamicQuantizeLinear`, `BitCast`;
-   - the copy kernels (Expand, Tile, Gather, Concat, Split, Slice);
-   - the reductions with runtime axes (an `axes` input that is no
-     constant), whose kernel builds its own subscripts;
+   - the kernels with runtime parameters that build their own subscripts:
+     the reductions with an `axes` input that is no constant, `Slice` with
+     runtime starts or steps;
+   - the other copy kernels (`GatherElements`, `GatherND`, `ScatterND`,
+     `ScatterElements`, `Pad`, `QLinearConcat`);
    - the rest of the MatMul family (`QLinearMatMul`, `FusedMatMul`),
      `Gemm`;
    - Conv, ConvTranspose and the pools;

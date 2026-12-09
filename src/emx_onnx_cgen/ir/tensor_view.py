@@ -46,6 +46,11 @@ class ViewAxis:
             return str(self.start)
         if self.step == 0:
             return str(self.start)
+        if self.start == 0 and self.step == 1:
+            return variable
+        # A subscript expression of the kernel (`i0 % 3`) is one operand here.
+        if not variable.isidentifier():
+            variable = f"({variable})"
         term = variable if abs(self.step) == 1 else f"{abs(self.step)} * {variable}"
         if self.start == 0 and self.step > 0:
             return term
@@ -155,6 +160,13 @@ def seen_shape(
 ) -> tuple[int, ...]:
     """The shape of the tensor an op reads through `view` (or directly)."""
     return source_shape if view is None else view.shape(source_shape)
+
+
+def seen_dim_names(
+    source_names: Mapping[int, _T], view: TensorView | None
+) -> Mapping[int, _T]:
+    """Runtime dim names per axis of the tensor an op reads through `view`."""
+    return source_names if view is None else view.dim_names(source_names)
 
 
 def view_key(field: str, index: int | None = None) -> str:

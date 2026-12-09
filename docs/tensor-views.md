@@ -79,16 +79,21 @@ blockwise scale and zero point), `QLinearAdd`, `QLinearMul`, `QLinearWhere`,
 `QLinearSigmoid`/`QLinearLeakyRelu`, the ops that reduce over an axis range
 and write every element (`Softmax`, `LogSoftmax`, `Hardmax`,
 `QLinearSoftmax`, `LpNormalization`), the reductions with constant axes
-(`ReduceSum` and the other `Reduce*`, `ArgMax`, `ArgMin`), `MatMul` and
-`MatMulInteger`.
+(`ReduceSum` and the other `Reduce*`, `ArgMax`, `ArgMin`), the copy
+kernels (`Expand`, `Tile`, `Gather` with data and indices, `Concat`, `Split`,
+`Slice` with constant starts and steps), `MatMul` and `MatMulInteger`.
 
 `AxisLoopNest` gives the subscripts of the current and of the first reduced
-element as tuples (`subscripts`, `first_subscripts`), so such a kernel reads
-its input with `ref_at` and the template gets the finished reference.
+element as tuples (`subscripts`, `first_subscripts`), `ConcatPart` those of
+a part and of the whole tensor (`part_subscripts`, `whole_subscripts`), so
+such a kernel reads its input with `ref_at` and the template gets the
+finished reference. A subscript may be an expression of the kernel
+(`i0 % 3` in Tile); a view with an offset or step treats it as one operand.
 
 A kernel that sees a shape other than its input's (stored in the op, or
 computed from `ctx_shape(input)`) takes it from the output or from
-`seen_shape(ctx_shape(input), view)`, and declares the parameter with the
+`seen_shape(ctx_shape(input), view)` (and its runtime dim names from
+`seen_dim_names`), and declares the parameter with the
 shape of the tensor it is passed. A tuple field such as `inputs` of `Sum`
 has one view per element (`view_key("inputs", 1)`): `Sum(x, Transpose(x))`
 reads `x` twice, once through the view.

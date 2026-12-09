@@ -16,7 +16,7 @@ from ...errors import CodegenError, ShapeInferenceError, UnsupportedOpError
 from ..model import SequenceType
 from ..axis_loops import ConcatPart, ElementLoopNest
 from ..tensor_param import TensorParam
-from ..tensor_view import input_views, seen_shape
+from ..tensor_view import input_views, seen_dim_names, seen_shape, view_key
 from ..op_base import (
     CEmitterCompat,
     EmitContext,
@@ -741,6 +741,9 @@ class ConcatOp(RenderableOpBase):
     def with_state_prefix(self, state_outputs: frozenset[str]) -> "ConcatOp":
         return dataclasses.replace(self, in_place_prefix=True)
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("inputs",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -754,16 +757,31 @@ class ConcatOp(RenderableOpBase):
             params[f"input_{index}"] for index in range(len(self.inputs))
         )
         output_shape = emitter.ctx_shape(self.output)
-        input_shapes = tuple(emitter.ctx_shape(name) for name in self.inputs)
         axis = self.axis
         if axis < 0:
             axis += len(output_shape)
         output_dim_names = emitter.dim_names_for(self.output)
+        views = input_views(emitter, self)
+        part_params = [
+            TensorParam(
+                param,
+                c_type,
+                emitter.param_array_suffix(
+                    emitter.ctx_shape(tensor), emitter.dim_names_for(tensor)
+                ),
+                False,
+                view=views.get(view_key("inputs", index)),
+            )
+            for index, (param, tensor) in enumerate(zip(input_names, self.inputs))
+        ]
         parts = ConcatPart.along(
             axis,
             [
-                CEmitterCompat.shape_dim_exprs(shape, emitter.dim_names_for(onnx_name))
-                for shape, onnx_name in zip(input_shapes, self.inputs)
+                CEmitterCompat.shape_dim_exprs(
+                    seen_shape(emitter.ctx_shape(tensor), param.view),
+                    seen_dim_names(emitter.dim_names_for(tensor), param.view),
+                )
+                for tensor, param in zip(self.inputs, part_params)
             ],
         )
         first_part = 1 if self.in_place_prefix else 0
@@ -771,24 +789,15 @@ class ConcatOp(RenderableOpBase):
             {
                 "part": part,
                 "target": f"{params['output']}{part.whole_index}",
-                "source": f"{name}{part.part_index}",
+                "source": param.ref_at(part.part_subscripts),
             }
-            for name, part in list(zip(input_names, parts))[first_part:]
+            for param, part in list(zip(part_params, parts))[first_part:]
             if part is not None
-        )
-        input_suffixes = tuple(
-            emitter.param_array_suffix(shape, emitter.dim_names_for(name))
-            for shape, name in zip(input_shapes, self.inputs)
         )
         output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
-                *(
-                    (name, c_type, suffix, True)
-                    for name, suffix in list(zip(input_names, input_suffixes))[
-                        first_part:
-                    ]
-                ),
+                *(param.decl_spec() for param in part_params[first_part:]),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -2770,6 +2779,9 @@ class TileOp(RenderableOpBase):
     repeats_input: str
     output: str
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -2777,7 +2789,9 @@ class TileOp(RenderableOpBase):
         emitter.dim_args_str()
         output_dtype = emitter.op_output_dtype(self)
         c_type = output_dtype.c_type
-        input_shape = emitter.ctx_shape(self.input0)
+        view = input_views(emitter, self).get("input0")
+        input_shape = seen_shape(emitter.ctx_shape(self.input0), view)
+        input_dim_names = seen_dim_names(emitter.dim_names_for(self.input0), view)
         output_shape_raw = emitter.ctx_shape(self.output)
         params = emitter.shared_param_map(
             [
@@ -2792,13 +2806,19 @@ class TileOp(RenderableOpBase):
         )
         loop_nest = ElementLoopNest.over(output_shape)
         index_vars = loop_nest.index_vars
-        input_suffix = emitter.param_array_suffix(
-            input_shape, emitter.dim_names_for(self.input0)
+        input_param = TensorParam(
+            params["input0"],
+            c_type,
+            emitter.param_array_suffix(
+                emitter.ctx_shape(self.input0), emitter.dim_names_for(self.input0)
+            ),
+            False,
+            view=view,
         )
         output_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (
                     params["repeats_input"],
                     emitter.ctx_dtype(self.repeats_input).c_type,
@@ -2812,12 +2832,12 @@ class TileOp(RenderableOpBase):
             ]
         )
         # Output index `i` reads the input at `i % input_dim` on every axis
-        input_dims = CEmitterCompat.shape_dim_exprs(
-            input_shape, emitter.dim_names_for(self.input0)
-        )
-        input_expr = params["input0"] + "".join(
-            "[0]" if dim == 1 else f"[{var} % {dim}]"
-            for var, dim in zip(index_vars, input_dims)
+        input_dims = CEmitterCompat.shape_dim_exprs(input_shape, input_dim_names)
+        input_expr = input_param.ref_at(
+            tuple(
+                "0" if dim == 1 else f"{var} % {dim}"
+                for var, dim in zip(index_vars, input_dims)
+            )
         )
         rendered = (
             state.templates["broadcast_copy"]
@@ -3220,6 +3240,12 @@ class SliceOp(RenderableOpBase):
                 dtypes.add(ctx.dtype(name))
         return dtypes
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        # The kernel for runtime starts and steps builds its own subscripts.
+        if self.starts is None or self.steps is None:
+            return ()
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -3255,15 +3281,21 @@ class SliceOp(RenderableOpBase):
                         input_indices.append(f"{start} + {loop_var}")
                 else:
                     input_indices.append(f"{start} + {step} * {loop_var}")
-            input_suffix = emitter.param_array_suffix(
-                input_shape_raw, input_dim_names, dtype=output_dtype
+            input_param = TensorParam(
+                name_params["input0"],
+                c_type,
+                emitter.param_array_suffix(
+                    input_shape_raw, input_dim_names, dtype=output_dtype
+                ),
+                False,
+                view=input_views(emitter, self).get("input0"),
             )
             output_suffix = emitter.param_array_suffix(
                 output_shape_raw, output_dim_names, dtype=output_dtype
             )
             param_decls = emitter.build_param_decls(
                 [
-                    (name_params["input0"], c_type, input_suffix, True),
+                    input_param.decl_spec(),
                     (name_params["output"], c_type, output_suffix, False),
                 ]
             )
@@ -3272,15 +3304,12 @@ class SliceOp(RenderableOpBase):
                 .render(
                     model_name=model.name,
                     op_name=op_name,
-                    input0=name_params["input0"],
                     output=name_params["output"],
                     params=param_decls,
                     c_type=c_type,
-                    input_suffix=input_suffix,
-                    output_suffix=output_suffix,
                     output_shape=output_shape,
                     loop_vars=loop_vars,
-                    input_indices=input_indices,
+                    input_ref=input_param.ref_at(input_indices),
                     is_string=output_dtype == ScalarType.STRING,
                 )
                 .rstrip()
@@ -4805,6 +4834,9 @@ class ExpandOp(ShapeLikeOpBase):
 
     def _shape_mode(self) -> str:
         return "expand"
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
 
     def _shape_spec(self, ctx: OpContext) -> tuple[int, ...]:
         initializer = ctx.initializer(self.input_shape)
@@ -7274,6 +7306,9 @@ class SplitOp(RenderableOpBase):
     axis: int
     split_sizes: tuple[int, ...]
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -7281,7 +7316,6 @@ class SplitOp(RenderableOpBase):
         emitter.dim_args_str()
         output_dtype = emitter.op_output_dtype(self)
         c_type = output_dtype.c_type
-        input_shape = emitter.ctx_shape(self.input0)
         output_shapes = tuple(emitter.ctx_shape(name) for name in self.outputs)
         output_params = [
             (f"output_{index}", name) for index, name in enumerate(self.outputs)
@@ -7302,21 +7336,27 @@ class SplitOp(RenderableOpBase):
                 for shape, onnx_name in zip(output_shapes, self.outputs)
             ],
         )
+        input_param = TensorParam(
+            params["input0"],
+            c_type,
+            emitter.param_array_suffix(
+                emitter.ctx_shape(self.input0), emitter.dim_names_for(self.input0)
+            ),
+            False,
+            view=input_views(emitter, self).get("input0"),
+        )
         copies = tuple(
             {
                 "part": part,
                 "target": f"{name}{part.part_index}",
-                "source": f"{params['input0']}{part.whole_index}",
+                "source": input_param.ref_at(part.whole_subscripts),
             }
             for name, part in zip(output_names, parts)
             if part is not None
         )
-        input_suffix = emitter.param_array_suffix(
-            input_shape, emitter.dim_names_for(self.input0)
-        )
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
+                input_param.decl_spec(),
                 *(
                     (name, c_type, suffix, False)
                     for name, suffix in zip(output_names, output_suffixes)

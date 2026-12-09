@@ -569,6 +569,58 @@ _VIEW_CASES = {
         [],
         {"": 13},
     ),
+    "expand": (
+        [helper.make_node("Expand", ["t", "shape"], ["y"])],
+        [_info("x", FLOAT, [1, 3, 2])],
+        [_info("y", FLOAT, [2, 3, 4])],
+        [_const("shape", np.array([2, 3, 4], dtype=np.int64))],
+        {"": 13},
+    ),
+    "tile": (
+        [helper.make_node("Tile", ["t", "repeats"], ["y"])],
+        [_info("x", FLOAT, [2, 3])],
+        [_info("y", FLOAT, [6, 4])],
+        [_const("repeats", np.array([2, 2], dtype=np.int64))],
+        {"": 13},
+    ),
+    # Data and indices both read through a view.
+    "gather": (
+        [
+            helper.make_node("Transpose", ["idx"], ["idx_t"], perm=[1, 0]),
+            helper.make_node("Gather", ["t", "idx_t"], ["y"], axis=1),
+        ],
+        [_info("x", FLOAT, [4, 3, 2])],
+        [_info("y", FLOAT, [2, 2, 3, 2])],
+        [_const("idx", np.array([[0, -1], [2, 1]], dtype=np.int64))],
+        {"": 13},
+    ),
+    # x is read twice, once through the view: one view per element of `inputs`.
+    "concat": (
+        [helper.make_node("Concat", ["x", "t", "x"], ["y"], axis=1)],
+        [_info("x", FLOAT, [3, 3])],
+        [_info("y", FLOAT, [3, 9])],
+        [],
+        {"": 13},
+    ),
+    "split": (
+        [helper.make_node("Split", ["t", "split"], ["y0", "y1"], axis=0)],
+        [_info("x", FLOAT, [2, 3, 4])],
+        [_info("y0", FLOAT, [1, 3, 2]), _info("y1", FLOAT, [3, 3, 2])],
+        [_const("split", np.array([1, 3], dtype=np.int64))],
+        {"": 13},
+    ),
+    "slice_with_steps": (
+        [helper.make_node("Slice", ["t", "starts", "ends", "axes", "steps"], ["y"])],
+        [_info("x", FLOAT, [2, 3, 5])],
+        [_info("y", FLOAT, [2, 2, 2])],
+        [
+            _const("starts", np.array([1, 0], dtype=np.int64)),
+            _const("ends", np.array([5, 3], dtype=np.int64)),
+            _const("axes", np.array([0, 1], dtype=np.int64)),
+            _const("steps", np.array([2, 2], dtype=np.int64)),
+        ],
+        {"": 13},
+    ),
 }
 
 
@@ -627,6 +679,9 @@ def test_view_with_offsets_and_steps() -> None:
     assert view.shape((6, 8)) == (3, 8)
     assert view.source_subscripts(("i0", "i1")) == ("2 + i0", "7 - i1")
     assert view.source_subscripts(("0", "i1")) == ("2", "7 - i1")
+    # A subscript expression of the kernel is one operand.
+    strided = TensorView((ViewAxis(0, 1, 2),), (3,))
+    assert strided.source_subscripts(("i0 % 3",)) == ("1 + 2 * (i0 % 3)",)
 
 
 def test_view_with_fixed_and_broadcast_axes() -> None:
