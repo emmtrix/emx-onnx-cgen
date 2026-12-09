@@ -18,6 +18,7 @@ from ..binding_manifest import (
     CodeGuarantees,
     DimBinding,
     FunctionBinding,
+    HelperArguments,
     NodeCall,
     ParamBinding,
 )
@@ -79,6 +80,7 @@ class NodeCallFacts:
     accumulation_types: tuple[str, ...] = ()
     accumulation_order: str | None = None
     writes_outputs_once: bool = True
+    helper_arguments: tuple[HelperArguments, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -187,6 +189,7 @@ def build_binding_manifest(text: str, facts: BindingFacts) -> BindingManifest:
                     return_type=signature.return_type,
                     params=node_calls[0].params,
                     calls=node_calls,
+                    helper_arguments=first.helper_arguments,
                     guarantees=CodeGuarantees(
                         accumulation_types=first.accumulation_types,
                         accumulation_order=first.accumulation_order,

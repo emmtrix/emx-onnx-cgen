@@ -19,7 +19,6 @@ from ..binding_manifest import (
     ParamBinding,
 )
 from ..errors import UnitSpecError
-from .derived import CallSite, Derivation, derive, has_rule
 from .helper_templates import helper_requirement
 from .metadata import SPEC_PREFIX
 from .needs import TAGS, Need, Section, rst_escape
@@ -32,7 +31,7 @@ from .ranges import (
     sound_range,
     union_range,
 )
-from .sound import FLOAT_TYPES, Bound, reduced_count, supported_ops
+from .sound import FLOAT_TYPES, Bound, supported_ops
 from .templates import (
     RequirementText,
     TemplateInput,
@@ -49,6 +48,15 @@ _BUG_HINT = (
     " Hint: this is a bug in emx-onnx-cgen; please report it with the "
     "model, and compile without --spec-out meanwhile"
 )
+
+
+@dataclass(frozen=True)
+class _Derivation:
+    """The argument bounds of a helper in one call, and how the caller
+    computes the arguments."""
+
+    bounds: tuple[Bound, ...]
+    reason: str
 
 
 @dataclass(frozen=True)
@@ -497,10 +505,11 @@ class SpecBuilder:
 
     def _helper_derivations(
         self, helper: FunctionBinding
-    ) -> tuple[list[tuple[str, Derivation, Sequence[ValueRange | None]]], str]:
-        """Per call of every caller: the derived argument bounds and the
-        input ranges they come from; empty, with the reason, if one call
-        has no rule or an input without a bound."""
+    ) -> tuple[list[tuple[str, _Derivation, Sequence[ValueRange | None]]], str]:
+        """Per call of every caller: the argument bounds from what its kernel
+        declares it passes (``OpBase.helper_calls``), and the input ranges
+        they come from; empty, with the reason, if one call has no
+        declaration or an input without a bound."""
         results = []
         count = len(helper.params)
         for caller_name in self._binding.callers(helper.name):
@@ -510,6 +519,11 @@ class SpecBuilder:
                     f"{caller_name} calls it, and the spec derives ranges only "
                     "from node functions"
                 )
+            declared = [
+                item
+                for item in caller.helper_arguments
+                if item.helper == helper.name and len(item.arguments) == count
+            ]
             for call in caller.calls:
                 node = self._origin_node(call)
                 if node is None:
@@ -518,27 +532,31 @@ class SpecBuilder:
                         "created, which has no ONNX semantics to derive it from"
                     )
                 where = f"{node.op_type} {rst_escape(node.path)}"
-                if not has_rule(helper.name, count, node.op_type):
+                if not declared:
                     return [], f"the spec has no rule for the arguments {where} passes"
                 inputs = [self._range(name) for name in node.inputs]
-                site = CallSite(
-                    node.op_type,
-                    tuple(self._bound(name) for name in node.inputs),
-                    self._reduced_count(node),
-                )
-                derivation = derive(helper.name, count, site)
-                if derivation is None:
-                    return [], (
-                        f"an input of {where} has no range (or its shape is unknown)"
+                input_bounds = [self._bound(name) for name in node.inputs]
+                for item in declared:
+                    bounds = [
+                        argument.bound(input_bounds) for argument in item.arguments
+                    ]
+                    if any(bound is None for bound in bounds):
+                        return [], (
+                            f"an input of {where} has no range (or its shape is "
+                            "unknown)"
+                        )
+                    derivation = _Derivation(
+                        tuple(bound for bound in bounds if bound is not None),
+                        item.reason.format(op_type=node.op_type),
                     )
-                results.append((caller_name, derivation, inputs))
+                    results.append((caller_name, derivation, inputs))
         if not results:
             return [], "no generated function calls it"
         return results, ""
 
     def _derived_param_range(
         self,
-        derivation: Derivation,
+        derivation: _Derivation,
         inputs: Sequence[ValueRange | None],
         position: int,
     ) -> ValueRange:
@@ -551,15 +569,6 @@ class SpecBuilder:
                 return replace(item, source="derived", classes=())
         decimals = max([SOUND_DECIMALS, *(decimal_places(item.text) for item in known)])
         return derived_range(low, high, decimals)
-
-    def _reduced_count(self, node: OnnxNode) -> int | None:
-        if node.op_type not in _LOGIT_READERS or not node.inputs:
-            return None
-        tensor = self._spec.tensor(node.inputs[0])
-        axis = node.attributes.get("axis")
-        if tensor is None or tensor.shape is None or not isinstance(axis, int):
-            return None
-        return reduced_count(tensor.shape, axis, node.opset or 1)
 
     # -- load / unload -------------------------------------------------------
 

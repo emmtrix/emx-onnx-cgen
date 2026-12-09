@@ -13,10 +13,15 @@ import pytest
 from onnx import TensorProto, helper, numpy_helper
 from onnx.reference import ReferenceEvaluator
 
+from shared.scalar_functions import onnx_scalar_functions
+
 from emx_onnx_cgen.codegen.binding import function_bodies
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
-from emx_onnx_cgen.unit_spec import derived
-from emx_onnx_cgen.unit_spec.derived import CallSite, derive, has_rule
+from emx_onnx_cgen.ir.helper_calls import (
+    InputElement,
+    MinusMaximum,
+    SumOfExpMinusMaximum,
+)
 from emx_onnx_cgen.unit_spec.onnx_spec import build_onnx_spec
 from emx_onnx_cgen.unit_spec.ranges import sound_range, union_range
 from emx_onnx_cgen.unit_spec.sound import sound_bounds
@@ -104,25 +109,17 @@ def test_spec_names_the_op_where_propagation_stops() -> None:
 # -- derived ranges of helper arguments ----------------------------------------
 
 
-def test_derive_softmax_and_log_softmax() -> None:
-    site = CallSite("LogSoftmax", ((-2.0, 3.0),), reduced_count=10)
-    assert derive("ref_scalar_f32_exp", 1, site).bounds == ((-5.0, 0.0),)
-    assert derive("ref_scalar_f32_maximum", 2, site).bounds == (
-        (-2.0, 3.0),
-        (-2.0, 3.0),
-    )
-    assert derive("ref_scalar_f32_log", 1, site).bounds == ((1.0, 10.0),)
-    softmax = CallSite("Softmax", ((-2.0, 3.0),), reduced_count=10)
-    assert derive("ref_scalar_f32_log", 1, softmax) is None
-    assert not has_rule("ref_scalar_f32_log", 1, "Softmax")
-
-
-def test_derive_needs_every_input_bound() -> None:
-    site = CallSite("Add", ((0.0, 1.0), None))
-    assert has_rule("ref_scalar_f32_add", 2, "Add")
-    assert derive("ref_scalar_f32_add", 2, site) is None
-    assert derive("ref_scalar_f32_elu__1", 1, CallSite("Elu", ((0.0, 1.0),)))
-    assert not has_rule("ref_scalar_f32_maximum", 2, "MaxPool")
+def test_helper_argument_bounds() -> None:
+    x = (-2.0, 3.0)
+    assert MinusMaximum().bound([x]) == (-5.0, 0.0)
+    assert SumOfExpMinusMaximum(10).bound([x]) == (1.0, 10.0)
+    assert SumOfExpMinusMaximum(None).bound([x]) is None
+    assert SumOfExpMinusMaximum(0).bound([x]) is None
+    assert InputElement((0, 2)).bound([x, None, (-4.0, 1.0)]) == (-4.0, 3.0)
+    # Every input it names needs a bound.
+    assert InputElement((0, 1)).bound([x, None]) is None
+    assert InputElement((1,)).bound([x]) is None
+    assert MinusMaximum().bound([None]) is None
 
 
 def _op_model(op_type: str, inputs: int, **attributes) -> onnx.ModelProto:
@@ -145,55 +142,72 @@ def _op_model(op_type: str, inputs: int, **attributes) -> onnx.ModelProto:
     )
 
 
-def _node_body(model: onnx.ModelProto) -> str:
+def _node_function(model: onnx.ModelProto):
+    """The body and the binding of the model's only node function."""
     code, _, binding = Compiler(
         CompilerOptions(model_name="m")
     ).compile_with_weight_data_and_binding(model)
-    return function_bodies(code)[binding.by_kind("node")[0].name]
+    function = binding.by_kind("node")[0]
+    return function_bodies(code)[function.name], function
 
 
+_UNARY_OPS = (
+    "Abs Acos Acosh Asin Asinh Atan Atanh Ceil Cos Cosh Elu Erf Exp Floor Gelu "
+    "HardSigmoid HardSwish LeakyRelu Log Mish Neg Reciprocal Relu Round Selu "
+    "Sigmoid Sign Sin Sinh Softplus Softsign Sqrt Tan Tanh"
+).split()
 _ELEMENT = r"input{}\[i0\]\[i1\]"
 _KERNEL_CASES = [
-    *((op, 1, {}, 1, _ELEMENT.format(0)) for op in sorted(derived._UNARY)),
+    *((op, 1, {}, _ELEMENT.format(0)) for op in _UNARY_OPS),
     *(
         (
             op,
             2,
             {"fmod": 1} if op == "Mod" else {},
-            2,
             _ELEMENT.format(0) + ", " + _ELEMENT.format(1),
         )
-        for op in sorted(derived._BINARY)
+        for op in ("Add", "Sub", "Mul", "Div", "Pow", "Mod")
     ),
-    *((op, 3, {}, 2, "acc, " + _ELEMENT.format(r"[12]")) for op in derived._VARIADIC),
+    *((op, 3, {}, "acc, " + _ELEMENT.format(r"[12]")) for op in ("Max", "Min")),
 ]
 
 
 @pytest.mark.parametrize(
-    ("op_type", "inputs", "attributes", "params", "arguments"), _KERNEL_CASES
+    ("op_type", "inputs", "attributes", "arguments"), _KERNEL_CASES
 )
-def test_rules_match_the_kernels(op_type, inputs, attributes, params, arguments):
-    """The rules say what the kernels pass: check it in the generated code."""
-    body = _node_body(_op_model(op_type, inputs, **attributes))
+def test_declared_helper_calls_match_the_kernels(
+    op_type, inputs, attributes, arguments
+):
+    """The kernel declares a call of every helper it calls, with the
+    arguments it passes: check it in the generated code."""
+    body, function = _node_function(_op_model(op_type, inputs, **attributes))
     calls = re.findall(r"(ref_scalar_\w+)\((.*)\);", body)
-    covered = [(name, args) for name, args in calls if has_rule(name, params, op_type)]
-    assert covered, calls
-    for name, args in covered:
+    assert calls
+    declared = {item.helper: item for item in function.helper_arguments}
+    for name, args in calls:
+        assert name in declared, (name, declared)
+        assert len(declared[name].arguments) == args.count(",") + 1
         assert re.fullmatch(arguments, args), (name, args)
-    if op_type in derived._VARIADIC:
+    if op_type in ("Max", "Min"):
         # The fold starts at an input element.
         assert re.search(r"acc = " + _ELEMENT.format(0) + ";", body)
 
 
 @pytest.mark.parametrize("op_type", ["Softmax", "LogSoftmax"])
-def test_softmax_rules_match_the_kernel(op_type: str) -> None:
-    body = _node_body(_op_model(op_type, 1, axis=1))
+def test_softmax_helper_calls_match_the_kernel(op_type: str) -> None:
+    body, function = _node_function(_op_model(op_type, 1, axis=1))
+    declared = {item.helper: item.arguments for item in function.helper_arguments}
     # The running maximum starts at an input element, not at -inf.
     assert re.search(r"max_value = input0\[i0\]\[0\];", body)
     assert re.search(r"ref_scalar_f32_maximum\(max_value, input0\[i0\]\[i1\]\)", body)
+    assert declared["ref_scalar_f32_maximum"] == (InputElement((0,)),) * 2
     assert re.search(r"ref_scalar_f32_exp\(input0\[i0\]\[i1\] - max_value\)", body)
+    assert declared["ref_scalar_f32_exp"] == (MinusMaximum(),)
     if op_type == "LogSoftmax":
         assert re.search(r"ref_scalar_f32_log\(sum\)", body)
+        assert declared["ref_scalar_f32_log"] == (SumOfExpMinusMaximum(3),)
+    else:
+        assert "ref_scalar_f32_log" not in declared
 
 
 def test_helper_without_a_rule_for_one_caller_has_no_range() -> None:
@@ -226,6 +240,33 @@ def _bounds(nodes, inputs, constants, shapes=None, opset=17, elem_types=None):
     names = {name for node in nodes for name in (*node.input, *node.output)}
     types = {name: "float" for name in names} | (elem_types or {})
     return sound_bounds(graph, inputs, constants, shapes or {}, types, opset)
+
+
+@pytest.mark.parametrize(
+    ("op_type", "function"),
+    [
+        (op, function)
+        for op, function in sorted(onnx_scalar_functions().items())
+        if function.monotonicity is not None
+    ],
+)
+def test_scalar_monotonicity_holds_for_the_onnx_op(op_type, function) -> None:
+    """ScalarFunction.monotonicity, which the interval rules use for the
+    elementwise ops, against the ONNX reference of the op."""
+    arity = len(function.monotonicity)
+    grid = np.linspace(0.05 if op_type in ("Log", "Sqrt") else -4.0, 4.0, 81)
+    others = np.array([-1.5, 0.25, 2.0])
+    model = _op_model(op_type, arity)
+    evaluator = ReferenceEvaluator(model)
+    for argument, sign in enumerate(function.monotonicity):
+        for other in others:
+            feeds = {f"x{i}": np.full((2, 3), other, np.float32) for i in range(arity)}
+            values = []
+            for value in grid:
+                feeds[f"x{argument}"] = np.full((2, 3), value, np.float32)
+                values.append(float(evaluator.run(None, feeds)[0][0, 0]))
+            steps = np.diff(values) * sign
+            assert (steps >= 0).all(), (argument, other)
 
 
 def test_matmul_with_a_constant_is_exact_per_column() -> None:
