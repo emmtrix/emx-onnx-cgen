@@ -68,14 +68,16 @@ node0_add_a
    :id: IF-WEIGHT_FILE-NODE0-INPUT0
    :function: node0_add_a
    :element: input0
+   :constraint: Range: [-1.0..3.1]
    :onnx_tensor: x
+   :range_source: sound
    :source_model: weight_file.onnx
    :links: REQ-WEIGHT_FILE-NODE0-001
    :tags: generated, emx-onnx-cgen
 
    Graph input x.
    Other calls pass ra.
-   No range: not every call passes a tensor with a range.
+   Range: the union of the ranges of the tensors of all calls.
 
 .. spec:: node0_add_a: input1 value domain
    :id: IF-WEIGHT_FILE-NODE0-INPUT1
@@ -124,14 +126,16 @@ node1_relu_a
    :id: IF-WEIGHT_FILE-NODE1-INPUT0
    :function: node1_relu_a
    :element: input0
+   :constraint: Range: [-3.6..3.1] Units: activation
    :onnx_tensor: a
+   :range_source: sound
    :source_model: weight_file.onnx
    :links: REQ-WEIGHT_FILE-NODE1-001
    :tags: generated, emx-onnx-cgen
 
    Intermediate tensor a, computed by node add_a.
    Other calls pass b.
-   No range: not every call passes a tensor with a range.
+   Range: the union of the ranges of the tensors of all calls.
 
 ref_scalar_f32_add
 ------------------
@@ -151,21 +155,25 @@ ref_scalar_f32_add
    :id: IF-WEIGHT_FILE-REF_F32_ADD-A
    :function: ref_scalar_f32_add
    :element: a
+   :constraint: Range: [-1.0..3.1]
+   :range_source: derived
    :source_model: weight_file.onnx
    :links: REQ-WEIGHT_FILE-REF_F32_ADD-001
    :tags: generated, emx-onnx-cgen
 
-   No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.
+   Range: derived from what the callers pass (node0_add_a passes input 0 and input 1 of Add), the union over all calls.
 
 .. spec:: ref_scalar_f32_add: b value domain
    :id: IF-WEIGHT_FILE-REF_F32_ADD-B
    :function: ref_scalar_f32_add
    :element: b
+   :constraint: Range: [-2.56..2.05]
+   :range_source: derived
    :source_model: weight_file.onnx
    :links: REQ-WEIGHT_FILE-REF_F32_ADD-001
    :tags: generated, emx-onnx-cgen
 
-   No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.
+   Range: derived from what the callers pass (node0_add_a passes input 0 and input 1 of Add), the union over all calls.
 
 ref_scalar_f32_relu
 -------------------
@@ -185,11 +193,13 @@ ref_scalar_f32_relu
    :id: IF-WEIGHT_FILE-REF_F32_RELU-A
    :function: ref_scalar_f32_relu
    :element: a
+   :constraint: Range: [-3.6..3.1]
+   :range_source: derived
    :source_model: weight_file.onnx
    :links: REQ-WEIGHT_FILE-REF_F32_RELU-001
    :tags: generated, emx-onnx-cgen
 
-   No range yet: the range of a helper argument follows from the ranges of its callers (derived ranges), which the spec does not support yet.
+   Range: derived from what the callers pass (node1_relu_a passes input 0 of Relu), the union over all calls.
 
 weight_file_load
 ----------------

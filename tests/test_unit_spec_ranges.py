@@ -1,0 +1,536 @@
+"""Sound and derived ranges of the unit specification."""
+
+from __future__ import annotations
+
+import itertools
+import json
+import math
+import re
+
+import numpy as np
+import onnx
+import pytest
+from onnx import TensorProto, helper, numpy_helper
+from onnx.reference import ReferenceEvaluator
+
+from emx_onnx_cgen.codegen.binding import function_bodies
+from emx_onnx_cgen.compiler import Compiler, CompilerOptions
+from emx_onnx_cgen.unit_spec import derived
+from emx_onnx_cgen.unit_spec.derived import CallSite, derive, has_rule
+from emx_onnx_cgen.unit_spec.onnx_spec import build_onnx_spec
+from emx_onnx_cgen.unit_spec.ranges import sound_range, union_range
+from emx_onnx_cgen.unit_spec.sound import sound_bounds
+
+from test_unit_spec import _meta, _mlp_model, _model, _unit_spec
+
+
+def _needs(spec) -> dict[str, dict]:
+    return json.loads(spec.to_json())["versions"]["1.0"]["needs"]
+
+
+# -- spelling of sound ranges --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("low", "high", "integer", "expected"),
+    [
+        # One decimal, rounded outward; exact bounds stay.
+        (0.0, 2.04, False, "[0.0..2.1]"),
+        (-0.74, 0.75, False, "[-0.8..0.8]"),
+        # A narrow span gets more decimals until it has 10 steps.
+        (0.0, 0.5, False, "[0.00..0.50]"),
+        (2.0, 7.5, True, "[2..8]"),
+        (1.5, 1.5, False, "[1.5..1.5]"),
+    ],
+)
+def test_sound_range(low, high, integer, expected) -> None:
+    value_range = sound_range(low, high, integer=integer)
+    assert value_range.text == expected
+    assert value_range.source == "sound"
+    assert value_range.low <= low and value_range.high >= high
+
+
+def test_single_sound_value_in_the_element_type() -> None:
+    value = float(np.float32(0.1))
+    value_range = sound_range(value, value, integer=False, dtype=np.dtype(np.float32))
+    assert value_range.text == "[0.1..0.1]"
+
+
+def test_sound_range_of_large_values() -> None:
+    value_range = sound_range(-3.0e38, 3.0e38, integer=False)
+    assert value_range.low <= -3.0e38 and value_range.high >= 3.0e38
+
+
+def test_union_of_ranges_with_many_decimals() -> None:
+    """An exact value with more decimals than any step does not break it."""
+    exact = sound_range(0.1234567890123456, 0.1234567890123456, integer=False)
+    wide = sound_range(0.0, 2.0, integer=False)
+    assert union_range([exact, wide]).text == "[0.0..2.0]"
+
+
+# -- ranges in the spec --------------------------------------------------------
+
+
+def test_intermediate_tensors_get_sound_ranges() -> None:
+    _, _, spec = _unit_spec(_mlp_model(), "mlp")
+    needs = _needs(spec)
+    relu_input = needs["IF-MLP-NODE1-INPUT0"]
+    assert relu_input["range_source"] == "sound"
+    assert relu_input["constraint"].startswith("Range: [")
+    assert "by interval propagation per element" in relu_input["content"]
+
+
+def test_spec_names_the_op_where_propagation_stops() -> None:
+    x = helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 3])
+    model = _model(
+        [
+            helper.make_node("Sin", ["x"], ["s"], name="sin"),
+            helper.make_node("Relu", ["s"], ["r"], name="relu"),
+            helper.make_node("Exp", ["r"], ["y"], name="exp"),
+        ],
+        [x],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [2, 3])],
+    )
+    _meta(model.graph.input[0], range="[-1.0..1.0]")
+    _, _, spec = _unit_spec(model, "sin")
+    needs = _needs(spec)
+    relu_input = needs["IF-SIN-NODE1-INPUT0"]
+    assert relu_input["constraint"] is None
+    assert "interval propagation has no rule for Sin sin" in relu_input["content"]
+    second = needs["IF-SIN-NODE2-INPUT0"]
+    assert "an input of Relu relu has no range" in second["content"]
+
+
+# -- derived ranges of helper arguments ----------------------------------------
+
+
+def test_derive_softmax_and_log_softmax() -> None:
+    site = CallSite("LogSoftmax", ((-2.0, 3.0),), reduced_count=10)
+    assert derive("ref_scalar_f32_exp", 1, site).bounds == ((-5.0, 0.0),)
+    assert derive("ref_scalar_f32_maximum", 2, site).bounds == (
+        (-2.0, 3.0),
+        (-2.0, 3.0),
+    )
+    assert derive("ref_scalar_f32_log", 1, site).bounds == ((1.0, 10.0),)
+    softmax = CallSite("Softmax", ((-2.0, 3.0),), reduced_count=10)
+    assert derive("ref_scalar_f32_log", 1, softmax) is None
+    assert not has_rule("ref_scalar_f32_log", 1, "Softmax")
+
+
+def test_derive_needs_every_input_bound() -> None:
+    site = CallSite("Add", ((0.0, 1.0), None))
+    assert has_rule("ref_scalar_f32_add", 2, "Add")
+    assert derive("ref_scalar_f32_add", 2, site) is None
+    assert derive("ref_scalar_f32_elu__1", 1, CallSite("Elu", ((0.0, 1.0),)))
+    assert not has_rule("ref_scalar_f32_maximum", 2, "MaxPool")
+
+
+def _op_model(op_type: str, inputs: int, **attributes) -> onnx.ModelProto:
+    return helper.make_model(
+        helper.make_graph(
+            [
+                helper.make_node(
+                    op_type, [f"x{i}" for i in range(inputs)], ["y"], **attributes
+                )
+            ],
+            "g",
+            [
+                helper.make_tensor_value_info(f"x{i}", TensorProto.FLOAT, [2, 3])
+                for i in range(inputs)
+            ],
+            [helper.make_tensor_value_info("y", TensorProto.FLOAT, None)],
+        ),
+        opset_imports=[helper.make_operatorsetid("", 20)],
+        ir_version=10,
+    )
+
+
+def _node_body(model: onnx.ModelProto) -> str:
+    code, _, binding = Compiler(
+        CompilerOptions(model_name="m")
+    ).compile_with_weight_data_and_binding(model)
+    return function_bodies(code)[binding.by_kind("node")[0].name]
+
+
+_ELEMENT = r"input{}\[i0\]\[i1\]"
+_KERNEL_CASES = [
+    *((op, 1, {}, 1, _ELEMENT.format(0)) for op in sorted(derived._UNARY)),
+    *(
+        (
+            op,
+            2,
+            {"fmod": 1} if op == "Mod" else {},
+            2,
+            _ELEMENT.format(0) + ", " + _ELEMENT.format(1),
+        )
+        for op in sorted(derived._BINARY)
+    ),
+    *((op, 3, {}, 2, "acc, " + _ELEMENT.format(r"[12]")) for op in derived._VARIADIC),
+]
+
+
+@pytest.mark.parametrize(
+    ("op_type", "inputs", "attributes", "params", "arguments"), _KERNEL_CASES
+)
+def test_rules_match_the_kernels(op_type, inputs, attributes, params, arguments):
+    """The rules say what the kernels pass: check it in the generated code."""
+    body = _node_body(_op_model(op_type, inputs, **attributes))
+    calls = re.findall(r"(ref_scalar_\w+)\((.*)\);", body)
+    covered = [(name, args) for name, args in calls if has_rule(name, params, op_type)]
+    assert covered, calls
+    for name, args in covered:
+        assert re.fullmatch(arguments, args), (name, args)
+    if op_type in derived._VARIADIC:
+        # The fold starts at an input element.
+        assert re.search(r"acc = " + _ELEMENT.format(0) + ";", body)
+
+
+@pytest.mark.parametrize("op_type", ["Softmax", "LogSoftmax"])
+def test_softmax_rules_match_the_kernel(op_type: str) -> None:
+    body = _node_body(_op_model(op_type, 1, axis=1))
+    # The running maximum starts at an input element, not at -inf.
+    assert re.search(r"max_value = input0\[i0\]\[0\];", body)
+    assert re.search(r"ref_scalar_f32_maximum\(max_value, input0\[i0\]\[i1\]\)", body)
+    assert re.search(r"ref_scalar_f32_exp\(input0\[i0\]\[i1\] - max_value\)", body)
+    if op_type == "LogSoftmax":
+        assert re.search(r"ref_scalar_f32_log\(sum\)", body)
+
+
+def test_helper_without_a_rule_for_one_caller_has_no_range() -> None:
+    """MaxPool starts its running maximum at -inf: no rule, no range."""
+    x = helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 1, 4])
+    model = _model(
+        [
+            helper.make_node("Softmax", ["x"], ["s"], name="softmax"),
+            helper.make_node("MaxPool", ["s"], ["y"], name="pool", kernel_shape=[2]),
+        ],
+        [x],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 1, 3])],
+    )
+    _meta(model.graph.input[0], range="[-1.0..1.0]")
+    _, _, spec = _unit_spec(model, "pool")
+    needs = _needs(spec)
+    maximum = needs["IF-POOL-REF_F32_MAXIMUM-A"]
+    assert maximum["constraint"] is None
+    assert "no rule for the arguments MaxPool pool passes" in maximum["content"]
+    exp = needs["IF-POOL-REF_F32_EXP-A"]
+    assert exp["constraint"] == "Range: [-2.0..0.0]"
+    assert exp["range_source"] == "derived"
+
+
+# -- sound ranges --------------------------------------------------------------
+
+
+def _bounds(nodes, inputs, constants, shapes=None, opset=17, elem_types=None):
+    graph = helper.make_graph(nodes, "g", [], [])
+    names = {name for node in nodes for name in (*node.input, *node.output)}
+    types = {name: "float" for name in names} | (elem_types or {})
+    return sound_bounds(graph, inputs, constants, shapes or {}, types, opset)
+
+
+def test_matmul_with_a_constant_is_exact_per_column() -> None:
+    weights = np.array([[1, -2], [3, 4], [-1, 0]], dtype=np.float32)
+    bounds = _bounds(
+        [
+            helper.make_node("MatMul", ["x", "w"], ["m"]),
+            helper.make_node("Relu", ["m"], ["r"]),
+            helper.make_node("Softmax", ["r"], ["s"]),
+        ],
+        {"x": (-1.0, 1.0)},
+        {"w": weights},
+        shapes={"x": (1, 3)},
+    )
+    # Column 0: |1| + |3| + |-1| = 5, column 1: 6.
+    assert bounds["m"] == (-6.0, 6.0)
+    assert bounds["r"] == (0.0, 6.0)
+    # Softmax of [r0, r1] with r0 in [0..5], r1 in [0..6].
+    assert bounds["s"] == pytest.approx((1 / (1 + math.exp(6)), 1 / (1 + math.exp(-6))))
+
+
+def test_bounds_are_kept_per_element() -> None:
+    """A second layer sees the bound of each element, not their hull."""
+    bounds = _bounds(
+        [
+            helper.make_node("MatMul", ["x", "w1"], ["h"]),
+            helper.make_node("MatMul", ["h", "w2"], ["y"]),
+        ],
+        {"x": (0.0, 1.0)},
+        {
+            "w1": np.array([[1.0, 0.0]], dtype=np.float32),
+            "w2": np.array([[1.0], [1.0]], dtype=np.float32),
+        },
+        shapes={"x": (1, 1), "h": (1, 2)},
+    )
+    # h = [x, 0]: h0 in [0..1], h1 exactly 0, so y = x in [0..1] (the hull
+    # [0..1] for both would give [0..2]).
+    assert bounds["y"] == (0.0, 1.0)
+
+
+def test_unsupported_ops_and_division_by_zero_have_no_bound() -> None:
+    bounds = _bounds(
+        [
+            helper.make_node("Div", ["x", "x"], ["q"]),
+            helper.make_node("Sin", ["x"], ["s"]),
+            helper.make_node("Relu", ["s"], ["r"]),
+            helper.make_node("Pad", ["x", "pads"], ["p"]),
+        ],
+        {"x": (1.0, 2.0)},
+        {"pads": np.array([1, 1], dtype=np.int64)},
+        shapes={"x": (3,)},
+    )
+    assert bounds["q"] == (0.5, 2.0)
+    assert "s" not in bounds and "r" not in bounds
+    # Padding adds zeros.
+    assert bounds["p"] == (0.0, 2.0)
+    bounds = _bounds(
+        [helper.make_node("Div", ["x", "x"], ["q"])], {"x": (-1.0, 1.0)}, {}
+    )
+    assert "q" not in bounds
+
+
+def test_integer_division_and_training_dropout_have_no_bound() -> None:
+    bounds = _bounds(
+        [
+            helper.make_node("Div", ["x", "two"], ["q"]),
+            helper.make_node("Div", ["x", "two"], ["f"]),
+            helper.make_node("Dropout", ["x", "ratio", "training"], ["d"]),
+            helper.make_node("Dropout", ["x"], ["e"]),
+        ],
+        {"x": (5.0, 7.0)},
+        {
+            "two": np.array(2, dtype=np.int64),
+            "ratio": np.array(0.5, dtype=np.float32),
+            "training": np.array(True),
+        },
+        elem_types={"q": "int64"},
+    )
+    # 5 // 2 = 2 is below 5 / 2.
+    assert "q" not in bounds
+    assert bounds["f"] == (2.5, 3.5)
+    assert "d" not in bounds
+    assert bounds["e"] == (5.0, 7.0)
+
+
+def test_integer_bounds_beyond_the_type_are_dropped() -> None:
+    """uint8 arithmetic wraps around: 250 + 10 is 4."""
+    bounds = _bounds(
+        [
+            helper.make_node("Add", ["x", "ten"], ["wrapped"]),
+            helper.make_node("Sub", ["x", "ten"], ["kept"]),
+            helper.make_node("Cast", ["half"], ["truncated"], to=TensorProto.INT32),
+        ],
+        {"x": (200.0, 250.0), "half": (0.5, 2.5)},
+        {"ten": np.array(10, dtype=np.uint8)},
+        elem_types={"wrapped": "uint8", "kept": "uint8", "truncated": "int32"},
+    )
+    assert "wrapped" not in bounds
+    assert bounds["kept"] == (190.0, 240.0)
+    assert bounds["truncated"] == (0.0, 2.0)
+
+
+def test_conv_counts_the_padding_zeros() -> None:
+    weights = np.array([[[1.0, -2.0, 0.5]]], dtype=np.float32)
+    bounds = _bounds(
+        [helper.make_node("Conv", ["x", "w", "b"], ["y"], pads=[1, 1])],
+        {"x": (1.0, 2.0)},
+        {"w": weights, "b": np.array([0.25], dtype=np.float32)},
+        shapes={"x": (1, 1, 3)},
+    )
+    # Per output element, with a zero at either end:
+    # y0 = -2 x0 + 0.5 x1, y1 = x0 - 2 x1 + 0.5 x2, y2 = x1 - 2 x2.
+    assert bounds["y"] == (-3.5 + 0.25, 1.0 + 0.25)
+
+
+def test_values_of_unknown_shape_keep_one_interval() -> None:
+    bounds = _bounds(
+        [
+            helper.make_node("Reshape", ["x", "shape"], ["r"]),
+            helper.make_node("Gather", ["r", "index"], ["g"]),
+            helper.make_node("ReduceSum", ["g"], ["s"]),
+        ],
+        {"x": (-1.0, 3.0), "index": (0.0, 5.0)},
+        {"shape": np.array([-1], dtype=np.int64)},
+    )
+    assert bounds["r"] == (-1.0, 3.0)
+    # The indices are not constant: still values of r.
+    assert bounds["g"] == (-1.0, 3.0)
+    # A sum needs the shape.
+    assert "s" not in bounds
+
+
+def _random_model() -> tuple[onnx.ModelProto, dict[str, np.ndarray]]:
+    """Many ops on x of shape [2, 3], with constants."""
+    rng = np.random.default_rng(5)
+    constants = {
+        "w": rng.standard_normal((3, 4)).astype(np.float32),
+        "bias": rng.standard_normal(4).astype(np.float32),
+        "idx": np.array([2, 0], dtype=np.int64),
+        "axes": np.array([1], dtype=np.int64),
+        "cond": np.array([[True, False, True, False]] * 2),
+        "den": np.array([0.5, 2.0, 4.0], dtype=np.float32),
+        "pads": np.array([0, 1, 0, 1], dtype=np.int64),
+        "starts": np.array([1], dtype=np.int64),
+        "ends": np.array([4], dtype=np.int64),
+        "kernel": rng.standard_normal((2, 1, 2)).astype(np.float32),
+    }
+    nodes = [
+        helper.make_node("Transpose", ["x"], ["t"]),
+        helper.make_node("Gather", ["t", "idx"], ["g"]),
+        helper.make_node("Exp", ["g"], ["e"]),
+        helper.make_node("Sub", ["e", "g"], ["d"]),
+        helper.make_node("ReduceSum", ["d", "axes"], ["rs"]),
+        helper.make_node("Softmax", ["x"], ["sm"], axis=1),
+        helper.make_node("LogSoftmax", ["x"], ["ls"], axis=1),
+        helper.make_node("Mul", ["sm", "ls"], ["entropy"]),
+        helper.make_node("Gemm", ["x", "w", "bias"], ["mm"]),
+        helper.make_node("Tanh", ["mm"], ["th"]),
+        helper.make_node("Where", ["cond", "mm", "th"], ["wh"]),
+        helper.make_node("Abs", ["x"], ["a"]),
+        helper.make_node("Div", ["x", "den"], ["q"]),
+        helper.make_node("Pad", ["x", "pads"], ["p"]),
+        helper.make_node("Slice", ["p", "starts", "ends", "axes"], ["sl"]),
+        helper.make_node("Concat", ["sl", "a"], ["cat"], axis=0),
+        helper.make_node("Neg", ["cat"], ["neg"]),
+        helper.make_node("Max", ["neg", "den"], ["mx"]),
+        helper.make_node("Unsqueeze", ["x", "axes"], ["u"]),
+        helper.make_node("Conv", ["u", "kernel"], ["cv"], pads=[1, 0]),
+        helper.make_node("MaxPool", ["cv"], ["mp"], kernel_shape=[2]),
+        helper.make_node("Sigmoid", ["mp"], ["sg"]),
+    ]
+    outputs = [name for node in nodes for name in node.output]
+    model = _model(
+        nodes,
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 3])],
+        [
+            helper.make_tensor_value_info(name, TensorProto.FLOAT, None)
+            for name in outputs
+        ],
+        [numpy_helper.from_array(values, name) for name, values in constants.items()],
+    )
+    return model, constants
+
+
+def test_sound_bounds_hold_for_sampled_inputs() -> None:
+    """Every value for inputs in the box (corners included) is within the
+    bounds, and every op of the model has one."""
+    model, constants = _random_model()
+    inferred = onnx.shape_inference.infer_shapes(model)
+    shapes = {
+        info.name: tuple(dim.dim_value for dim in info.type.tensor_type.shape.dim)
+        for info in (
+            *inferred.graph.input,
+            *inferred.graph.value_info,
+            *inferred.graph.output,
+        )
+    }
+    shapes |= {name: values.shape for name, values in constants.items()}
+    bounds = sound_bounds(
+        model.graph,
+        {"x": (-1.0, 2.0)},
+        constants,
+        shapes,
+        {name: "float" for name in shapes} | {"cond": "bool", "idx": "int64"},
+        17,
+    )
+    outputs = [output.name for output in model.graph.output]
+    assert set(outputs) <= set(bounds)
+    evaluator = ReferenceEvaluator(model)
+    rng = np.random.default_rng(0)
+    corners = [
+        np.array(c).reshape(2, 3) for c in itertools.product([-1.0, 2.0], repeat=6)
+    ]
+    samples = corners + [rng.uniform(-1.0, 2.0, (2, 3)) for _ in range(300)]
+    for sample in samples:
+        values = evaluator.run(None, {"x": sample.astype(np.float32)})
+        for name, value in zip(outputs, values):
+            low, high = bounds[name]
+            assert low - 1e-5 <= value.min() and value.max() <= high + 1e-5, name
+
+
+def test_sound_ranges_hold_for_inputs_in_the_specified_range() -> None:
+    """Sampled inputs (corners included) stay within the sound bounds."""
+    model = _mlp_model()
+    spec = build_onnx_spec(model)
+    weights = {
+        init.name: numpy_helper.to_array(init).astype(np.float64)
+        for init in model.graph.initializer
+    }
+    rng = np.random.default_rng(3)
+    corners = np.array(np.meshgrid(*[[-4.0, 4.0]] * 3)).reshape(3, -1).T
+    samples = np.concatenate([corners, rng.uniform(-4.0, 4.0, (500, 3))])
+    h = samples @ weights["fc1.weight"].T + weights["fc1.bias"]
+    r = np.maximum(h, 0.0)
+    logits = r @ weights["fc2.weight"].T
+    for name, values in (("h", h), ("r", r), ("logits", logits)):
+        low, high = spec.tensor(name).sound_range
+        assert low <= values.min() and values.max() <= high, name
+    # Tight at the corners for the first layer (constant weight and bias).
+    low, high = spec.tensor("h").sound_range
+    assert low == pytest.approx(h.min()) and high == pytest.approx(h.max())
+
+
+def test_float_bounds_beyond_the_type_are_dropped() -> None:
+    """exp(12) overflows float16 (largest value 65504) to inf."""
+    bounds = _bounds(
+        [
+            helper.make_node("Exp", ["x"], ["half"]),
+            helper.make_node("Exp", ["x"], ["single"]),
+        ],
+        {"x": (0.0, 12.0)},
+        {},
+        elem_types={"half": "float16", "single": "float"},
+    )
+    assert "half" not in bounds
+    assert bounds["single"] == pytest.approx((1.0, math.exp(12)))
+
+
+def test_square_is_not_negative() -> None:
+    """x * x is a square: a variance stays non-negative, so Sqrt has a bound."""
+    bounds = _bounds(
+        [
+            helper.make_node("Mul", ["x", "x"], ["sq"]),
+            helper.make_node("Sqrt", ["sq"], ["root"]),
+            helper.make_node("Mul", ["x", "y"], ["product"]),
+        ],
+        {"x": (-2.0, 1.0), "y": (-2.0, 1.0)},
+        {},
+    )
+    assert bounds["sq"] == (0.0, 4.0)
+    assert bounds["root"] == (0.0, 2.0)
+    assert bounds["product"] == (-2.0, 4.0)
+
+
+def test_cast_to_an_integer_type_only_within_its_limits() -> None:
+    """A cast to uint8 wraps -1 to 255: no bound for inputs below 0."""
+    bounds = _bounds(
+        [
+            helper.make_node("Cast", ["x"], ["wraps"], to=TensorProto.UINT8),
+            helper.make_node("Cast", ["y"], ["fits"], to=TensorProto.UINT8),
+        ],
+        {"x": (-1.5, 2.0), "y": (0.0, 200.7)},
+        {},
+        elem_types={"wraps": "uint8", "fits": "uint8"},
+    )
+    assert "wraps" not in bounds
+    assert bounds["fits"] == (0.0, 200.0)
+
+
+def test_secondary_outputs_say_why_they_have_no_range() -> None:
+    x = helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 1, 4])
+    model = _model(
+        [
+            helper.make_node(
+                "MaxPool", ["x"], ["y", "indices"], name="pool", kernel_shape=[2]
+            ),
+            helper.make_node("Cast", ["indices"], ["z"], name="cast", to=1),
+        ],
+        [x],
+        [
+            helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 1, 3]),
+            helper.make_tensor_value_info("z", TensorProto.FLOAT, [1, 1, 3]),
+        ],
+    )
+    _meta(model.graph.input[0], range="[-1.0..1.0]")
+    _, _, spec = _unit_spec(model, "pool")
+    content = _needs(spec)["IF-POOL-NODE1-INPUT0"]["content"]
+    assert "bounds only the first output of MaxPool pool" in content

@@ -87,7 +87,7 @@ node1_conv
    :tags: generated, emx-onnx-cgen
 
    Intermediate tensor x_padded.
-   No range: an intermediate tensor gets one from calibration data, which the spec does not support yet.
+   No range: no node of the main ONNX graph computes it (emx-onnx-cgen created it, or a subgraph computes it), so interval propagation does not reach it.
 
 .. spec:: node1_conv: weights value domain
    :id: IF-CONV_EXPLICIT_PADDING-NODE1-WEIGHTS
