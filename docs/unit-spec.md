@@ -205,7 +205,8 @@ stable number formatting. `creator.version` is the emx-onnx-cgen version.
   exactly. Units: `weight`.
 - `sound`: for a computed tensor (intermediate tensors and graph outputs),
   the bound of its values for all graph inputs within their specified
-  ranges, by interval propagation (`unit_spec/sound.py`), rounded outward to
+  ranges, by interval and zonotope propagation (`unit_spec/sound.py`,
+  `unit_spec/zonotope.py`), rounded outward to
   one decimal (more if the span has fewer than 10 steps); integer tensors
   get integer bounds. Units: `logit` for an input of Softmax or LogSoftmax,
   `activation` otherwise. See below.
@@ -244,8 +245,9 @@ rule (column `Range analysis`):
   monotone unary ops (Exp, Tanh, Sigmoid, Erf, Sqrt, Log, …) share one
   rule. For the elementwise ops of one scalar function, the direction in
   each input comes from the scalar function library
-  (`ScalarFunction.monotonicity` in `shared/scalar_functions.py`). With non-constant indices, the ops that select values (Gather,
-  Slice, ReduceMax, …) still give the hull of their data inputs;
+  (`ScalarFunction.monotonicity` in `shared/scalar_functions.py`). With
+  non-constant indices, the ops that select values (Gather, Slice,
+  ReduceMax, …) still give the hull of their data inputs;
 - Mul, Div (not for integers, and not for a divisor interval that contains
   0), Reciprocal and Abs per element;
 - MatMul, Gemm and Conv in midpoint-radius form, exact per element where
@@ -261,18 +263,59 @@ integer arithmetic wraps around. The bounds hold in exact arithmetic; the
 float rounding of the code can exceed them by a few ulp, which the outward
 rounding usually covers.
 
-Interval propagation loses the dependencies between the elements, so its
-bounds widen with every layer that mixes them: in a comparison on small
-ReLU networks they were 2 to 90 times as wide as the values reachable from
-the input box after 2 to 4 layers. Relational methods (zonotopes,
-CROWN-style linear bounds) keep these dependencies; see
-`docs/plans/unit-spec.md`.
+**Zonotope propagation.** Interval propagation loses the dependencies
+between the elements, so its bounds widen with every layer that mixes
+them: in a comparison on small ReLU networks they were 2 to 90 times as
+wide as the values reachable from the input box after 2 to 4 layers. A
+zonotope (affine arithmetic, DeepZ) keeps each element as an affine form
+`c + Σ g_i·ε_i` of noise symbols `ε_i ∈ [-1..1]`, one per element of the
+graph inputs, so `2x - (x + 1)` is `x - 1` and not the difference of two
+intervals. The propagation runs next to the interval one, and every tensor
+gets the intersection of both bounds (column `Range analysis`, value
+`zonotope`):
+
+- affine ops are exact: the data movement ops (evaluated on the centers and
+  on the element numbers of their data inputs, so an output element takes
+  the generators of the element it copies), Cast to a float type at least
+  as wide, Add, Sub, Sum, Mean, Neg, BatchNormalization, Mul and Div by a
+  constant, and MatMul, Gemm, Conv, AveragePool, GlobalAveragePool,
+  ReduceSum and ReduceMean with constant weights;
+- Relu gets the minimal-area band of DeepZ, with a new symbol per element
+  whose sign is not fixed; LeakyRelu, Clip, Max and Min are built from it
+  (`max(x, y) = y + relu(x - y)`);
+- the monotone smooth ops (Sigmoid, Tanh, Erf, Atan, Asinh, Softsign, Exp,
+  Softplus, Sinh, Log, Sqrt) take as slope their smallest derivative over
+  the input bounds, so the rest `f(x) - slope·x` is increasing and lies
+  between its values at the bounds; that band becomes a new symbol;
+- Mul of two zonotopes keeps the affine part and bounds the product of the
+  noise parts by the product of their radii (`[0..r²]` for `x * x`).
+
+An op without a zonotope rule (Softmax, MaxPool, Div by a non-constant, …)
+continues from its interval bound with a new symbol per element. The
+relaxations take the tighter of the zonotope and the interval bound of
+their input. The generators of a tensor are limited to 4 million entries
+(symbols × elements): beyond, the smallest generators are merged into one
+symbol per element (order reduction); where even that does not fit (more
+than 2000 elements, e.g. an image input), the tensor keeps the interval
+bound alone.
+
+Linear bound propagation (DeepPoly, CROWN, α-CROWN) is somewhat tighter
+but needs a backward pass per layer; exact bounds by MILP took minutes per
+neuron from the second layer of a small MLP on. Compared with auto_LiRPA
+0.8 at the last layer, as multiples of the width of the sampled values:
+
+| model | interval (IBP) | spec | CROWN | α-CROWN |
+|---|---|---|---|---|
+| 4-layer ReLU MLP, input `[-1..1]` | 166 | 46 | 47 | 31 |
+| 2 Conv + Relu, Gemm | 12.5 | 5.7 | 5.3 | 4.5 |
+| Gemm, Relu, MatMul, Softmax | 1.27 | 1.11 | 1.19 | 1.06 |
 
 `tools/compare_range_bounds.py` checks the bounds of a model with
 `com.emmtrix.spec.range` on its graph inputs: per tensor it prints the
 spec's bound, the bounds of auto_LiRPA (IBP, CROWN, α-CROWN) and the
 min/max over sampled inputs (with every corner of the input box for up to
-12 input elements), and fails if a bound excludes a sampled value. IBP is
-interval propagation per element, so it equals the spec's bound. The tool
+12 input elements), and fails if a bound excludes a sampled value. It
+shows the interval bound alone next to the spec's: IBP is interval
+propagation per element, so it equals the interval bound. The tool
 needs torch, onnx2torch and auto_LiRPA (Python 3.11) in an environment of
 its own (see its docstring); they are no dependencies of emx-onnx-cgen.

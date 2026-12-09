@@ -5,7 +5,7 @@
 
 Operators are marked supported when they appear in an ONNX file with a successful verify result.
 
-The `Notes` column links to implementation notes in [`docs/operator-notes.md`](docs/operator-notes.md); the `Relevant CLI options` column lists CLI flags that specifically affect the operator's generated code. Both are maintained in [`docs/operator-metadata.json`](docs/operator-metadata.json). The `Range analysis` column says how the unit specification (`--spec-out`) bounds the values the operator computes from the specified ranges of the graph inputs; see [`docs/unit-spec.md`](docs/unit-spec.md#value-ranges).
+The `Notes` column links to implementation notes in [`docs/operator-notes.md`](docs/operator-notes.md); the `Relevant CLI options` column lists CLI flags that specifically affect the operator's generated code. Both are maintained in [`docs/operator-metadata.json`](docs/operator-metadata.json). The `Range analysis` column says how the unit specification (`--spec-out`) bounds the values the operator computes from the specified ranges of the graph inputs (`interval`: an interval per element, `zonotope`: an affine form of the inputs per element); see [`docs/unit-spec.md`](docs/unit-spec.md#value-ranges).
 
 Supported operators: 266 / 266
 
@@ -14,19 +14,19 @@ Supported operators: 266 / 266
 | Abs | ✅ |  |  | interval |
 | Acos | ✅ |  |  |  |
 | Acosh | ✅ |  |  |  |
-| Add | ✅ |  |  | interval |
+| Add | ✅ |  |  | interval, zonotope |
 | Affine | ✅ |  |  |  |
 | AffineGrid | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | And | ✅ |  |  |  |
 | ArgMax | ✅ |  |  |  |
 | ArgMin | ✅ |  |  |  |
 | Asin | ✅ |  |  |  |
-| Asinh | ✅ |  |  | interval |
-| Atan | ✅ |  |  | interval |
+| Asinh | ✅ |  |  | interval, zonotope |
+| Atan | ✅ |  |  | interval, zonotope |
 | Atanh | ✅ |  |  |  |
 | Attention | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
-| AveragePool | ✅ |  |  | interval |
-| BatchNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) |  | interval |
+| AveragePool | ✅ |  |  | interval, zonotope |
+| BatchNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) |  | interval, zonotope |
 | Bernoulli | ✅ | [Notes](docs/operator-notes.md#random-number-generation-randomuniform-bernoulli) |  |  |
 | BitCast | ✅ |  |  |  |
 | BitShift | ✅ |  |  |  |
@@ -35,20 +35,20 @@ Supported operators: 266 / 266
 | BitwiseOr | ✅ |  |  |  |
 | BitwiseXor | ✅ |  |  |  |
 | BlackmanWindow | ✅ |  |  |  |
-| Cast | ✅ |  |  | interval |
+| Cast | ✅ |  |  | interval, zonotope |
 | CastLike | ✅ |  |  |  |
 | CausalConvWithState | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | Ceil | ✅ |  |  | interval |
 | Celu | ✅ |  |  |  |
 | CenterCropPad | ✅ |  |  |  |
-| Clip | ✅ |  |  | interval |
+| Clip | ✅ |  |  | interval, zonotope |
 | Col2Im | ✅ | [Notes](docs/operator-notes.md#reconstruction-col2im-maxunpool) |  |  |
 | Compress | ✅ | [Notes](docs/operator-notes.md#dynamic-output-operators-unique-nonzero-compress) |  |  |
-| Concat | ✅ |  |  | interval |
+| Concat | ✅ |  |  | interval, zonotope |
 | ConcatFromSequence | ✅ |  | `--sequence-element-shape` |  |
 | Constant | ✅ |  |  |  |
 | ConstantOfShape | ✅ |  |  |  |
-| Conv | ✅ | [Notes](docs/operator-notes.md#convolution-family-conv-convtranspose-deformconv) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
+| Conv | ✅ | [Notes](docs/operator-notes.md#convolution-family-conv-convtranspose-deformconv) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval, zonotope |
 | ConvInteger | ✅ |  |  |  |
 | ConvTranspose | ✅ | [Notes](docs/operator-notes.md#convolution-family-conv-convtranspose-deformconv) |  |  |
 | Cos | ✅ |  |  |  |
@@ -58,29 +58,29 @@ Supported operators: 266 / 266
 | CumSum | ✅ |  |  | interval |
 | DFT | ✅ | [Notes](docs/operator-notes.md#fft-related-operators-dft-stft) |  |  |
 | DeformConv | ✅ | [Notes](docs/operator-notes.md#convolution-family-conv-convtranspose-deformconv) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
-| DepthToSpace | ✅ |  |  | interval |
+| DepthToSpace | ✅ |  |  | interval, zonotope |
 | DequantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  |  |
 | Det | ✅ |  |  |  |
-| Div | ✅ |  |  | interval |
-| Dropout | ✅ |  |  | interval |
+| Div | ✅ |  |  | interval, zonotope |
+| Dropout | ✅ |  |  | interval, zonotope |
 | DynamicQuantizeLinear | ✅ |  |  |  |
 | DynamicSlice | ✅ |  |  |  |
 | Einsum | ✅ | [Notes](docs/operator-notes.md#einsum) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | Elu | ✅ |  |  | interval |
 | Equal | ✅ |  |  |  |
-| Erf | ✅ |  |  | interval |
-| Exp | ✅ |  |  | interval |
-| Expand | ✅ |  |  | interval |
+| Erf | ✅ |  |  | interval, zonotope |
+| Exp | ✅ |  |  | interval, zonotope |
+| Expand | ✅ |  |  | interval, zonotope |
 | EyeLike | ✅ |  |  |  |
-| Flatten | ✅ |  |  | interval |
+| Flatten | ✅ |  |  | interval, zonotope |
 | Floor | ✅ |  |  | interval |
 | GRU | ✅ | [Notes](docs/operator-notes.md#recurrent-networks-lstm-gru-rnn) |  |  |
-| Gather | ✅ |  |  | interval |
-| GatherElements | ✅ |  |  | interval |
-| GatherND | ✅ |  |  | interval |
+| Gather | ✅ |  |  | interval, zonotope |
+| GatherElements | ✅ |  |  | interval, zonotope |
+| GatherND | ✅ |  |  | interval, zonotope |
 | Gelu | ✅ |  |  |  |
-| Gemm | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
-| GlobalAveragePool | ✅ |  |  | interval |
+| Gemm | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval, zonotope |
+| GlobalAveragePool | ✅ |  |  | interval, zonotope |
 | GlobalMaxPool | ✅ |  |  | interval |
 | Greater | ✅ |  |  |  |
 | GreaterOrEqual | ✅ |  |  |  |
@@ -91,7 +91,7 @@ Supported operators: 266 / 266
 | HardSigmoid | ✅ |  |  | interval |
 | HardSwish | ✅ |  |  |  |
 | Hardmax | ✅ |  |  |  |
-| Identity | ✅ |  |  | interval |
+| Identity | ✅ |  |  | interval, zonotope |
 | If | ✅ |  |  |  |
 | ImageDecoder | ✅ | [Notes](docs/operator-notes.md#image-decoding-imagedecoder) | `--image-decoder-libs` |  |
 | ImageScaler | ✅ |  |  |  |
@@ -101,28 +101,28 @@ Supported operators: 266 / 266
 | LRN | ✅ |  |  |  |
 | LSTM | ✅ | [Notes](docs/operator-notes.md#recurrent-networks-lstm-gru-rnn) |  |  |
 | LayerNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
-| LeakyRelu | ✅ |  |  | interval |
+| LeakyRelu | ✅ |  |  | interval, zonotope |
 | Less | ✅ |  |  |  |
 | LessOrEqual | ✅ |  |  |  |
 | LinearAttention | ✅ |  |  |  |
-| Log | ✅ |  |  | interval |
+| Log | ✅ |  |  | interval, zonotope |
 | LogSoftmax | ✅ | [Notes](docs/operator-notes.md#softmax-and-logsoftmax) |  | interval |
 | Loop | ✅ | [Notes](docs/operator-notes.md#control-flow-loop-scan) |  |  |
 | LpNormalization | ✅ |  |  |  |
 | LpPool | ✅ |  |  |  |
-| MatMul | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
+| MatMul | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval, zonotope |
 | MatMulInteger | ✅ |  |  |  |
-| Max | ✅ |  |  | interval |
+| Max | ✅ |  |  | interval, zonotope |
 | MaxPool | ✅ |  |  | interval |
 | MaxUnpool | ✅ | [Notes](docs/operator-notes.md#reconstruction-col2im-maxunpool) |  |  |
-| Mean | ✅ |  |  | interval |
+| Mean | ✅ |  |  | interval, zonotope |
 | MeanVarianceNormalization | ✅ |  |  |  |
 | MelWeightMatrix | ✅ | [Notes](docs/operator-notes.md#mel-frequency-filter-banks-melweightmatrix) |  |  |
-| Min | ✅ |  |  | interval |
+| Min | ✅ |  |  | interval, zonotope |
 | Mish | ✅ |  |  |  |
 | Mod | ✅ |  |  |  |
-| Mul | ✅ |  |  | interval |
-| Neg | ✅ |  |  | interval |
+| Mul | ✅ |  |  | interval, zonotope |
+| Neg | ✅ |  |  | interval, zonotope |
 | NegativeLogLikelihoodLoss | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | NonMaxSuppression | ✅ | [Notes](docs/operator-notes.md#selection-and-filtering-topk-nonmaxsuppression) |  |  |
 | NonZero | ✅ | [Notes](docs/operator-notes.md#dynamic-output-operators-unique-nonzero-compress) |  |  |
@@ -132,7 +132,7 @@ Supported operators: 266 / 266
 | OptionalHasElement | ✅ |  |  |  |
 | Or | ✅ |  |  |  |
 | PRelu | ✅ |  |  |  |
-| Pad | ✅ |  |  | interval |
+| Pad | ✅ |  |  | interval, zonotope |
 | Pow | ✅ |  |  |  |
 | QLinearConv | ✅ |  |  |  |
 | QLinearMatMul | ✅ |  |  |  |
@@ -147,14 +147,14 @@ Supported operators: 266 / 266
 | ReduceLogSum | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | ReduceLogSumExp | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | ReduceMax | ✅ |  |  | interval |
-| ReduceMean | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
+| ReduceMean | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval, zonotope |
 | ReduceMin | ✅ |  |  | interval |
 | ReduceProd | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
-| ReduceSum | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
+| ReduceSum | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval, zonotope |
 | ReduceSumSquare | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | RegexFullMatch | ✅ |  |  |  |
-| Relu | ✅ |  |  | interval |
-| Reshape | ✅ |  |  | interval |
+| Relu | ✅ |  |  | interval, zonotope |
+| Reshape | ✅ |  |  | interval, zonotope |
 | Resize | ✅ | [Notes](docs/operator-notes.md#spatial-sampling-resize-gridsample-roialign) |  |  |
 | ReverseSequence | ✅ |  |  |  |
 | RoiAlign | ✅ | [Notes](docs/operator-notes.md#spatial-sampling-resize-gridsample-roialign) |  |  |
@@ -176,41 +176,41 @@ Supported operators: 266 / 266
 | SequenceMap | ✅ |  | `--sequence-element-shape` |  |
 | Shape | ✅ |  |  |  |
 | Shrink | ✅ |  |  |  |
-| Sigmoid | ✅ |  |  | interval |
+| Sigmoid | ✅ |  |  | interval, zonotope |
 | Sign | ✅ |  |  |  |
 | Sin | ✅ |  |  |  |
-| Sinh | ✅ |  |  | interval |
+| Sinh | ✅ |  |  | interval, zonotope |
 | Size | ✅ |  |  |  |
-| Slice | ✅ |  |  | interval |
+| Slice | ✅ |  |  | interval, zonotope |
 | Softmax | ✅ | [Notes](docs/operator-notes.md#softmax-and-logsoftmax) |  | interval |
 | SoftmaxCrossEntropyLoss | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
-| Softplus | ✅ |  |  | interval |
-| Softsign | ✅ |  |  | interval |
-| SpaceToDepth | ✅ |  |  | interval |
-| Split | ✅ |  |  | interval |
+| Softplus | ✅ |  |  | interval, zonotope |
+| Softsign | ✅ |  |  | interval, zonotope |
+| SpaceToDepth | ✅ |  |  | interval, zonotope |
+| Split | ✅ |  |  | interval, zonotope |
 | SplitToSequence | ✅ |  | `--sequence-element-shape` |  |
-| Sqrt | ✅ |  |  | interval |
-| Squeeze | ✅ |  |  | interval |
+| Sqrt | ✅ |  |  | interval, zonotope |
+| Squeeze | ✅ |  |  | interval, zonotope |
 | StringConcat | ✅ |  |  |  |
 | StringNormalizer | ✅ |  |  |  |
 | StringSplit | ✅ |  |  |  |
-| Sub | ✅ |  |  | interval |
-| Sum | ✅ |  |  | interval |
+| Sub | ✅ |  |  | interval, zonotope |
+| Sum | ✅ |  |  | interval, zonotope |
 | SwiGLU | ✅ |  |  |  |
 | Swish | ✅ |  |  |  |
 | Tan | ✅ |  |  |  |
-| Tanh | ✅ |  |  | interval |
+| Tanh | ✅ |  |  | interval, zonotope |
 | TensorScatter | ✅ |  |  |  |
 | TfIdfVectorizer | ✅ | [Notes](docs/operator-notes.md#text-processing-tfidfvectorizer-labelencoder) |  |  |
 | ThresholdedRelu | ✅ |  |  |  |
-| Tile | ✅ |  |  | interval |
+| Tile | ✅ |  |  | interval, zonotope |
 | TopK | ✅ | [Notes](docs/operator-notes.md#selection-and-filtering-topk-nonmaxsuppression) |  |  |
-| Transpose | ✅ |  |  | interval |
+| Transpose | ✅ |  |  | interval, zonotope |
 | Trilu | ✅ |  |  |  |
 | Unique | ✅ | [Notes](docs/operator-notes.md#dynamic-output-operators-unique-nonzero-compress) |  |  |
-| Unsqueeze | ✅ |  |  | interval |
+| Unsqueeze | ✅ |  |  | interval, zonotope |
 | Upsample | ✅ |  |  |  |
-| Where | ✅ |  |  | interval |
+| Where | ✅ |  |  | interval, zonotope |
 | Xor | ✅ |  |  |  |
 | ai.onnx.ml.ArrayFeatureExtractor | ✅ |  |  |  |
 | ai.onnx.ml.Binarizer | ✅ |  |  |  |

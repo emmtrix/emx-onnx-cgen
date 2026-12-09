@@ -24,6 +24,7 @@ from emx_onnx_cgen.ir.helper_calls import (
 )
 from emx_onnx_cgen.unit_spec.onnx_spec import build_onnx_spec
 from emx_onnx_cgen.unit_spec.ranges import sound_range, union_range
+from emx_onnx_cgen.unit_spec import zonotope
 from emx_onnx_cgen.unit_spec.sound import sound_bounds
 
 from test_unit_spec import _meta, _mlp_model, _model, _unit_spec
@@ -82,7 +83,7 @@ def test_intermediate_tensors_get_sound_ranges() -> None:
     relu_input = needs["IF-MLP-NODE1-INPUT0"]
     assert relu_input["range_source"] == "sound"
     assert relu_input["constraint"].startswith("Range: [")
-    assert "by interval propagation per element" in relu_input["content"]
+    assert "by interval and zonotope propagation" in relu_input["content"]
 
 
 def test_spec_names_the_op_where_propagation_stops() -> None:
@@ -486,6 +487,262 @@ def test_sound_bounds_hold_for_sampled_inputs() -> None:
         for name, value in zip(outputs, values):
             low, high = bounds[name]
             assert low - 1e-5 <= value.min() and value.max() <= high + 1e-5, name
+
+
+def _shapes(model: onnx.ModelProto, constants) -> dict[str, tuple[int, ...]]:
+    inferred = onnx.shape_inference.infer_shapes(model)
+    shapes = {
+        info.name: tuple(dim.dim_value for dim in info.type.tensor_type.shape.dim)
+        for info in (
+            *inferred.graph.input,
+            *inferred.graph.value_info,
+            *inferred.graph.output,
+        )
+        if info.type.tensor_type.HasField("shape")
+    }
+    return shapes | {name: values.shape for name, values in constants.items()}
+
+
+def _zonotope_model() -> tuple[onnx.ModelProto, dict[str, np.ndarray]]:
+    """The ops with a zonotope rule, on x of shape [2, 3]."""
+    rng = np.random.default_rng(11)
+    f32 = np.float32
+    constants = {
+        "w1": rng.standard_normal((3, 4)).astype(f32),
+        "b1": rng.standard_normal(4).astype(f32),
+        "cmin": np.array(-0.5, f32),
+        "cmax": np.array(0.7, f32),
+        "wl": rng.standard_normal((3, 2)).astype(f32),
+        "w2": rng.standard_normal((5, 4)).astype(f32),
+        "wa": rng.standard_normal((2, 2)).astype(f32),
+        "shape3": np.array([1, 2, 5], np.int64),
+        "expand": np.array([3, 2, 5], np.int64),
+        "repeats": np.array([2, 1], np.int64),
+        "shape_c": np.array([1, 2, 4], np.int64),
+        "shape_d": np.array([1, 4, 1, 2], np.int64),
+        "scale": np.array([0.5, -2.0], f32),
+        "shift": np.array([0.1, 0.3], f32),
+        "mean": np.array([0.2, -0.4], f32),
+        "var": np.array([1.5, 0.25], f32),
+        "one": np.array(1.0, f32),
+        "zero": np.array([0], np.int64),
+        "gidx": np.array([[3, 0], [1, 1]], np.int64),
+        "ndidx": np.array([[1, 2], [0, 0]], np.int64),
+    }
+    node = helper.make_node
+    nodes = [
+        node("MatMul", ["x", "w1"], ["r1"]),
+        node("Add", ["r1", "b1"], ["r2"]),
+        node("Relu", ["r2"], ["h"]),
+        node("LeakyRelu", ["r2"], ["lr"], alpha=0.2),
+        node("Clip", ["r2", "cmin", "cmax"], ["cl"]),
+        node("Max", ["h", "lr"], ["mx"]),
+        node("Min", ["lr", "cl", "r2"], ["mn"]),
+        node("Mul", ["h", "cl"], ["prod"]),
+        node("Mul", ["r2", "r2"], ["sq"]),
+        node("Sigmoid", ["r2"], ["sig"]),
+        node("Tanh", ["prod"], ["th"]),
+        node("Atan", ["sq"], ["at"]),
+        node("Asinh", ["r2"], ["ash"]),
+        node("Softsign", ["r2"], ["ss"]),
+        node("Erf", ["r2"], ["er"]),
+        node("Exp", ["cl"], ["ex"]),
+        node("Softplus", ["r2"], ["sp"]),
+        node("Sinh", ["cl"], ["sh"]),
+        node("Sqrt", ["h"], ["sr"]),
+        node("Log", ["sp"], ["lg"]),
+        node("Sum", ["sig", "th", "at"], ["sm"]),
+        node("Mean", ["ss", "er"], ["me"]),
+        node("Sub", ["sm", "me"], ["df"]),
+        node("Neg", ["df"], ["ng"]),
+        node("Div", ["ng", "one"], ["dv"]),
+        node("MatMul", ["wl", "r2"], ["lm"]),
+        node("Gemm", ["r2", "w2"], ["gm"], transB=1),
+        node("Gemm", ["wa", "r2"], ["ga"], transA=1, alpha=0.5),
+        node("Reshape", ["gm", "shape3"], ["rs"]),
+        node("Expand", ["rs", "expand"], ["xp"]),
+        node("Tile", ["r2", "repeats"], ["tl"]),
+        node("Flatten", ["xp"], ["fl"], axis=1),
+        node("Split", ["r2"], ["s1", "s2"], axis=1),
+        node("Reshape", ["r2", "shape_c"], ["u"]),
+        node("BatchNormalization", ["u", "scale", "shift", "mean", "var"], ["bn"]),
+        node("AveragePool", ["bn"], ["ap"], kernel_shape=[2]),
+        node("GlobalAveragePool", ["bn"], ["gp"]),
+        node("ReduceMean", ["bn"], ["rm"], axes=[2]),
+        node("Reshape", ["r2", "shape_d"], ["v"]),
+        node("DepthToSpace", ["v"], ["dts"], blocksize=2),
+        node("SpaceToDepth", ["dts"], ["std"], blocksize=2),
+        node("Identity", ["std"], ["idn"]),
+        node("Squeeze", ["u", "zero"], ["sqz"]),
+        node("GatherElements", ["r2", "gidx"], ["ge"], axis=1),
+        node("GatherND", ["r2", "ndidx"], ["gnd"]),
+        node("Concat", ["r2", "tl"], ["cc"], axis=0),
+        node("Dropout", ["r2"], ["do"]),
+        node("Cast", ["r2"], ["cast"], to=TensorProto.DOUBLE),
+    ]
+    outputs = [name for n in nodes for name in n.output]
+    model = _model(
+        nodes,
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 3])],
+        [
+            helper.make_tensor_value_info(
+                name,
+                TensorProto.DOUBLE if name == "cast" else TensorProto.FLOAT,
+                None,
+            )
+            for name in outputs
+        ],
+        [numpy_helper.from_array(values, name) for name, values in constants.items()],
+    )
+    return model, constants
+
+
+def _sampled_bounds_hold(model, constants, bounds, box) -> None:
+    outputs = [output.name for output in model.graph.output]
+    assert set(outputs) <= set(bounds), set(outputs) - set(bounds)
+    evaluator = ReferenceEvaluator(model)
+    rng = np.random.default_rng(0)
+    low, high = box
+    corners = [
+        np.array(c).reshape(2, 3) for c in itertools.product([low, high], repeat=6)
+    ]
+    samples = corners + [rng.uniform(low, high, (2, 3)) for _ in range(300)]
+    for sample in samples:
+        values = evaluator.run(None, {"x": sample.astype(np.float32)})
+        for name, value in zip(outputs, values):
+            low_bound, high_bound = bounds[name]
+            assert low_bound - 1e-5 <= value.min(), name
+            assert value.max() <= high_bound + 1e-5, name
+
+
+def _model_bounds(model, constants, box, **options) -> dict:
+    shapes = _shapes(model, constants)
+    types = {name: "float" for name in shapes} | {"cast": "double"}
+    return sound_bounds(
+        model.graph, {"x": box}, constants, shapes, types, 17, **options
+    )
+
+
+@pytest.mark.parametrize("budget", [None, 40])
+def test_zonotope_bounds_hold_for_sampled_inputs(monkeypatch, budget) -> None:
+    """Every op with a zonotope rule, also with order reduction (a budget of
+    40 generator entries)."""
+    if budget is not None:
+        monkeypatch.setattr(zonotope, "MAX_GENERATOR_ENTRIES", budget)
+    model, constants = _zonotope_model()
+    bounds = _model_bounds(model, constants, (-1.0, 2.0))
+    _sampled_bounds_hold(model, constants, bounds, (-1.0, 2.0))
+
+
+def test_zonotope_bounds_are_within_the_interval_bounds() -> None:
+    model, constants = _zonotope_model()
+    both = _model_bounds(model, constants, (-1.0, 2.0))
+    interval = _model_bounds(model, constants, (-1.0, 2.0), zonotopes=False)
+    for name, (low, high) in interval.items():
+        assert low <= both[name][0] and both[name][1] <= high, name
+    width = sum(high - low for low, high in both.values())
+    assert width < 0.9 * sum(high - low for low, high in interval.values())
+
+
+def test_zonotopes_keep_the_dependencies() -> None:
+    """2x - (x + 1) is x - 1 for every element: [-2..0] for x in [-1..1],
+    where intervals give [-4..2]."""
+    model = _model(
+        [
+            helper.make_node("Mul", ["x", "two"], ["a"]),
+            helper.make_node("Add", ["x", "one"], ["b"]),
+            helper.make_node("Sub", ["a", "b"], ["d"]),
+        ],
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 3])],
+        [helper.make_tensor_value_info("d", TensorProto.FLOAT, [2, 3])],
+    )
+    constants = {"two": np.array(2.0, np.float32), "one": np.array(1.0, np.float32)}
+    assert _model_bounds(model, constants, (-1.0, 1.0))["d"] == (-2.0, 0.0)
+    assert _model_bounds(model, constants, (-1.0, 1.0), zonotopes=False)["d"] == (
+        -4.0,
+        2.0,
+    )
+
+
+def test_zonotopes_narrow_a_relu_network() -> None:
+    """A 3-layer ReLU MLP: sound for sampled inputs, and at the last layer
+    much narrower than interval propagation."""
+    rng = np.random.default_rng(7)
+    sizes = [3, 16, 16, 4]
+    constants = {}
+    nodes = []
+    current = "x"
+    for layer, (fan_in, fan_out) in enumerate(itertools.pairwise(sizes)):
+        constants[f"w{layer}"] = (
+            rng.standard_normal((fan_in, fan_out)) / np.sqrt(fan_in)
+        ).astype(np.float32)
+        nodes.append(helper.make_node("MatMul", [current, f"w{layer}"], [f"m{layer}"]))
+        current = f"m{layer}"
+        if layer < len(sizes) - 2:
+            nodes.append(helper.make_node("Relu", [current], [f"r{layer}"]))
+            current = f"r{layer}"
+    model = _model(
+        nodes,
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 3])],
+        [helper.make_tensor_value_info(current, TensorProto.FLOAT, None)],
+        [numpy_helper.from_array(values, name) for name, values in constants.items()],
+    )
+    both = _model_bounds(model, constants, (-1.0, 1.0))
+    interval = _model_bounds(model, constants, (-1.0, 1.0), zonotopes=False)
+    _sampled_bounds_hold(model, constants, both, (-1.0, 1.0))
+    narrow = both[current][1] - both[current][0]
+    assert narrow < 0.8 * (interval[current][1] - interval[current][0])
+
+
+def test_large_inputs_keep_the_interval_bounds() -> None:
+    """An image of 3x48x48 elements needs more generators than the budget:
+    the bounds are the interval bounds, computed without the zonotopes."""
+    rng = np.random.default_rng(2)
+    constants = {"kernel": rng.standard_normal((4, 3, 3, 3)).astype(np.float32)}
+    model = _model(
+        [
+            helper.make_node("Conv", ["img", "kernel"], ["c"], pads=[1, 1, 1, 1]),
+            helper.make_node("Relu", ["c"], ["r"]),
+        ],
+        [helper.make_tensor_value_info("img", TensorProto.FLOAT, [1, 3, 48, 48])],
+        [helper.make_tensor_value_info("r", TensorProto.FLOAT, None)],
+        [numpy_helper.from_array(values, name) for name, values in constants.items()],
+    )
+    shapes = _shapes(model, constants)
+    types = {name: "float" for name in shapes}
+    both = sound_bounds(model.graph, {"img": (0.0, 1.0)}, constants, shapes, types, 17)
+    interval = sound_bounds(
+        model.graph, {"img": (0.0, 1.0)}, constants, shapes, types, 17, zonotopes=False
+    )
+    assert both == interval and "r" in both
+
+
+def test_zonotopes_keep_the_rounding_of_a_narrowing_cast() -> None:
+    """1000.3 is 1000.5 in float16: the bound includes the rounded value."""
+    model = _model(
+        [helper.make_node("Cast", ["x"], ["h"], to=TensorProto.FLOAT16)],
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2])],
+        [helper.make_tensor_value_info("h", TensorProto.FLOAT16, [2])],
+    )
+    shapes = {"x": (2,), "h": (2,)}
+    types = {"x": "float", "h": "float16"}
+    bounds = sound_bounds(model.graph, {"x": (1000.3, 1000.3)}, {}, shapes, types, 17)
+    assert bounds["h"] == (1000.5, 1000.5)
+
+
+def test_integer_inputs_get_no_zonotope() -> None:
+    """Integer division truncates; an output of unknown type keeps the
+    interval rule (none for Div), not the real quotient."""
+    model = _model(
+        [helper.make_node("Div", ["x", "three"], ["q"])],
+        [helper.make_tensor_value_info("x", TensorProto.INT64, [2])],
+        [helper.make_tensor_value_info("q", TensorProto.INT64, [2])],
+    )
+    constants = {"three": np.array(3, np.int64)}
+    shapes = {"x": (2,), "q": (2,), "three": ()}
+    types = {"x": "int64", "three": "int64"}
+    bounds = sound_bounds(model.graph, {"x": (4.0, 4.0)}, constants, shapes, types, 17)
+    assert "q" not in bounds
 
 
 def test_sound_ranges_hold_for_inputs_in_the_specified_range() -> None:

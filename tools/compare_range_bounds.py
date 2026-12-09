@@ -1,14 +1,17 @@
-"""Compare the spec's interval bounds with auto_LiRPA and with sampling.
+"""Compare the spec's bounds with auto_LiRPA and with sampling.
 
-For every tensor of the main graph, prints the bound of the unit spec
-(``sound``, interval propagation per element), the bounds of auto_LiRPA
-(IBP, CROWN, alpha-CROWN) and the min/max over sampled inputs (uniform
-samples and, for few input elements, every corner of the input box). The
-graph inputs take their box from ``com.emmtrix.spec.range``.
+For every tensor of the main graph, prints the bounds of the unit spec
+(``interval``: interval propagation per element alone; ``spec``: its
+intersection with the zonotope bound, as ``--spec-out`` states it), the
+bounds of auto_LiRPA (IBP, CROWN, alpha-CROWN) and the min/max over
+sampled inputs (uniform samples and, for few input elements, every corner
+of the input box). The graph inputs take their box from
+``com.emmtrix.spec.range``.
 
-IBP is interval propagation per element, so it must equal the spec's bound
-up to float rounding; a bound inside the sampled values is a bug. The width
-columns give each bound's width over the sampled width.
+IBP is interval propagation per element, so it must equal ``interval`` up
+to float rounding, and ``spec`` is never wider; a bound inside the sampled
+values is a bug. The width columns give each bound's width over the
+sampled width.
 
 auto_LiRPA needs Python 3.11, torch, onnx2torch and auto_LiRPA, which are
 no dependencies of emx-onnx-cgen; install them in a separate environment
@@ -50,6 +53,7 @@ def main(argv: list[str] | None = None) -> int:
 
     model = onnx.load(args.model)
     spec = build_onnx_spec(model)
+    interval = build_onnx_spec(model, zonotopes=False)
     boxes = _input_boxes(model, spec)
     tensors = [name for node in model.graph.node for name in node.output if name]
     sampled = _sampled_bounds(model, boxes, tensors, args.samples, args.seed)
@@ -58,15 +62,20 @@ def main(argv: list[str] | None = None) -> int:
         name: node.op_type for node in model.graph.node for name in node.output
     }
 
-    print("| tensor | op | sampled | spec | " + " | ".join(_METHODS) + " | widths |")
-    print("|---|---|---|---|" + "---|" * len(_METHODS) + "---|")
+    columns = ("interval", "spec", *_METHODS)
+    print("| tensor | op | sampled | " + " | ".join(columns) + " | widths |")
+    print("|---|---|---|" + "---|" * len(columns) + "---|")
     violations = 0
     for name in tensors:
-        tensor = spec.tensor(name)
-        bounds = {"spec": tensor.sound_range if tensor else None, **lirpa[name]}
+        tensor, interval_tensor = spec.tensor(name), interval.tensor(name)
+        bounds = {
+            "interval": interval_tensor.sound_range if interval_tensor else None,
+            "spec": tensor.sound_range if tensor else None,
+            **lirpa[name],
+        }
         inner = sampled.get(name)
         cells, widths = [], []
-        for key in ("spec", *_METHODS):
+        for key in columns:
             bound = bounds.get(key)
             if bound is None:
                 cells.append("-")
