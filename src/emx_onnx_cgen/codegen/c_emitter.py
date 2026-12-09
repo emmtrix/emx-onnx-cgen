@@ -547,7 +547,9 @@ class CEmitter:
         image_decoder_libs: tuple[str, ...] = DEFAULT_IMAGE_DECODER_LIBS,
         dim_param_upper_bounds: Mapping[str, int] | None = None,
         dim_param_lower_bounds: Mapping[str, int] | None = None,
+        api_header: str | None = None,
     ) -> None:
+        self._api_header = api_header
         loader = (
             FileSystemLoader(str(template_dir))
             if template_dir is not None
@@ -1944,6 +1946,7 @@ class CEmitter:
                     *pool_align_define,
                 )
             ),
+            *self._api_header_include(),
         ]
         float8_typedefs = CEmitter._emit_float8_typedefs(
             {
@@ -2344,6 +2347,7 @@ class CEmitter:
                     *pool_align_define,
                 )
             ),
+            *self._api_header_include(),
         ]
         float8_typedefs = CEmitter._emit_float8_typedefs(
             {
@@ -2980,6 +2984,12 @@ class CEmitter:
                 "#endif",
             )
         )
+
+    def _api_header_include(self) -> tuple[str, ...]:
+        """After the macros, so that the header sees the same values."""
+        if self._api_header is None:
+            return ()
+        return ("", f'#include "{self._api_header}"')
 
     @staticmethod
     def _emit_sequence_max_len_define() -> str:

@@ -3,25 +3,15 @@
 **Status**: in progress. Implemented (see `docs/unit-spec.md`): stage 1,
 node origins, binding manifest, `--spec-out` with specified, initializer,
 sound (interval and zonotope propagation) and derived ranges, equivalence
-classes, requirement templates for the first ops, emx's guarantees per
-function, and the scalar helpers.
+classes, the API header (`--header-out`), requirement templates for the
+first ops, emx's guarantees per function, and the scalar helpers.
 
 ## Problem
 
-Ops without a range rule stop the propagation. There is no header for the
-caller, and most ops still have only the generic requirement.
+Ops without a range rule stop the propagation, and most ops still have
+only the generic requirement.
 
 ## Decision
-
-### Header file
-
-`--header-out <file.h>` writes the prototypes of the model function,
-`_load` and `_unload` from the binding, macros for the graph I/O sizes and
-the class labels (`--class-macro-prefix`), and an API comment for the
-caller with the need IDs (not the constraint strings, which live only in
-the spec). It compiles as C99 and C++ (`restrict` and `_Bool` mapped under
-`__cplusplus`). With `--header-out` the C file includes the header, so a
-mismatch between prototype and definition is a compile error.
 
 ### Not planned now
 
@@ -40,19 +30,20 @@ mismatch between prototype and definition is a compile error.
 
 Each step is one PR and usable on its own:
 
-1. Header file.
-2. Range rules for more ops, added by need: the QLinear ops, the contrib
+1. Range rules for more ops, added by need: the QLinear ops, the contrib
    ops (GroupQueryAttention, SkipLayerNormalization, …), zonotope rules for
    LayerNormalization and Attention, and for a MatMul behind Softmax, that
    the weights add up to 1 (the decomposed attention stays at the interval
    bound of `weights @ V`).
-3. More requirement templates, added by need (Conv, pooling, reductions,
+2. More requirement templates, added by need (Conv, pooling, reductions,
    Reshape/Transpose/Concat, quantization ops), and their coverage in
    `SUPPORT_OPS.md` from the template registry, and derivation rules for
    the helper arguments of more ops (pooling, reductions, Clip) once their
    kernels are checked. Class rules for more ops along with them (e.g. the
    saturation of Sigmoid and Tanh, the domain limits of Log and Sqrt).
-4. Smaller gaps: `--spec-out` with `--emit-data-file`; the hashes of
+3. Smaller gaps: `--spec-out` and `--header-out` with `--emit-data-file`;
+   graph inputs and outputs of the float8/float4 types in the header
+   (the C file declares the types itself); the hashes of
    external data files in `source_model`; values of constant tensors inside
    subgraphs (only the main graph is evaluated); definitions of the scalar
    helpers of the other types (float16, integers, bool).

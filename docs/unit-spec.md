@@ -193,6 +193,33 @@ the weakest of theirs (`specified` > `initializer` > `sound` >
 The files are deterministic: no timestamps, needs sorted by ID in the JSON,
 stable number formatting. `creator.version` is the emx-onnx-cgen version.
 
+## API header (`--header-out`)
+
+`compile --header-out <file.h>` writes the header a caller includes:
+
+- the prototypes of the functions of the C file with external linkage
+  (`<model>`, `<model>_load`, `<model>_unload`, the state reset function),
+  copied from their definitions; `restrict` and `_Bool` are spelled as
+  `EMX_API_RESTRICT` and `EMX_API_BOOL`, which C++ reads as nothing and
+  `bool`;
+- the number of elements of each graph input and output,
+  `<MODEL>_<PARAM>_SIZE`; with runtime dimensions a macro of them
+  (`<MODEL>_X_SIZE(N)`);
+- the class labels of `com.emmtrix.spec.class_labels` (`0=rest, 1=motion`)
+  as `<PREFIX><LABEL>`, prefix `--class-macro-prefix` (default
+  `<MODEL>_CLASS_`);
+- a comment per function with what each parameter carries and, with
+  `--spec-out`, the IDs of its `req` and `spec` needs. The constraints stay
+  in the spec, so that there is one copy of them.
+
+The C file includes the header by its file name after its macros, so a
+prototype that does not match its definition is a compile error. The header
+compiles as C99 and as C++ (`extern "C"`); a model with runtime dimensions
+needs C99 variable-length array parameters, so the header stops a C++
+compiler with `#error`. Not supported yet: `--emit-data-file`, and graph
+inputs and outputs of the float8 and float4 types, which the C file
+declares itself.
+
 ## Value ranges
 
 - `specified`: `com.emmtrix.spec.range` of a graph input, unchanged, with

@@ -171,6 +171,10 @@ class CompilerOptions:
     # inference may rely on them, the model function rejects smaller values.
     dim_param_lower_bounds: Mapping[str, int] | None = None
     image_decoder_libs: tuple[str, ...] = DEFAULT_IMAGE_DECODER_LIBS
+    # File name of the API header (``--header-out``) that the C file
+    # includes, so that a prototype that does not match its definition is a
+    # compile error; None: no include.
+    api_header: str | None = None
     # Move the padding of Conv nodes into Pad nodes (see explicit_padding):
     # off, internal (not for graph inputs) or all
     explicit_padding: str | bool = DEFAULT_EXPLICIT_PADDING
@@ -229,6 +233,7 @@ class Compiler:
             image_decoder_libs=options.image_decoder_libs,
             dim_param_upper_bounds=options.dim_param_upper_bounds,
             dim_param_lower_bounds=options.dim_param_lower_bounds,
+            api_header=options.api_header,
         )
         load_lowering_registry()
 
