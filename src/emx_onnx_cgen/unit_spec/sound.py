@@ -13,6 +13,7 @@ applied to the lower bounds gives the lower bound of every output element,
 and the same for the upper bounds (``_MONOTONE``). Linear ops with
 constant weights (MatMul, Gemm, Conv) are exact per element in
 midpoint-radius form; Softmax and LogSoftmax are exact per element too.
+Pow, Sin, Cos, LayerNormalization and Attention have rules of their own.
 
 A tensor whose shape is unknown keeps one interval for all elements (a box
 of rank 0), as long as the ops keep their values within it.
@@ -249,6 +250,9 @@ _NON_NEGATIVE_ATTRIBUTES = {
     "Elu": ("alpha", 1.0),
     "HardSigmoid": ("alpha", 0.2),
 }
+# Increasing in input 0 for a constant positive scale (input 1) and a
+# constant zero point; QuantizeLinear rounds and saturates, both monotone.
+_POSITIVE_SCALE = ("QuantizeLinear", "DequantizeLinear")
 # Ops whose outputs are values of the data inputs (or their means): with
 # non-constant indices, the hull of the data inputs still bounds them.
 _WITHIN_HULL = frozenset(
@@ -283,9 +287,13 @@ _WITHIN_HULL = frozenset(
 )
 
 
-@_rule(*_MONOTONE, *_NON_NEGATIVE_ATTRIBUTES, "Selu", "Dropout")
+@_rule(*_MONOTONE, *_NON_NEGATIVE_ATTRIBUTES, *_POSITIVE_SCALE, "Selu", "Dropout")
 def _monotone(ctx: NodeContext) -> Result:
     op_type = ctx.node.op_type
+    if op_type in _POSITIVE_SCALE:
+        scale = ctx.constant(1)
+        if scale is None or not np.all(np.asarray(scale, np.float64) > 0):
+            return None
     if op_type in _NON_NEGATIVE_ATTRIBUTES:
         name, default = _NON_NEGATIVE_ATTRIBUTES[op_type]
         if float(ctx.attribute(name, default)) < 0:  # type: ignore[arg-type]
@@ -323,8 +331,13 @@ def _monotone(ctx: NodeContext) -> Result:
     for index, box in boxes.items():
         assert box is not None
         low, high = (box.low, box.high) if signs[index] > 0 else (box.high, box.low)
-        feeds_low[ctx.name(index)] = np.ascontiguousarray(low, np.float64)
-        feeds_high[ctx.name(index)] = np.ascontiguousarray(high, np.float64)
+        dtype = (
+            _feed_type(ctx.elem_types.get(ctx.name(index)))
+            if op_type == "DequantizeLinear"
+            else np.float64
+        )
+        feeds_low[ctx.name(index)] = np.ascontiguousarray(low, dtype)
+        feeds_high[ctx.name(index)] = np.ascontiguousarray(high, dtype)
     evaluator = node_evaluator(ctx)
     lows = evaluator.run(None, feeds_low)
     highs = evaluator.run(None, feeds_high)
@@ -367,6 +380,19 @@ def _cast_is_monotone(ctx: NodeContext) -> bool:
         return False
     low, high = box.hull()
     return limits.min <= np.trunc(low) and np.trunc(high) <= limits.max
+
+
+def _feed_type(elem_type: str | None) -> np.dtype:
+    """The integer type of the bounds for DequantizeLinear, which requires it
+    (integer bounds are integral). Other ops get float64: integer arithmetic
+    would wrap around, and ``_typed`` drops such bounds instead."""
+    if elem_type is None or elem_type in FLOAT_TYPES:
+        return np.dtype(np.float64)
+    try:
+        dtype = np.dtype(elem_type)
+    except TypeError:
+        return np.dtype(np.float64)
+    return dtype if np.issubdtype(dtype, np.integer) else np.dtype(np.float64)
 
 
 def _hull(ctx: NodeContext, signs: Mapping[int, int]) -> Box | None:
@@ -440,6 +466,54 @@ def _square(box: Box) -> Box:
 def _product(a: Box, b: Box) -> Box:
     products = (a.low * b.low, a.low * b.high, a.high * b.low, a.high * b.high)
     return Box(np.minimum.reduce(products), np.maximum.reduce(products))
+
+
+@_rule("Pow")
+def _pow(ctx: NodeContext) -> Result:
+    """x ** p for a constant exponent: monotone in x on either side of 0, so
+    the extremes lie at the bounds or at 0; an odd negative power is
+    unbounded around 0, a fractional one undefined below it."""
+    base, exponent = ctx.box(0), ctx.constant(1)
+    if base is None or exponent is None or ctx.output_type() not in FLOAT_TYPES:
+        return None
+    power = np.asarray(exponent, np.float64)
+    integral = power == np.round(power)
+    if np.any(~integral & (base.low < 0)):
+        return None
+    candidates = [np.power(base.low, power), np.power(base.high, power)]
+    spans_zero = (base.low <= 0) & (base.high >= 0)
+    candidates.append(np.where(spans_zero, np.power(0.0, power), candidates[0]))
+    low = np.minimum.reduce(candidates)
+    high = np.maximum.reduce(candidates)
+    odd_negative = integral & (power < 0) & (np.abs(power) % 2 == 1)
+    low = np.where(odd_negative & spans_zero, -np.inf, low)
+    return Box(low, high)
+
+
+# Per op: where the function has its maximum and its minimum, modulo 2 pi.
+_PERIODIC = {"Sin": (np.sin, np.pi / 2), "Cos": (np.cos, 0.0)}
+
+
+@_rule(*_PERIODIC)
+def _periodic(ctx: NodeContext) -> Result:
+    """The values at the bounds, and 1 or -1 where a maximum or minimum of
+    the period lies between them."""
+    box = ctx.box(0)
+    if box is None:
+        return None
+    function, top = _PERIODIC[ctx.node.op_type]
+    at_low, at_high = function(box.low), function(box.high)
+    low, high = np.minimum(at_low, at_high), np.maximum(at_low, at_high)
+    high = np.where(_reaches(box, top), 1.0, high)
+    low = np.where(_reaches(box, top + np.pi), -1.0, low)
+    return Box(low, high)
+
+
+def _reaches(box: Box, phase: float) -> np.ndarray:
+    """Whether ``phase + 2 pi k`` lies within the bounds for some k."""
+    turn = 2 * np.pi
+    first = phase + turn * np.ceil((box.low - phase) / turn)
+    return (first <= box.high) | (box.high - box.low >= turn)
 
 
 # -- linear ops ----------------------------------------------------------------
@@ -568,3 +642,150 @@ def _log_sum_with(own: np.ndarray, others: np.ndarray, axis: int) -> np.ndarray:
     total = np.sum(np.exp(others - shift), axis=axis, keepdims=True)
     rest = np.maximum(total - np.exp(others - shift), 0.0)
     return shift + np.log(np.exp(own - shift) + rest)
+
+
+# -- normalization and attention -------------------------------------------------
+
+
+@_rule("LayerNormalization")
+def _layer_normalization(ctx: NodeContext) -> Result:
+    """Per element, ``d = x_i - mean`` from the box exactly; since the
+    variance is at least ``d**2 / (n - 1)``, the normalized value is at most
+    ``g(|d|) = |d| / sqrt(d**2 / (n - 1) + epsilon)`` in magnitude, with the
+    sign of d (and below sqrt(n - 1))."""
+    x = ctx.full(0)
+    scale = ctx.box(1)
+    if x is None or x.low.ndim == 0 or scale is None:
+        return None
+    rank = x.low.ndim
+    axis = int(ctx.attribute("axis", -1))  # type: ignore[arg-type]
+    if not -rank <= axis < rank:
+        return None
+    axis %= rank
+    epsilon = float(ctx.attribute("epsilon", 1e-5))  # type: ignore[arg-type]
+    shape = x.low.shape
+    count = int(np.prod(shape[axis:]))
+    if count == 0:
+        return None
+    rows = (int(np.prod(shape[:axis])), count)
+    low, high = x.low.reshape(rows), x.high.reshape(rows)
+    sum_low = low.sum(axis=1, keepdims=True)
+    sum_high = high.sum(axis=1, keepdims=True)
+    share = 1.0 - 1.0 / count
+    # x_i - mean = (1 - 1/n) x_i - (sum of the other elements) / n
+    d_low = share * low - (sum_high - high) / count
+    d_high = share * high - (sum_low - low) / count
+    normalized = Box(
+        -_normalized_magnitude(np.maximum(-d_low, 0.0), count, epsilon),
+        _normalized_magnitude(np.maximum(d_high, 0.0), count, epsilon),
+    )
+    normalized = Box(normalized.low.reshape(shape), normalized.high.reshape(shape))
+    y = _product(normalized, scale)
+    if ctx.name(2):
+        bias = ctx.box(2)
+        if bias is None:
+            return None
+        y = Box(y.low + bias.low, y.high + bias.high)
+    stats_shape = shape[:axis] + (1,) * (rank - axis)
+    mean = Box(
+        (sum_low / count).reshape(stats_shape), (sum_high / count).reshape(stats_shape)
+    )
+    # Popoviciu: the variance is at most a quarter of the squared range.
+    spread = high.max(axis=1, keepdims=True) - low.min(axis=1, keepdims=True)
+    largest_variance = (spread / 2) ** 2
+    inverse = Box(
+        (1.0 / np.sqrt(largest_variance + epsilon)).reshape(stats_shape),
+        np.full(stats_shape, 1.0 / np.sqrt(epsilon) if epsilon > 0 else np.inf),
+    )
+    return [y, mean, inverse]
+
+
+def _normalized_magnitude(distance: np.ndarray, count: int, epsilon: float):
+    """The largest |x_i - mean| / sqrt(variance + epsilon) for a distance
+    from the mean of at most ``distance``."""
+    if count == 1:
+        return np.zeros_like(distance)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        value = distance / np.sqrt(distance**2 / (count - 1) + epsilon)
+    return np.where(distance > 0, np.minimum(value, np.sqrt(count - 1)), 0.0)
+
+
+# Inputs of Attention that can mask every key of a query row, whose output
+# row is then 0: attn_mask and nonpad_kv_seqlen.
+_ATTENTION_MASKS = (3, 6)
+
+
+@_rule("Attention")
+def _attention(ctx: NodeContext) -> Result:
+    """The softmax weights are a convex combination: each output element
+    lies within the values of its head and column over all keys (and 0 for
+    a fully masked row). The present key/value are the concatenations."""
+    q_shape = ctx.static_shape(0)
+    keys, values = ctx.full(1), ctx.full(2)
+    if q_shape is None or keys is None or values is None:
+        return None
+    if len(q_shape) == 4:
+        if keys.low.ndim != 4 or values.low.ndim != 4:
+            return None
+        q_heads, q_length = q_shape[1], q_shape[2]
+    elif len(q_shape) == 3:
+        q_heads, q_length = int(ctx.attribute("q_num_heads", 0)), q_shape[1]  # type: ignore[arg-type]
+        kv_heads = int(ctx.attribute("kv_num_heads", 0))  # type: ignore[arg-type]
+        if q_heads <= 0 or kv_heads <= 0:
+            return None
+        keys, values = _heads(keys, kv_heads), _heads(values, kv_heads)
+        if keys is None or values is None:
+            return None
+    else:
+        return None
+    pasts = [ctx.full(index) if ctx.name(index) else None for index in (4, 5)]
+    if any(ctx.name(index) and past is None for index, past in zip((4, 5), pasts)):
+        return None
+    keys, values = (_concat(past, box) for past, box in zip(pasts, (keys, values)))
+    if keys is None or values is None or q_heads % values.low.shape[1]:
+        return None
+    group = q_heads // values.low.shape[1]
+    low = np.repeat(values.low.min(axis=2, keepdims=True), group, axis=1)
+    high = np.repeat(values.high.max(axis=2, keepdims=True), group, axis=1)
+    windows = [
+        ctx.attribute(name, -1) for name in ("left_window_size", "right_window_size")
+    ]
+    if any(ctx.name(index) for index in _ATTENTION_MASKS) or any(
+        int(size) >= 0
+        for size in windows  # type: ignore[call-overload]
+    ):
+        low, high = np.minimum(low, 0.0), np.maximum(high, 0.0)
+    y_shape = (low.shape[0], q_heads, q_length, low.shape[3])
+    low, high = np.broadcast_to(low, y_shape), np.broadcast_to(high, y_shape)
+    if len(q_shape) == 3:
+        low, high = _merge_heads(low), _merge_heads(high)
+    return [Box(low, high), keys, values]
+
+
+def _heads(box: Box, heads: int) -> Box | None:
+    """(batch, length, heads * size) as (batch, heads, length, size)."""
+    if box.low.ndim != 3 or box.low.shape[2] % heads:
+        return None
+    batch, length, hidden = box.low.shape
+    split = (batch, length, heads, hidden // heads)
+    return Box(
+        box.low.reshape(split).transpose(0, 2, 1, 3),
+        box.high.reshape(split).transpose(0, 2, 1, 3),
+    )
+
+
+def _merge_heads(values: np.ndarray) -> np.ndarray:
+    batch, heads, length, size = values.shape
+    return values.transpose(0, 2, 1, 3).reshape(batch, length, heads * size)
+
+
+def _concat(past: Box | None, box: Box) -> Box | None:
+    """The past and the new rows along the sequence axis 2."""
+    if past is None:
+        return box
+    if past.low.ndim != 4 or box.low.ndim != 4:
+        return None
+    return Box(
+        np.concatenate([past.low, box.low], axis=2),
+        np.concatenate([past.high, box.high], axis=2),
+    )

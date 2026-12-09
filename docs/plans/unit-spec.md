@@ -8,9 +8,7 @@ helpers.
 
 ## Problem
 
-Zonotopes narrowed the interval bounds (at the last layer of a 4-layer
-ReLU MLP from 166 to 46 times the sampled width, α-CROWN: 31), but ops
-without a rule stop the propagation. There are no classes at
+Ops without a range rule stop the propagation. There are no classes at
 the boundaries where an op changes its behavior, no header for the caller,
 and most ops still have only the generic requirement.
 
@@ -53,11 +51,13 @@ mismatch between prototype and definition is a compile error.
 
 Each step is one PR and usable on its own:
 
-1. Interval rules for more ops: Pow with a constant exponent, Sin/Cos,
-   LayerNormalization, the quantization ops, Attention; zonotope rules for
-   Softmax and for the products of two zonotopes in MatMul.
-2. Equivalence classes.
-3. Header file.
+1. Equivalence classes.
+2. Header file.
+3. Range rules for more ops, added by need: the QLinear ops, the contrib
+   ops (GroupQueryAttention, SkipLayerNormalization, …), zonotope rules for
+   LayerNormalization and Attention, and for a MatMul behind Softmax, that
+   the weights add up to 1 (the decomposed attention stays at the interval
+   bound of `weights @ V`).
 4. More requirement templates, added by need (Conv, pooling, reductions,
    Reshape/Transpose/Concat, quantization ops), and their coverage in
    `SUPPORT_OPS.md` from the template registry, and derivation rules for

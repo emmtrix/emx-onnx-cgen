@@ -9,11 +9,11 @@ the elements does not add up their widths as interval propagation does.
 Affine ops are exact: the data movement ops (Reshape, Transpose, Gather,
 Slice, Concat, Pad, ...), Add, Sub, Sum, Mean, Neg, BatchNormalization,
 and MatMul, Gemm, Conv, AveragePool and the reductions ReduceSum and
-ReduceMean where the weights are constants. Mul of two zonotopes and the
-nonlinear unary ops get a relaxation: an affine form plus a new symbol per
-element for the error. Relu takes the minimal-area band of DeepZ, the
-monotone smooth ops (Sigmoid, Tanh, Exp, ...) the slope of their smallest
-derivative over the input bounds.
+ReduceMean where the weights are constants. Mul and MatMul of two
+zonotopes, Softmax and the nonlinear unary ops get a relaxation: an affine
+form plus a new symbol per element for the error. Relu takes the
+minimal-area band of DeepZ, the monotone smooth ops (Sigmoid, Tanh, Exp,
+...) the slope of their smallest derivative over the input bounds.
 
 ``sound.sound_bounds`` runs this next to interval propagation and keeps the
 intersection of both bounds; an op without a zonotope rule continues from
@@ -453,12 +453,32 @@ def _mul(zc: _ZContext) -> Result:
 
 
 def _product(a: Zonotope, b: Zonotope, symbols: _Symbols) -> Zonotope:
-    """a * b: the affine part exactly; the product of the two noise parts,
-    at most ``radius(a) * radius(b)`` in magnitude, as a new symbol."""
+    """a * b: the affine part exactly; the product of the two noise parts
+    (``_noise_product``) as a new symbol."""
     linear = _add([(b.affine(a.center, 0.0), 1.0), (a.affine(b.center, 0.0), 1.0)])
     center = linear.center - a.center * b.center
-    error = a.radius() * b.radius()
-    return _with_noise(center, linear.ids, linear.gens, error, symbols)
+    ids, (a_gens, b_gens) = _align([a, b])
+    a_gens, b_gens = _expanded(a_gens, center.shape), _expanded(b_gens, center.shape)
+    shift, error = _noise_product(
+        a_gens * b_gens,
+        a.radius() * b.radius(),
+        (np.abs(a_gens) * np.abs(b_gens)).sum(axis=0),
+    )
+    return _with_noise(center + shift, linear.ids, linear.gens, error, symbols)
+
+
+def _noise_product(
+    same: np.ndarray, all_pairs: np.ndarray, same_magnitude: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Midpoint and radius of the product of two noise parts,
+    ``sum over p, r of x_p * y_r * e_p * e_r``: the terms of one symbol
+    (``e_p**2`` in ``[0..1]``) lie between 0 and their coefficient ``same``
+    (per symbol), the others within +- their magnitude, ``all_pairs`` (the
+    product of the radii) minus ``same_magnitude``."""
+    low = np.minimum(same, 0.0).sum(axis=0)
+    high = np.maximum(same, 0.0).sum(axis=0)
+    cross = np.maximum(all_pairs - same_magnitude, 0.0)
+    return (low + high) / 2, (high - low) / 2 + cross
 
 
 def _square(z: Zonotope, symbols: _Symbols) -> Zonotope:
@@ -545,7 +565,34 @@ def _matmul(zc: _ZContext) -> Result:
         return _right_product(a, b.center)
     if len(a.ids) == 0 and a.center.ndim == 2 and b.center.ndim == 2:
         return _left_product(a.center, b)
-    return None
+    return _bilinear(a, b, zc.symbols)
+
+
+def _bilinear(a: Zonotope, b: Zonotope, symbols: _Symbols) -> Zonotope | None:
+    """``a @ b`` of two zonotopes: the affine part exactly; per output
+    element, the sum of the products of the two noise parts
+    (``_noise_product``) as a new symbol."""
+    if a.center.ndim < 2 or b.center.ndim < 2:
+        return None
+    batch = np.broadcast_shapes(a.shape[:-2], b.shape[:-2])
+    a_shape, b_shape = (*batch, *a.shape[-2:]), (*batch, *b.shape[-2:])
+    center = np.matmul(a.center, b.center)
+    ids, (a_gens, b_gens) = _align([a, b])
+    for shape in (a_shape, b_shape, center.shape):
+        _reserve(len(ids), shape)
+    a_gens, b_gens = _expanded(a_gens, a_shape), _expanded(b_gens, b_shape)
+    gens = np.matmul(a.center, b_gens) + np.matmul(a_gens, b.center)
+    same = np.matmul(a_gens, b_gens)
+    if len(ids) ** 2 * center.size <= MAX_GENERATOR_ENTRIES:
+        # The coefficient of every pair of symbols, summed over k first.
+        pairs = np.matmul(a_gens[:, None], b_gens[None, :])
+        all_pairs = np.abs(pairs).sum(axis=(0, 1))
+        same_magnitude = np.abs(same).sum(axis=0)
+    else:
+        all_pairs = np.matmul(a.radius(), b.radius())
+        same_magnitude = np.matmul(np.abs(a_gens), np.abs(b_gens)).sum(axis=0)
+    shift, error = _noise_product(same, all_pairs, same_magnitude)
+    return _with_noise(center + shift, ids, gens, error, symbols)
 
 
 def _left_product(weights: np.ndarray, b: Zonotope) -> Zonotope | None:
@@ -576,7 +623,7 @@ def _gemm(zc: _ZContext) -> Result:
     elif len(a.ids) == 0:
         product = _left_product(a.center, b)
     else:
-        return None
+        product = _bilinear(a, b, zc.symbols)
     if product is None:
         return None
     alpha = float(ctx.attribute("alpha", 1.0))  # type: ignore[arg-type]
@@ -670,6 +717,22 @@ def _relaxed(
         np.maximum((high - low) / 2, 0.0),
         symbols,
     )
+
+
+def _band(
+    z: Zonotope,
+    low: np.ndarray,
+    high: np.ndarray,
+    function: Callable[[np.ndarray], np.ndarray],
+    slope: np.ndarray,
+    symbols: _Symbols,
+) -> Zonotope | None:
+    """``function(z)`` for a ``slope`` that makes ``function(x) - slope * x``
+    monotone over ``[low..high]``: it lies between its values at the bounds."""
+    rest = (function(low) - slope * low, function(high) - slope * high)
+    if not all(np.all(np.isfinite(values)) for values in rest):
+        return None
+    return _relaxed(z, slope, np.minimum(*rest), np.maximum(*rest), symbols)
 
 
 def _relu(
@@ -839,8 +902,113 @@ def _smooth(zc: _ZContext) -> Result:
         return None
     function, smallest_derivative = _SMOOTH[op_type]
     slope = np.maximum(smallest_derivative(low, high), 0.0)
-    rest_low = function(low) - slope * low
-    rest_high = function(high) - slope * high
-    if not (np.all(np.isfinite(rest_low)) and np.all(np.isfinite(rest_high))):
+    return _band(z, low, high, function, slope, zc.symbols)
+
+
+@_rule("Pow")
+def _pow(zc: _ZContext) -> Result:
+    """x ** p for a constant scalar p: a square exactly as Mul; otherwise
+    where x ** p is monotone over the bounds (x >= 0, or an odd power), with
+    the slope of its derivative's bound that keeps ``f - slope * x``
+    monotone."""
+    exponent = zc.ctx.constant(1)
+    z = zc.zonotope(0)
+    if z is None or exponent is None or np.asarray(exponent).size != 1:
         return None
-    return _relaxed(z, slope, rest_low, rest_high, zc.symbols)
+    if zc.ctx.output_type() not in FLOAT_TYPES:
+        return None
+    power = float(np.asarray(exponent).reshape(-1)[0])
+    if power == 0.0:
+        return Zonotope.constant(np.ones(z.shape))
+    if power == 1.0:
+        return z
+    if power == 2.0:
+        return _square(z, zc.symbols)
+    low, high = zc.bounds(0, z)
+    low, high = np.broadcast_to(low, z.shape), np.broadcast_to(high, z.shape)
+    odd = power == round(power) and round(power) % 2 == 1
+    if power <= 0 or not odd:
+        if np.any(low < 0) or (power < 0 and np.any(low <= 0)):
+            return None
+
+    def derivative(x: np.ndarray) -> np.ndarray:
+        with np.errstate(divide="ignore"):
+            return power * np.power(x, power - 1)
+
+    if power > 0:
+        # Increasing; the derivative is smallest at a bound, or 0 at 0.
+        slope = np.minimum(derivative(low), derivative(high))
+        slope = np.where((low < 0) & (high > 0), 0.0, slope)
+    else:
+        # Decreasing on x > 0; the derivative is largest at the upper bound.
+        slope = derivative(high)
+    return _band(z, low, high, lambda x: np.power(x, power), slope, zc.symbols)
+
+
+@_rule("Softmax", "LogSoftmax")
+def _softmax(zc: _ZContext) -> Result:
+    """softmax(x)_i = 1 / s_i and log_softmax(x)_i = -log(s_i) with
+    ``s_i = sum_j exp(x_j - x_i)``: the differences are affine, exp gets the
+    band of its smallest slope (whose errors add up per s_i, one new symbol
+    each), and 1/s and -log(s), both decreasing and convex, the band of
+    their largest slope over the bounds of s."""
+    ctx = zc.ctx
+    z = zc.zonotope(0)
+    if z is None or not z.shape:
+        return None
+    shape = z.shape
+    rank = len(shape)
+    axis = int(ctx.attribute("axis", -1 if ctx.opset >= 13 else 1))  # type: ignore[arg-type]
+    if not -rank <= axis < rank:
+        return None
+    axis %= rank
+    low, high = zc.bounds(0, z)
+    low, high = np.broadcast_to(low, shape), np.broadcast_to(high, shape)
+    center, gens = z.center, z.gens
+    if ctx.opset < 13:
+        # The trailing axes from ``axis`` on form one axis.
+        flat = (int(np.prod(shape[:axis])), int(np.prod(shape[axis:])))
+        center, low, high = (values.reshape(flat) for values in (center, low, high))
+        gens = gens.reshape(len(z.ids), *flat)
+        axis = 1
+    center, low, high = (np.moveaxis(v, axis, -1) for v in (center, low, high))
+    gens = np.moveaxis(gens, axis + 1, -1)
+    # d[..., i, j] = x_j - x_i
+    d_center = center[..., None, :] - center[..., :, None]
+    d_low = low[..., None, :] - high[..., :, None]
+    d_high = high[..., None, :] - low[..., :, None]
+    diagonal = np.arange(center.shape[-1])
+    d_low[..., diagonal, diagonal] = 0.0  # x_i - x_i
+    d_high[..., diagonal, diagonal] = 0.0
+    if len(z.ids) * d_center.size <= MAX_GENERATOR_ENTRIES:
+        d_radius = np.abs(gens[..., None, :] - gens[..., :, None]).sum(axis=0)
+        d_low = np.maximum(d_low, d_center - d_radius)
+        d_high = np.minimum(d_high, d_center + d_radius)
+    slope = np.exp(d_low)
+    rest_low, rest_high = np.exp(d_low) - slope * d_low, np.exp(d_high) - slope * d_high
+    _reserve(len(z.ids), center.shape)
+    s_center = (slope * d_center).sum(axis=-1) + ((rest_low + rest_high) / 2).sum(-1)
+    s_gens = np.einsum("...ij,k...j->k...i", slope, gens) - gens * slope.sum(axis=-1)
+    s_error = ((rest_high - rest_low) / 2).sum(axis=-1)
+    s_radius = np.abs(s_gens).sum(axis=0) + s_error
+    s_low = np.maximum(np.exp(d_low).sum(axis=-1), s_center - s_radius)
+    s_high = np.minimum(np.exp(d_high).sum(axis=-1), s_center + s_radius)
+    if ctx.node.op_type == "Softmax":
+        function, f_slope = (lambda s: 1.0 / s), -1.0 / s_high**2
+    else:
+        function, f_slope = (lambda s: -np.log(s)), -1.0 / s_high
+    # Decreasing: the rest is largest at the lower bound.
+    rest_top = function(s_low) - f_slope * s_low
+    rest_bottom = function(s_high) - f_slope * s_high
+    y_center = f_slope * s_center + (rest_top + rest_bottom) / 2
+    y_error = np.abs(f_slope) * s_error + np.maximum((rest_top - rest_bottom) / 2, 0.0)
+    y_gens = f_slope * s_gens
+    if not all(np.all(np.isfinite(v)) for v in (y_center, y_error, y_gens)):
+        return None
+    y_gens = np.moveaxis(y_gens, -1, axis + 1)
+    y_center = np.moveaxis(y_center, -1, axis)
+    y_error = np.moveaxis(y_error, -1, axis)
+    y_gens = y_gens.reshape(len(z.ids), *shape)
+    return _with_noise(
+        y_center.reshape(shape), z.ids, y_gens, y_error.reshape(shape), zc.symbols
+    )

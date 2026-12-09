@@ -24,7 +24,7 @@ Supported operators: 266 / 266
 | Asinh | ✅ |  |  | interval, zonotope |
 | Atan | ✅ |  |  | interval, zonotope |
 | Atanh | ✅ |  |  |  |
-| Attention | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
+| Attention | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | AveragePool | ✅ |  |  | interval, zonotope |
 | BatchNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) |  | interval, zonotope |
 | Bernoulli | ✅ | [Notes](docs/operator-notes.md#random-number-generation-randomuniform-bernoulli) |  |  |
@@ -51,7 +51,7 @@ Supported operators: 266 / 266
 | Conv | ✅ | [Notes](docs/operator-notes.md#convolution-family-conv-convtranspose-deformconv) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval, zonotope |
 | ConvInteger | ✅ |  |  |  |
 | ConvTranspose | ✅ | [Notes](docs/operator-notes.md#convolution-family-conv-convtranspose-deformconv) |  |  |
-| Cos | ✅ |  |  |  |
+| Cos | ✅ |  |  | interval |
 | Cosh | ✅ |  |  |  |
 | Crop | ✅ |  |  |  |
 | CumProd | ✅ |  |  |  |
@@ -59,7 +59,7 @@ Supported operators: 266 / 266
 | DFT | ✅ | [Notes](docs/operator-notes.md#fft-related-operators-dft-stft) |  |  |
 | DeformConv | ✅ | [Notes](docs/operator-notes.md#convolution-family-conv-convtranspose-deformconv) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | DepthToSpace | ✅ |  |  | interval, zonotope |
-| DequantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  |  |
+| DequantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  | interval |
 | Det | ✅ |  |  |  |
 | Div | ✅ |  |  | interval, zonotope |
 | Dropout | ✅ |  |  | interval, zonotope |
@@ -100,13 +100,13 @@ Supported operators: 266 / 266
 | IsNaN | ✅ |  |  |  |
 | LRN | ✅ |  |  |  |
 | LSTM | ✅ | [Notes](docs/operator-notes.md#recurrent-networks-lstm-gru-rnn) |  |  |
-| LayerNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
+| LayerNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | LeakyRelu | ✅ |  |  | interval, zonotope |
 | Less | ✅ |  |  |  |
 | LessOrEqual | ✅ |  |  |  |
 | LinearAttention | ✅ |  |  |  |
 | Log | ✅ |  |  | interval, zonotope |
-| LogSoftmax | ✅ | [Notes](docs/operator-notes.md#softmax-and-logsoftmax) |  | interval |
+| LogSoftmax | ✅ | [Notes](docs/operator-notes.md#softmax-and-logsoftmax) |  | interval, zonotope |
 | Loop | ✅ | [Notes](docs/operator-notes.md#control-flow-loop-scan) |  |  |
 | LpNormalization | ✅ |  |  |  |
 | LpPool | ✅ |  |  |  |
@@ -133,10 +133,10 @@ Supported operators: 266 / 266
 | Or | ✅ |  |  |  |
 | PRelu | ✅ |  |  |  |
 | Pad | ✅ |  |  | interval, zonotope |
-| Pow | ✅ |  |  |  |
+| Pow | ✅ |  |  | interval, zonotope |
 | QLinearConv | ✅ |  |  |  |
 | QLinearMatMul | ✅ |  |  |  |
-| QuantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  |  |
+| QuantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  | interval |
 | RMSNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) |  |  |
 | RNN | ✅ | [Notes](docs/operator-notes.md#recurrent-networks-lstm-gru-rnn) |  |  |
 | RandomUniformLike | ✅ | [Notes](docs/operator-notes.md#random-number-generation-randomuniform-bernoulli) |  |  |
@@ -178,11 +178,11 @@ Supported operators: 266 / 266
 | Shrink | ✅ |  |  |  |
 | Sigmoid | ✅ |  |  | interval, zonotope |
 | Sign | ✅ |  |  |  |
-| Sin | ✅ |  |  |  |
+| Sin | ✅ |  |  | interval |
 | Sinh | ✅ |  |  | interval, zonotope |
 | Size | ✅ |  |  |  |
 | Slice | ✅ |  |  | interval, zonotope |
-| Softmax | ✅ | [Notes](docs/operator-notes.md#softmax-and-logsoftmax) |  | interval |
+| Softmax | ✅ | [Notes](docs/operator-notes.md#softmax-and-logsoftmax) |  | interval, zonotope |
 | SoftmaxCrossEntropyLoss | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | Softplus | ✅ |  |  | interval, zonotope |
 | Softsign | ✅ |  |  | interval, zonotope |

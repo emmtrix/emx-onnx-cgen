@@ -90,7 +90,7 @@ def test_spec_names_the_op_where_propagation_stops() -> None:
     x = helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 3])
     model = _model(
         [
-            helper.make_node("Sin", ["x"], ["s"], name="sin"),
+            helper.make_node("Tan", ["x"], ["s"], name="tan"),
             helper.make_node("Relu", ["s"], ["r"], name="relu"),
             helper.make_node("Exp", ["r"], ["y"], name="exp"),
         ],
@@ -98,12 +98,12 @@ def test_spec_names_the_op_where_propagation_stops() -> None:
         [helper.make_tensor_value_info("y", TensorProto.FLOAT, [2, 3])],
     )
     _meta(model.graph.input[0], range="[-1.0..1.0]")
-    _, _, spec = _unit_spec(model, "sin")
+    _, _, spec = _unit_spec(model, "tan")
     needs = _needs(spec)
-    relu_input = needs["IF-SIN-NODE1-INPUT0"]
+    relu_input = needs["IF-TAN-NODE1-INPUT0"]
     assert relu_input["constraint"] is None
-    assert "interval propagation has no rule for Sin sin" in relu_input["content"]
-    second = needs["IF-SIN-NODE2-INPUT0"]
+    assert "interval propagation has no rule for Tan tan" in relu_input["content"]
+    second = needs["IF-TAN-NODE2-INPUT0"]
     assert "an input of Relu relu has no range" in second["content"]
 
 
@@ -236,11 +236,13 @@ def test_helper_without_a_rule_for_one_caller_has_no_range() -> None:
 # -- sound ranges --------------------------------------------------------------
 
 
-def _bounds(nodes, inputs, constants, shapes=None, opset=17, elem_types=None):
+def _bounds(
+    nodes, inputs, constants, shapes=None, opset=17, elem_types=None, **options
+):
     graph = helper.make_graph(nodes, "g", [], [])
     names = {name for node in nodes for name in (*node.input, *node.output)}
     types = {name: "float" for name in names} | (elem_types or {})
-    return sound_bounds(graph, inputs, constants, shapes or {}, types, opset)
+    return sound_bounds(graph, inputs, constants, shapes or {}, types, opset, **options)
 
 
 @pytest.mark.parametrize(
@@ -272,21 +274,22 @@ def test_scalar_monotonicity_holds_for_the_onnx_op(op_type, function) -> None:
 
 def test_matmul_with_a_constant_is_exact_per_column() -> None:
     weights = np.array([[1, -2], [3, 4], [-1, 0]], dtype=np.float32)
-    bounds = _bounds(
-        [
-            helper.make_node("MatMul", ["x", "w"], ["m"]),
-            helper.make_node("Relu", ["m"], ["r"]),
-            helper.make_node("Softmax", ["r"], ["s"]),
-        ],
-        {"x": (-1.0, 1.0)},
-        {"w": weights},
-        shapes={"x": (1, 3)},
-    )
+    nodes = [
+        helper.make_node("MatMul", ["x", "w"], ["m"]),
+        helper.make_node("Relu", ["m"], ["r"]),
+        helper.make_node("Softmax", ["r"], ["s"]),
+    ]
+    arguments = ({"x": (-1.0, 1.0)}, {"w": weights}, {"x": (1, 3)})
+    bounds = _bounds(nodes, *arguments, zonotopes=False)
     # Column 0: |1| + |3| + |-1| = 5, column 1: 6.
     assert bounds["m"] == (-6.0, 6.0)
     assert bounds["r"] == (0.0, 6.0)
     # Softmax of [r0, r1] with r0 in [0..5], r1 in [0..6].
     assert bounds["s"] == pytest.approx((1 / (1 + math.exp(6)), 1 / (1 + math.exp(-6))))
+    # r0 and r1 depend on the same x: r1 = 6 needs x = [-1, 1, ...], where
+    # r0 >= 1. The zonotopes keep that.
+    narrow = _bounds(nodes, *arguments)["s"]
+    assert bounds["s"][0] < narrow[0] and narrow[1] < bounds["s"][1]
 
 
 def test_bounds_are_kept_per_element() -> None:
@@ -312,7 +315,7 @@ def test_unsupported_ops_and_division_by_zero_have_no_bound() -> None:
     bounds = _bounds(
         [
             helper.make_node("Div", ["x", "x"], ["q"]),
-            helper.make_node("Sin", ["x"], ["s"]),
+            helper.make_node("Tan", ["x"], ["s"]),
             helper.make_node("Relu", ["s"], ["r"]),
             helper.make_node("Pad", ["x", "pads"], ["p"]),
         ],
@@ -615,11 +618,12 @@ def _sampled_bounds_hold(model, constants, bounds, box) -> None:
             assert value.max() <= high_bound + 1e-5, name
 
 
-def _model_bounds(model, constants, box, **options) -> dict:
+def _model_bounds(model, constants, box, types=None, **options) -> dict:
     shapes = _shapes(model, constants)
-    types = {name: "float" for name in shapes} | {"cast": "double"}
+    types = {name: "float" for name in shapes} | {"cast": "double"} | (types or {})
+    opset = model.opset_import[0].version
     return sound_bounds(
-        model.graph, {"x": box}, constants, shapes, types, 17, **options
+        model.graph, {"x": box}, constants, shapes, types, opset, **options
     )
 
 
@@ -632,6 +636,140 @@ def test_zonotope_bounds_hold_for_sampled_inputs(monkeypatch, budget) -> None:
     model, constants = _zonotope_model()
     bounds = _model_bounds(model, constants, (-1.0, 2.0))
     _sampled_bounds_hold(model, constants, bounds, (-1.0, 2.0))
+
+
+def _more_ops_model() -> tuple[onnx.ModelProto, dict[str, np.ndarray], dict]:
+    """Pow, Sin/Cos, LayerNormalization, the quantization ops and attention
+    (as the Attention op and as MatMul/Softmax/MatMul) on x of shape [2, 3]."""
+    rng = np.random.default_rng(3)
+    f32 = np.float32
+    constants = {
+        "two": np.array(2.0, f32),
+        "three": np.array(3, np.int64),
+        "half": np.array(0.5, f32),
+        "minus_one": np.array(-1.0, f32),
+        "powers": np.array([1.0, 2.0, 0.5], f32),
+        "ten": np.array(10.0, f32),
+        "gamma": np.array([0.5, -1.5, 2.0], f32),
+        "beta": np.array([0.1, 0.0, -0.3], f32),
+        "qscale": np.array(0.03, f32),
+        "qzero": np.array(3, np.int8),
+        "wq": rng.standard_normal((3, 4)).astype(f32),
+        "wk": rng.standard_normal((3, 4)).astype(f32),
+        "wv": rng.standard_normal((3, 4)).astype(f32),
+        "wk1": rng.standard_normal((3, 2)).astype(f32),
+        "wv1": rng.standard_normal((3, 2)).astype(f32),
+        "heads4": np.array([1, 2, 2, 2], np.int64),
+        "seq3": np.array([1, 2, 4], np.int64),
+        "seq3kv": np.array([1, 2, 2], np.int64),
+        "mask": np.array([[False, False], [True, False]]),
+        "past": rng.standard_normal((1, 2, 1, 2)).astype(f32),
+    }
+    node = helper.make_node
+    nodes = [
+        node("Pow", ["x", "two"], ["p2"]),
+        node("Pow", ["x", "three"], ["p3"]),
+        node("Relu", ["x"], ["r"]),
+        node("Pow", ["r", "half"], ["p_half"]),
+        node("Sigmoid", ["x"], ["sig"]),
+        node("Pow", ["sig", "minus_one"], ["p_inv"]),
+        node("Pow", ["r", "powers"], ["p_vec"]),
+        node("Sin", ["x"], ["sin"]),
+        node("Mul", ["x", "ten"], ["wide"]),
+        node("Cos", ["wide"], ["cos"]),
+        node("Cos", ["x"], ["cos_narrow"]),
+        node(
+            "LayerNormalization",
+            ["x", "gamma", "beta"],
+            ["ln", "ln_mean", "ln_inv"],
+            epsilon=1e-3,
+        ),
+        node("QuantizeLinear", ["x", "qscale", "qzero"], ["q"]),
+        node("DequantizeLinear", ["q", "qscale", "qzero"], ["dq"]),
+        node("MatMul", ["x", "wq"], ["q2"]),
+        node("MatMul", ["x", "wk"], ["k2"]),
+        node("MatMul", ["x", "wv"], ["v2"]),
+        node("Transpose", ["k2"], ["k2t"]),
+        node("MatMul", ["q2", "k2t"], ["scores"]),
+        node("Softmax", ["scores"], ["weights"]),
+        node("LogSoftmax", ["scores"], ["log_weights"], axis=0),
+        node("MatMul", ["weights", "v2"], ["mixed"]),
+        node("Reshape", ["q2", "heads4"], ["q4"]),
+        node("Reshape", ["k2", "heads4"], ["k4"]),
+        node("Reshape", ["v2", "heads4"], ["v4"]),
+        node(
+            "Attention",
+            ["q4", "k4", "v4", "mask", "past", "past"],
+            ["att4", "present_k", "present_v"],
+        ),
+        node("Reshape", ["q2", "seq3"], ["q3"]),
+        node("MatMul", ["x", "wk1"], ["k1"]),
+        node("MatMul", ["x", "wv1"], ["v1"]),
+        node("Reshape", ["k1", "seq3kv"], ["k3"]),
+        node("Reshape", ["v1", "seq3kv"], ["v3"]),
+        node(
+            "Attention",
+            ["q3", "k3", "v3"],
+            ["att3"],
+            q_num_heads=2,
+            kv_num_heads=1,
+            is_causal=1,
+        ),
+    ]
+    outputs = [name for n in nodes for name in n.output]
+    types = {"q": "int8", "mask": "bool", "three": "int64"}
+    elem = {"q": TensorProto.INT8}
+    model = _model(
+        nodes,
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 3])],
+        [
+            helper.make_tensor_value_info(name, elem.get(name, TensorProto.FLOAT), None)
+            for name in outputs
+        ],
+        [numpy_helper.from_array(values, name) for name, values in constants.items()],
+        opset=23,
+    )
+    return model, constants, types
+
+
+@pytest.mark.parametrize("zonotopes", [True, False])
+def test_more_op_bounds_hold_for_sampled_inputs(zonotopes) -> None:
+    model, constants, types = _more_ops_model()
+    bounds = _model_bounds(
+        model, constants, (-1.0, 2.0), types=types, zonotopes=zonotopes
+    )
+    _sampled_bounds_hold(model, constants, bounds, (-1.0, 2.0))
+
+
+def test_more_op_bounds() -> None:
+    model, constants, types = _more_ops_model()
+    bounds = _model_bounds(model, constants, (-1.0, 2.0), types=types)
+    assert bounds["p2"] == (0.0, 4.0)
+    assert bounds["p3"] == (-1.0, 8.0)
+    assert bounds["sin"] == pytest.approx((math.sin(-1.0), 1.0))
+    assert bounds["cos"] == (-1.0, 1.0)
+    assert bounds["cos_narrow"] == pytest.approx((math.cos(2.0), 1.0))
+    # Three elements: |x_i - mean| / std is at most sqrt(2); |gamma| up to 2.
+    low, high = bounds["ln"]
+    assert -2 * math.sqrt(2) - 0.3 <= low and high <= 2 * math.sqrt(2) + 0.1
+    assert bounds["ln_mean"] == (-1.0, 2.0)
+    assert bounds["q"] == (-30.0, 70.0)
+    assert bounds["dq"] == pytest.approx((-0.99, 2.01))
+    # A fully masked query row gives 0.
+    assert bounds["att4"][0] <= 0.0 <= bounds["att4"][1]
+
+
+def test_zonotopes_narrow_attention() -> None:
+    """The scores as a product of two zonotopes, their Softmax and its
+    product with V: sound, and narrower than by interval propagation."""
+    model, constants, types = _more_ops_model()
+    box = (0.0, 0.5)
+    both = _model_bounds(model, constants, box, types=types)
+    interval = _model_bounds(model, constants, box, types=types, zonotopes=False)
+    _sampled_bounds_hold(model, constants, both, box)
+    for name in ("scores", "weights", "log_weights", "mixed"):
+        width = both[name][1] - both[name][0]
+        assert width < interval[name][1] - interval[name][0], name
 
 
 def test_zonotope_bounds_are_within_the_interval_bounds() -> None:
