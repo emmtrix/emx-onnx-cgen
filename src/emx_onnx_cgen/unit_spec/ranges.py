@@ -24,7 +24,7 @@ SOUND_DECIMALS = 1
 MIN_STEPS = 10
 _MAX_DECIMALS = 12
 # Digits for quantizing any float to _MAX_DECIMALS places (max ~1.8e308).
-_PRECISION = 400
+PRECISION = 400
 
 
 @dataclass(frozen=True)
@@ -114,7 +114,7 @@ def outward_range(
     # A bound spelled with more decimals (an exact single value) does not
     # set the step: the loop runs at least once.
     with localcontext() as context:
-        context.prec = _PRECISION
+        context.prec = PRECISION
         for places in range(min(decimals, _MAX_DECIMALS), _MAX_DECIMALS + 1):
             step = Decimal(1).scaleb(-places)
             low_dec = low.quantize(step, rounding=ROUND_FLOOR)

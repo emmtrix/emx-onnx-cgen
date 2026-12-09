@@ -73,6 +73,20 @@ def test_a_finer_boundary_respells_range_and_classes() -> None:
     assert _classes(result) == ["[-1.00..-0.26]", "[-0.25..0.50]", "[0.51..1.00]"]
 
 
+def test_bounds_up_to_the_float64_limit_are_split_exactly() -> None:
+    result, _ = split_classes(
+        _range("[-1.8e308..3.4e38]"),
+        [
+            starts_upper(Decimal("-3.4028235e38"), "min"),
+            ends_lower(Decimal("0.125"), "max"),
+        ],
+    )
+    assert _classes(result)[1] == (
+        "[-340282350000000000000000000000000000000.000..0.125]"
+    )
+    assert result.classes[0].low == -1.8e308
+
+
 def test_specified_classes_are_split_where_they_contain_the_boundary() -> None:
     specified = _range("[-4.0..4.0]", "[-4.0..-3.1]", "[-3.0..3.0]", "[3.1..4.0]")
     result, _ = split_classes(specified, [starts_upper(Decimal(0), "")])
@@ -165,6 +179,12 @@ def test_clip_before_opset_11_takes_min_and_max_from_its_attributes() -> None:
     assert need.fields["constraint"].endswith(
         "Classes: [-1.0..-0.1], [0.0..0.5], [0.6..1.0]"
     )
+
+
+def test_clip_before_opset_11_without_limits_keeps_one_class() -> None:
+    model = _model(helper.make_node("Clip", ["x"], ["y"], name="clip"), opset=6)
+    need = _node_input(_spec_needs(model), "x")
+    assert need.fields["constraint"] == "Range: [-1.0..1.0]"
 
 
 def test_thresholded_relu_puts_alpha_into_the_lower_class() -> None:

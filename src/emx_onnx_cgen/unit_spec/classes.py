@@ -15,14 +15,14 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
-from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, localcontext
 from typing import Callable, Sequence
 
 import numpy as np
 
 from .metadata import Interval
 from .onnx_spec import OnnxNode
-from .ranges import ValueRange
+from .ranges import PRECISION, ValueRange
 
 # Places of a boundary beyond which it is rounded (away from its class).
 _MAX_PLACES = 12
@@ -105,6 +105,16 @@ def split_classes(
     of the boundaries that split a class. Without a split, the range is
     returned unchanged; with one, its bounds and all classes are spelled
     with the places of the finest number among them."""
+    with localcontext() as context:
+        # Bounds up to ~1.8e308 (a float64 bound, Clip's default limits)
+        # at the finest places of the grid.
+        context.prec = PRECISION
+        return _split(value_range, boundaries)
+
+
+def _split(
+    value_range: ValueRange, boundaries: Sequence[Boundary]
+) -> tuple[ValueRange, tuple[str, ...]]:
     low, high = _bounds(value_range.text)
     classes = [_bounds(item.text) for item in value_range.classes] or [(low, high)]
     places = max(_places(number) for pair in [(low, high), *classes] for number in pair)
