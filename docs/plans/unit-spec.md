@@ -2,48 +2,19 @@
 
 **Status**: in progress. Implemented (see `docs/unit-spec.md`): stage 1,
 node origins, binding manifest, `--spec-out` with specified, initializer,
-sound (interval propagation) and derived ranges, requirement templates for
-the first ops, emx's guarantees per function, and the scalar helpers.
+sound (interval and zonotope propagation) and derived ranges, requirement
+templates for the first ops, emx's guarantees per function, and the scalar
+helpers.
 
 ## Problem
 
-Interval propagation loses the dependencies between the elements of a
-tensor, so its ranges widen with every layer that mixes them: on small ReLU
-networks they were 2 to 90 times as wide as the values reachable from the
-input box. Ops without a rule stop the propagation. There are no classes at
+Zonotopes narrowed the interval bounds (at the last layer of a 4-layer
+ReLU MLP from 166 to 46 times the sampled width, α-CROWN: 31), but ops
+without a rule stop the propagation. There are no classes at
 the boundaries where an op changes its behavior, no header for the caller,
 and most ops still have only the generic requirement.
 
-## Options
-
-**Tighter bounds than interval propagation**
-
-- Zonotopes (affine arithmetic, DeepZ): exact for linear ops, a relaxation
-  per nonlinear op. Chosen.
-- Linear bound propagation (DeepPoly, CROWN, α-CROWN with optimized
-  relaxations): somewhat tighter, more complex (a backward pass per layer).
-- Exact bounds by MILP: only for small ReLU networks.
-
-A comparison on five small models (auto_LiRPA 0.8; the reachable values
-from sampling, gradient search and, for the first two layers of one MLP,
-MILP): at the last layer, interval propagation was 1.3 to 93 times as wide
-as the reachable values. In a 3-layer ReLU MLP with input box `[-1..1]` it
-was 93, CROWN 26, a numpy zonotope prototype 25 and α-CROWN 17. MILP took
-minutes per neuron from the second layer on.
-
 ## Decision
-
-### Zonotope bounds
-
-An affine form per element, `c + G·ε` with one `ε ∈ [-1..1]` per element of
-the graph inputs. Linear ops are exact (MatMul, Gemm, Conv, Add, Sub,
-BatchNormalization, the data movement ops); Relu gets the minimal-area
-relaxation with a new `ε` per unstable element; the monotone unary ops a
-tangent/secant relaxation. The result is intersected with the interval
-bound, and ops without a zonotope rule fall back to it (a box with new
-`ε`). Inputs with many elements (images) need order reduction: the
-smallest generators are merged into a box. The `Range analysis` column of
-`SUPPORT_OPS.md` lists `zonotope` for the ops with a rule.
 
 ### Equivalence classes
 
@@ -82,18 +53,17 @@ mismatch between prototype and definition is a compile error.
 
 Each step is one PR and usable on its own:
 
-1. Zonotope bounds, checked against auto_LiRPA with
-   `tools/compare_range_bounds.py`.
-2. Interval rules for more ops: Pow with a constant exponent, Sin/Cos,
-   LayerNormalization, the quantization ops, Attention.
-3. Equivalence classes.
-4. Header file.
-5. More requirement templates, added by need (Conv, pooling, reductions,
+1. Interval rules for more ops: Pow with a constant exponent, Sin/Cos,
+   LayerNormalization, the quantization ops, Attention; zonotope rules for
+   Softmax and for the products of two zonotopes in MatMul.
+2. Equivalence classes.
+3. Header file.
+4. More requirement templates, added by need (Conv, pooling, reductions,
    Reshape/Transpose/Concat, quantization ops), and their coverage in
    `SUPPORT_OPS.md` from the template registry, and derivation rules for
    the helper arguments of more ops (pooling, reductions, Clip) once their
    kernels are checked.
-6. Smaller gaps: `--spec-out` with `--emit-data-file`; the hashes of
+5. Smaller gaps: `--spec-out` with `--emit-data-file`; the hashes of
    external data files in `source_model`; values of constant tensors inside
    subgraphs (only the main graph is evaluated); definitions of the scalar
    helpers of the other types (float16, integers, bool).

@@ -10,6 +10,7 @@ from typing import Callable
 import pytest
 
 from emx_onnx_cgen.unit_spec.sound import supported_ops as sound_supported_ops
+from emx_onnx_cgen.unit_spec.zonotope import supported_ops as zonotope_supported_ops
 from test_official_onnx_files import (
     BACKEND_TEST_DATA_ROOT,
     BACKEND_TEST_DATA_VERSION_PATH,
@@ -424,7 +425,8 @@ def _render_supported_ops_markdown(
             "[`docs/operator-metadata.json`](docs/operator-metadata.json). "
             "The `Range analysis` column says how the unit specification "
             "(`--spec-out`) bounds the values the operator computes from the "
-            "specified ranges of the graph inputs; see "
+            "specified ranges of the graph inputs (`interval`: an interval per "
+            "element, `zonotope`: an affine form of the inputs per element); see "
             "[`docs/unit-spec.md`](docs/unit-spec.md#value-ranges)."
         ),
         "",
@@ -433,7 +435,10 @@ def _render_supported_ops_markdown(
         "| Operator | Supported | Notes | Relevant CLI options | Range analysis |",
         "| --- | --- | --- | --- | --- |",
     ]
-    interval_ops = set(sound_supported_ops())
+    analyses = {
+        "interval": set(sound_supported_ops()),
+        "zonotope": set(zonotope_supported_ops()),
+    }
     for op in sorted_ops:
         marker = "✅" if op in supported_ops else "❌"
         op_metadata = metadata.get(op, {})
@@ -442,7 +447,7 @@ def _render_supported_ops_markdown(
         cli_options = ", ".join(
             f"`{option}`" for option in op_metadata.get("cli_options", [])
         )
-        analysis = "interval" if op in interval_ops else ""
+        analysis = ", ".join(name for name, ops in analyses.items() if op in ops)
         lines.append(f"| {op} | {marker} | {notes} | {cli_options} | {analysis} |")
     lines.append("")
     return "\n".join(lines)

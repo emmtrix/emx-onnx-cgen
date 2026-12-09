@@ -105,7 +105,9 @@ class OnnxSpec:
         return self.ir_version >= 10
 
 
-def build_onnx_spec(model: onnx.ModelProto) -> OnnxSpec:
+def build_onnx_spec(model: onnx.ModelProto, *, zonotopes: bool = True) -> OnnxSpec:
+    """``zonotopes=False`` bounds the computed tensors by interval propagation
+    alone (for comparisons, see ``tools/compare_range_bounds.py``)."""
     inferred = _infer_shapes(model)
     graph = inferred.graph
     opsets = {opset.domain or "": opset.version for opset in model.opset_import}
@@ -158,7 +160,7 @@ def build_onnx_spec(model: onnx.ModelProto) -> OnnxSpec:
     for name, info in value_infos.items():
         if name not in tensors:
             tensors[name] = _value_tensor(info, "intermediate", producers.get(name))
-    _add_sound_ranges(model, tensors, constants, opsets)
+    _add_sound_ranges(model, tensors, constants, opsets, zonotopes)
     return OnnxSpec(
         graph_name=model.graph.name,
         doc=model.doc_string or model.graph.doc_string,
@@ -177,6 +179,7 @@ def _add_sound_ranges(
     tensors: dict[str, OnnxTensor],
     constants: Mapping[str, tuple[np.ndarray, TensorKind]],
     opsets: Mapping[str, int],
+    zonotopes: bool,
 ) -> None:
     """Computed here, while the constant arrays are at hand; only the bounds
     are kept."""
@@ -198,6 +201,7 @@ def _add_sound_ranges(
         },
         {name: tensor.elem_type for name, tensor in tensors.items()},
         opsets.get("", opsets.get("ai.onnx", 1)),
+        zonotopes=zonotopes,
     )
     for name, bound in bounds.items():
         tensor = tensors.get(name)
