@@ -594,7 +594,6 @@ class GatherLikeOpBase(RenderableOpBase):
                 indices_expr=indices_param.ref_at(indices_indices),
                 data_expr=data_param.ref_at(data_indices),
                 output_expr=output_param.ref(loop_nest.index),
-                data_indices=data_indices,
                 # A negative index counts from the end of a runtime axis too.
                 axis_dim=CEmitterCompat.shape_dim_exprs(data_shape, data_dims)[axis],
             )
