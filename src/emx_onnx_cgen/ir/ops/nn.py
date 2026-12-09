@@ -125,6 +125,21 @@ def _view_suffix(
     return view.shape(source_shape), emitter.param_array_suffix(source_shape, dim_names)
 
 
+def _viewed_param(
+    emitter: Emitter, tensor: str, name: str, c_type: str, view: TensorView | None
+) -> TensorParam:
+    """An input parameter declared with its source shape, read through `view`."""
+    return TensorParam(
+        name,
+        c_type,
+        emitter.param_array_suffix(
+            emitter.ctx_shape(tensor), emitter.dim_names_for(tensor)
+        ),
+        False,
+        view=view,
+    )
+
+
 def _matmul_output_vars(
     loop_nest: ElementLoopNest,
     batch_rank: int,
@@ -329,6 +344,9 @@ class FusedMatMulOp(MatMulLikeOpBase):
             shape = shape[:-2] + (shape[-1], shape[-2])
         return shape
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "input1")
+
     def infer_types(self, ctx: OpContext) -> None:
         input0_dtype = ctx.dtype(self.input0)
         input1_dtype = ctx.dtype(self.input1)
@@ -418,6 +436,8 @@ class FusedMatMulOp(MatMulLikeOpBase):
         input1_shape: tuple[int, ...],
         input0_batch_shape: tuple[int, ...],
         input1_batch_shape: tuple[int, ...],
+        input0_view: TensorView | None,
+        input1_view: TensorView | None,
     ) -> tuple[str, str]:
         def batch_indices(
             batch_shape: tuple[int, ...],
@@ -474,6 +494,10 @@ class FusedMatMulOp(MatMulLikeOpBase):
                 else:
                     input1_indices = [*input1_bi, "k", col]
 
+        if input0_view is not None:
+            input0_indices = list(input0_view.source_subscripts(input0_indices))
+        if input1_view is not None:
+            input1_indices = list(input1_view.source_subscripts(input1_indices))
         input0_index_expr = f"{input0}" + "".join(f"[{i}]" for i in input0_indices)
         input1_index_expr = f"{input1}" + "".join(f"[{i}]" for i in input1_indices)
         return input0_index_expr, input1_index_expr
@@ -491,10 +515,15 @@ class FusedMatMulOp(MatMulLikeOpBase):
                 ("output", self.output),
             ]
         )
-        input0_shape = emitter.ctx_shape(self.input0)
-        input1_shape = emitter.ctx_shape(self.input1)
-        input0_dim_names = emitter.dim_names_for(self.input0)
-        input1_dim_names = emitter.dim_names_for(self.input1)
+        views = input_views(emitter, self)
+        input0_view = views.get("input0")
+        input1_view = views.get("input1")
+        input0_shape, input0_suffix = _view_suffix(
+            emitter, self.input0, emitter.ctx_shape(self.input0), input0_view
+        )
+        input1_shape, input1_suffix = _view_suffix(
+            emitter, self.input1, emitter.ctx_shape(self.input1), input1_view
+        )
         output_shape_raw = emitter.ctx_shape(self.output)
         output_dim_names = emitter.dim_names_for(self.output)
         output_shape = CEmitterCompat.shape_dim_exprs(
@@ -524,9 +553,9 @@ class FusedMatMulOp(MatMulLikeOpBase):
             input1_shape=input1_shape,
             input0_batch_shape=input0_batch_shape,
             input1_batch_shape=input1_batch_shape,
+            input0_view=input0_view,
+            input1_view=input1_view,
         )
-        input0_suffix = emitter.param_array_suffix(input0_shape, input0_dim_names)
-        input1_suffix = emitter.param_array_suffix(input1_shape, input1_dim_names)
         output_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
         acc_dtype = emitter.accumulation_dtype(emitter.ctx_dtype(self.output))
         acc_zero_literal = emitter.format_literal(acc_dtype, 0)
@@ -617,6 +646,9 @@ class QLinearMatMulOp(MatMulLikeOpBase):
             includes.add("#include <limits.h>")
         return includes
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "input1")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -641,6 +673,9 @@ class QLinearMatMulOp(MatMulLikeOpBase):
         batch_vars, row_var, col_var = _matmul_output_vars(
             loop_nest, batch_rank, self.left_vector, self.right_vector
         )
+        views = input_views(emitter, self)
+        input0_view = views.get("input0")
+        input1_view = views.get("input1")
         input0_index_expr, input1_index_expr = CEmitterCompat.matmul_index_exprs(
             batch_vars,
             row_var,
@@ -654,9 +689,15 @@ class QLinearMatMulOp(MatMulLikeOpBase):
             input1_shape=self.input1_shape,
             input0_batch_shape=self.input0_batch_shape,
             input1_batch_shape=self.input1_batch_shape,
+            input0_view=input0_view,
+            input1_view=input1_view,
         )
-        input0_suffix = emitter.param_array_suffix(self.input0_shape)
-        input1_suffix = emitter.param_array_suffix(self.input1_shape)
+        _, input0_suffix = _view_suffix(
+            emitter, self.input0, self.input0_shape, input0_view
+        )
+        _, input1_suffix = _view_suffix(
+            emitter, self.input1, self.input1_shape, input1_view
+        )
         input0_scale_suffix = emitter.param_array_suffix(self.input0_scale_shape)
         input1_scale_suffix = emitter.param_array_suffix(self.input1_scale_shape)
         output_scale_suffix = emitter.param_array_suffix(self.output_scale_shape)
@@ -960,6 +1001,9 @@ class MatMulInteger16Op(MatMulLikeOpBase):
     right_vector: bool
     dtype: ScalarType
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "input1")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -979,6 +1023,9 @@ class MatMulInteger16Op(MatMulLikeOpBase):
         batch_vars, row_var, col_var = _matmul_output_vars(
             loop_nest, batch_rank, self.left_vector, self.right_vector
         )
+        views = input_views(emitter, self)
+        input0_view = views.get("input0")
+        input1_view = views.get("input1")
         input0_index_expr, input1_index_expr = CEmitterCompat.matmul_index_exprs(
             batch_vars,
             row_var,
@@ -992,9 +1039,15 @@ class MatMulInteger16Op(MatMulLikeOpBase):
             input1_shape=self.input1_shape,
             input0_batch_shape=self.input0_batch_shape,
             input1_batch_shape=self.input1_batch_shape,
+            input0_view=input0_view,
+            input1_view=input1_view,
         )
-        input0_suffix = emitter.param_array_suffix(self.input0_shape)
-        input1_suffix = emitter.param_array_suffix(self.input1_shape)
+        _, input0_suffix = _view_suffix(
+            emitter, self.input0, self.input0_shape, input0_view
+        )
+        _, input1_suffix = _view_suffix(
+            emitter, self.input1, self.input1_shape, input1_view
+        )
         output_suffix = emitter.param_array_suffix(self.output_shape)
         param_decls = emitter.build_param_decls(
             [
@@ -1606,6 +1659,9 @@ class GemmOp(GemmLikeOpBase):
     def accumulation_order(self) -> str | None:
         return "in ascending order of k"
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input_a", "input_b", "input_c")
+
     @staticmethod
     def _normalize_attrs(
         dtype: ScalarType,
@@ -1683,32 +1739,32 @@ class GemmOp(GemmLikeOpBase):
         c_shape = emitter.derived(self, "c_shape")
         c_axis = str(emitter.derived(self, "c_axis"))
         dim_args = emitter.dim_args_str()
-        input_a_dim_names = emitter.dim_names_for(self.input_a)
         output_dim_names = emitter.dim_names_for(self.output)
         # Resolve the m dimension as a string expression (may be a dim name like
         # "batch" when the leading dimension is symbolic rather than a literal).
         output_shape_exprs = CEmitterCompat.shape_dim_exprs((m, n), output_dim_names)
         m_expr = output_shape_exprs[0]
-        input_a_shape = (k, m) if trans_a else (m, k)
-        input_b_shape = (n, k) if trans_b else (k, n)
-        input_a_suffix = emitter.param_array_suffix(input_a_shape, input_a_dim_names)
-        input_b_suffix = emitter.param_array_suffix(input_b_shape)
+        views = input_views(emitter, self)
+        a_param = _viewed_param(
+            emitter, self.input_a, params["input_a"], c_type, views.get("input_a")
+        )
+        b_param = _viewed_param(
+            emitter, self.input_b, params["input_b"], c_type, views.get("input_b")
+        )
         output_suffix = emitter.param_array_suffix((m, n), output_dim_names)
-        c_suffix = emitter.param_array_suffix(c_shape) if c_shape is not None else ""
+        c_param = (
+            _viewed_param(
+                emitter, self.input_c, params["input_c"], c_type, views.get("input_c")
+            )
+            if self.input_c is not None and c_shape is not None
+            else None
+        )
+        c_suffix = c_param.suffix if c_param is not None else ""
         param_decls = emitter.build_param_decls(
             [
-                (params["input_a"], c_type, input_a_suffix, True),
-                (params["input_b"], c_type, input_b_suffix, True),
-                (
-                    (
-                        params["input_c"],
-                        c_type,
-                        c_suffix,
-                        True,
-                    )
-                    if params["input_c"]
-                    else (None, "", "", True)
-                ),
+                a_param.decl_spec(),
+                b_param.decl_spec(),
+                (c_param.decl_spec() if c_param is not None else (None, "", "", True)),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -1717,6 +1773,7 @@ class GemmOp(GemmLikeOpBase):
         beta_literal = emitter.format_literal(dtype, emitter.derived(self, "beta"))
         acc_dtype = emitter.accumulation_dtype(dtype)
         acc_zero_literal = emitter.format_literal(acc_dtype, 0)
+        c_ref = None
         if c_shape is None:
             c_rank = 0
             c_dim0 = 0
@@ -1729,17 +1786,20 @@ class GemmOp(GemmLikeOpBase):
             c_rank = 1
             c_dim0 = 1
             c_dim1 = c_shape[0]
+            c_ref = c_param.ref_at(("c_i" if c_axis == "row" else "c_j",))
         else:
             c_rank = 2
             c_dim0 = c_shape[0]
             c_dim1 = c_shape[1]
+            c_ref = c_param.ref_at(("c_i", "c_j"))
         rendered = (
             state.templates["gemm"]
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input_a=params["input_a"],
-                input_b=params["input_b"],
+                a_ref=a_param.ref_at(("k", "i") if trans_a else ("i", "k")),
+                b_ref=b_param.ref_at(("j", "k") if trans_b else ("k", "j")),
+                c_ref=c_ref,
                 input_c=params["input_c"],
                 output=params["output"],
                 params=param_decls,
@@ -1753,8 +1813,6 @@ class GemmOp(GemmLikeOpBase):
                 m=m_expr,
                 n=n,
                 k=k,
-                input_a_suffix=input_a_suffix,
-                input_b_suffix=input_b_suffix,
                 output_suffix=output_suffix,
                 c_suffix=(c_suffix if c_shape is not None else None),
                 c_rank=c_rank,
