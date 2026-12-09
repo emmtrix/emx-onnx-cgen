@@ -2,9 +2,9 @@
 
 **Status**: in progress. A `TensorView` maps every source axis to one
 subscript (permutation, offset and step, fixed subscript); a Transpose folds
-into binary elementwise ops, `Where`, `MatMul` and `MatMulInteger`
-(`view_folding.py`, `--tensor-views`). The design is in
-[`docs/tensor-views.md`](../tensor-views.md). Left: the steps below.
+into the elementwise ops, the quantization ops, `MatMul` and `MatMulInteger`
+(`view_folding.py`, `--tensor-views`; the list is in
+[`docs/tensor-views.md`](../tensor-views.md)). Left: the steps below.
 
 ## Problem
 
@@ -12,8 +12,7 @@ Most kernels cannot read a view yet, and Transpose is the only op that folds.
 Every other op that only moves data (Slice, Split, Squeeze, Unsqueeze,
 Expand, Identity, Gather with a constant index) still copies, and a Transpose
 stays whenever one of its readers builds its subscripts itself. In
-Qwen2.5-0.5B the transpose of the LM head stays because it feeds a
-`DequantizeLinear`, the attention transposes because they feed `Slice`,
+Qwen2.5-0.5B the attention transposes stay because they feed `Slice`,
 `Concat` and `Reshape`.
 
 ## Steps
@@ -25,10 +24,9 @@ Each step is one PR or a series of PRs, one per group of ops:
    `TensorParam.ref_at`, so `view_input_fields` turns from an opt-in into an
    opt-out for the exceptions (inputs that ONNX reads flat, such as the input
    of Reshape or Compress/Unique without `axis`; sequences and strings;
-   arrays passed on to another function or library; state buffers). Groups:
-   - elementwise ops: unary, `Clip`, the variadic ops, `DequantizeLinear` and
-     `QuantizeLinear`, `QLinearAdd`/`QLinearMul`/`QLinearWhere`,
-     `StringConcat`;
+   arrays passed on to another function or library; state buffers). Groups
+   left:
+   - `DynamicQuantizeLinear`, `BitCast`;
    - the users of `AxisLoopNest` (Softmax family, LpNormalization) and of
      `ElementLoopNest` (Expand, Tile, Gather, Concat, Split, Slice, the
      reductions);

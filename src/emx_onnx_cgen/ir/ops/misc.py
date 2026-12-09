@@ -16,6 +16,7 @@ from ...errors import CodegenError, ShapeInferenceError, UnsupportedOpError
 from ..model import SequenceType
 from ..axis_loops import ConcatPart, ElementLoopNest
 from ..tensor_param import TensorParam
+from ..tensor_view import input_views, seen_shape
 from ..op_base import (
     CEmitterCompat,
     EmitContext,
@@ -130,6 +131,9 @@ class CastOp(RenderableOpBase):
         shape = ctx.shape(self.input0)
         ctx.set_shape(self.output, shape)
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -145,9 +149,18 @@ class CastOp(RenderableOpBase):
         shape = CEmitterCompat.shape_dim_exprs(output_shape_raw, output_dim_names)
         loop_nest = ElementLoopNest.over(shape)
         array_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
+        input_param = TensorParam(
+            params["input0"],
+            input_dtype.c_type,
+            emitter.param_array_suffix(
+                emitter.ctx_shape(self.input0), emitter.dim_names_for(self.input0)
+            ),
+            False,
+            view=input_views(emitter, self).get("input0"),
+        )
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], input_dtype.c_type, array_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], output_dtype.c_type, array_suffix, False),
             ]
         )
@@ -159,7 +172,7 @@ class CastOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
+                input_expr=input_param.ref_at(loop_nest.index_vars),
                 output=params["output"],
                 params=param_decls,
                 input_c_type=input_dtype.c_type,
@@ -239,6 +252,71 @@ def _block_index(index: str, block_size: int) -> str:
     return f"({index}) / {block_size}"
 
 
+def _quant_param_shape(
+    data_shape: tuple[int, ...], axis: int | None, block_size: int | None
+) -> tuple[int, ...]:
+    """Shape of the scale and zero point of a (de)quantization of `data_shape`."""
+    if axis is None:
+        return ()
+    if block_size:
+        shape = list(data_shape)
+        shape[axis] = data_shape[axis] // block_size
+        return tuple(shape)
+    return (data_shape[axis],)
+
+
+def _quant_param_subscripts(
+    loop_vars: tuple[str, ...], axis: int | None, block_size: int | None
+) -> tuple[str, ...]:
+    """Subscripts of the scale and zero point that apply to element `loop_vars`."""
+    if axis is None:
+        return ("0",)
+    if block_size:
+        subscripts = list(loop_vars)
+        subscripts[axis] = _block_index(loop_vars[axis], block_size)
+        return tuple(subscripts)
+    return (loop_vars[axis],)
+
+
+def _quant_view_fields(axis: int | None) -> tuple[str, ...]:
+    # A per-tensor scale and zero point are declared with a fixed shape (a
+    # scalar or `[1]`), not with their tensor's, so only per-axis and
+    # blockwise ones take a view.
+    if axis is None:
+        return ("input0",)
+    return ("input0", "scale", "zero_point")
+
+
+def _quant_c_op_inputs(
+    emitter: Emitter,
+    data: str,
+    data_shape: tuple[int, ...],
+    scale: str,
+    zero_point: str | None,
+    axis: int | None,
+    block_size: int | None,
+) -> tuple[tuple[str, tuple[int, ...]], ...]:
+    """The parameters of a (de)quantization: `data_shape` is the shape of the
+    data the op sees (its output shape), the parameters are declared with the
+    shapes of their tensors."""
+    if axis is None:
+        param_shape = _quant_param_shape(data_shape, axis, block_size)
+        param_shapes = {scale: param_shape, zero_point: param_shape}
+    else:
+        param_shapes = {
+            name: emitter.ctx_shape(name)
+            for name in (scale, zero_point)
+            if name is not None
+        }
+    inputs: list[tuple[str, tuple[int, ...]]] = [
+        (data, emitter.ctx_shape(data)),
+        (scale, param_shapes[scale]),
+    ]
+    if zero_point is not None:
+        inputs.append((zero_point, param_shapes[zero_point]))
+    return tuple(inputs)
+
+
 @dataclass(frozen=True)
 class QuantizeLinearOp(RenderableOpBase):
     __io_inputs__ = ("input0", "scale", "zero_point")
@@ -270,78 +348,67 @@ class QuantizeLinearOp(RenderableOpBase):
             ]
         )
         output_dim_names = emitter.dim_names_for(self.output)
-        input_shape = emitter.ctx_shape(self.input0)
+        input_shape = emitter.ctx_shape(self.output)
         output_dtype = emitter.ctx_dtype(self.output)
         input_dtype = emitter.ctx_dtype(self.input0)
         scale_dtype = emitter.ctx_dtype(self.scale)
         shape = CEmitterCompat.shape_dim_exprs(input_shape, output_dim_names)
         loop_nest = ElementLoopNest.over(shape)
         loop_vars = loop_nest.index_vars
-        input_suffix = emitter.param_array_suffix(
-            input_shape, emitter.dim_names_for(self.input0)
+        views = input_views(emitter, self)
+        declared = dict(
+            _quant_c_op_inputs(
+                emitter,
+                self.input0,
+                input_shape,
+                self.scale,
+                self.zero_point,
+                self.axis,
+                self.block_size,
+            )
         )
-        if self.axis is None:
-            scale_shape = ()
-        elif self.block_size:
-            scale_shape_list = list(input_shape)
-            scale_shape_list[self.axis] = input_shape[self.axis] // self.block_size
-            scale_shape = tuple(scale_shape_list)
-        else:
-            scale_shape = (input_shape[self.axis],)
-        scale_suffix = emitter.param_array_suffix(
-            scale_shape, emitter.dim_names_for(self.scale)
-        )
-        zero_point_suffix = emitter.param_array_suffix(
-            scale_shape, emitter.dim_names_for(self.zero_point or "")
-        )
+        quant_params = {
+            field: TensorParam(
+                params[field],
+                c_type,
+                emitter.param_array_suffix(
+                    declared[tensor], emitter.dim_names_for(tensor)
+                ),
+                False,
+                view=views.get(field),
+            )
+            for field, tensor, c_type in (
+                ("input0", self.input0, input_dtype.c_type),
+                ("scale", self.scale, scale_dtype.c_type),
+                ("zero_point", self.zero_point, output_dtype.c_type),
+            )
+            if tensor is not None and params[field]
+        }
+        output_suffix = emitter.param_array_suffix(input_shape, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], input_dtype.c_type, input_suffix, True),
-                (params["scale"], scale_dtype.c_type, scale_suffix, True),
+                quant_params["input0"].decl_spec(),
+                quant_params["scale"].decl_spec(),
                 (
-                    (
-                        params["zero_point"],
-                        output_dtype.c_type,
-                        zero_point_suffix,
-                        True,
-                    )
-                    if params["zero_point"]
+                    quant_params["zero_point"].decl_spec()
+                    if "zero_point" in quant_params
                     else (None, "", "", True)
                 ),
-                (params["output"], output_dtype.c_type, input_suffix, False),
+                (params["output"], output_dtype.c_type, output_suffix, False),
             ]
         )
         compute_type = "double" if input_dtype == ScalarType.F64 else "float"
-        input_expr = f"{params['input0']}" + "".join(f"[{var}]" for var in loop_vars)
+        input_expr = quant_params["input0"].ref_at(loop_vars)
         output_expr = f"{params['output']}" + "".join(f"[{var}]" for var in loop_vars)
-        if self.axis is None:
-            scale_expr = f"{params['scale']}[0]"
-        elif self.block_size:
-            scale_indices = list(loop_vars)
-            scale_indices[self.axis] = _block_index(
-                loop_vars[self.axis], self.block_size
-            )
-            scale_expr = f"{params['scale']}" + "".join(
-                f"[{index}]" for index in scale_indices
-            )
-        else:
-            scale_index = loop_vars[self.axis]
-            scale_expr = f"{params['scale']}[{scale_index}]"
-        if params["zero_point"]:
-            if self.axis is None:
-                zero_expr = f"{params['zero_point']}[0]"
-            elif self.block_size:
-                scale_indices = list(loop_vars)
-                scale_indices[self.axis] = _block_index(
-                    loop_vars[self.axis], self.block_size
-                )
-                zero_expr = f"{params['zero_point']}" + "".join(
-                    f"[{index}]" for index in scale_indices
-                )
-            else:
-                zero_expr = f"{params['zero_point']}[{scale_index}]"
-        else:
-            zero_expr = "0"
+        param_subscripts = _quant_param_subscripts(
+            loop_vars, self.axis, self.block_size
+        )
+        scale_expr = quant_params["scale"].ref_at(param_subscripts)
+        zero_expr = (
+            quant_params["zero_point"].ref_at(param_subscripts)
+            if "zero_point" in quant_params
+            else "0"
+        )
         from_f32_fn = ""
         to_f32_fn = ""
         if output_dtype.is_typedef_float:
@@ -391,25 +458,21 @@ class QuantizeLinearOp(RenderableOpBase):
         )
         return emitter.with_node_comment(model, ctx.op_index, rendered)
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return _quant_view_fields(self.axis)
+
     def c_op_inputs(
         self, emitter: "Emitter"
     ) -> tuple[tuple[str, tuple[int, ...]], ...]:
-        if self.axis is None:
-            scale_shape = ()
-        elif self.block_size:
-            input_shape = emitter.ctx_shape(self.input0)
-            scale_shape_list = list(input_shape)
-            scale_shape_list[self.axis] = input_shape[self.axis] // self.block_size
-            scale_shape = tuple(scale_shape_list)
-        else:
-            scale_shape = (emitter.ctx_shape(self.input0)[self.axis],)
-        inputs: list[tuple[str, tuple[int, ...]]] = [
-            (self.input0, emitter.ctx_shape(self.input0)),
-            (self.scale, scale_shape),
-        ]
-        if self.zero_point is not None:
-            inputs.append((self.zero_point, scale_shape))
-        return tuple(inputs)
+        return _quant_c_op_inputs(
+            emitter,
+            self.input0,
+            emitter.ctx_shape(self.output),
+            self.scale,
+            self.zero_point,
+            self.axis,
+            self.block_size,
+        )
 
 
 @dataclass(frozen=True)
@@ -526,49 +589,46 @@ class DequantizeLinearOp(RenderableOpBase):
             ]
         )
         output_dim_names = emitter.dim_names_for(self.output)
-        input_shape = emitter.ctx_shape(self.input0)
+        input_shape = emitter.ctx_shape(self.output)
         output_dtype = emitter.ctx_dtype(self.output)
         input_dtype = emitter.ctx_dtype(self.input0)
         scale_dtype = emitter.ctx_dtype(self.scale)
         shape = CEmitterCompat.shape_dim_exprs(input_shape, output_dim_names)
         loop_nest = ElementLoopNest.over(shape)
         loop_vars = loop_nest.index_vars
+        views = input_views(emitter, self)
         input_param = emitter.tensor_param(
-            self, self.input0, params["input0"], is_output=False
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=views.get("input0"),
         )
         output_param = emitter.tensor_param(
             self, self.output, params["output"], is_output=True
         )
-        if self.axis is None:
-            scale_shape = ()
-        elif self.block_size:
-            scale_shape_list = list(input_shape)
-            scale_shape_list[self.axis] = input_shape[self.axis] // self.block_size
-            scale_shape = tuple(scale_shape_list)
-        else:
-            scale_shape = (input_shape[self.axis],)
-        scale_suffix = emitter.param_array_suffix(
-            scale_shape, emitter.dim_names_for(self.scale)
-        )
-        zero_point_suffix = emitter.param_array_suffix(
-            scale_shape, emitter.dim_names_for(self.zero_point or "")
-        )
-        # A per-tensor scale and zero point are scalars or of shape [1].
-        scale_param = (
-            emitter.tensor_param(self, self.scale, params["scale"], is_output=False)
-            if self.axis is None
-            else TensorParam(params["scale"], scale_dtype.c_type, scale_suffix, False)
-        )
+
+        def quant_param(field: str, tensor: str, c_type: str) -> TensorParam:
+            # A per-tensor scale and zero point are scalars or of shape [1].
+            if self.axis is None:
+                return emitter.tensor_param(
+                    self, tensor, params[field], is_output=False
+                )
+            return TensorParam(
+                params[field],
+                c_type,
+                emitter.param_array_suffix(
+                    emitter.ctx_shape(tensor), emitter.dim_names_for(tensor)
+                ),
+                False,
+                view=views.get(field),
+            )
+
+        scale_param = quant_param("scale", self.scale, scale_dtype.c_type)
         zero_point_param = None
         if params["zero_point"] and self.zero_point is not None:
-            zero_point_param = (
-                emitter.tensor_param(
-                    self, self.zero_point, params["zero_point"], is_output=False
-                )
-                if self.axis is None
-                else TensorParam(
-                    params["zero_point"], input_dtype.c_type, zero_point_suffix, False
-                )
+            zero_point_param = quant_param(
+                "zero_point", self.zero_point, input_dtype.c_type
             )
         param_decls = emitter.build_param_decls(
             [
@@ -583,36 +643,17 @@ class DequantizeLinearOp(RenderableOpBase):
             ]
         )
         compute_type = "double" if output_dtype == ScalarType.F64 else "float"
-        input_expr = input_param.ref(loop_nest.index)
+        input_expr = input_param.ref_at(loop_vars)
         output_expr = output_param.ref(loop_nest.index)
-        if self.axis is None:
-            scale_expr = scale_param.ref("[0]")
-        elif self.block_size:
-            scale_indices = list(loop_vars)
-            scale_indices[self.axis] = _block_index(
-                loop_vars[self.axis], self.block_size
-            )
-            scale_expr = f"{params['scale']}" + "".join(
-                f"[{index}]" for index in scale_indices
-            )
-        else:
-            scale_index = loop_vars[self.axis]
-            scale_expr = f"{params['scale']}[{scale_index}]"
-        if zero_point_param is not None:
-            if self.axis is None:
-                zero_expr = zero_point_param.ref("[0]")
-            elif self.block_size:
-                scale_indices = list(loop_vars)
-                scale_indices[self.axis] = _block_index(
-                    loop_vars[self.axis], self.block_size
-                )
-                zero_expr = f"{params['zero_point']}" + "".join(
-                    f"[{index}]" for index in scale_indices
-                )
-            else:
-                zero_expr = f"{params['zero_point']}[{scale_index}]"
-        else:
-            zero_expr = "0"
+        param_subscripts = _quant_param_subscripts(
+            loop_vars, self.axis, self.block_size
+        )
+        scale_expr = scale_param.ref_at(param_subscripts)
+        zero_expr = (
+            zero_point_param.ref_at(param_subscripts)
+            if zero_point_param is not None
+            else "0"
+        )
         to_f32_fn = ""
         if input_dtype.is_typedef_float:
             from shared.scalar_functions import ScalarFunction, ScalarFunctionKey
@@ -651,25 +692,21 @@ class DequantizeLinearOp(RenderableOpBase):
         )
         return emitter.with_node_comment(model, ctx.op_index, rendered)
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return _quant_view_fields(self.axis)
+
     def c_op_inputs(
         self, emitter: "Emitter"
     ) -> tuple[tuple[str, tuple[int, ...]], ...]:
-        if self.axis is None:
-            scale_shape: tuple[int, ...] = ()
-        elif self.block_size:
-            input_shape = emitter.ctx_shape(self.input0)
-            scale_shape_list = list(input_shape)
-            scale_shape_list[self.axis] = input_shape[self.axis] // self.block_size
-            scale_shape = tuple(scale_shape_list)
-        else:
-            scale_shape = (emitter.ctx_shape(self.input0)[self.axis],)
-        inputs: list[tuple[str, tuple[int, ...]]] = [
-            (self.input0, emitter.ctx_shape(self.input0)),
-            (self.scale, scale_shape),
-        ]
-        if self.zero_point is not None:
-            inputs.append((self.zero_point, scale_shape))
-        return tuple(inputs)
+        return _quant_c_op_inputs(
+            emitter,
+            self.input0,
+            emitter.ctx_shape(self.output),
+            self.scale,
+            self.zero_point,
+            self.axis,
+            self.block_size,
+        )
 
 
 @dataclass(frozen=True)
@@ -6388,13 +6425,14 @@ class StringConcatOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <string.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "input1")
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
         dim_args = emitter.dim_args_str()
-        input0_shape = emitter.ctx_shape(self.input0)
-        input1_shape = emitter.ctx_shape(self.input1)
         output_shape = emitter.ctx_shape(self.output)
         params = emitter.shared_param_map(
             [
@@ -6403,30 +6441,46 @@ class StringConcatOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        input0_suffix = emitter.param_array_suffix(
-            input0_shape, emitter.dim_names_for(self.input0), dtype=ScalarType.STRING
-        )
-        input1_suffix = emitter.param_array_suffix(
-            input1_shape, emitter.dim_names_for(self.input1), dtype=ScalarType.STRING
+        views = input_views(emitter, self)
+        input0_param, input1_param = (
+            TensorParam(
+                params[field],
+                "char",
+                emitter.param_array_suffix(
+                    emitter.ctx_shape(tensor),
+                    emitter.dim_names_for(tensor),
+                    dtype=ScalarType.STRING,
+                ),
+                False,
+                view=views.get(field),
+            )
+            for field, tensor in (("input0", self.input0), ("input1", self.input1))
         )
         output_suffix = emitter.param_array_suffix(
             output_shape, emitter.dim_names_for(self.output), dtype=ScalarType.STRING
         )
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], "char", input0_suffix, True),
-                (params["input1"], "char", input1_suffix, True),
+                input0_param.decl_spec(),
+                input1_param.decl_spec(),
                 (params["output"], "char", output_suffix, False),
             ]
         )
         output_dim_names = emitter.dim_names_for(self.output)
         shape = CEmitterCompat.shape_dim_exprs(output_shape, output_dim_names)
         loop_vars = CEmitterCompat.loop_vars(output_shape)
-        input0_expr = CEmitterCompat.broadcast_index_expr(
-            params["input0"], input0_shape, output_shape, loop_vars
-        )
-        input1_expr = CEmitterCompat.broadcast_index_expr(
-            params["input1"], input1_shape, output_shape, loop_vars
+        input0_expr, input1_expr = (
+            param.ref_at(
+                CEmitterCompat.broadcast_subscripts(
+                    seen_shape(emitter.ctx_shape(tensor), param.view),
+                    output_shape,
+                    loop_vars,
+                )
+            )
+            for param, tensor in (
+                (input0_param, self.input0),
+                (input1_param, self.input1),
+            )
         )
         output_expr = CEmitterCompat.broadcast_index_expr(
             params["output"], output_shape, output_shape, loop_vars
@@ -9012,6 +9066,9 @@ class QLinearUnaryOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -9032,8 +9089,15 @@ class QLinearUnaryOp(RenderableOpBase):
         loop_vars = CEmitterCompat.loop_vars(shape)
         scalar_suffix = emitter.param_array_suffix(CEmitterCompat.codegen_shape(()))
         arr_suffix = emitter.param_array_suffix(shape)
+        input_param = TensorParam(
+            params_map["input0"],
+            q_c_type,
+            emitter.param_array_suffix(emitter.ctx_shape(self.input0)),
+            False,
+            view=input_views(emitter, self).get("input0"),
+        )
         param_decls_list = [
-            (params_map["input0"], q_c_type, arr_suffix, True),
+            input_param.decl_spec(),
             (params_map["x_scale"], "float", scalar_suffix, True),
         ]
         if self.x_zero_point is not None:
@@ -9055,7 +9119,7 @@ class QLinearUnaryOp(RenderableOpBase):
                 op_name=op_name,
                 dim_args=dim_args,
                 params=param_decls,
-                input0=params_map["input0"],
+                input_expr=input_param.ref_at(loop_vars),
                 x_scale=params_map["x_scale"],
                 x_zero_point=(
                     params_map["x_zero_point"]
@@ -9084,7 +9148,7 @@ class QLinearUnaryOp(RenderableOpBase):
     def c_op_inputs(
         self, emitter: "Emitter"
     ) -> tuple[tuple[str, tuple[int, ...]], ...]:
-        result = [(self.input0, self.shape)]
+        result = [(self.input0, emitter.ctx_shape(self.input0))]
         if self.x_zero_point is not None:
             result.append((self.x_zero_point, ()))
         result += [(self.x_scale, ()), (self.y_scale, ()), (self.y_zero_point, ())]
