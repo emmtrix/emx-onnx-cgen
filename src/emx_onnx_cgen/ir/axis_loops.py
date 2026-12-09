@@ -20,10 +20,10 @@ class AxisLoopNest:
     loop_sizes: tuple[str | int, ...]
     reduce_vars: tuple[str, ...]
     reduce_sizes: tuple[str | int, ...]
-    # Index of the current element, e.g. `[i0][i1][i2]`
-    index: str
-    # Index of the first element of the reduced axes, e.g. `[i0][0][i2]`
-    first_index: str
+    # Subscripts of the current element, e.g. `("i0", "i1", "i2")`
+    subscripts: tuple[str, ...]
+    # Subscripts of the first element of the reduced axes, e.g. `("i0", "0", "i2")`
+    first_subscripts: tuple[str, ...]
 
     @staticmethod
     def over(
@@ -49,11 +49,21 @@ class AxisLoopNest:
             loop_sizes=tuple(shape_exprs[dim] for dim in kept),
             reduce_vars=tuple(f"i{dim}" for dim in range(reduce_begin, reduce_end)),
             reduce_sizes=tuple(shape_exprs[reduce_begin:reduce_end]),
-            index="".join(f"[{var(dim)}]" for dim in range(rank)),
-            first_index="".join(
-                f"[{0 if reduced(dim) else var(dim)}]" for dim in range(rank)
+            subscripts=tuple(var(dim) for dim in range(rank)),
+            first_subscripts=tuple(
+                "0" if reduced(dim) else var(dim) for dim in range(rank)
             ),
         )
+
+    @property
+    def index(self) -> str:
+        """Index of the current element, e.g. `[i0][i1][i2]`."""
+        return "".join(f"[{var}]" for var in self.subscripts)
+
+    @property
+    def first_index(self) -> str:
+        """Index of the first element of the reduced axes, e.g. `[i0][0][i2]`."""
+        return "".join(f"[{var}]" for var in self.first_subscripts)
 
     @property
     def reduce_index(self) -> str:

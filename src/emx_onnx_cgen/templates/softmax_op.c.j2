@@ -1,9 +1,9 @@
 {% import "axis_loops.c.j2" as axis_loops %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% call axis_loops.loops(nest.loop_vars, nest.loop_sizes) %}
-{{ c_type }} max_value = {{ input0 }}{{ nest.first_index }};
+{{ c_type }} max_value = {{ input_first_ref }};
 {% call axis_loops.loops(nest.reduce_vars, nest.reduce_sizes, nest.after_first_starts) %}
-max_value = {{ scalar_fn(SF.MAXIMUM, dtype) }}(max_value, {{ input0 }}{{ nest.index }});
+max_value = {{ scalar_fn(SF.MAXIMUM, dtype) }}(max_value, {{ input_ref }});
 {% endcall %}
 {# exp() goes to a local array (or is computed again), not to the output: the kernel writes
    every output element once and never reads it, so test tools see the output as a pure output
@@ -13,7 +13,7 @@ max_value = {{ scalar_fn(SF.MAXIMUM, dtype) }}(max_value, {{ input0 }}{{ nest.in
 {% endif %}
 {{ c_type }} sum = 0;
 {% call axis_loops.loops(nest.reduce_vars, nest.reduce_sizes) %}
-{{ c_type }} value = {{ scalar_fn(SF.EXP, dtype) }}({{ input0 }}{{ nest.index }} - max_value);
+{{ c_type }} value = {{ scalar_fn(SF.EXP, dtype) }}({{ input_ref }} - max_value);
 {% if exp_in_local_array %}
 exp_values{{ nest.reduce_index }} = value;
 {% endif %}
@@ -23,7 +23,7 @@ sum += value;
 {% if exp_in_local_array %}
 {{ output }}{{ nest.index }} = exp_values{{ nest.reduce_index }} / sum;
 {% else %}
-{{ c_type }} value = {{ scalar_fn(SF.EXP, dtype) }}({{ input0 }}{{ nest.index }} - max_value);
+{{ c_type }} value = {{ scalar_fn(SF.EXP, dtype) }}({{ input_ref }} - max_value);
 {{ output }}{{ nest.index }} = value / sum;
 {% endif %}
 {% endcall %}

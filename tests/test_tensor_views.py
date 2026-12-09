@@ -330,7 +330,7 @@ def _scales(prefix: str, scale: float, zero_point: int, dtype: type) -> list:
 
 # Every case reads `t`, the transpose of a graph input or constant, with an op
 # that takes a view: (nodes, inputs, outputs, initializers, opsets).
-_ELEMENTWISE_VIEW_CASES = {
+_VIEW_CASES = {
     "unary": (
         [helper.make_node("Relu", ["t"], ["y"])],
         [_info("x", FLOAT, [2, 3])],
@@ -492,12 +492,94 @@ _ELEMENTWISE_VIEW_CASES = {
         [*_scales("a", 0.05, 128, np.uint8), *_scales("y", 1 / 256, 0, np.uint8)],
         {"": 13, MS_DOMAIN: 1},
     ),
+    "softmax": (
+        [helper.make_node("Softmax", ["t"], ["y"], axis=1)],
+        [_info("x", FLOAT, [2, 3, 4])],
+        [_info("y", FLOAT, [4, 3, 2])],
+        [],
+        {"": 13},
+    ),
+    # Opset < 13 reduces over all axes from `axis` on.
+    "softmax_legacy": (
+        [helper.make_node("Softmax", ["t"], ["y"], axis=1)],
+        [_info("x", FLOAT, [2, 3, 4])],
+        [_info("y", FLOAT, [4, 3, 2])],
+        [],
+        {"": 11},
+    ),
+    "log_softmax": (
+        [helper.make_node("LogSoftmax", ["t"], ["y"], axis=0)],
+        [_info("x", FLOAT, [2, 3, 4])],
+        [_info("y", FLOAT, [4, 3, 2])],
+        [],
+        {"": 13},
+    ),
+    "hardmax": (
+        [helper.make_node("Hardmax", ["t"], ["y"], axis=2)],
+        [_info("x", FLOAT, [2, 3, 4])],
+        [_info("y", FLOAT, [4, 3, 2])],
+        [],
+        {"": 13},
+    ),
+    "lp_normalization": (
+        [helper.make_node("LpNormalization", ["t"], ["y"], axis=1, p=2)],
+        [_info("x", FLOAT, [2, 3, 4])],
+        [_info("y", FLOAT, [4, 3, 2])],
+        [],
+        {"": 13},
+    ),
+    "qlinear_softmax": (
+        [
+            helper.make_node(
+                "QLinearSoftmax",
+                ["t", "a_scale", "a_zero_point", "y_scale", "y_zero_point"],
+                ["y"],
+                axis=1,
+                opset=13,
+                domain=MS_DOMAIN,
+            )
+        ],
+        [_info("x", TensorProto.UINT8, [2, 3, 4])],
+        [_info("y", TensorProto.UINT8, [4, 3, 2])],
+        [*_scales("a", 0.05, 128, np.uint8), *_scales("y", 1 / 256, 0, np.uint8)],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    "reduce_sum_keepdims": (
+        [helper.make_node("ReduceSum", ["t", "axes"], ["y"], keepdims=1)],
+        [_info("x", FLOAT, [2, 3, 4])],
+        [_info("y", FLOAT, [1, 3, 2])],
+        [_const("axes", np.array([0], dtype=np.int64))],
+        {"": 13},
+    ),
+    "reduce_max": (
+        [helper.make_node("ReduceMax", ["t"], ["y"], axes=[0, 2], keepdims=0)],
+        [_info("x", FLOAT, [2, 3, 4])],
+        [_info("y", FLOAT, [3])],
+        [],
+        {"": 13},
+    ),
+    "argmax_last_index": (
+        [
+            helper.make_node(
+                "ArgMax", ["t"], ["y"], axis=2, keepdims=0, select_last_index=1
+            )
+        ],
+        [_info("x", FLOAT, [2, 3, 4])],
+        [_info("y", TensorProto.INT64, [4, 3])],
+        [],
+        {"": 13},
+    ),
 }
 
 
-@pytest.mark.parametrize("case", sorted(_ELEMENTWISE_VIEW_CASES))
-def test_transpose_folds_into_elementwise_op(case: str, tmp_path: Path) -> None:
-    nodes, inputs, outputs, initializers, opsets = _ELEMENTWISE_VIEW_CASES[case]
+# onnx.reference computes Softmax-11 over `axis` only (the opset-13 semantics)
+# instead of over all axes from `axis` on.
+_ORT_REFERENCE_CASES = frozenset({"softmax_legacy"})
+
+
+@pytest.mark.parametrize("case", sorted(_VIEW_CASES))
+def test_transpose_folds_into_kernel(case: str, tmp_path: Path) -> None:
+    nodes, inputs, outputs, initializers, opsets = _VIEW_CASES[case]
     perm = list(range(len(inputs[0].type.tensor_type.shape.dim)))[::-1]
     graph = helper.make_graph(
         [
@@ -524,8 +606,9 @@ def test_transpose_folds_into_elementwise_op(case: str, tmp_path: Path) -> None:
     generated = Compiler(CompilerOptions()).compile(model)
     assert not _has_transpose_kernel(generated)
     onnx.save(model, tmp_path / "model.onnx")
+    runtime = ["--runtime", "onnxruntime"] if case in _ORT_REFERENCE_CASES else []
     result = cli.run_cli_command(
-        ["verify", "--model-base-dir", str(tmp_path), "model.onnx"]
+        ["verify", *runtime, "--model-base-dir", str(tmp_path), "model.onnx"]
     )
     assert result.exit_code == 0, result.result
     assert result.result is not None and result.result.startswith("OK")

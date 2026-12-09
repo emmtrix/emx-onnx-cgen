@@ -69,7 +69,7 @@ from ..ir.op_base import (
 )
 from ..ir.axis_loops import ElementLoopNest
 from ..ir.tensor_param import TensorParam
-from ..ir.tensor_view import TensorView
+from ..ir.tensor_view import TensorView, input_views, seen_shape
 from ..ir.op_context import OpContext
 from ..ir.model import SequenceType, TensorType, ValueType
 from ..ir.state import StateBinding, index_input_bounds
@@ -4579,7 +4579,8 @@ class CEmitter:
         model = state.model
         templates = state.templates
         if isinstance(op, ReduceOp) and op.axes_input is None:
-            input_shape = self._ctx_shape(op.input0)
+            view = input_views(self, op).get("input0")
+            input_shape = seen_shape(self._ctx_shape(op.input0), view)
             output_shape_raw = self._ctx_shape(op.output)
             axes = self._derived(op, "axes")
             output_dtype = self._ctx_dtype(op.output)
@@ -4587,7 +4588,12 @@ class CEmitter:
             params = self._shared_param_map(
                 [("input0", op.input0), ("output", op.output)]
             )
+            input_param = self.tensor_param(
+                op, op.input0, params["input0"], is_output=False, view=view
+            )
             input_dim_names = self.dim_names_for(op.input0)
+            if view is not None:
+                input_dim_names = view.dim_names(input_dim_names)
             output_dim_names = self.dim_names_for(op.output)
             loop_nest = ElementLoopNest.over(
                 CEmitter._codegen_shape(
@@ -4627,9 +4633,8 @@ class CEmitter:
                     )
                     for axis in range(len(input_shape))
                 ]
-            input_index_expr = "".join(f"[{var}]" for var in input_indices)
             output_index_expr = "".join(f"[{var}]" for var in output_loop_vars)
-            value_expr = f"{params['input0']}{input_index_expr}"
+            value_expr = input_param.ref_at(input_indices)
             update_expr = None
             init_literal = None
             final_expr = "acc"
@@ -4686,11 +4691,11 @@ class CEmitter:
                 update_expr = f"acc += {value_expr} * {value_expr};"
             else:
                 raise CodegenError(f"Unsupported reduce kind {op.reduce_kind}")
-            input_suffix = self._param_array_suffix(input_shape, input_dim_names)
+            input_suffix = input_param.suffix
             output_suffix = self._param_array_suffix(output_shape_raw, output_dim_names)
             param_decls = self._build_param_decls(
                 [
-                    (params["input0"], c_type, input_suffix, True),
+                    input_param.decl_spec(),
                     (params["output"], c_type, output_suffix, False),
                 ]
             )

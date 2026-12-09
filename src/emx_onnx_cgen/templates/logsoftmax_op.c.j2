@@ -1,17 +1,17 @@
 {% import "axis_loops.c.j2" as axis_loops %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% call axis_loops.loops(nest.loop_vars, nest.loop_sizes) %}
-{{ c_type }} max_value = {{ input0 }}{{ nest.first_index }};
+{{ c_type }} max_value = {{ input_first_ref }};
 {% call axis_loops.loops(nest.reduce_vars, nest.reduce_sizes, nest.after_first_starts) %}
-max_value = {{ scalar_fn(SF.MAXIMUM, dtype) }}(max_value, {{ input0 }}{{ nest.index }});
+max_value = {{ scalar_fn(SF.MAXIMUM, dtype) }}(max_value, {{ input_ref }});
 {% endcall %}
 {{ c_type }} sum = 0;
 {% call axis_loops.loops(nest.reduce_vars, nest.reduce_sizes) %}
-sum += {{ scalar_fn(SF.EXP, dtype) }}({{ input0 }}{{ nest.index }} - max_value);
+sum += {{ scalar_fn(SF.EXP, dtype) }}({{ input_ref }} - max_value);
 {% endcall %}
 {{ c_type }} logsum = {{ scalar_fn(SF.LOG, dtype) }}(sum);
 {% call axis_loops.loops(nest.reduce_vars, nest.reduce_sizes) %}
-{{ output }}{{ nest.index }} = {{ input0 }}{{ nest.index }} - max_value - logsum;
+{{ output }}{{ nest.index }} = {{ input_ref }} - max_value - logsum;
 {% endcall %}
 {% endcall %}
 }

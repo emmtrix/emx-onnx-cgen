@@ -27,6 +27,7 @@ from ..op_base import (
     window_bounds_checks,
 )
 from ..op_context import OpContext
+from ..tensor_param import TensorParam
 from ..tensor_view import TensorView, input_views
 
 
@@ -6074,6 +6075,9 @@ class SoftmaxOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -6089,9 +6093,16 @@ class SoftmaxOp(RenderableOpBase):
             [("input0", self.input0), ("output", self.output)]
         )
         array_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
+        input_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=input_views(emitter, self).get("input0"),
+        )
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], output_dtype.c_type, array_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], output_dtype.c_type, array_suffix, False),
             ]
         )
@@ -6113,7 +6124,8 @@ class SoftmaxOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
+                input_ref=input_param.ref_at(nest.subscripts),
+                input_first_ref=input_param.ref_at(nest.first_subscripts),
                 output=params["output"],
                 params=param_decls,
                 c_type=output_dtype.c_type,
@@ -6240,6 +6252,9 @@ class QLinearSoftmaxOp(RenderableOpBase):
                 f"QLinearSoftmax output shape must be {input_shape}, got {output_shape}"
             )
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -6254,7 +6269,16 @@ class QLinearSoftmaxOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        input_suffix = emitter.param_array_suffix(self.input_shape)
+        view = input_views(emitter, self).get("input0")
+        input_param = TensorParam(
+            params["input0"],
+            self.input_dtype.c_type,
+            emitter.param_array_suffix(
+                self.input_shape if view is None else emitter.ctx_shape(self.input0)
+            ),
+            False,
+            view=view,
+        )
         output_suffix = emitter.param_array_suffix(self.output_shape)
         input_scale_suffix = emitter.param_array_suffix(self.input_scale_shape)
         output_scale_suffix = emitter.param_array_suffix(self.output_scale_shape)
@@ -6262,7 +6286,7 @@ class QLinearSoftmaxOp(RenderableOpBase):
         output_zero_suffix = emitter.param_array_suffix(self.output_zero_shape)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], self.input_dtype.c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (
                     params["input_scale"],
                     self.input_scale_dtype.c_type,
@@ -6297,7 +6321,16 @@ class QLinearSoftmaxOp(RenderableOpBase):
         ):
             compute_dtype = ScalarType.F64
         compute_type = "double" if compute_dtype == ScalarType.F64 else "float"
-
+        # The legacy semantics (opset < 13) reduce over all axes from `axis` on
+        nest = AxisLoopNest.over(
+            self.output_shape,
+            self.axis,
+            (
+                len(self.output_shape)
+                if self.use_legacy_axis_semantics
+                else self.axis + 1
+            ),
+        )
         rendered = (
             state.templates["qlinear_softmax"]
             .render(
@@ -6307,22 +6340,14 @@ class QLinearSoftmaxOp(RenderableOpBase):
                 compute_type=compute_type,
                 input_c_type=self.input_dtype.c_type,
                 output_c_type=self.dtype.c_type,
-                input0=params["input0"],
+                input_ref=input_param.ref_at(nest.subscripts),
+                input_first_ref=input_param.ref_at(nest.first_subscripts),
                 output=params["output"],
                 input_scale_expr=f"{params['input_scale']}[0]",
                 output_scale_expr=f"{params['output_scale']}[0]",
                 input_zero_expr=f"{params['input_zero_point']}[0]",
                 output_zero_expr=f"{params['output_zero_point']}[0]",
-                # The legacy semantics (opset < 13) reduce over all axes from `axis` on
-                nest=AxisLoopNest.over(
-                    self.output_shape,
-                    self.axis,
-                    (
-                        len(self.output_shape)
-                        if self.use_legacy_axis_semantics
-                        else self.axis + 1
-                    ),
-                ),
+                nest=nest,
                 min_literal=self.dtype.min_literal,
                 max_literal=self.dtype.max_literal,
                 compute_dtype=compute_dtype,
@@ -6350,6 +6375,9 @@ class LogSoftmaxOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -6371,9 +6399,16 @@ class LogSoftmaxOp(RenderableOpBase):
             [("input0", self.input0), ("output", self.output)]
         )
         array_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
+        input_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=input_views(emitter, self).get("input0"),
+        )
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], output_dtype.c_type, array_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], output_dtype.c_type, array_suffix, False),
             ]
         )
@@ -6382,7 +6417,8 @@ class LogSoftmaxOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
+                input_ref=input_param.ref_at(nest.subscripts),
+                input_first_ref=input_param.ref_at(nest.first_subscripts),
                 output=params["output"],
                 params=param_decls,
                 c_type=output_dtype.c_type,
@@ -6446,6 +6482,9 @@ class HardmaxOp(RenderableOpBase):
     axis: int | None
     use_legacy_axis_semantics: bool = False
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -6474,9 +6513,16 @@ class HardmaxOp(RenderableOpBase):
             [("input0", self.input0), ("output", self.output)]
         )
         array_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
+        input_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=input_views(emitter, self).get("input0"),
+        )
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], output_dtype.c_type, array_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], output_dtype.c_type, array_suffix, False),
             ]
         )
@@ -6485,7 +6531,8 @@ class HardmaxOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
+                input_ref=input_param.ref_at(nest.subscripts),
+                input_first_ref=input_param.ref_at(nest.first_subscripts),
                 output=params["output"],
                 params=param_decls,
                 c_type=output_dtype.c_type,
@@ -6920,6 +6967,9 @@ class LpNormalizationOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -6935,22 +6985,31 @@ class LpNormalizationOp(RenderableOpBase):
             output_shape, output_dim_names
         )
         array_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
+        input_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=input_views(emitter, self).get("input0"),
+        )
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, array_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], c_type, array_suffix, False),
             ]
         )
+        nest = AxisLoopNest.over(output_shape_exprs, self.axis, self.axis + 1)
         rendered = (
             state.templates["lp_norm"]
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
+                input_ref=input_param.ref_at(nest.subscripts),
+                input_first_ref=input_param.ref_at(nest.first_subscripts),
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
-                nest=AxisLoopNest.over(output_shape_exprs, self.axis, self.axis + 1),
+                nest=nest,
                 p=self.p,
                 zero_literal=zero_literal,
                 dtype=self.dtype,
@@ -6965,7 +7024,7 @@ class LpNormalizationOp(RenderableOpBase):
     def c_op_inputs(
         self, emitter: "Emitter"
     ) -> tuple[tuple[str, tuple[int, ...]], ...]:
-        return ((self.input0, self.shape),)
+        return ((self.input0, emitter.ctx_shape(self.input0)),)
 
 
 @dataclass(frozen=True)

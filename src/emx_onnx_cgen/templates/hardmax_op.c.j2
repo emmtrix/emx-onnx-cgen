@@ -4,13 +4,13 @@
    output. The reduction variable stays the first operand of the min, as reduction detectors expect. #}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% call axis_loops.loops(nest.loop_vars, nest.loop_sizes) %}
-{{ c_type }} max_value = {{ input0 }}{{ nest.first_index }};
+{{ c_type }} max_value = {{ input_first_ref }};
 {% call axis_loops.loops(nest.reduce_vars, nest.reduce_sizes, nest.after_first_starts) %}
-max_value = {{ scalar_fn(SF.MAXIMUM, dtype) }}(max_value, {{ input0 }}{{ nest.index }});
+max_value = {{ scalar_fn(SF.MAXIMUM, dtype) }}(max_value, {{ input_ref }});
 {% endcall %}
 idx_t first = {{ reduce_count }};
 {% call axis_loops.loops(nest.reduce_vars, nest.reduce_sizes) %}
-const idx_t candidate = ({{ input0 }}{{ nest.index }} == max_value) ? {{ position }} : {{ reduce_count }};
+const idx_t candidate = ({{ input_ref }} == max_value) ? {{ position }} : {{ reduce_count }};
 first = (first < candidate) ? first : candidate;
 {% endcall %}
 {% call axis_loops.loops(nest.reduce_vars, nest.reduce_sizes) %}

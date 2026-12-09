@@ -1,5 +1,5 @@
 {% import "axis_loops.c.j2" as axis_loops %}
-{% macro dequantized(index) %}((({{ compute_type }})((int32_t){{ input0 }}{{ index }} - input_zero)) * input_scale_value){% endmacro %}
+{% macro dequantized(ref) %}((({{ compute_type }})((int32_t){{ ref }} - input_zero)) * input_scale_value){% endmacro %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     const {{ compute_type }} input_scale_value = ({{ compute_type }}){{ input_scale_expr }};
     const {{ compute_type }} output_scale_value = ({{ compute_type }}){{ output_scale_expr }};
@@ -12,18 +12,18 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     const {{ compute_type }} output_inv_scale = {{ scalar_fn(SF.FLOOR, compute_dtype) }}(({{ compute_type }})1 / output_scale_value);
 {% endif %}
 {% call axis_loops.loops(nest.loop_vars, nest.loop_sizes) %}
-{{ compute_type }} max_value = {{ dequantized(nest.first_index) }};
+{{ compute_type }} max_value = {{ dequantized(input_first_ref) }};
 {% call axis_loops.loops(nest.reduce_vars, nest.reduce_sizes, nest.after_first_starts) %}
-{{ compute_type }} value = {{ dequantized(nest.index) }};
+{{ compute_type }} value = {{ dequantized(input_ref) }};
 max_value = {{ scalar_fn(SF.MAXIMUM, compute_dtype) }}(max_value, value);
 {% endcall %}
 {{ compute_type }} sum = ({{ compute_type }})0;
 {% call axis_loops.loops(nest.reduce_vars, nest.reduce_sizes) %}
-{{ compute_type }} value = {{ dequantized(nest.index) }};
+{{ compute_type }} value = {{ dequantized(input_ref) }};
 sum += {{ scalar_fn(SF.EXP, compute_dtype) }}(value - max_value);
 {% endcall %}
 {% call axis_loops.loops(nest.reduce_vars, nest.reduce_sizes) %}
-{{ compute_type }} value = {{ dequantized(nest.index) }};
+{{ compute_type }} value = {{ dequantized(input_ref) }};
 {{ compute_type }} exp_value = {{ scalar_fn(SF.EXP, compute_dtype) }}(value - max_value);
 {% if output_wrap and output_is_signed %}
 {{ compute_type }} scaled = (exp_value / sum) / output_scale_value + output_zero;

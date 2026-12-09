@@ -6,6 +6,8 @@ from shared.scalar_types import ScalarType
 
 from ..op_base import CEmitterCompat, Emitter, EmitContext, ReduceOpBase
 from ..op_context import OpContext
+from ..tensor_param import TensorParam
+from ..tensor_view import input_views, seen_shape
 
 from ...errors import CodegenError
 
@@ -53,6 +55,10 @@ class ReduceOp(ReduceOpBase):
             output_shape = ctx.shape(self.output)
         ctx.set_shape(self.output, output_shape)
         ctx.set_derived(self, "axes", axes)
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        # The kernel for runtime axes builds its own subscripts.
+        return ("input0",) if self.axes_input is None else ()
 
     def c_op_inputs(
         self, emitter: "Emitter"
@@ -380,13 +386,17 @@ class ArgReduceOp(ReduceOpBase):
         ctx.set_shape(self.output, output_shape)
         ctx.set_derived(self, "axis", axes[0])
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
         dim_args = emitter.dim_args_str()
         output_dtype = emitter.op_output_dtype(self)
-        input_shape = emitter.ctx_shape(self.input0)
+        view = input_views(emitter, self).get("input0")
+        input_shape = seen_shape(emitter.ctx_shape(self.input0), view)
         output_shape_raw = emitter.ctx_shape(self.output)
         axis = emitter.derived(self, "axis")
         input_dtype = emitter.ctx_dtype(self.input0)
@@ -421,8 +431,6 @@ class ArgReduceOp(ReduceOpBase):
             "0" if axis_index == axis else input_indices[axis_index]
             for axis_index in range(len(input_shape))
         ]
-        input_index_expr = "".join(f"[{var}]" for var in input_indices)
-        init_index_expr = "".join(f"[{var}]" for var in init_indices)
         output_index_expr = "".join(f"[{var}]" for var in output_loop_vars)
         if self.reduce_kind == "max":
             compare_op = ">=" if self.select_last_index else ">"
@@ -430,11 +438,17 @@ class ArgReduceOp(ReduceOpBase):
             compare_op = "<=" if self.select_last_index else "<"
         else:
             raise CodegenError(f"Unsupported arg reduce kind {self.reduce_kind}")
-        input_suffix = emitter.param_array_suffix(input_shape)
+        input_param = TensorParam(
+            params["input0"],
+            input_dtype.c_type,
+            emitter.param_array_suffix(emitter.ctx_shape(self.input0)),
+            False,
+            view=view,
+        )
         output_suffix = emitter.param_array_suffix(output_shape_raw)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], input_dtype.c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], output_dtype.c_type, output_suffix, False),
             ]
         )
@@ -443,19 +457,17 @@ class ArgReduceOp(ReduceOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
                 output=params["output"],
                 params=param_decls,
                 input_c_type=input_dtype.c_type,
                 output_c_type=output_dtype.c_type,
-                input_suffix=input_suffix,
                 output_suffix=output_suffix,
                 output_shape=output_shape,
                 output_loop_vars=output_loop_vars,
                 reduce_var=reduce_var,
                 reduce_dim=reduce_dim,
-                input_index_expr=input_index_expr,
-                init_index_expr=init_index_expr,
+                input_ref=input_param.ref_at(input_indices),
+                input_init_ref=input_param.ref_at(init_indices),
                 output_index_expr=output_index_expr,
                 compare_op=compare_op,
                 dim_args=dim_args,
