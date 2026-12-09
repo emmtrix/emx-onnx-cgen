@@ -373,6 +373,16 @@ _ELEMENTWISE_VIEW_CASES = {
         [_const("slope", np.array([0.1, -0.2, 0.3], dtype=np.float32))],
         {"": 13},
     ),
+    "string_concat": (
+        [helper.make_node("StringConcat", ["t", "b"], ["y"])],
+        [
+            _info("x", TensorProto.STRING, [2, 3]),
+            _info("b", TensorProto.STRING, [3, 1]),
+        ],
+        [_info("y", TensorProto.STRING, [3, 2])],
+        [],
+        {"": 20},
+    ),
     "swiglu": (
         [helper.make_node("SwiGLU", ["t", "b"], ["y"])],
         [_info("x", FLOAT, [2, 3]), _info("b", FLOAT, [3, 2])],

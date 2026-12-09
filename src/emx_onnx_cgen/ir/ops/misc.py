@@ -279,8 +279,9 @@ def _quant_param_subscripts(
 
 
 def _quant_view_fields(axis: int | None) -> tuple[str, ...]:
-    # A per-tensor scale and zero point are declared as `[1]` whatever their
-    # rank, so only per-axis and blockwise ones take a view.
+    # A per-tensor scale and zero point are declared with a fixed shape (a
+    # scalar or `[1]`), not with their tensor's, so only per-axis and
+    # blockwise ones take a view.
     if axis is None:
         return ("input0",)
     return ("input0", "scale", "zero_point")

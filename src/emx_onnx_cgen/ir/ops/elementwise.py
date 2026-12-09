@@ -40,7 +40,9 @@ def _broadcast_operand(
     view = input_views(emitter, op).get(field)
     shape = seen_shape if view is None else emitter.ctx_shape(tensor)
     suffix = emitter.param_array_suffix(shape)
-    operand = TensorParam(param, "", suffix, False, view=view)
+    operand = TensorParam(
+        param, emitter.ctx_dtype(tensor).c_type, suffix, False, view=view
+    )
     return suffix, operand.ref_at(
         CEmitterCompat.broadcast_subscripts(seen_shape, output_shape, loop_vars)
     )
