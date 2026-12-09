@@ -729,7 +729,7 @@ class SpecBuilder:
             if value_range.source == "sound":
                 return (
                     "Range: bound for all graph inputs within their specified "
-                    "ranges, by interval propagation per element through the "
+                    "ranges, by interval and zonotope propagation through the "
                     "model, rounded outward."
                 )
             count = tensor.value_count if tensor is not None else None
@@ -776,7 +776,7 @@ class SpecBuilder:
 
     def _range(self, name: str) -> ValueRange | None:
         """The range of a tensor: specified or exact, else its bound by
-        interval propagation."""
+        interval and zonotope propagation."""
         tensor = self._spec.tensor(name) if name else None
         if tensor is None:
             return None

@@ -20,103 +20,17 @@ of rank 0), as long as the ops keep their values within it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Callable, Mapping, Sequence
 
 import numpy as np
 import onnx
-from onnx import TypeProto, helper
 from shared.scalar_functions import onnx_scalar_functions
 
-Bound = tuple[float, float]
-FLOAT_TYPES = frozenset({"float", "double", "float16", "bfloat16"})
-_FLOAT_MAX = {
-    "float": float(np.finfo(np.float32).max),
-    "double": float(np.finfo(np.float64).max),
-    "float16": float(np.finfo(np.float16).max),
-    "bfloat16": 3.3895313892515355e38,
-}
-
-
-@dataclass(frozen=True)
-class Box:
-    """Lower and upper bound per element; rank 0 bounds every element."""
-
-    low: np.ndarray
-    high: np.ndarray
-
-    @staticmethod
-    def point(values: np.ndarray) -> Box:
-        """The values as both bounds, not copied: a model's constants can be
-        large, and the rules compute in float64 anyway."""
-        return Box(values, values)
-
-    @staticmethod
-    def interval(low: float, high: float) -> Box:
-        return Box(np.asarray(low, dtype=np.float64), np.asarray(high, np.float64))
-
-    def hull(self) -> Bound:
-        return float(np.min(self.low)), float(np.max(self.high))
-
-    def mid_rad(self) -> tuple[np.ndarray, np.ndarray]:
-        return (self.low + self.high) / 2, (self.high - self.low) / 2
-
-    def is_finite(self) -> bool:
-        return bool(np.isfinite(self.low).all() and np.isfinite(self.high).all())
-
-
-@dataclass(frozen=True)
-class _Context:
-    node: onnx.NodeProto
-    boxes: Mapping[str, Box]
-    constants: Mapping[str, np.ndarray]
-    shapes: Mapping[str, tuple[int | str | None, ...]]
-    elem_types: Mapping[str, str | None]
-    opset: int
-
-    def name(self, index: int) -> str:
-        return self.node.input[index] if index < len(self.node.input) else ""
-
-    def box(self, index: int) -> Box | None:
-        name = self.name(index)
-        return self.boxes.get(name) if name else None
-
-    def full(self, index: int) -> Box | None:
-        """The box of an input, with one interval per element where the
-        shape is known."""
-        box = self.box(index)
-        shape = self.static_shape(index)
-        if box is None or shape is None or box.low.shape == shape:
-            return box
-        try:
-            return Box(
-                np.broadcast_to(box.low, shape), np.broadcast_to(box.high, shape)
-            )
-        except ValueError:
-            return None
-
-    def constant(self, index: int) -> np.ndarray | None:
-        name = self.name(index)
-        return self.constants.get(name) if name else None
-
-    def static_shape(self, index: int) -> tuple[int, ...] | None:
-        shape = self.shapes.get(self.name(index))
-        if shape is None or not all(isinstance(dim, int) and dim >= 0 for dim in shape):
-            return None
-        return tuple(shape)  # type: ignore[arg-type]
-
-    def attribute(self, name: str, default: object) -> object:
-        for attr in self.node.attribute:
-            if attr.name == name:
-                return helper.get_attribute_value(attr)
-        return default
-
-    def output_type(self) -> str | None:
-        return self.elem_types.get(self.node.output[0])
-
+from .boxes import FLOAT_MAX, FLOAT_TYPES, Bound, Box, NodeContext, node_evaluator
+from .zonotope import Zonotope, ZonotopePropagation
 
 Result = Box | Sequence[Box | None] | None
-Rule = Callable[[_Context], Result]
+Rule = Callable[[NodeContext], Result]
 _RULES: dict[str, Rule] = {}
 
 
@@ -141,39 +55,101 @@ def sound_bounds(
     shapes: Mapping[str, tuple[int | str | None, ...]],
     elem_types: Mapping[str, str | None],
     opset: int,
+    *,
+    zonotopes: bool = True,
 ) -> dict[str, Bound]:
     """The bound of every tensor of ``graph`` that follows from ``inputs``,
-    including the constants (their exact min/max)."""
+    including the constants (their exact min/max). With ``zonotopes``, the
+    intersection of the interval and the zonotope bound (``zonotope.py``)."""
     boxes: dict[str, Box] = {
         name: Box.interval(low, high) for name, (low, high) in inputs.items()
     }
+    propagation = ZonotopePropagation(graph) if zonotopes else None
+    if propagation is not None:
+        for name, box in boxes.items():
+            propagation.add_input(
+                name, box, _static(shapes.get(name)), elem_types.get(name)
+            )
     for name, values in constants.items():
         box = _constant_box(values)
         if box is not None:
             boxes[name] = box
     for node in graph.node:
-        rule = _RULES.get(node.op_type)
-        if node.domain not in ("", "ai.onnx") or rule is None:
+        if (
+            node.domain not in ("", "ai.onnx")
+            or not node.output
+            or all(name in boxes for name in node.output if name)
+        ):
+            if propagation is not None:
+                propagation.release(node)
             continue
-        if not node.output or all(name in boxes for name in node.output if name):
-            continue
-        context = _Context(node, boxes, constants, shapes, elem_types, opset)
+        context = NodeContext(node, boxes, constants, shapes, elem_types, opset)
         with np.errstate(all="ignore"):
-            try:
-                result = rule(context)
-            except Exception:  # noqa: BLE001 - a failed rule gives no bound
-                # An op the evaluation does not cover (e.g. a broadcast the
-                # shapes do not allow, or an attribute onnx.reference does not
-                # implement): no bound, as for an op without a rule.
-                result = None
-        results = [result] if result is None or isinstance(result, Box) else result
-        for name, box in zip(node.output, results):
-            if not name or name in boxes or box is None:
+            results = _apply(_RULES.get(node.op_type), context)
+            zonotope_results = (
+                _apply(propagation.apply, context) if propagation is not None else []
+            )
+        for index, name in enumerate(node.output):
+            if not name or name in boxes:
+                continue
+            box = results[index] if index < len(results) else None
+            zonotope = (
+                zonotope_results[index] if index < len(zonotope_results) else None
+            )
+            if zonotope is not None:
+                box = (
+                    zonotope.box()
+                    if box is None
+                    else _intersection(box, zonotope.box())
+                )
+            if box is None:
                 continue
             box = _typed(box, elem_types.get(name))
-            if box is not None:
-                boxes[name] = box
+            if box is None:
+                continue
+            boxes[name] = box
+            if propagation is not None:
+                propagation.store(
+                    name, zonotope, box, elem_types.get(name), _static(shapes.get(name))
+                )
+        if propagation is not None:
+            propagation.release(node)
     return {name: box.hull() for name, box in boxes.items()}
+
+
+def _apply(rule: Callable | None, context: NodeContext) -> list:
+    """The rule's result per output; none for a rule that fails."""
+    if rule is None:
+        return []
+    try:
+        result = rule(context)
+    except Exception:  # noqa: BLE001 - a failed rule gives no bound
+        # An op the evaluation does not cover (e.g. a broadcast the shapes
+        # do not allow, or an attribute onnx.reference does not implement):
+        # no bound, as for an op without a rule.
+        return []
+    if result is None:
+        return []
+    if isinstance(result, (Box, Zonotope)):
+        return [result]
+    return list(result)
+
+
+def _intersection(a: Box, b: Box) -> Box:
+    """Both bounds hold, so they overlap; where float rounding of two tight
+    bounds crosses them, their union."""
+    low, high = np.maximum(a.low, b.low), np.minimum(a.high, b.high)
+    crossed = low > high
+    if np.any(crossed):
+        low = np.where(crossed, np.minimum(a.low, b.low), low)
+        high = np.where(crossed, np.maximum(a.high, b.high), high)
+    return Box(low, high)
+
+
+def _static(shape: tuple[int | str | None, ...] | None) -> tuple[int, ...] | None:
+    if shape is None or not all(isinstance(dim, int) and dim >= 0 for dim in shape):
+        return None
+    return tuple(shape)  # type: ignore[arg-type]
 
 
 def _constant_box(values: np.ndarray) -> Box | None:
@@ -194,7 +170,7 @@ def _typed(box: Box, elem_type: str | None) -> Box | None:
         return None
     if elem_type is None or elem_type in FLOAT_TYPES:
         low, high = box.hull()
-        largest = _FLOAT_MAX.get(elem_type or "float", _FLOAT_MAX["float"])
+        largest = FLOAT_MAX.get(elem_type or "float", FLOAT_MAX["float"])
         return box if -largest <= low and high <= largest else None
     try:
         limits = np.iinfo(np.dtype(elem_type))
@@ -308,7 +284,7 @@ _WITHIN_HULL = frozenset(
 
 
 @_rule(*_MONOTONE, *_NON_NEGATIVE_ATTRIBUTES, "Selu", "Dropout")
-def _monotone(ctx: _Context) -> Result:
+def _monotone(ctx: NodeContext) -> Result:
     op_type = ctx.node.op_type
     if op_type in _NON_NEGATIVE_ATTRIBUTES:
         name, default = _NON_NEGATIVE_ATTRIBUTES[op_type]
@@ -349,7 +325,7 @@ def _monotone(ctx: _Context) -> Result:
         low, high = (box.low, box.high) if signs[index] > 0 else (box.high, box.low)
         feeds_low[ctx.name(index)] = np.ascontiguousarray(low, np.float64)
         feeds_high[ctx.name(index)] = np.ascontiguousarray(high, np.float64)
-    evaluator = _evaluator(ctx)
+    evaluator = node_evaluator(ctx)
     lows = evaluator.run(None, feeds_low)
     highs = evaluator.run(None, feeds_high)
     results: list[Box | None] = []
@@ -376,7 +352,7 @@ _ELEMENTWISE = frozenset(
 )
 
 
-def _cast_is_monotone(ctx: _Context) -> bool:
+def _cast_is_monotone(ctx: NodeContext) -> bool:
     """A cast to an integer type wraps around (or is undefined) outside the
     type's limits, so it is monotone only within them."""
     target = ctx.output_type()
@@ -393,7 +369,7 @@ def _cast_is_monotone(ctx: _Context) -> bool:
     return limits.min <= np.trunc(low) and np.trunc(high) <= limits.max
 
 
-def _hull(ctx: _Context, signs: Mapping[int, int]) -> Box | None:
+def _hull(ctx: NodeContext, signs: Mapping[int, int]) -> Box | None:
     """One interval over the data inputs, for outputs that are their values."""
     boxes = [ctx.box(index) for index in signs if ctx.name(index)]
     if not boxes or any(box is None for box in boxes):
@@ -402,7 +378,7 @@ def _hull(ctx: _Context, signs: Mapping[int, int]) -> Box | None:
     return Box.interval(min(h[0] for h in hulls), max(h[1] for h in hulls))
 
 
-def _dropout(ctx: _Context) -> Result:
+def _dropout(ctx: NodeContext) -> Result:
     """The identity in inference mode; training mode scales the output."""
     if ctx.name(2):
         training = ctx.constant(2)
@@ -411,28 +387,11 @@ def _dropout(ctx: _Context) -> Result:
     return [ctx.box(0)]
 
 
-def _evaluator(ctx: _Context):
-    """The node alone as a model of the graph's opset, for onnx.reference."""
-    from onnx.reference import ReferenceEvaluator
-
-    node = ctx.node
-    graph = helper.make_graph(
-        [node],
-        "node",
-        [helper.make_value_info(name, TypeProto()) for name in node.input if name],
-        [helper.make_value_info(name, TypeProto()) for name in node.output if name],
-    )
-    model = helper.make_model(
-        graph, opset_imports=[helper.make_operatorsetid("", ctx.opset)], ir_version=8
-    )
-    return ReferenceEvaluator(model)
-
-
 # -- arithmetic ----------------------------------------------------------------
 
 
 @_rule("Mul")
-def _mul(ctx: _Context) -> Result:
+def _mul(ctx: NodeContext) -> Result:
     a, b = ctx.box(0), ctx.box(1)
     if a is None or b is None:
         return None
@@ -443,7 +402,7 @@ def _mul(ctx: _Context) -> Result:
 
 
 @_rule("Div")
-def _div(ctx: _Context) -> Result:
+def _div(ctx: NodeContext) -> Result:
     a, b = ctx.box(0), ctx.box(1)
     # Integer division truncates: the quotient may leave the real interval.
     if a is None or b is None or ctx.output_type() not in FLOAT_TYPES:
@@ -454,7 +413,7 @@ def _div(ctx: _Context) -> Result:
 
 
 @_rule("Reciprocal")
-def _reciprocal(ctx: _Context) -> Result:
+def _reciprocal(ctx: NodeContext) -> Result:
     box = ctx.box(0)
     if box is None or np.any((box.low <= 0) & (box.high >= 0)):
         return None
@@ -462,7 +421,7 @@ def _reciprocal(ctx: _Context) -> Result:
 
 
 @_rule("Abs")
-def _abs(ctx: _Context) -> Result:
+def _abs(ctx: NodeContext) -> Result:
     box = ctx.box(0)
     return None if box is None else _magnitude(box)
 
@@ -487,7 +446,7 @@ def _product(a: Box, b: Box) -> Box:
 
 
 @_rule("MatMul")
-def _matmul(ctx: _Context) -> Result:
+def _matmul(ctx: NodeContext) -> Result:
     a, b = ctx.full(0), ctx.full(1)
     if a is None or b is None or a.low.ndim == 0 or b.low.ndim == 0:
         return None
@@ -495,7 +454,7 @@ def _matmul(ctx: _Context) -> Result:
 
 
 @_rule("Gemm")
-def _gemm(ctx: _Context) -> Result:
+def _gemm(ctx: NodeContext) -> Result:
     a, b = ctx.full(0), ctx.full(1)
     if a is None or b is None or a.low.ndim != 2 or b.low.ndim != 2:
         return None
@@ -532,7 +491,7 @@ def _interval_matmul(a: Box, b: Box) -> Box:
 
 
 @_rule("Conv")
-def _conv(ctx: _Context) -> Result:
+def _conv(ctx: NodeContext) -> Result:
     """Exact per element: the weights are constants, padding adds zeros."""
     x, weights = ctx.full(0), ctx.constant(1)
     if x is None or weights is None or x.low.ndim < 3:
@@ -541,7 +500,7 @@ def _conv(ctx: _Context) -> Result:
     if ctx.name(2) and bias is None:
         return None
     mid, rad = x.mid_rad()
-    evaluator = _evaluator(ctx)
+    evaluator = node_evaluator(ctx)
     names = [name for name in ctx.node.input if name]
     feeds = {names[0]: mid, names[1]: np.asarray(weights, np.float64)}
     if bias is not None:
@@ -555,7 +514,7 @@ def _conv(ctx: _Context) -> Result:
 
 
 @_rule("BatchNormalization")
-def _batch_normalization(ctx: _Context) -> Result:
+def _batch_normalization(ctx: NodeContext) -> Result:
     """Inference form: a per-channel affine map with constant coefficients."""
     x = ctx.full(0)
     values = [ctx.constant(index) for index in range(1, 5)]
@@ -576,7 +535,7 @@ def _batch_normalization(ctx: _Context) -> Result:
 
 
 @_rule("Softmax", "LogSoftmax")
-def _softmax(ctx: _Context) -> Result:
+def _softmax(ctx: NodeContext) -> Result:
     """Exact per element: x_i at its bound, every other x_j at the opposite
     one."""
     x = ctx.full(0)

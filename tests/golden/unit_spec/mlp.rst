@@ -161,7 +161,7 @@ node1__relu_relu
    :tags: generated, emx-onnx-cgen
 
    Intermediate tensor h, computed by node /fc1/Gemm.
-   Range: bound for all graph inputs within their specified ranges, by interval propagation per element through the model, rounded outward.
+   Range: bound for all graph inputs within their specified ranges, by interval and zonotope propagation through the model, rounded outward.
 
 node2__fc2_matmul
 -----------------
@@ -192,7 +192,7 @@ node2__fc2_matmul
    :tags: generated, emx-onnx-cgen
 
    Intermediate tensor r, computed by node /relu/Relu.
-   Range: bound for all graph inputs within their specified ranges, by interval propagation per element through the model, rounded outward.
+   Range: bound for all graph inputs within their specified ranges, by interval and zonotope propagation through the model, rounded outward.
 
 .. spec:: node2__fc2_matmul: input1 value domain
    :id: IF-MLP-NODE2-INPUT1
@@ -237,7 +237,7 @@ node3__softmax
    :id: IF-MLP-NODE3-INPUT0
    :function: node3__softmax
    :element: input0
-   :constraint: Range: [-23.3..17.6] Units: logit
+   :constraint: Range: [-18.2..17.6] Units: logit
    :onnx_tensor: logits
    :range_source: sound
    :source_model: mlp.onnx
@@ -245,7 +245,7 @@ node3__softmax
    :tags: generated, emx-onnx-cgen
 
    Intermediate tensor logits, computed by node /fc2/MatMul.
-   Range: bound for all graph inputs within their specified ranges, by interval propagation per element through the model, rounded outward.
+   Range: bound for all graph inputs within their specified ranges, by interval and zonotope propagation through the model, rounded outward.
 
 ref_scalar_f32_exp
 ------------------
@@ -265,7 +265,7 @@ ref_scalar_f32_exp
    :id: IF-MLP-REF_F32_EXP-A
    :function: ref_scalar_f32_exp
    :element: a
-   :constraint: Range: [-41.0..0.0]
+   :constraint: Range: [-35.8..0.0]
    :range_source: derived
    :source_model: mlp.onnx
    :links: REQ-MLP-REF_F32_EXP-001
@@ -291,7 +291,7 @@ ref_scalar_f32_maximum
    :id: IF-MLP-REF_F32_MAXIMUM-A
    :function: ref_scalar_f32_maximum
    :element: a
-   :constraint: Range: [-23.3..17.6]
+   :constraint: Range: [-18.2..17.6]
    :range_source: derived
    :source_model: mlp.onnx
    :links: REQ-MLP-REF_F32_MAXIMUM-001
@@ -303,7 +303,7 @@ ref_scalar_f32_maximum
    :id: IF-MLP-REF_F32_MAXIMUM-B
    :function: ref_scalar_f32_maximum
    :element: b
-   :constraint: Range: [-23.3..17.6]
+   :constraint: Range: [-18.2..17.6]
    :range_source: derived
    :source_model: mlp.onnx
    :links: REQ-MLP-REF_F32_MAXIMUM-001
