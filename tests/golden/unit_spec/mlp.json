@@ -165,8 +165,8 @@
         },
         "IF-MLP-NODE1-INPUT0": {
           "class_names": null,
-          "constraint": "Range: [-11.5..12.2] Units: activation",
-          "content": "Intermediate tensor h, computed by node /fc1/Gemm.\nRange: bound for all graph inputs within their specified ranges, by interval and zonotope propagation through the model, rounded outward.",
+          "constraint": "Range: [-11.5..12.2]; Classes: [-11.5..-0.1], [0.0..12.2] Units: activation",
+          "content": "Intermediate tensor h, computed by node /fc1/Gemm.\nRange: bound for all graph inputs within their specified ranges, by interval and zonotope propagation through the model, rounded outward.\nClasses: split where the behavior changes: Relu outputs 0 below 0.",
           "element": "input0",
           "function": "node1__relu_relu",
           "id": "IF-MLP-NODE1-INPUT0",
@@ -382,8 +382,8 @@
         },
         "IF-MLP-REF_F32_RELU-A": {
           "class_names": null,
-          "constraint": "Range: [-11.5..12.2]",
-          "content": "Range: derived from what the callers pass (node1__relu_relu passes input 0 of Relu).",
+          "constraint": "Range: [-11.5..12.2]; Classes: [-11.5..-0.1], [0.0..12.2]",
+          "content": "Range: derived from what the callers pass (node1__relu_relu passes input 0 of Relu). Classes: split where the behavior changes: relu returns 0 below 0.",
           "element": "a",
           "function": "ref_scalar_f32_relu",
           "id": "IF-MLP-REF_F32_RELU-A",

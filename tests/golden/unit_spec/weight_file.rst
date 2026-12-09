@@ -126,7 +126,7 @@ node1_relu_a
    :id: IF-WEIGHT_FILE-NODE1-INPUT0
    :function: node1_relu_a
    :element: input0
-   :constraint: Range: [-3.6..3.1] Units: activation
+   :constraint: Range: [-3.6..3.1]; Classes: [-3.6..-0.1], [0.0..3.1] Units: activation
    :onnx_tensor: a
    :range_source: sound
    :source_model: weight_file.onnx
@@ -136,6 +136,7 @@ node1_relu_a
    Intermediate tensor a, computed by node add_a.
    Other calls pass b.
    Range: the union of the ranges of the tensors of all calls.
+   Classes: split where the behavior changes: Relu outputs 0 below 0.
 
 ref_scalar_f32_add
 ------------------
@@ -193,13 +194,13 @@ ref_scalar_f32_relu
    :id: IF-WEIGHT_FILE-REF_F32_RELU-A
    :function: ref_scalar_f32_relu
    :element: a
-   :constraint: Range: [-3.6..3.1]
+   :constraint: Range: [-3.6..3.1]; Classes: [-3.6..-0.1], [0.0..3.1]
    :range_source: derived
    :source_model: weight_file.onnx
    :links: REQ-WEIGHT_FILE-REF_F32_RELU-001
    :tags: generated, emx-onnx-cgen
 
-   Range: derived from what the callers pass (node1_relu_a passes input 0 of Relu), the union over all calls.
+   Range: derived from what the callers pass (node1_relu_a passes input 0 of Relu), the union over all calls. Classes: split where the behavior changes: relu returns 0 below 0.
 
 weight_file_load
 ----------------

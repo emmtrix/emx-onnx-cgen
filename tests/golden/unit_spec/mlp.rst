@@ -153,7 +153,7 @@ node1__relu_relu
    :id: IF-MLP-NODE1-INPUT0
    :function: node1__relu_relu
    :element: input0
-   :constraint: Range: [-11.5..12.2] Units: activation
+   :constraint: Range: [-11.5..12.2]; Classes: [-11.5..-0.1], [0.0..12.2] Units: activation
    :onnx_tensor: h
    :range_source: sound
    :source_model: mlp.onnx
@@ -162,6 +162,7 @@ node1__relu_relu
 
    Intermediate tensor h, computed by node /fc1/Gemm.
    Range: bound for all graph inputs within their specified ranges, by interval and zonotope propagation through the model, rounded outward.
+   Classes: split where the behavior changes: Relu outputs 0 below 0.
 
 node2__fc2_matmul
 -----------------
@@ -329,13 +330,13 @@ ref_scalar_f32_relu
    :id: IF-MLP-REF_F32_RELU-A
    :function: ref_scalar_f32_relu
    :element: a
-   :constraint: Range: [-11.5..12.2]
+   :constraint: Range: [-11.5..12.2]; Classes: [-11.5..-0.1], [0.0..12.2]
    :range_source: derived
    :source_model: mlp.onnx
    :links: REQ-MLP-REF_F32_RELU-001
    :tags: generated, emx-onnx-cgen
 
-   Range: derived from what the callers pass (node1__relu_relu passes input 0 of Relu).
+   Range: derived from what the callers pass (node1__relu_relu passes input 0 of Relu). Classes: split where the behavior changes: relu returns 0 below 0.
 
 mlp_load
 --------

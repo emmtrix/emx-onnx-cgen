@@ -134,8 +134,8 @@
         },
         "IF-WEIGHT_FILE-NODE1-INPUT0": {
           "class_names": null,
-          "constraint": "Range: [-3.6..3.1] Units: activation",
-          "content": "Intermediate tensor a, computed by node add_a.\nOther calls pass b.\nRange: the union of the ranges of the tensors of all calls.",
+          "constraint": "Range: [-3.6..3.1]; Classes: [-3.6..-0.1], [0.0..3.1] Units: activation",
+          "content": "Intermediate tensor a, computed by node add_a.\nOther calls pass b.\nRange: the union of the ranges of the tensors of all calls.\nClasses: split where the behavior changes: Relu outputs 0 below 0.",
           "element": "input0",
           "function": "node1_relu_a",
           "id": "IF-WEIGHT_FILE-NODE1-INPUT0",
@@ -227,8 +227,8 @@
         },
         "IF-WEIGHT_FILE-REF_F32_RELU-A": {
           "class_names": null,
-          "constraint": "Range: [-3.6..3.1]",
-          "content": "Range: derived from what the callers pass (node1_relu_a passes input 0 of Relu), the union over all calls.",
+          "constraint": "Range: [-3.6..3.1]; Classes: [-3.6..-0.1], [0.0..3.1]",
+          "content": "Range: derived from what the callers pass (node1_relu_a passes input 0 of Relu), the union over all calls. Classes: split where the behavior changes: relu returns 0 below 0.",
           "element": "a",
           "function": "ref_scalar_f32_relu",
           "id": "IF-WEIGHT_FILE-REF_F32_RELU-A",

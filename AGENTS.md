@@ -591,7 +591,9 @@ When adding support for a new operator:
    ranges. If the kernel adds a sum in a fixed order, declare it in
    `OpBase.accumulation_order`; if it writes an output element more than
    once or reads it back (the exceptions of "Generated kernels: write
-   outputs only"), override `OpBase.writes_outputs_once`.
+   outputs only"), override `OpBase.writes_outputs_once`. If the op
+   changes its behavior at a value of an input (Relu at 0, Clip at its
+   limits), register a class rule in `src/emx_onnx_cgen/unit_spec/classes.py`.
 
 ## Maintaining this document (AGENTS.md)
 
