@@ -29,12 +29,13 @@ import math
 from collections import Counter
 from dataclasses import dataclass
 from functools import reduce
-from typing import Callable, Sequence
+from typing import Callable, Iterable, Sequence
 
 import numpy as np
 import onnx
 
 from .boxes import FLOAT_TYPES, Box, NodeContext, node_evaluator
+from .coverage import EVERY_ATTRIBUTE, NodeAttributes, RuleRegistry
 
 # Generators (symbols x elements) of one tensor, about 32 MB in float64.
 MAX_GENERATOR_ENTRIES = 4_000_000
@@ -200,7 +201,8 @@ class ZonotopePropagation:
 
     def apply(self, ctx: NodeContext) -> list[Zonotope | None]:
         """The zonotope of each output of the node, where a rule gives one."""
-        rule = _RULES.get(ctx.node.op_type)
+        node = ctx.node
+        rule = _RULES.lookup(node.op_type, node.domain, ctx.opset, NodeAttributes(node))
         if rule is None or ctx.output_type() not in (None, *FLOAT_TYPES):
             return []
         try:
@@ -295,13 +297,15 @@ class _ZContext:
 
 Result = Zonotope | Sequence[Zonotope | None] | None
 _Rule = Callable[[_ZContext], Result]
-_RULES: dict[str, _Rule] = {}
+_RULES: RuleRegistry[_Rule] = RuleRegistry("zonotope rule")
 
 
-def _rule(*op_types: str) -> Callable[[_Rule], _Rule]:
+def _rule(*op_types: str, attributes: Iterable[str] | None) -> Callable[[_Rule], _Rule]:
+    """Register a rule for ``op_types``, which handles ``attributes``
+    (``coverage.py``)."""
+
     def register(rule: _Rule) -> _Rule:
-        for op_type in op_types:
-            _RULES[op_type] = rule
+        _RULES.add(op_types, rule, attributes=attributes)
         return rule
 
     return register
@@ -309,7 +313,7 @@ def _rule(*op_types: str) -> Callable[[_Rule], _Rule]:
 
 def supported_ops() -> tuple[str, ...]:
     """The ops (default domain) with a zonotope rule."""
-    return tuple(sorted(_RULES))
+    return tuple(sorted(op for _, op in _RULES.keys()))
 
 
 # -- data movement -------------------------------------------------------------
@@ -343,7 +347,7 @@ _MOVEMENT: dict[str, tuple[int, ...] | None] = {
 }
 
 
-@_rule(*_MOVEMENT)
+@_rule(*_MOVEMENT, attributes=EVERY_ATTRIBUTE)  # evaluated
 def _movement(zc: _ZContext) -> Result:
     """The op applied to the centers, and to the element numbers of the
     data inputs: an output element then names the element it copies, whose
@@ -419,7 +423,7 @@ def _add(terms: Sequence[tuple[Zonotope, float]]) -> Zonotope:
     return Zonotope(center, ids, total)
 
 
-@_rule("Add", "Sub", "Sum", "Mean")
+@_rule("Add", "Sub", "Sum", "Mean", attributes=())
 def _sum(zc: _ZContext) -> Result:
     node = zc.ctx.node
     zonotopes = [zc.zonotope(i) for i in range(len(node.input))]
@@ -435,13 +439,13 @@ def _sum(zc: _ZContext) -> Result:
     return _add(list(zip(present, weights)))
 
 
-@_rule("Neg")
+@_rule("Neg", attributes=())
 def _neg(zc: _ZContext) -> Result:
     z = zc.zonotope(0)
     return None if z is None else z.affine(-1.0, 0.0)
 
 
-@_rule("Mul")
+@_rule("Mul", attributes=())
 def _mul(zc: _ZContext) -> Result:
     a, b = zc.zonotope(0), zc.zonotope(1)
     if a is None or b is None:
@@ -492,7 +496,7 @@ def _square(z: Zonotope, symbols: _Symbols) -> Zonotope:
     return _with_noise(center, linear.ids, linear.gens, radius**2 / 2, symbols)
 
 
-@_rule("Div")
+@_rule("Div", attributes=())
 def _div(zc: _ZContext) -> Result:
     # Integer division truncates: not affine.
     if zc.ctx.output_type() not in FLOAT_TYPES:
@@ -506,7 +510,8 @@ def _div(zc: _ZContext) -> Result:
     return a.affine(1.0 / divisor, 0.0)
 
 
-@_rule("BatchNormalization")
+# Inference form only, as the interval rule.
+@_rule("BatchNormalization", attributes=("epsilon", "momentum"))
 def _batch_normalization(zc: _ZContext) -> Result:
     ctx = zc.ctx
     x = zc.zonotope(0)
@@ -526,7 +531,9 @@ def _batch_normalization(zc: _ZContext) -> Result:
 _FLOAT_WIDTH = {"bfloat16": 0, "float16": 0, "float": 1, "double": 2}
 
 
-@_rule("Cast")
+# Only casts between float types that keep every value: the rounding and
+# saturation attributes of a narrowing cast do not apply.
+@_rule("Cast", attributes=EVERY_ATTRIBUTE)
 def _cast(zc: _ZContext) -> Result:
     """Exact between float types when the target keeps every value; a
     narrowing cast rounds, which the interval rule's bound includes."""
@@ -539,7 +546,8 @@ def _cast(zc: _ZContext) -> Result:
     return zc.zonotope(0)
 
 
-@_rule("Dropout")
+# Not in training: the ratio and the seed have no effect.
+@_rule("Dropout", attributes=("ratio", "seed"))
 def _dropout(zc: _ZContext) -> Result:
     ctx = zc.ctx
     if ctx.name(2):
@@ -559,7 +567,7 @@ def _checked(center: np.ndarray, ids: np.ndarray, gens: np.ndarray) -> Zonotope 
     return Zonotope(center, ids, gens)
 
 
-@_rule("MatMul")
+@_rule("MatMul", attributes=())
 def _matmul(zc: _ZContext) -> Result:
     a, b = zc.zonotope(0), zc.zonotope(1)
     if a is None or b is None or not a.shape or not b.shape:
@@ -615,7 +623,7 @@ def _right_product(a: Zonotope, weights: np.ndarray) -> Zonotope | None:
     return _checked(center, a.ids, np.matmul(a.gens, weights))
 
 
-@_rule("Gemm")
+@_rule("Gemm", attributes=("alpha", "beta", "transA", "transB", "broadcast"))
 def _gemm(zc: _ZContext) -> Result:
     ctx = zc.ctx
     a, b = zc.zonotope(0), zc.zonotope(1)
@@ -644,7 +652,9 @@ def _gemm(zc: _ZContext) -> Result:
     return _add(terms)
 
 
-@_rule("Conv", "AveragePool", "GlobalAveragePool")
+@_rule(
+    "Conv", "AveragePool", "GlobalAveragePool", attributes=EVERY_ATTRIBUTE
+)  # evaluated
 def _batched(zc: _ZContext) -> Result:
     """Linear in input 0 (the weights are constants; Conv's bias is added to
     the center only): the generators go through the op as a batch."""
@@ -675,7 +685,9 @@ def _batched(zc: _ZContext) -> Result:
     return _checked(center, x.ids, gens.reshape(len(x.ids), *center.shape))
 
 
-@_rule("ReduceSum", "ReduceMean")
+@_rule(
+    "ReduceSum", "ReduceMean", attributes=("axes", "keepdims", "noop_with_empty_axes")
+)
 def _reduce(zc: _ZContext) -> Result:
     ctx = zc.ctx
     x = zc.zonotope(0)
@@ -756,7 +768,7 @@ def _relu(
     return _relaxed(z, slope, np.zeros(z.shape), top, symbols)
 
 
-@_rule("Relu", "LeakyRelu")
+@_rule("Relu", "LeakyRelu", attributes=("alpha",))
 def _relu_rule(zc: _ZContext) -> Result:
     z = zc.zonotope(0)
     if z is None:
@@ -787,7 +799,7 @@ def _negated(z: Zonotope, bounds: tuple) -> tuple[Zonotope, tuple]:
     return z.affine(-1.0, 0.0), (-bounds[1], -bounds[0])
 
 
-@_rule("Max", "Min")
+@_rule("Max", "Min", attributes=())
 def _max_min(zc: _ZContext) -> Result:
     node = zc.ctx.node
     zonotopes = [zc.zonotope(i) for i in range(len(node.input))]
@@ -810,7 +822,7 @@ def _max_min(zc: _ZContext) -> Result:
     return result if sign > 0 else result.affine(-1.0, 0.0)
 
 
-@_rule("Clip")
+@_rule("Clip", attributes=("min", "max"))
 def _clip(zc: _ZContext) -> Result:
     """max(x, a) = a + relu(x - a), min(y, b) = b - relu(b - y)."""
     ctx = zc.ctx
@@ -893,7 +905,7 @@ _SMOOTH: dict[
 _DOMAIN_LOW = {"Log": 0.0, "Sqrt": 0.0}
 
 
-@_rule(*_SMOOTH)
+@_rule(*_SMOOTH, attributes=())
 def _smooth(zc: _ZContext) -> Result:
     """With ``slope`` at most the derivative, ``f(x) - slope * x`` is
     increasing over the bounds, so it lies between its values at them."""
@@ -912,7 +924,7 @@ def _smooth(zc: _ZContext) -> Result:
     return _band(z, low, high, function, slope, zc.symbols)
 
 
-@_rule("Pow")
+@_rule("Pow", attributes=())
 def _pow(zc: _ZContext) -> Result:
     """x ** p for a constant scalar p: a square exactly as Mul; otherwise
     where x ** p is monotone over the bounds (x >= 0, or an odd power), with
@@ -981,7 +993,7 @@ def _sum_of_exp_differences(
     return s_center, s_gens, s_error, s_low, s_high
 
 
-@_rule("Softmax", "LogSoftmax")
+@_rule("Softmax", "LogSoftmax", attributes=("axis",))
 def _softmax(zc: _ZContext) -> Result:
     """softmax(x)_i = 1 / s_i and log_softmax(x)_i = -log(s_i) with
     ``s_i = sum_j exp(x_j - x_i)``: the differences are affine, exp gets the

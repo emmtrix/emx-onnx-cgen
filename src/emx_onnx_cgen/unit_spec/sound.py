@@ -24,25 +24,28 @@ of rank 0), as long as the ops keep their values within it.
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Callable, Mapping, Sequence
+from typing import Callable, Iterable, Mapping, Sequence
 
 import numpy as np
 import onnx
 from onnx import helper
 from shared.scalar_functions import onnx_scalar_functions
 
+from .coverage import EVERY_ATTRIBUTE, NodeAttributes, RuleRegistry
 from .boxes import FLOAT_MAX, FLOAT_TYPES, Bound, Box, NodeContext, node_evaluator
 from .zonotope import Zonotope, ZonotopePropagation
 
 Result = Box | Sequence[Box | None] | None
 Rule = Callable[[NodeContext], Result]
-_RULES: dict[str, Rule] = {}
+_RULES: RuleRegistry[Rule] = RuleRegistry("interval rule")
 
 
-def _rule(*op_types: str) -> Callable[[Rule], Rule]:
+def _rule(*op_types: str, attributes: Iterable[str] | None) -> Callable[[Rule], Rule]:
+    """Register a rule for ``op_types``, which handles ``attributes``
+    (``coverage.py``)."""
+
     def register(rule: Rule) -> Rule:
-        for op_type in op_types:
-            _RULES[op_type] = rule
+        _RULES.add(op_types, rule, attributes=attributes)
         return rule
 
     return register
@@ -50,7 +53,14 @@ def _rule(*op_types: str) -> Callable[[Rule], Rule]:
 
 def supported_ops() -> tuple[str, ...]:
     """The ops (default domain) that interval propagation supports."""
-    return tuple(sorted(_RULES))
+    return tuple(sorted(op for _, op in _RULES.keys()))
+
+
+def rule_gap(
+    op_type: str, domain: str, opset: int | None, attributes: Mapping[str, object]
+) -> str | None:
+    """Why the interval rule for a node does not cover it (``coverage.py``)."""
+    return _RULES.gap(op_type, domain, opset, attributes)
 
 
 def sound_bounds(
@@ -90,7 +100,8 @@ def sound_bounds(
             continue
         context = NodeContext(node, boxes, constants, shapes, elem_types, opset)
         with np.errstate(all="ignore"):
-            results = _apply(_RULES.get(node.op_type), context)
+            rule = _RULES.lookup(node.op_type, node.domain, opset, NodeAttributes(node))
+            results = _apply(rule, context)
             zonotope_results = (
                 _apply(propagation.apply, context) if propagation is not None else []
             )
@@ -294,7 +305,16 @@ _WITHIN_HULL = frozenset(
 )
 
 
-@_rule(*_MONOTONE, *_NON_NEGATIVE_ATTRIBUTES, *_POSITIVE_SCALE, "Selu", "Dropout")
+# onnx.reference evaluates the node with all its attributes; the attributes
+# that would make an op decreasing are checked below.
+@_rule(
+    *_MONOTONE,
+    *_NON_NEGATIVE_ATTRIBUTES,
+    *_POSITIVE_SCALE,
+    "Selu",
+    "Dropout",
+    attributes=EVERY_ATTRIBUTE,
+)
 def _monotone(ctx: NodeContext) -> Result:
     op_type = ctx.node.op_type
     if op_type in _POSITIVE_SCALE:
@@ -446,7 +466,7 @@ def _dropout(ctx: NodeContext) -> Result:
 # -- arithmetic ----------------------------------------------------------------
 
 
-@_rule("Mul")
+@_rule("Mul", attributes=())
 def _mul(ctx: NodeContext) -> Result:
     a, b = ctx.box(0), ctx.box(1)
     if a is None or b is None:
@@ -457,7 +477,7 @@ def _mul(ctx: NodeContext) -> Result:
     return _product(a, b)
 
 
-@_rule("Div")
+@_rule("Div", attributes=())
 def _div(ctx: NodeContext) -> Result:
     a, b = ctx.box(0), ctx.box(1)
     # Integer division truncates: the quotient may leave the real interval.
@@ -468,7 +488,7 @@ def _div(ctx: NodeContext) -> Result:
     return _product(a, Box(1.0 / b.high, 1.0 / b.low))
 
 
-@_rule("Reciprocal")
+@_rule("Reciprocal", attributes=())
 def _reciprocal(ctx: NodeContext) -> Result:
     box = ctx.box(0)
     if box is None or np.any((box.low <= 0) & (box.high >= 0)):
@@ -476,7 +496,7 @@ def _reciprocal(ctx: NodeContext) -> Result:
     return Box(1.0 / box.high, 1.0 / box.low)
 
 
-@_rule("Abs")
+@_rule("Abs", attributes=())
 def _abs(ctx: NodeContext) -> Result:
     box = ctx.box(0)
     return None if box is None else _magnitude(box)
@@ -498,7 +518,7 @@ def _product(a: Box, b: Box) -> Box:
     return Box(np.minimum.reduce(products), np.maximum.reduce(products))
 
 
-@_rule("Pow")
+@_rule("Pow", attributes=())
 def _pow(ctx: NodeContext) -> Result:
     """x ** p for a constant exponent: monotone in x on either side of 0, so
     the extremes lie at the bounds or at 0; an odd negative power is
@@ -524,7 +544,7 @@ def _pow(ctx: NodeContext) -> Result:
 _PERIODIC = {"Sin": (np.sin, np.pi / 2), "Cos": (np.cos, 0.0)}
 
 
-@_rule(*_PERIODIC)
+@_rule(*_PERIODIC, attributes=())
 def _periodic(ctx: NodeContext) -> Result:
     """The values at the bounds, and 1 or -1 where a maximum or minimum of
     the period lies between them."""
@@ -549,7 +569,7 @@ def _reaches(box: Box, phase: float) -> np.ndarray:
 # -- linear ops ----------------------------------------------------------------
 
 
-@_rule("MatMul")
+@_rule("MatMul", attributes=())
 def _matmul(ctx: NodeContext) -> Result:
     a, b = ctx.full(0), ctx.full(1)
     if a is None or b is None or a.low.ndim == 0 or b.low.ndim == 0:
@@ -557,7 +577,9 @@ def _matmul(ctx: NodeContext) -> Result:
     return _interval_matmul(a, b)
 
 
-@_rule("Gemm")
+# broadcast (before opset 7): C broadcasts as numpy does, which the rule
+# does for any value.
+@_rule("Gemm", attributes=("alpha", "beta", "transA", "transB", "broadcast"))
 def _gemm(ctx: NodeContext) -> Result:
     a, b = ctx.full(0), ctx.full(1)
     if a is None or b is None or a.low.ndim != 2 or b.low.ndim != 2:
@@ -594,7 +616,7 @@ def _interval_matmul(a: Box, b: Box) -> Box:
     return Box(mid - rad, mid + rad)
 
 
-@_rule("Conv")
+@_rule("Conv", attributes=EVERY_ATTRIBUTE)  # evaluated as a Conv
 def _conv(ctx: NodeContext) -> Result:
     """Exact per element: the weights are constants, padding adds zeros."""
     x, weights = ctx.full(0), ctx.constant(1)
@@ -631,7 +653,7 @@ def _conv_box(
 # -- quantized MatMul and Conv ---------------------------------------------------
 
 
-@_rule("MatMulInteger")
+@_rule("MatMulInteger", attributes=())
 def _matmul_integer(ctx: NodeContext) -> Result:
     """``(a - a_zero_point) @ (b - b_zero_point)``; the zero points may be
     computed (DynamicQuantizeLinear)."""
@@ -642,7 +664,7 @@ def _matmul_integer(ctx: NodeContext) -> Result:
     return _interval_matmul(a, b)
 
 
-@_rule("QLinearMatMul")
+@_rule("QLinearMatMul", attributes=())
 def _qlinear_matmul(ctx: NodeContext) -> Result:
     a = _dequantized(ctx, 0, 1, 2, per_row=True)
     b = _dequantized(ctx, 3, 4, 5, per_row=False)
@@ -651,7 +673,7 @@ def _qlinear_matmul(ctx: NodeContext) -> Result:
     return _requantized(ctx, _interval_matmul(a, b), 6, 7)
 
 
-@_rule("ConvInteger")
+@_rule("ConvInteger", attributes=EVERY_ATTRIBUTE)  # evaluated as a Conv
 def _conv_integer(ctx: NodeContext) -> Result:
     x = _shifted(ctx, 0, 2, per_row=False)
     weights = _constant_weights(ctx, 1, 3)
@@ -660,7 +682,7 @@ def _conv_integer(ctx: NodeContext) -> Result:
     return _conv_box(ctx, x, weights, None)
 
 
-@_rule("QLinearConv")
+@_rule("QLinearConv", attributes=EVERY_ATTRIBUTE)  # evaluated as a Conv
 def _qlinear_conv(ctx: NodeContext) -> Result:
     x = _dequantized(ctx, 0, 1, 2, per_row=False)
     weights = _constant_weights(ctx, 3, 5)
@@ -678,7 +700,7 @@ def _qlinear_conv(ctx: NodeContext) -> Result:
     return None if real is None else _requantized(ctx, real, 6, 7)
 
 
-@_rule("DynamicQuantizeLinear")
+@_rule("DynamicQuantizeLinear", attributes=())
 def _dynamic_quantize_linear(ctx: NodeContext) -> Result:
     """y and its zero point are uint8. The scale is
     ``(max(0, max x) - min(0, min x)) / 255``: the largest element is at
@@ -785,7 +807,9 @@ def _requantized(
     return _one_step_wider(Box(low, high), ctx.output_type())
 
 
-@_rule("BatchNormalization")
+# Inference form only: training_mode = 1 normalizes with the batch
+# statistics, spatial = 0 (before opset 9) per element.
+@_rule("BatchNormalization", attributes=("epsilon", "momentum"))
 def _batch_normalization(ctx: NodeContext) -> Result:
     """Inference form: a per-channel affine map with constant coefficients."""
     x = ctx.full(0)
@@ -806,7 +830,7 @@ def _batch_normalization(ctx: NodeContext) -> Result:
 # -- Softmax -------------------------------------------------------------------
 
 
-@_rule("Softmax", "LogSoftmax")
+@_rule("Softmax", "LogSoftmax", attributes=("axis",))
 def _softmax(ctx: NodeContext) -> Result:
     """Exact per element: x_i at its bound, every other x_j at the opposite
     one."""
@@ -845,7 +869,7 @@ def _log_sum_with(own: np.ndarray, others: np.ndarray, axis: int) -> np.ndarray:
 # -- normalization and attention -------------------------------------------------
 
 
-@_rule("LayerNormalization")
+@_rule("LayerNormalization", attributes=("axis", "epsilon", "stash_type"))
 def _layer_normalization(ctx: NodeContext) -> Result:
     """Per element, ``d = x_i - mean`` from the box exactly; since the
     variance is at least ``d**2 / (n - 1)``, the normalized value is at most
@@ -913,7 +937,10 @@ def _normalized_magnitude(distance: np.ndarray, count: int, epsilon: float):
 _ATTENTION_MASKS = (3, 6)
 
 
-@_rule("Attention")
+# The output is a convex combination of the values for any scaling, softcap,
+# precision and causal mask; qk_matmul_output_mode selects output 3, which
+# the rule does not bound.
+@_rule("Attention", attributes=EVERY_ATTRIBUTE)
 def _attention(ctx: NodeContext) -> Result:
     """The softmax weights are a convex combination: each output element
     lies within the values of its head and column over all keys (and 0 for

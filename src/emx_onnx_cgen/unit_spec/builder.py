@@ -39,7 +39,7 @@ from .ranges import (
     sound_range,
     union_range,
 )
-from .sound import FLOAT_TYPES, Bound, supported_ops
+from .sound import FLOAT_TYPES, Bound, rule_gap, supported_ops
 from .templates import (
     RequirementText,
     TemplateInput,
@@ -360,7 +360,7 @@ class SpecBuilder:
     def _template_text(
         self, function: str, call: NodeCall, node: OnnxNode
     ) -> RequirementText | None:
-        template = requirement_template(node.domain, node.op_type)
+        template = requirement_template(node)
         if template is None:
             return None
         return template(
@@ -788,6 +788,9 @@ class SpecBuilder:
         where = f"{node.op_type} {rst_escape(node.path)}"
         if node.domain not in ("", "ai.onnx") or node.op_type not in supported_ops():
             return f"interval propagation has no rule for {where}"
+        gap = rule_gap(node.op_type, node.domain, node.opset, node.attributes)
+        if gap is not None:
+            return f"the interval rule does not cover {where}: {rst_escape(gap)}"
         if tensor is not None and node.outputs and tensor.name != node.outputs[0]:
             if node.op_type not in _MULTI_OUTPUT_RULES:
                 return f"interval propagation bounds only the first output of {where}"

@@ -39,7 +39,7 @@ def _render(
         inputs=tuple(arg.name for arg in inputs),
         outputs=tuple(arg.name for arg in outputs),
     )
-    template = requirement_template("", op_type)
+    template = requirement_template(node)
     assert template is not None
     return template(
         TemplateInput(
@@ -152,7 +152,7 @@ def test_log_softmax_formula() -> None:
 def test_registry_rejects_a_second_template() -> None:
     assert {"Gemm", "MatMul", "Relu", "Softmax", "Add"} <= set(template_ops())
     with pytest.raises(ValueError, match="exists"):
-        register_requirement_template("Gemm")(lambda data: None)
+        register_requirement_template("Gemm", attributes=())(lambda data: None)
 
 
 @pytest.mark.parametrize(
