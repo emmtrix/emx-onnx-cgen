@@ -3426,6 +3426,46 @@ def _make_qlinearadd_model() -> onnx.ModelProto:
     return model
 
 
+def test_qlinear_average_pool_rounds_half_to_even() -> None:
+    """Means of 0.5 and 2.5 round to 0 and 2, as in onnxruntime."""
+    x = np.array([[[[0, 1, 2, 3], [1, 0, 2, 3]]]], dtype=np.uint8)
+    graph = helper.make_graph(
+        [
+            helper.make_node(
+                "QLinearAveragePool",
+                ["x", "scale", "zero_point", "scale", "zero_point"],
+                ["y"],
+                domain="com.microsoft",
+                kernel_shape=[2, 2],
+                strides=[2, 2],
+            )
+        ],
+        "qlinear_average_pool_ties",
+        [helper.make_tensor_value_info("x", TensorProto.UINT8, [1, 1, 2, 4])],
+        [helper.make_tensor_value_info("y", TensorProto.UINT8, [1, 1, 1, 2])],
+        initializer=[
+            helper.make_tensor("scale", TensorProto.FLOAT, dims=[], vals=[1.0]),
+            helper.make_tensor("zero_point", TensorProto.UINT8, dims=[], vals=[0]),
+        ],
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid("", 13),
+            helper.make_operatorsetid("com.microsoft", 1),
+        ],
+    )
+    model.ir_version = 7
+    session = ort.InferenceSession(
+        model.SerializeToString(), providers=["CPUExecutionProvider"]
+    )
+    (expected,) = run_ort(session, {"x": x})
+    np.testing.assert_array_equal(expected, [[[[0, 2]]]])
+    payload = _compile_and_run_testbench(model, testbench_inputs={"x": x})
+    actual = decode_testbench_array(payload["outputs"]["y"]["data"], np.uint8)
+    np.testing.assert_array_equal(actual.reshape(expected.shape), expected)
+
+
 def _make_qlinearsoftmax_model() -> onnx.ModelProto:
     input_info = helper.make_tensor_value_info("in0", TensorProto.UINT8, [1, 2, 4])
     output = helper.make_tensor_value_info("out", TensorProto.UINT8, [1, 2, 4])

@@ -5896,6 +5896,10 @@ class QLinearAveragePoolOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def accumulation_order(self) -> str | None:
+        # The dequantized values are added in float, as in onnxruntime.
+        return "over the pooling window in row-major order of the kernel axes"
+
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
         return ("input0",)
 
