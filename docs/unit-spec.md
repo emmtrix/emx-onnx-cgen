@@ -129,7 +129,7 @@ the node: a binding that names the wrong nodes makes the test tool compute
 the input from the wrong nodes, so it cannot make a wrong kernel pass
 either. The builder checks that the nodes lead from one to the next and to
 the input. If a folded op has no path (the import created it), the kernel
-loses the path of its node.
+loses the path of its node, unless the op only renames (Identity).
 The stamps are removed after the import, so the header checksum (the hash of
 the prepared model when no checksum is given) is unchanged.
 

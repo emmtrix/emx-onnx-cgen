@@ -154,6 +154,7 @@ def test_folded_op_without_onnx_node_drops_the_consumer_origin() -> None:
     (info,) = folded_infos
     assert info.origin is None
     assert info.notes
+    assert info.read_inputs() == ("x", "y")
 
 
 def test_transpose_of_a_constant_folds_into_matmul(

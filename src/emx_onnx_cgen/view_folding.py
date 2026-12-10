@@ -204,8 +204,6 @@ def _folded_info(
     `fold.name`, the output of `producer`."""
     notes = (*consumer.notes, fold.note) if fold.note else consumer.notes
     step = _folded_node(producer, fold)
-    if step is None and not renames:
-        return dataclasses.replace(consumer, origin=None, notes=notes)
     prefix: tuple[FoldedNode, ...] = ()
     if step is not None:
         prefix = (*producer.folded_nodes(step.input_index), step)
@@ -218,6 +216,7 @@ def _folded_info(
         folded[index] = FoldedInput(index, fold.source, (*prefix, *nodes))
     return dataclasses.replace(
         consumer,
+        origin=consumer.origin if step is not None or renames else None,
         notes=notes,
         folded_inputs=tuple(folded[index] for index in sorted(folded)),
     )
