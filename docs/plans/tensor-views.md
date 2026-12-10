@@ -19,9 +19,14 @@ or a state.
 
 1. **Views on the write side (`--tensor-views multi-write`, opt-in).** If the
    ops that compute the parts of a `Concat` write into views of its output
-   (offsets along the concat axis), the copy disappears. This needs buffer
-   planning to place the parts in the output's buffer and is a design of its
-   own; the growing state of `docs/state-aliasing.md` is a special case of it.
+   (offsets along the concat axis), the copy disappears. The same holds for a
+   `Pad` with constant pads (as `--explicit-padding` inserts them in front of
+   Conv): the op that computes its input writes into the interior of the
+   padded buffer, and the Pad kernel only writes the border. Folding a Pad on
+   the read side instead would bring back the bounds checks that explicit
+   padding removes. This needs buffer planning to place the parts in the
+   output's buffer and is a design of its own; the growing state of
+   `docs/state-aliasing.md` is a special case of it.
    It stays opt-in: several kernels then write one variable, and a tool that
    reorders or parallelizes them (TESSY, source-level optimizers) has to prove
    that their writes are disjoint, where with `single-write` the data flow
