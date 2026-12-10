@@ -10327,7 +10327,6 @@ class NhwcMaxPoolOp(RenderableOpBase):
         output_shape_expr = CEmitterCompat.shape_dim_exprs(
             output_shape, output_dim_names
         )
-        input_suffix = emitter.param_array_suffix(input_shape, input_dim_names)
         output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
@@ -10346,8 +10345,6 @@ class NhwcMaxPoolOp(RenderableOpBase):
                 params=param_decls,
                 c_type=c_type,
                 min_literal=min_literal,
-                input_suffix=input_suffix,
-                output_suffix=output_suffix,
                 dtype=self.dtype,
                 batch=input_shape_expr[0],
                 channels=input_shape_expr[-1],
