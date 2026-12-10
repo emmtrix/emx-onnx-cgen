@@ -768,16 +768,20 @@ class ConcatOp(RenderableOpBase):
     inputs: tuple[str, ...]
     output: str
     axis: int
-    # Set by state aliasing for a growing state (KV cache): the first input
-    # is the valid prefix of the output buffer, so only the other parts are
-    # written and the first input is no parameter.
-    in_place_prefix: bool = False
+    # The parts that are in the output buffer already, so that the kernel
+    # does not copy them and they are no parameters: the valid prefix of a
+    # growing state (KV cache, state aliasing), and the parts that their
+    # producers write in place (`--tensor-views multi-write`).
+    in_place_parts: tuple[int, ...] = ()
 
     def call_args(self) -> tuple[str, ...]:
         args = super().call_args()
-        if self.in_place_prefix:
-            return args[1:]
-        return args
+        skipped = set(self.in_place_parts)
+        return tuple(
+            arg
+            for index, arg in enumerate(args)
+            if index >= len(self.inputs) or index not in skipped
+        )
 
     def appends_to_state(
         self, state_input: str, state_output: str, axis: int, rank: int
@@ -791,7 +795,14 @@ class ConcatOp(RenderableOpBase):
         )
 
     def with_state_prefix(self, state_outputs: frozenset[str]) -> "ConcatOp":
-        return dataclasses.replace(self, in_place_prefix=True)
+        return self.with_parts_in_place((0,))
+
+    def with_parts_in_place(self, parts: tuple[int, ...]) -> "ConcatOp":
+        """The variant that does not copy ``parts``: they are in the output
+        buffer already."""
+        return dataclasses.replace(
+            self, in_place_parts=tuple(sorted({*self.in_place_parts, *parts}))
+        )
 
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
         return ("inputs",)
@@ -836,20 +847,24 @@ class ConcatOp(RenderableOpBase):
                 for tensor, param in zip(self.inputs, part_params)
             ],
         )
-        first_part = 1 if self.in_place_prefix else 0
+        copied = [
+            index
+            for index in range(len(self.inputs))
+            if index not in self.in_place_parts
+        ]
         copies = tuple(
             {
-                "part": part,
-                "target": f"{params['output']}{part.whole_index}",
-                "source": param.ref_at(part.part_subscripts),
+                "part": parts[index],
+                "target": f"{params['output']}{parts[index].whole_index}",
+                "source": part_params[index].ref_at(parts[index].part_subscripts),
             }
-            for param, part in list(zip(part_params, parts))[first_part:]
-            if part is not None
+            for index in copied
+            if parts[index] is not None
         )
         output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
-                *(param.decl_spec() for param in part_params[first_part:]),
+                *(part_params[index].decl_spec() for index in copied),
                 (params["output"], c_type, output_suffix, False),
             ]
         )

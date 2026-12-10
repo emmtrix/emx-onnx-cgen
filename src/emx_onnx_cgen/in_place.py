@@ -23,6 +23,7 @@ from collections.abc import Sequence
 from .codegen.c_emitter import NodeInfo
 from .ir.op_base import ElementwiseOpBase, OpBase
 from .ir.op_context import OpContext
+from .ir.tensor_view import output_views
 from .state_aliasing import subgraph_references
 
 
@@ -59,7 +60,9 @@ def plan_in_place(
     for index, op in enumerate(ops):
         # Elementwise kernels name all parameters through `shared_param_map`,
         # which merges the input with the output.
-        if not isinstance(op, ElementwiseOpBase):
+        if not isinstance(op, ElementwiseOpBase) or output_views(op_ctx, op):
+            # An op that writes a part of a Concat output has the variable
+            # of the Concat output.
             continue
         for output in op.output_names:
             if output not in temporaries:

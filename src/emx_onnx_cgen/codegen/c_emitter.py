@@ -378,6 +378,19 @@ class NodeInfo:
     # The inputs that the kernel reads from another tensor, through ops that
     # were folded into it (view_folding.py).
     folded_inputs: tuple[FoldedInput, ...] = ()
+    # The outputs that the kernel writes into a part of another tensor, a
+    # Concat output (--tensor-views multi-write, view_folding.py).
+    written_parts: tuple[WrittenPart, ...] = ()
+    # A Concat's inputs that the ops computing them wrote into its output
+    # already: the kernel copies only the others.
+    inputs_in_place: tuple[int, ...] = ()
+
+    def written_outputs(self) -> tuple[str, ...]:
+        """The tensor the kernel writes for each output."""
+        targets = {item.index: item.target for item in self.written_parts}
+        return tuple(
+            targets.get(index, name) for index, name in enumerate(self.outputs)
+        )
 
     def read_inputs(self) -> tuple[str, ...]:
         """The tensor the kernel reads for each input."""
@@ -391,6 +404,16 @@ class NodeInfo:
             if item.index == index:
                 return item.nodes
         return ()
+
+
+@dataclass(frozen=True)
+class WrittenPart:
+    """Output ``index`` of a node, which its kernel writes into the elements
+    ``elements`` of ``target`` (``c[i0][6 + i1]``)."""
+
+    index: int
+    target: str
+    elements: str
 
 
 @dataclass(frozen=True)
@@ -2211,7 +2234,7 @@ class CEmitter:
                     name=info.name,
                     origin=info.origin,
                     inputs=info.read_inputs(),
-                    outputs=info.outputs,
+                    outputs=info.written_outputs(),
                     arg_tensors=arg_tensor_names(args, reverse_name_map),
                     accumulation_types=self._op_accumulation_types[index],
                     accumulation_order=op.accumulation_order(),
@@ -2223,6 +2246,10 @@ class CEmitter:
                         if item.nodes
                     },
                     in_place=in_place,
+                    output_parts={
+                        item.index: item.elements for item in info.written_parts
+                    },
+                    inputs_in_place=info.inputs_in_place,
                 )
             )
         return BindingFacts(

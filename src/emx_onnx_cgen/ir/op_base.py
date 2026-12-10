@@ -230,6 +230,20 @@ class OpBase(ABC):
         input_fields, _ = _io_field_names(type(self))
         return input_fields
 
+    def view_output_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        """Return the output fields whose kernel can write a view
+        (`--tensor-views multi-write`): the output is then a part of a larger
+        tensor, such as a part of a Concat output, and the kernel writes it in
+        place there.
+
+        A field qualifies only if the kernel writes every element through
+        `TensorParam.ref_at` of a parameter declared with the view
+        (`Emitter.tensor_param`) and loops over the shape of the view
+        (`output_views`, `seen_shape`). Unlike the input side, no kernel
+        qualifies by default.
+        """
+        return ()
+
     def output_views(self, ctx: OpContext) -> dict[str, tuple[str, TensorView]] | None:
         """`{output: (input field, view)}` if the op only moves data: every
         output is a view of an input (Transpose, Slice, Unsqueeze, ...).

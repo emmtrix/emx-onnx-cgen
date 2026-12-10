@@ -6,31 +6,32 @@ with constant starts, Split, Squeeze, Unsqueeze, Reshape of axes of extent 1,
 Expand, Identity and Gather with a constant scalar index fold into the kernels
 that read them, and every kernel reads its inputs through views unless it opts
 out (`--tensor-views`, `view_folding.py`; design and exceptions in
-[`docs/tensor-views.md`](../tensor-views.md)). Left: the steps below.
+[`docs/tensor-views.md`](../tensor-views.md)). `multi-write` (the default)
+also lets an elementwise op write in place of an input and the elementwise
+ops that compute a part of a Concat write it into the Concat output. Left:
+the steps below.
 
 ## Problem
 
 A Reshape that merges or splits axes still copies (its mapping needs `/` and
-`%`), and so does `Concat`, which copies its parts into one buffer. In
-Qwen2.5-0.5B the attention transposes stay because they feed such a `Reshape`
-or a state.
+`%`), and so does `Concat` for parts that other kernels compute, and `Pad`.
+In Qwen2.5-0.5B the attention transposes stay because they feed such a
+`Reshape` or a state.
 
 ## Steps
 
-1. **Views on the write side (`--tensor-views multi-write`).** If the
-   ops that compute the parts of a `Concat` write into views of its output
-   (offsets along the concat axis), the copy disappears. The same holds for a
-   `Pad` with constant pads (as `--explicit-padding` inserts them in front of
-   Conv): the op that computes its input writes into the interior of the
-   padded buffer, and the Pad kernel only writes the border. Folding a Pad on
-   the read side instead would bring back the bounds checks that explicit
-   padding removes. This needs buffer planning to place the parts in the
-   output's buffer and is a design of its own; the growing state of
-   `docs/state-aliasing.md` is a special case of it. So far `multi-write`
-   only lets an elementwise op write its output in place of an input
-   (`docs/tensor-views.md`); writes into views of an output extend it.
-   A tool that reorders or parallelizes the kernels (TESSY, source-level
-   optimizers) then has to prove that their writes are disjoint.
+1. **More writers of Concat parts.** Let more kernels write their output
+   through a view (`OpBase.view_output_fields`): MatMul, Gemm, Conv, the
+   normalizations, Softmax, Cast, and a nested Concat (its parts then write
+   into the outer Concat output, the views compose). A part that other ops
+   read too could be placed if they read it through a view of the Concat
+   output, and a Concat that is a graph output if the parts are not.
+2. **Pad on the write side.** A `Pad` with constant pads (as
+   `--explicit-padding` inserts them in front of Conv): the op that computes
+   its input writes into the interior of the padded buffer, and the Pad
+   kernel only writes the border. Folding a Pad on the read side instead
+   would bring back the bounds checks that explicit padding removes. It uses
+   the same mechanism as the Concat parts (`place_concat_parts`).
 
 ## Deferred
 
