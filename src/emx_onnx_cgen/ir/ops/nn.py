@@ -29,6 +29,8 @@ from ..op_base import (
     GemmLikeOpBase,
     MatMulLikeOpBase,
     RenderableOpBase,
+    seen_output_dim_names,
+    viewed_output,
     window_bounds_checks,
 )
 from ..op_context import OpContext
@@ -150,35 +152,6 @@ def _viewed_input(
     view = input_views(emitter, op).get(field)
     _, suffix = _view_suffix(emitter, getattr(op, field), shape, view)
     return TensorParam(name, c_type, suffix, False, view=view)
-
-
-def _viewed_output(
-    emitter: Emitter,
-    op: RenderableOpBase,
-    name: str,
-    c_type: str,
-    suffix: str,
-    field: str = "output",
-) -> TensorParam:
-    """Output `field` of `op` as a parameter: declared with `suffix` or, if `op`
-    writes it through a view (a part of a Concat output, --tensor-views
-    multi-write), with the shape of the tensor it writes into."""
-    view = output_views(emitter, op).get(field)
-    if view is not None:
-        tensor = getattr(op, field)
-        suffix = emitter.param_array_suffix(
-            emitter.ctx_shape(tensor), emitter.dim_names_for(tensor)
-        )
-    return TensorParam(name, c_type, suffix, True, view=view)
-
-
-def _output_dim_names(
-    emitter: Emitter, op: RenderableOpBase, field: str = "output"
-) -> dict[int, str]:
-    """The dim names of output `field` on the axes that `op` computes."""
-    return seen_dim_names(
-        emitter.dim_names_for(getattr(op, field)), output_views(emitter, op).get(field)
-    )
 
 
 def _viewed_inputs(
@@ -382,12 +355,12 @@ class MatMulOp(MatMulLikeOpBase):
         )
         output_view = output_views(emitter, self).get("output")
         output_shape_raw = seen_shape(emitter.ctx_shape(self.output), output_view)
-        output_dim_names = _output_dim_names(emitter, self)
+        output_dim_names = seen_output_dim_names(emitter, self)
         output_shape = CEmitterCompat.shape_dim_exprs(
             output_shape_raw, output_dim_names
         )
         loop_nest = ElementLoopNest.over(output_shape)
-        output_param = _viewed_output(
+        output_param = viewed_output(
             emitter,
             self,
             params["output"],
@@ -1918,7 +1891,7 @@ class GemmOp(GemmLikeOpBase):
         c_shape = emitter.derived(self, "c_shape")
         c_axis = str(emitter.derived(self, "c_axis"))
         dim_args = emitter.dim_args_str()
-        output_dim_names = _output_dim_names(emitter, self)
+        output_dim_names = seen_output_dim_names(emitter, self)
         # Resolve the m dimension as a string expression (may be a dim name like
         # "batch" when the leading dimension is symbolic rather than a literal).
         output_shape_exprs = CEmitterCompat.shape_dim_exprs((m, n), output_dim_names)
@@ -1938,7 +1911,7 @@ class GemmOp(GemmLikeOpBase):
             is_output=False,
             view=views.get("input_b"),
         )
-        output_param = _viewed_output(
+        output_param = viewed_output(
             emitter,
             self,
             params["output"],
@@ -4496,7 +4469,7 @@ class ConvOp(ConvLikeOpBase):
         input_dim_names = seen_dim_names(
             emitter.dim_names_for(self.input0), input_views(emitter, self).get("input0")
         )
-        output_dim_names = _output_dim_names(emitter, self)
+        output_dim_names = seen_output_dim_names(emitter, self)
         input_shape_expr = CEmitterCompat.shape_dim_exprs(input_shape, input_dim_names)
         output_shape_expr = CEmitterCompat.shape_dim_exprs(
             output_shape, output_dim_names
@@ -4514,7 +4487,7 @@ class ConvOp(ConvLikeOpBase):
             emitter, self, "weights", params["weights"], c_type, weight_shape
         )
         bias_suffix = emitter.param_array_suffix((self.out_channels,))
-        output_param = _viewed_output(
+        output_param = viewed_output(
             emitter,
             self,
             params["output"],
@@ -5781,7 +5754,7 @@ class AveragePoolOp(RenderableOpBase):
         input_dim_names = seen_dim_names(
             emitter.dim_names_for(self.input0), input_views(emitter, self).get("input0")
         )
-        output_dim_names = _output_dim_names(emitter, self)
+        output_dim_names = seen_output_dim_names(emitter, self)
         if self.spatial_rank == 3:
             input_shape = (
                 self.batch,
@@ -5863,7 +5836,7 @@ class AveragePoolOp(RenderableOpBase):
         input_param = _viewed_input(
             emitter, self, "input0", params["input0"], c_type, input_shape
         )
-        output_param = _viewed_output(
+        output_param = viewed_output(
             emitter,
             self,
             params["output"],
@@ -6495,7 +6468,7 @@ class SoftmaxOp(RenderableOpBase):
         op_name = emitter.op_function_name(model, ctx.op_index)
         output_view = output_views(emitter, self).get("output")
         output_shape = seen_shape(emitter.ctx_shape(self.output), output_view)
-        output_dim_names = _output_dim_names(emitter, self)
+        output_dim_names = seen_output_dim_names(emitter, self)
         output_shape_exprs = CEmitterCompat.shape_dim_exprs(
             output_shape, output_dim_names
         )
@@ -6504,7 +6477,7 @@ class SoftmaxOp(RenderableOpBase):
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
-        output_param = _viewed_output(
+        output_param = viewed_output(
             emitter,
             self,
             params["output"],
@@ -7370,7 +7343,7 @@ class BatchNormOp(RenderableOpBase):
         input_param = _viewed_input(
             emitter, self, "input0", params["input0"], c_type, shape
         )
-        output_param = _viewed_output(
+        output_param = viewed_output(
             emitter, self, params["output"], c_type, emitter.param_array_suffix(shape)
         )
         scale_suffix = emitter.param_array_suffix((self.channels,))
@@ -10315,7 +10288,7 @@ class MaxPoolOp(RenderableOpBase):
         input_dim_names = seen_dim_names(
             emitter.dim_names_for(self.input0), input_views(emitter, self).get("input0")
         )
-        output_dim_names = _output_dim_names(emitter, self)
+        output_dim_names = seen_output_dim_names(emitter, self)
         indices_c_type = (
             self.indices_dtype.c_type
             if self.indices is not None and self.indices_dtype is not None
@@ -10329,7 +10302,7 @@ class MaxPoolOp(RenderableOpBase):
             emitter, self, "input0", params["input0"], c_type, input_shape
         )
         input_suffix = input_param.suffix
-        output_param = _viewed_output(
+        output_param = viewed_output(
             emitter,
             self,
             params["output"],

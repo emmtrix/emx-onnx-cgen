@@ -34,6 +34,8 @@ from ..op_base import (
     RenderableOpBase,
     ShapeLikeOpBase,
     runtime_dim_name,
+    seen_output_dim_names,
+    viewed_output,
 )
 from ..op_context import OpContext
 
@@ -184,22 +186,12 @@ class CastOp(RenderableOpBase):
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
-        output_dim_names = seen_dim_names(
-            emitter.dim_names_for(self.output), output_view
-        )
+        output_dim_names = seen_output_dim_names(emitter, self)
         shape = CEmitterCompat.shape_dim_exprs(output_shape_raw, output_dim_names)
         loop_nest = ElementLoopNest.over(shape)
         array_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
-        output_param = TensorParam(
-            params["output"],
-            output_dtype.c_type,
-            emitter.param_array_suffix(
-                emitter.ctx_shape(self.output), emitter.dim_names_for(self.output)
-            )
-            if output_view is not None
-            else array_suffix,
-            True,
-            view=output_view,
+        output_param = viewed_output(
+            emitter, self, params["output"], output_dtype.c_type, array_suffix
         )
         input_param = TensorParam(
             params["input0"],

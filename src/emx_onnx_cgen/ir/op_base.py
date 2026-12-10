@@ -14,7 +14,13 @@ from .axis_loops import ElementLoopNest
 from .helper_calls import HelperCall
 from .op_context import OpContext
 from .tensor_param import TensorParam
-from .tensor_view import TensorView, input_views, seen_dim_names, seen_shape
+from .tensor_view import (
+    TensorView,
+    input_views,
+    output_views,
+    seen_dim_names,
+    seen_shape,
+)
 
 
 def runtime_dim_name(name: str, axis: int) -> str:
@@ -1103,6 +1109,35 @@ class MatMulLikeOpBase(RenderableOpBase):
 class GemmLikeOpBase(RenderableOpBase):
     __io_inputs__ = ("input_a", "input_b", "input_c")
     __io_outputs__ = ("output",)
+
+
+def viewed_output(
+    emitter: "Emitter",
+    op: OpBase,
+    name: str,
+    c_type: str,
+    suffix: str,
+    field: str = "output",
+) -> TensorParam:
+    """Output `field` of `op` as a parameter: declared with `suffix` or, if `op`
+    writes it through a view (a part of a Concat output, --tensor-views
+    multi-write), with the shape of the tensor it writes into."""
+    view = output_views(emitter, op).get(field)
+    if view is not None:
+        tensor = getattr(op, field)
+        suffix = emitter.param_array_suffix(
+            emitter.ctx_shape(tensor), emitter.dim_names_for(tensor)
+        )
+    return TensorParam(name, c_type, suffix, True, view=view)
+
+
+def seen_output_dim_names(
+    emitter: "Emitter", op: OpBase, field: str = "output"
+) -> dict[int, str]:
+    """The dim names of output `field` on the axes that `op` computes."""
+    return seen_dim_names(
+        emitter.dim_names_for(getattr(op, field)), output_views(emitter, op).get(field)
+    )
 
 
 def window_bounds_checks(
