@@ -24,6 +24,8 @@ from .ranges import ValueRange, exact_range, specified_range
 from .sound import Bound, sound_bounds
 
 _LOGGER = logging.getLogger(__name__)
+# Integer constants up to this size keep their values (``OnnxTensor.int_values``).
+_MAX_INT_VALUES = 64
 
 TensorKind = Literal["input", "output", "initializer", "constant", "intermediate"]
 
@@ -81,6 +83,9 @@ class OnnxTensor:
     # by interval arithmetic (``sound``); None where an op on the way has no
     # rule or an input has no specified range.
     sound_range: Bound | None = None
+    # The values of a small integer constant (e.g. the axes of a reduction),
+    # for the requirement templates.
+    int_values: tuple[int, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -153,6 +158,7 @@ def build_onnx_spec(model: onnx.ModelProto, *, zonotopes: bool = True) -> OnnxSp
             value_range=exact_range(values, source="initializer"),
             value_count=int(values.size),
             producer=producers.get(name),
+            int_values=_int_values(values),
         )
     for name, info in value_infos.items():
         if name not in tensors:
@@ -243,6 +249,12 @@ def _subgraph_value_infos(graph: onnx.GraphProto) -> dict[str, onnx.ValueInfoPro
                 }.items():
                     infos.setdefault(name, info)
     return infos
+
+
+def _int_values(values: np.ndarray) -> tuple[int, ...] | None:
+    if values.size > _MAX_INT_VALUES or not np.issubdtype(values.dtype, np.integer):
+        return None
+    return tuple(int(value) for value in values.reshape(-1))
 
 
 def _graph_value(info: onnx.ValueInfoProto, kind: TensorKind) -> OnnxTensor:

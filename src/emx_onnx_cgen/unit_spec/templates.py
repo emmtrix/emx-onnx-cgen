@@ -34,6 +34,8 @@ class TensorArg:
     param: str | None
     shape: tuple[int | str, ...] | None
     elem_type: str | None
+    # The values of a small integer constant, flattened.
+    int_values: tuple[int, ...] | None = None
 
     @property
     def present(self) -> bool:
@@ -190,6 +192,39 @@ def every_element(output: TensorArg, formula: str, variables: Sequence[str]) -> 
     )
 
 
+def last_index(extent: int | str) -> str:
+    """The last index of an axis, for ``m = 0 .. last``."""
+    return str(extent - 1) if isinstance(extent, int) else f"{extent} - 1"
+
+
+def extent_product(extents: Sequence[int | str]) -> str:
+    """The number of elements of ``extents``: a number if all are static."""
+    if all(isinstance(extent, int) for extent in extents):
+        count = 1
+        for extent in extents:
+            count *= int(extent)
+        return str(count)
+    return "(" + " * ".join(str(extent) for extent in extents) + ")"
+
+
+def every_index(output: TensorArg, formula: str, indices: Sequence[str]) -> str:
+    """Like ``every_element`` for an output whose subscripts are partly
+    fixed (``"0"`` for an axis of extent 1 that the formula does not index)."""
+    assert output.shape is not None
+    bound = [
+        (var, dim)
+        for var, dim in zip(indices, output.shape, strict=True)
+        if not var.isdigit()
+    ]
+    if not bound:
+        return f"{output.text} (shape {shape_text(output.shape)}): {literal(formula)}."
+    return (
+        f"For every element of {output.text} (shape {shape_text(output.shape)}), "
+        f"that is for {bounds_text([v for v, _ in bound], [d for _, d in bound])}: "
+        f"{literal(formula)}."
+    )
+
+
 def shapes_paragraph(args: Sequence[TensorArg | None]) -> str:
     parts = [
         f"{arg.text} {shape_text(arg.shape)} ({arg.elem_type or 'unknown type'})"
@@ -202,3 +237,5 @@ def shapes_paragraph(args: Sequence[TensorArg | None]) -> str:
 # -- templates ----------------------------------------------------------------
 
 from . import op_templates as _op_templates  # noqa: E402,F401  (registers)
+from . import pooling_templates as _pooling_templates  # noqa: E402,F401
+from . import reduction_templates as _reduction_templates  # noqa: E402,F401

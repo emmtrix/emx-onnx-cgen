@@ -468,6 +468,7 @@ class SpecBuilder:
             param=param.name if param is not None else None,
             shape=shape,
             elem_type=tensor.elem_type if tensor is not None else None,
+            int_values=tensor.int_values if tensor is not None else None,
         )
 
     def _sharing_text(self, node: OnnxNode, others: Sequence[NodeCall]) -> str:

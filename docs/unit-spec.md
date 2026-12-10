@@ -187,7 +187,8 @@ outputs as fields. `_load` and `_unload` state what the generated functions
 do (weight file, heap buffers).
 
 - **Templates per op** (`unit_spec/templates.py`, registered with
-  `register_requirement_template` in `unit_spec/op_templates.py`) add the
+  `register_requirement_template` in `unit_spec/op_templates.py`,
+  `pooling_templates.py` and `reduction_templates.py`) add the
   ONNX semantics for the concrete shapes and attributes: a formula for every
   output element (`output[i, j] = sum(k = 0 .. 2) input_a[i, k] *
   input_b[j, k] + input_c[j]`), the shapes, and the attributes that matter.
@@ -196,11 +197,18 @@ do (weight file, heap buffers).
   shape inference, else from the dims of the C parameter. A template
   describes ONNX, not the kernel; where the generated code may differ from
   ONNX on special values, it states a `precondition` instead (Softmax:
-  every input element finite). Templates exist for Gemm, MatMul, Relu,
-  Softmax, LogSoftmax, Add, Sub, Mul, Div and the unary float ops (Abs,
-  Ceil, Cos, Erf, Exp, Floor, Log, Neg, Reciprocal, Sigmoid, Sin, Sqrt,
-  Tanh); a node they do not cover (another op, an integer type, an unknown
-  shape) keeps the generic requirement with the tag `generic-template`.
+  every input element finite). The column `Requirement template` of
+  `SUPPORT_OPS.md` lists the ops with a template, read from the template
+  registry. A node a template does not cover (an integer type, an unknown
+  shape) keeps the generic requirement with the tag `generic-template`;
+  so do Conv and the pooling ops with a dynamic spatial extent or with
+  `auto_pad = SAME_*` and a dilation other than 1 (whether the padding
+  counts the dilation is not specified, and ONNX Runtime and
+  `onnx.reference` leave it out), MaxPool with its Indices output, and the
+  reductions whose axes are not constant or that reduce an empty axis.
+  Conv and pooling state the input index each window position reads
+  (`o0 * 2 + k0 - 1`), with the pads from `auto_pad` worked out; the
+  reductions name the reduced axes and how keepdims shapes the output.
 - **Generated code.** A separate paragraph states what emx guarantees beyond
   ONNX, so that a reviewer sees which statements come from where: the C
   types a kernel declares its accumulators as (taken from
@@ -293,10 +301,19 @@ declares itself.
   the inputs and the running result for Max/Min, and for Softmax/LogSoftmax
   the input and the running maximum (`maximum`), `x - max(x)` in
   `[lo - hi..0]` (`exp`) and the sum of the exponentials over `n` elements
-  in `[1..n]` (`log`). The tests check the declarations against the
+  in `[1..n]` (`log`). The reductions pass an element to `abs` (ReduceL1)
+  and `exp` (ReduceLogSumExp) and the sum over the `n` reduced elements to
+  `sqrt` (ReduceL2, the squares) and `log` (ReduceLogSum, ReduceLogSumExp);
+  LpPool passes an element to `abs`, `|x|` and p to `pow`, and the sum of
+  `|x|^p` over at most the window size of elements (fewer at the border,
+  so from 0) and `1 / p` to `pow`. A sum that can exceed the largest
+  finite value of the type the kernel adds in gets no range: the argument
+  is then inf. A constant argument (p) is stated as its exact value in the
+  element type. The tests check the declarations against the
   generated code. An argument is the union over all calls of all callers;
   if one call has no declaration (e.g. MaxPool, whose running maximum
-  starts at -inf) or an input without range, it gets none.
+  starts at -inf), an input without range or a sum over a dynamic extent,
+  it gets none.
 
 Ranges belong to ONNX tensors (stage 1) and reach a parameter through the
 binding.

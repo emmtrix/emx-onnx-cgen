@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import itertools
+
+import numpy as np
+import onnxruntime
 import pytest
-from onnx import TensorProto, helper
+from onnx import TensorProto, helper, numpy_helper
 
 from emx_onnx_cgen.codegen.binding import CallGraph, function_bodies
 from emx_onnx_cgen.unit_spec.helper_templates import helper_requirement
 from emx_onnx_cgen.unit_spec.onnx_spec import OnnxNode
+from emx_onnx_cgen.unit_spec.pooling_templates import _window
 from emx_onnx_cgen.unit_spec.templates import (
     TemplateInput,
     TensorArg,
@@ -291,3 +296,265 @@ def test_scatter_does_not_write_its_output_once() -> None:
         need for need in spec.content.needs if need.id == "REQ-SC-NODE0-001"
     )
     assert "more than once" in node_req.content
+
+
+# -- Conv, pooling and reductions -----------------------------------------------
+
+
+def test_conv_with_groups_and_same_padding() -> None:
+    result = _render(
+        "Conv",
+        [_arg("x", (1, 4, 5, 5)), _arg("w", (6, 2, 3, 3)), _arg("b", (6,))],
+        [_arg("y", (1, 6, 3, 3))],
+        {"group": 2, "strides": [2, 2], "auto_pad": "SAME_LOWER"},
+    )
+    assert _formula(result) == (
+        "y[n, m, o0, o1] = b[m] + sum(c = 0 .. 1, k0 = 0 .. 2, k1 = 0 .. 2) "
+        "x[n, m / 3 * 2 + c, o0 * 2 + k0 - 1, o1 * 2 + k1 - 1] * w[m, c, k0, k1]"
+    )
+    assert "pads = [1, 1, 1, 1] (from auto_pad = SAME_LOWER" in result.paragraphs[2]
+
+
+def test_same_padding_with_dilation_is_generic() -> None:
+    node = {"auto_pad": "SAME_UPPER", "kernel_shape": [2], "dilations": [2]}
+    assert (
+        _render("MaxPool", [_arg("x", (1, 1, 5))], [_arg("y", (1, 1, 5))], node) is None
+    )
+
+
+def test_max_pool_with_indices_is_generic() -> None:
+    result = _render(
+        "MaxPool",
+        [_arg("x", (1, 1, 4))],
+        [_arg("y", (1, 1, 3)), _arg("i", (1, 1, 3), "int64")],
+        {"kernel_shape": [2]},
+    )
+    assert result is None
+
+
+@pytest.mark.parametrize(
+    ("count_include_pad", "count_text"),
+    [(0, "inside the input"), (1, "inside the padded input, [-1..6] per")],
+)
+def test_average_pool_count(count_include_pad, count_text) -> None:
+    result = _render(
+        "AveragePool",
+        [_arg("x", ("N", 3, 6))],
+        [_arg("y", ("N", 3, 3))],
+        {
+            "kernel_shape": [3],
+            "strides": [2],
+            "pads": [1, 1],
+            "ceil_mode": 1,
+            "count_include_pad": count_include_pad,
+        },
+    )
+    assert (
+        _formula(result)
+        == "y[n, c, o0] = sum(k0 = 0 .. 2) x[n, c, o0 * 2 + k0 - 1] / count"
+    )
+    assert count_text in result.paragraphs[2]
+
+
+def test_lp_pool_and_global_pool() -> None:
+    lp = _render(
+        "LpPool",
+        [_arg("x", (1, 3, 6))],
+        [_arg("y", (1, 3, 5))],
+        {"kernel_shape": [2], "p": 3},
+    )
+    assert _formula(lp) == "y[n, c, o0] = (sum(k0 = 0 .. 1) |x[n, c, o0 + k0]|^3)^(1/3)"
+    assert lp.postcondition == "every element of y >= 0 or NaN"
+    average = _render(
+        "GlobalAveragePool", [_arg("x", (1, 3, "H", 4))], [_arg("y", (1, 3, 1, 1))]
+    )
+    assert _formula(average) == (
+        "y[n, c, 0, 0] = sum(m0 = 0 .. H - 1, m1 = 0 .. 3) x[n, c, m0, m1] / (H * 4)"
+    )
+    assert average.paragraphs[0].startswith(
+        "For every element of y (shape [1, 3, 1, 1]), that is for 0 <= n < 1 and "
+        "0 <= c < 3:"
+    )
+
+
+def _axes(*values: int) -> TensorArg:
+    return TensorArg("axes", None, (len(values),), "int64", values)
+
+
+@pytest.mark.parametrize(
+    ("op_type", "inputs", "y_shape", "attributes", "opset", "expected"),
+    [
+        (
+            "ReduceLogSumExp",
+            [_arg("x", (2, 3, 4)), _axes(-1, 1)],
+            (2, 1, 1),
+            {"keepdims": 1},
+            18,
+            "y[i0, 0, 0] = log(sum(m1 = 0 .. 2, m2 = 0 .. 3) exp(x[i0, m1, m2]))",
+        ),
+        (
+            "ReduceMean",
+            [_arg("x", (2, 3, "N"))],
+            (2,),
+            {"keepdims": 0, "axes": [1, 2]},
+            13,
+            "y[i0] = sum(m1 = 0 .. 2, m2 = 0 .. N - 1) x[i0, m1, m2] / (3 * N)",
+        ),
+        (
+            "ReduceSum",
+            [_arg("x", (2, 3))],
+            (1, 1),
+            {"keepdims": 1},
+            13,
+            "y[0, 0] = sum(m0 = 0 .. 1, m1 = 0 .. 2) x[m0, m1]",
+        ),
+        (
+            "ReduceSum",
+            [_arg("x", (2, 3))],
+            (2, 3),
+            {"keepdims": 1, "noop_with_empty_axes": 1},
+            13,
+            "y[i0, i1] = x[i0, i1]",
+        ),
+        (
+            "ReduceMax",
+            [_arg("x", (2, 3), "int8"), _axes(0)],
+            (3,),
+            {"keepdims": 0},
+            20,
+            "y[i1] = max(m0 = 0 .. 1) x[m0, i1]",
+        ),
+        (
+            "ReduceL2",
+            [_arg("x", (2, 3)), _axes(1)],
+            (2, 1),
+            {"keepdims": 1},
+            18,
+            "y[i0, 0] = sqrt(sum(m1 = 0 .. 2) x[i0, m1]^2)",
+        ),
+    ],
+)
+def test_reductions(op_type, inputs, y_shape, attributes, opset, expected) -> None:
+    result = _render(op_type, inputs, [_arg("y", y_shape)], attributes, opset)
+    assert _formula(result) == expected
+
+
+@pytest.mark.parametrize(
+    ("op_type", "inputs", "y_shape"),
+    [
+        # The axes are not constant.
+        ("ReduceSum", [_arg("x", (2, 3)), _arg("axes", (1,), "int64")], (2, 1)),
+        # An empty reduction has a value per op.
+        ("ReduceProd", [_arg("x", (2, 0)), _axes(1)], (2, 1)),
+        # An integer sum would need a statement on overflow.
+        ("ReduceSum", [_arg("x", (2, 3), "int32"), _axes(1)], (2, 1)),
+    ],
+)
+def test_reductions_kept_generic(op_type, inputs, y_shape) -> None:
+    assert _render(op_type, inputs, [_arg("y", y_shape)], {"keepdims": 1}, 18) is None
+
+
+def _window_semantics(op_type: str, x, y_shape, attributes, w=None):
+    """Evaluate what the template states: the input index of every window
+    position from the pads it works out, padding, and the AveragePool count."""
+    node = OnnxNode("n", "n", op_type, "", 22, attributes, ("x",), ("y",))
+    data = TemplateInput(node, "f", (_arg("x", x.shape),), (_arg("y", tuple(y_shape)),))
+    window = _window(
+        data, data.inputs[0], data.outputs[0], w.shape[2:] if w is not None else None
+    )
+    rank = len(window.kernel)
+    y = np.zeros(y_shape)
+    for index in itertools.product(*(range(dim) for dim in y_shape)):
+        n, channel, out = index[0], index[1], index[2:]
+        terms, inside_count, padded_count = [], 0, 0
+        for kernel in itertools.product(*(range(k) for k in window.kernel)):
+            position = [
+                out[a] * window.strides[a]
+                + kernel[a] * window.dilations[a]
+                - window.begin[a]
+                for a in range(rank)
+            ]
+            inside = all(0 <= position[a] < window.in_spatial[a] for a in range(rank))
+            inside_count += inside
+            padded_count += all(
+                -window.begin[a] <= position[a] < window.in_spatial[a] + window.end[a]
+                for a in range(rank)
+            )
+            if w is not None:
+                terms += [
+                    (x[(n, c, *position)] if inside else 0.0) * w[(channel, c, *kernel)]
+                    for c in range(w.shape[1])
+                ]
+            elif inside:
+                terms.append(x[(n, channel, *position)])
+        if op_type == "MaxPool":
+            y[index] = max(terms)
+        elif op_type == "AveragePool":
+            count = (
+                padded_count if attributes.get("count_include_pad") else inside_count
+            )
+            y[index] = sum(terms) / count
+        else:
+            y[index] = sum(terms)
+    return y
+
+
+@pytest.mark.parametrize(
+    ("op_type", "attributes"),
+    [
+        ("Conv", {"strides": [2, 2], "auto_pad": "SAME_LOWER"}),
+        ("Conv", {"dilations": [2, 1], "pads": [1, 0, 2, 1]}),
+        ("MaxPool", {"kernel_shape": [2, 2], "pads": [1, 0, 1, 1]}),
+        (
+            "MaxPool",
+            {"kernel_shape": [3, 2], "strides": [2, 3], "auto_pad": "SAME_UPPER"},
+        ),
+        (
+            "AveragePool",
+            {
+                "kernel_shape": [3, 3],
+                "strides": [2, 2],
+                "pads": [1, 1, 1, 1],
+                "ceil_mode": 1,
+                "count_include_pad": 1,
+            },
+        ),
+        (
+            "AveragePool",
+            {"kernel_shape": [2, 3], "strides": [2, 2], "auto_pad": "SAME_LOWER"},
+        ),
+    ],
+)
+def test_window_semantics_match_onnxruntime(op_type, attributes) -> None:
+    """The input index and padding the pooling templates state, worked out,
+    give the outputs of ONNX Runtime (onnx.reference has MaxPool wrong for
+    asymmetric pads)."""
+    rng = np.random.default_rng(0)
+    x = rng.standard_normal((1, 2, 6, 7)).astype(np.float32)
+    w = (
+        rng.standard_normal((2, 2, 3, 2)).astype(np.float32)
+        if op_type == "Conv"
+        else None
+    )
+    inputs = [helper.make_tensor_value_info("x", TensorProto.FLOAT, x.shape)]
+    initializers = [] if w is None else [numpy_helper.from_array(w, "w")]
+    node = helper.make_node(
+        op_type, ["x", "w"] if w is not None else ["x"], ["y"], **attributes
+    )
+    model = helper.make_model(
+        helper.make_graph(
+            [node],
+            "g",
+            inputs,
+            [helper.make_tensor_value_info("y", TensorProto.FLOAT, None)],
+            initializers,
+        ),
+        opset_imports=[helper.make_operatorsetid("", 21)],
+        ir_version=10,
+    )
+    session = onnxruntime.InferenceSession(
+        model.SerializeToString(), providers=["CPUExecutionProvider"]
+    )
+    expected = session.run(None, {"x": x})[0]
+    actual = _window_semantics(op_type, x, expected.shape, attributes, w)
+    np.testing.assert_allclose(actual, expected, rtol=1e-5, atol=1e-5)

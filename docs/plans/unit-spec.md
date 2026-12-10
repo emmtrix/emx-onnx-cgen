@@ -4,7 +4,8 @@
 node origins, binding manifest, `--spec-out` with specified, initializer,
 sound (interval and zonotope propagation) and derived ranges, equivalence
 classes, the API header (`--header-out`), requirement templates for the
-first ops, emx's guarantees per function, and the scalar helpers.
+first ops, Conv, pooling and the reductions, emx's guarantees per
+function, and the scalar helpers.
 
 ## Problem
 
@@ -28,25 +29,28 @@ only the generic requirement.
 
 ## Steps
 
-Each step is one PR and usable on its own; 3 remain. Ops that are not
+Each step is one PR and usable on its own; 2 remain. Ops that are not
 listed (strings, sequences, random numbers, training, tokenizers and hashes,
 ImageDecoder, MoE, DFT and STFT, Det and Inverse, the loss functions, and
 QLinearConv and QLinearReduceMean of `com.microsoft`, which emx does not
 lower yet) get a rule only when a model needs one, as a new step.
 
-1. Requirement templates for Conv, pooling and the reductions, with the
-   derivation rules for the helper arguments of pooling and the reductions
-   once their kernels are checked, and the coverage of the templates in
-   `SUPPORT_OPS.md` from the template registry.
-2. Requirement templates for Reshape, Transpose, Concat and the
+1. Requirement templates for Reshape, Transpose, Concat and the
    quantization ops, the class rules for the saturation of Sigmoid and Tanh
    and the domain limits of Log and Sqrt, and the helper arguments of Clip.
-3. Smaller gaps: `--spec-out` and `--header-out` with `--emit-data-file`,
+2. Smaller gaps: `--spec-out` and `--header-out` with `--emit-data-file`,
    and the hashes of external data files in `source_model`; graph inputs
    and outputs of the float8/float4 types in the header (the C file
    declares the types itself); the definitions of the scalar helpers of the
    other types (float16, integers, bool); values of constant tensors inside
-   subgraphs (only the main graph is evaluated).
+   subgraphs (only the main graph is evaluated). The kernel findings of
+   the template check: ReduceLogSumExp adds `exp(x)` without subtracting
+   the maximum first, so it overflows to inf where ONNX is finite (float:
+   x above about 88); MaxPool starts its running maximum at -inf, so the
+   arguments of its `maximum` helper get no range (start at the first
+   window position inside the input instead); ReduceMax and ReduceMin
+   compare with `if` instead of the min/max helpers and skip NaN, which
+   ONNX propagates.
 
 ## Open questions
 

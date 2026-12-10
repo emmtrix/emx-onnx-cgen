@@ -2,7 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
+
+from shared.scalar_functions import ScalarFunction
 from shared.scalar_types import ScalarType
+
+from ..helper_calls import HelperArgument, HelperCall, InputElement, SumOfTerms
 
 from ..op_base import CEmitterCompat, Emitter, EmitContext, ReduceOpBase
 from ..op_context import OpContext
@@ -10,6 +15,10 @@ from ..tensor_param import TensorParam
 from ..tensor_view import input_views, seen_shape
 
 from ...errors import CodegenError
+
+
+_ELEMENT = "an element of input 0 of {op_type}"
+_SUM = "the sum of {term} over the reduced elements x of input 0 of {{op_type}}"
 
 
 @dataclass(frozen=True)
@@ -58,6 +67,52 @@ class ReduceOp(ReduceOpBase):
 
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
         return ("input0",)
+
+    def helper_calls(self, emitter: Emitter) -> tuple[HelperCall, ...]:
+        """The helpers of the kernel (CEmitter._render_reduce_like_op): abs
+        and exp get an element, sqrt and log the sum over the reduced
+        elements. It adds in the accumulation type for constant axes and in
+        the output type otherwise."""
+        output_dtype = emitter.ctx_dtype(self.output)
+        dtype = (
+            emitter.accumulation_dtype(output_dtype)
+            if self.axes_input is None
+            else output_dtype
+        )
+        element = (InputElement((0,)),)
+        if self.reduce_kind == "l1":
+            return (HelperCall(ScalarFunction.ABS, dtype, element, _ELEMENT),)
+        if not dtype.is_float:
+            return ()
+        limit = float(np.finfo(dtype.np_dtype).max)
+        count = self.reduce_count if self.axes_input is None else None
+
+        def sum_of(term: str, power: float = 1.0) -> tuple[HelperArgument, ...]:
+            return (SumOfTerms(count, term, limit, power=power),)
+
+        if self.reduce_kind == "l2":
+            return (
+                HelperCall(
+                    ScalarFunction.SQRT,
+                    dtype,
+                    sum_of("power", 2.0),
+                    _SUM.format(term="x^2"),
+                ),
+            )
+        if self.reduce_kind == "logsum":
+            return (
+                HelperCall(
+                    ScalarFunction.LOG, dtype, sum_of("x"), _SUM.format(term="x")
+                ),
+            )
+        if self.reduce_kind == "logsumexp":
+            return (
+                HelperCall(ScalarFunction.EXP, dtype, element, _ELEMENT),
+                HelperCall(
+                    ScalarFunction.LOG, dtype, sum_of("exp"), _SUM.format(term="exp(x)")
+                ),
+            )
+        return ()
 
     def c_op_inputs(
         self, emitter: "Emitter"
