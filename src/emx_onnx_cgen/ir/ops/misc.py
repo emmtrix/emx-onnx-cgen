@@ -1392,6 +1392,15 @@ class ArrayFeatureExtractorOp(RenderableOpBase):
     indices: str
     output: str
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("data", "indices")
+
+    def index_input_bounds(self, ctx: OpContext) -> dict[str, int]:
+        data_shape = seen_shape(
+            ctx.shape(self.data), input_views(ctx, self).get("data")
+        )
+        return {self.indices: data_shape[-1]}
+
     def infer_types(self, ctx: OpContext) -> None:
         data_dtype = ctx.dtype(self.data)
         if data_dtype == ScalarType.STRING:
@@ -1443,22 +1452,30 @@ class ArrayFeatureExtractorOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        data_shape = emitter.ctx_shape(self.data)
-        indices_shape = emitter.ctx_shape(self.indices)
+        views = input_views(emitter, self)
+        data_param, indices_param = (
+            TensorParam(
+                params[field],
+                emitter.ctx_dtype(tensor).c_type,
+                emitter.param_array_suffix(emitter.ctx_shape(tensor)),
+                False,
+                view=views.get(field),
+            )
+            for field, tensor in (("data", self.data), ("indices", self.indices))
+        )
+        data_shape = seen_shape(emitter.ctx_shape(self.data), data_param.view)
+        indices_shape = seen_shape(emitter.ctx_shape(self.indices), indices_param.view)
         output_shape = emitter.ctx_shape(self.output)
         prefix_shape = output_shape[:-1]
         prefix_loop_vars = CEmitterCompat.loop_vars(prefix_shape)
         indices_loop_vars = tuple(f"j{index}" for index in range(len(indices_shape)))
         num_indices = _shape_product(indices_shape)
         indices_strides = _compute_strides(indices_shape)
-        data_suffix = emitter.param_array_suffix(data_shape)
-        indices_suffix = emitter.param_array_suffix(indices_shape)
         output_suffix = emitter.param_array_suffix(output_shape)
-        indices_c_type = emitter.ctx_dtype(self.indices).c_type
         param_decls = emitter.build_param_decls(
             [
-                (params["data"], c_type, data_suffix, True),
-                (params["indices"], indices_c_type, indices_suffix, True),
+                data_param.decl_spec(),
+                indices_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -1468,14 +1485,14 @@ class ArrayFeatureExtractorOp(RenderableOpBase):
                 op_name=op_name,
                 dim_args=dim_args,
                 params=param_decls,
-                data=params["data"],
-                indices=params["indices"],
                 output=params["output"],
                 prefix_shape=CEmitterCompat.codegen_shape(prefix_shape),
                 prefix_loop_vars=prefix_loop_vars,
                 indices_shape=CEmitterCompat.codegen_shape(indices_shape),
                 indices_loop_vars=indices_loop_vars,
                 index_components=tuple(zip(indices_loop_vars, indices_strides)),
+                index_expr=indices_param.ref_at(indices_loop_vars),
+                data_expr=data_param.ref_at([*prefix_loop_vars, "feature_index"]),
                 num_indices=num_indices,
                 last_axis_dim=data_shape[-1],
             )
@@ -2365,6 +2382,10 @@ class EyeLikeOp(RenderableOpBase):
     output: str
     k: int
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        # Reads no element; the output has the shape the view gives.
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -2373,7 +2394,6 @@ class EyeLikeOp(RenderableOpBase):
         output_dtype = emitter.op_output_dtype(self)
         c_type = output_dtype.c_type
         zero_literal = output_dtype.zero_literal
-        input_dtype = emitter.ctx_dtype(self.input0)
         output_shape = emitter.ctx_shape(self.output)
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
@@ -2381,12 +2401,16 @@ class EyeLikeOp(RenderableOpBase):
         output_dim_names = emitter.dim_names_for(self.output)
         shape = CEmitterCompat.shape_dim_exprs(output_shape, output_dim_names)
         output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
-        input_suffix = emitter.param_array_suffix(
-            output_shape, emitter.dim_names_for(self.input0)
+        input_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=input_views(emitter, self).get("input0"),
         )
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], input_dtype.c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -2399,7 +2423,7 @@ class EyeLikeOp(RenderableOpBase):
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
-                input_suffix=input_suffix,
+                input_suffix=input_param.suffix,
                 output_suffix=output_suffix,
                 **_matrix_batch_loops(shape),
                 k=self.k,
@@ -2419,6 +2443,9 @@ class BernoulliOp(RenderableOpBase):
     output: str
     seed: int | None
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -2428,21 +2455,23 @@ class BernoulliOp(RenderableOpBase):
         zero_literal = output_dtype.zero_literal
         output_dim_names = emitter.dim_names_for(self.output)
         output_shape = emitter.ctx_shape(self.output)
-        input_shape = emitter.ctx_shape(self.input0)
-        input_dtype = emitter.ctx_dtype(self.input0)
         output_dtype = emitter.ctx_dtype(self.output)
         shape = CEmitterCompat.shape_dim_exprs(output_shape, output_dim_names)
         loop_vars = CEmitterCompat.loop_vars(output_shape)
         output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
-        input_suffix = emitter.param_array_suffix(
-            input_shape, emitter.dim_names_for(self.input0)
-        )
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
+        input_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=input_views(emitter, self).get("input0"),
+        )
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], input_dtype.c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], output_dtype.c_type, output_suffix, False),
             ]
         )
@@ -2457,9 +2486,8 @@ class BernoulliOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
+                input_expr=input_param.ref_at(loop_vars),
                 output=params["output"],
-                input_index_expr="".join(f"[{var}]" for var in loop_vars),
                 output_index_expr="".join(f"[{var}]" for var in loop_vars),
                 shape=shape,
                 loop_vars=loop_vars,
@@ -2533,6 +2561,10 @@ class RandomUniformLikeOp(RenderableOpBase):
     high: float
     seed: int | None
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        # Reads no element; the output has the shape the view gives.
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -2542,23 +2574,19 @@ class RandomUniformLikeOp(RenderableOpBase):
         output_shape = emitter.ctx_shape(self.output)
         output_dim_names = emitter.dim_names_for(self.output)
         output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
-        input_shape = emitter.ctx_shape(self.input0)
-        input_suffix = emitter.param_array_suffix(
-            input_shape,
-            emitter.dim_names_for(self.input0),
-            dtype=emitter.ctx_dtype(self.input0),
-        )
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
+        input_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=input_views(emitter, self).get("input0"),
+        )
         param_decls = emitter.build_param_decls(
             [
-                (
-                    params["input0"],
-                    emitter.ctx_dtype(self.input0).c_type,
-                    input_suffix,
-                    True,
-                ),
+                input_param.decl_spec(),
                 (params["output"], output_dtype.c_type, output_suffix, False),
             ]
         )
@@ -6408,6 +6436,9 @@ class TfIdfVectorizerOp(RenderableOpBase):
     pool_int64s: tuple[int, ...]
     weights: tuple[float, ...] | None
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def _ngrams_by_output(
         self, output_dim: int
     ) -> tuple[list[int], list[int], list[int]]:
@@ -6452,22 +6483,24 @@ class TfIdfVectorizerOp(RenderableOpBase):
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
-        input_dim_names = emitter.dim_names_for(self.input0)
         output_dim_names = emitter.dim_names_for(self.output)
-        input_shape = emitter.ctx_shape(self.input0)
-        output_shape = emitter.ctx_shape(self.output)
         input_dtype = emitter.ctx_dtype(self.input0)
+        input_param = TensorParam(
+            params["input0"],
+            input_dtype.c_type,
+            emitter.param_array_suffix(
+                emitter.ctx_shape(self.input0), emitter.dim_names_for(self.input0)
+            ),
+            False,
+            view=input_views(emitter, self).get("input0"),
+        )
+        input_shape = seen_shape(emitter.ctx_shape(self.input0), input_param.view)
+        output_shape = emitter.ctx_shape(self.output)
         output_dtype = emitter.ctx_dtype(self.output)
-        input_suffix = emitter.param_array_suffix(input_shape, input_dim_names)
         output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
-                (
-                    params["input0"],
-                    input_dtype.c_type,
-                    input_suffix,
-                    True,
-                ),
+                input_param.decl_spec(),
                 (
                     params["output"],
                     output_dtype.c_type,
@@ -6493,10 +6526,8 @@ class TfIdfVectorizerOp(RenderableOpBase):
                 model_name=model.name,
                 op_name=op_name,
                 dim_args=dim_args,
-                input0=params["input0"],
                 output=params["output"],
                 params=param_decls,
-                input_suffix=input_suffix,
                 output_suffix=output_suffix,
                 input_shape=input_shape,
                 output_shape=output_shape,
@@ -6512,6 +6543,9 @@ class TfIdfVectorizerOp(RenderableOpBase):
                 ngram_lengths=ngram_lengths,
                 ngram_offsets=ngram_offsets,
                 batch_index="[b]" if len(input_shape) == 2 else "",
+                token=input_param.ref_at(
+                    [*(["b"] if len(input_shape) == 2 else []), "start + pos * stride"]
+                ),
                 weights_values=weights_values,
                 zero_literal=output_dtype.zero_literal,
                 one_literal=emitter.format_literal(output_dtype, 1.0),
@@ -6697,6 +6731,9 @@ class LabelEncoderOp(RenderableOpBase):
     default_int64: int
     default_float: float
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def required_includes(self, ctx: OpContext) -> set[str]:
         if self.keys_strings:
             return {"#include <string.h>"}
@@ -6725,22 +6762,18 @@ class LabelEncoderOp(RenderableOpBase):
         output_dim_names = emitter.dim_names_for(self.output)
         shape = CEmitterCompat.shape_dim_exprs(output_shape_raw, output_dim_names)
         loop_vars = CEmitterCompat.loop_vars(output_shape_raw)
-        if input_dtype == ScalarType.STRING:
-            input_suffix = emitter.param_array_suffix(
-                output_shape_raw, output_dim_names, dtype=ScalarType.STRING
-            )
-        else:
-            input_suffix = emitter.param_array_suffix(
-                output_shape_raw, output_dim_names
-            )
+        input_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=input_views(emitter, self).get("input0"),
+        )
         output_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
-        input_c_type = input_dtype.c_type
         output_c_type = output_dtype.c_type
-        if input_dtype == ScalarType.STRING:
-            input_c_type = "char"
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], input_c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], output_c_type, output_suffix, False),
             ]
         )
@@ -6777,7 +6810,7 @@ class LabelEncoderOp(RenderableOpBase):
                 op_name=op_name,
                 dim_args=dim_args,
                 params=param_decls,
-                input0=params["input0"],
+                input_expr=input_param.ref_at(loop_vars),
                 output=params["output"],
                 shape=shape,
                 loop_vars=loop_vars,
@@ -7136,6 +7169,9 @@ class TreeEnsembleClassifierOp(RenderableOpBase):
     def primary_output_name(self) -> str:
         return self.probabilities
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -7149,15 +7185,19 @@ class TreeEnsembleClassifierOp(RenderableOpBase):
                 ("probabilities", self.probabilities),
             ]
         )
-        input_shape = emitter.ctx_shape(self.input0)
+        input_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=input_views(emitter, self).get("input0"),
+        )
+        input_shape = seen_shape(emitter.ctx_shape(self.input0), input_param.view)
         label_shape = emitter.ctx_shape(self.label)
         prob_shape = emitter.ctx_shape(self.probabilities)
         input_dtype = emitter.ctx_dtype(self.input0)
         label_dtype = emitter.ctx_dtype(self.label)
         prob_dtype = emitter.ctx_dtype(self.probabilities)
-        input_suffix = emitter.param_array_suffix(
-            input_shape, emitter.dim_names_for(self.input0)
-        )
         label_suffix = emitter.param_array_suffix(
             label_shape, emitter.dim_names_for(self.label)
         )
@@ -7166,7 +7206,7 @@ class TreeEnsembleClassifierOp(RenderableOpBase):
         )
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], input_dtype.c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["label"], label_dtype.c_type, label_suffix, False),
                 (params["probabilities"], prob_dtype.c_type, prob_suffix, False),
             ]
@@ -7181,7 +7221,7 @@ class TreeEnsembleClassifierOp(RenderableOpBase):
                 op_name=op_name,
                 dim_args=dim_args,
                 params=param_decls,
-                input0=params["input0"],
+                feature_value=input_param.ref_at(["b", "node_feature_ids[node_index]"]),
                 label=params["label"],
                 probabilities=params["probabilities"],
                 class_labels=[
@@ -7275,6 +7315,9 @@ class TreeEnsembleOp(RenderableOpBase):
     leaf_weights: tuple[float, ...]
     n_targets: int
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -7284,19 +7327,23 @@ class TreeEnsembleOp(RenderableOpBase):
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
-        input_shape = emitter.ctx_shape(self.input0)
+        input_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=input_views(emitter, self).get("input0"),
+        )
+        input_shape = seen_shape(emitter.ctx_shape(self.input0), input_param.view)
         output_shape = emitter.ctx_shape(self.output)
         input_dtype = emitter.ctx_dtype(self.input0)
         output_dtype = emitter.ctx_dtype(self.output)
-        input_suffix = emitter.param_array_suffix(
-            input_shape, emitter.dim_names_for(self.input0)
-        )
         output_suffix = emitter.param_array_suffix(
             output_shape, emitter.dim_names_for(self.output)
         )
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], input_dtype.c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], output_dtype.c_type, output_suffix, False),
             ]
         )
@@ -7306,7 +7353,7 @@ class TreeEnsembleOp(RenderableOpBase):
                 op_name=op_name,
                 dim_args=dim_args,
                 params=param_decls,
-                input0=params["input0"],
+                feature_value=input_param.ref_at(["b", "node_feature_ids[node_id]"]),
                 output=params["output"],
                 tree_roots=[
                     emitter.format_literal(ScalarType.I64, v) for v in self.tree_roots
@@ -8760,6 +8807,15 @@ class BifurcationDetectorOp(RenderableOpBase):
     min_ngram_size: int
     max_ngram_size: int
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("src_tokens", "cur_tokens", "match_idx_in", "pred_tokens")
+
+    def index_input_bounds(self, ctx: OpContext) -> dict[str, int]:
+        # The previous suffix match index offsets the reads of src_tokens.
+        if self.pred_tokens is None:
+            return {}
+        return {self.match_idx_in: self.src_len + 1}
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -8905,6 +8961,9 @@ class MurmurHash3Op(RenderableOpBase):
     seed: int
     input_dtype: ScalarType
     output_dtype: ScalarType
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
 
     def required_includes(self, ctx: OpContext) -> set[str]:
         includes: set[str] = {"#include <stdint.h>"}
@@ -9365,6 +9424,9 @@ class SampleOp(RenderableOpBase):
     shape: tuple[int, ...]
     dtype: ScalarType
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -9376,11 +9438,19 @@ class SampleOp(RenderableOpBase):
         )
         shape = CEmitterCompat.codegen_shape(self.shape)
         loop_vars = CEmitterCompat.loop_vars(shape)
-        input_suffix = emitter.param_array_suffix(shape)
+        input_param = TensorParam(
+            params["input0"],
+            c_type,
+            emitter.param_array_suffix(
+                CEmitterCompat.codegen_shape(emitter.ctx_shape(self.input0))
+            ),
+            False,
+            view=input_views(emitter, self).get("input0"),
+        )
         output_suffix = emitter.param_array_suffix(shape)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -9390,7 +9460,7 @@ class SampleOp(RenderableOpBase):
                 op_name=op_name,
                 dim_args=dim_args,
                 params=param_decls,
-                input0=params["input0"],
+                input_expr=input_param.ref_at(loop_vars),
                 output=params["output"],
                 shape=shape,
                 loop_vars=loop_vars,
@@ -9742,6 +9812,13 @@ class WordConvEmbeddingOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("sequence", "weights", "bias", "char_embedding")
+
+    def index_input_bounds(self, ctx: OpContext) -> dict[str, int]:
+        # The character ids index the rows of the character embedding.
+        return {self.sequence: self.vocab_size}
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -9749,10 +9826,6 @@ class WordConvEmbeddingOp(RenderableOpBase):
         dim_args = emitter.dim_args_str()
         c_type = self.dtype.c_type
         min_literal = self.dtype.min_literal
-        seq_shape = (self.batch, self.max_word_len)
-        w_shape = (self.num_filters, 1, self.conv_window, self.char_emb_size)
-        b_shape = (self.num_filters,)
-        c_shape = (self.vocab_size, self.char_emb_size)
         out_shape = (self.batch, self.num_filters)
         params = emitter.shared_param_map(
             [
@@ -9763,20 +9836,31 @@ class WordConvEmbeddingOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        seq_suffix = emitter.param_array_suffix(
-            CEmitterCompat.codegen_shape(seq_shape), dtype=ScalarType.I32
-        )
-        w_suffix = emitter.param_array_suffix(CEmitterCompat.codegen_shape(w_shape))
-        b_suffix = emitter.param_array_suffix(CEmitterCompat.codegen_shape(b_shape))
-        c_suffix = emitter.param_array_suffix(CEmitterCompat.codegen_shape(c_shape))
+        views = input_views(emitter, self)
+        inputs = {
+            field: TensorParam(
+                params[field],
+                param_c_type,
+                emitter.param_array_suffix(
+                    CEmitterCompat.codegen_shape(
+                        emitter.ctx_shape(getattr(self, field))
+                    )
+                ),
+                False,
+                view=views.get(field),
+            )
+            for field, param_c_type in (
+                ("sequence", "int32_t"),
+                ("weights", c_type),
+                ("bias", c_type),
+                ("char_embedding", c_type),
+            )
+        }
         out_suffix = emitter.param_array_suffix(CEmitterCompat.codegen_shape(out_shape))
         tanh_fn = "tanhf" if self.dtype == ScalarType.F32 else "tanh"
         param_decls = emitter.build_param_decls(
             [
-                (params["sequence"], "int32_t", seq_suffix, True),
-                (params["weights"], c_type, w_suffix, True),
-                (params["bias"], c_type, b_suffix, True),
-                (params["char_embedding"], c_type, c_suffix, True),
+                *(param.decl_spec() for param in inputs.values()),
                 (params["output"], c_type, out_suffix, False),
             ]
         )
@@ -9786,10 +9870,10 @@ class WordConvEmbeddingOp(RenderableOpBase):
                 op_name=op_name,
                 dim_args=dim_args,
                 params=param_decls,
-                sequence=params["sequence"],
-                weights=params["weights"],
-                bias=params["bias"],
-                char_embedding=params["char_embedding"],
+                char_id=inputs["sequence"].ref_at(["w", "p + k"]),
+                weight=inputs["weights"].ref_at(["f", "0", "k", "j"]),
+                bias=inputs["bias"].ref_at(["f"]),
+                char_embedding=inputs["char_embedding"].ref_at(["char_idx", "j"]),
                 output=params["output"],
                 c_type=c_type,
                 min_literal=min_literal,

@@ -9814,6 +9814,9 @@ class AdamOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("rate", "timestep", "inputs", "gradients", "velocities", "accumulators")
+
     def call_args(self) -> tuple[str, ...]:
         args = [self.rate, self.timestep]
         for index in range(len(self.inputs)):
@@ -9940,6 +9943,9 @@ class AdagradOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("rate", "timestep", "inputs", "gradients", "accumulators")
+
     def call_args(self) -> tuple[str, ...]:
         args = [self.rate, self.timestep]
         for index in range(len(self.inputs)):
@@ -10044,6 +10050,9 @@ class MomentumOp(RenderableOpBase):
 
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("rate", "timestep", "inputs", "gradients", "velocities")
 
     def call_args(self) -> tuple[str, ...]:
         args = [self.rate, self.timestep]
