@@ -58,6 +58,9 @@ class RuntimeSchema:
     attributes: Mapping[str, object]
     # The last input repeats (QLinearConcat): any number of them.
     variadic: bool = False
+    # The latest version ONNX Runtime registers (10 for the experimental
+    # ops of onnx it still runs, such as Affine).
+    since_version: int = 1
 
 
 class RuleRegistry(Generic[R]):
@@ -246,11 +249,18 @@ REVIEWED_VERSIONS: dict[str, int] = {
     "Attention": 25,
     "AveragePool": 22,
     "BatchNormalization": 15,
+    "BitShift": 28,
+    "BitwiseAnd": 18,
+    "BitwiseNot": 18,
+    "BitwiseOr": 18,
+    "BitwiseXor": 18,
     "Cast": 28,
     "CastLike": 25,
     "Ceil": 13,
     "Celu": 28,
+    "CenterCropPad": 18,
     "Clip": 13,
+    "Compress": 28,
     "Concat": 13,
     "ConstantOfShape": 25,
     "Conv": 22,
@@ -270,6 +280,7 @@ REVIEWED_VERSIONS: dict[str, int] = {
     "Erf": 13,
     "Exp": 13,
     "Expand": 13,
+    "EyeLike": 22,
     "Flatten": 25,
     "Floor": 13,
     "GRU": 22,
@@ -288,6 +299,8 @@ REVIEWED_VERSIONS: dict[str, int] = {
     "Hardmax": 13,
     "Identity": 25,
     "InstanceNormalization": 22,
+    "IsInf": 20,
+    "IsNaN": 20,
     "LRN": 13,
     "LSTM": 22,
     "LayerNormalization": 17,
@@ -310,6 +323,7 @@ REVIEWED_VERSIONS: dict[str, int] = {
     "Mul": 14,
     "Neg": 13,
     "Not": 1,
+    "OneHot": 28,
     "Or": 7,
     "PRelu": 16,
     "Pad": 25,
@@ -334,8 +348,10 @@ REVIEWED_VERSIONS: dict[str, int] = {
     "Relu": 14,
     "Reshape": 25,
     "Resize": 19,
+    "ReverseSequence": 28,
     "RotaryEmbedding": 23,
     "Round": 22,
+    "Scatter": 11,
     "ScatterElements": 18,
     "ScatterND": 18,
     "Selu": 22,
@@ -356,11 +372,14 @@ REVIEWED_VERSIONS: dict[str, int] = {
     "Squeeze": 25,
     "Sub": 14,
     "Sum": 13,
+    "SwiGLU": 28,
     "Swish": 24,
     "Tan": 22,
     "Tanh": 13,
+    "TensorScatter": 24,
     "ThresholdedRelu": 22,
     "Tile": 13,
+    "TopK": 24,
     "Transpose": 25,
     "Trilu": 14,
     "Unsqueeze": 25,
@@ -375,11 +394,52 @@ _MICROSOFT = "com.microsoft"
 # Per op of ONNX Runtime with a rule that onnx has no schema of: its schema
 # in onnxruntime 1.27 (the pin of requirements-ci.txt), all of version 1.
 RUNTIME_SCHEMAS: dict[tuple[str, str], RuntimeSchema] = {
+    # Experimental ops of onnx that onnx no longer defines.
+    ("", "Affine"): RuntimeSchema(1, {"alpha": 1.0, "beta": 0.0}, since_version=10),
+    ("", "Crop"): RuntimeSchema(1, {"border": None, "scale": None}, since_version=10),
+    ("", "ImageScaler"): RuntimeSchema(
+        1, {"bias": None, "scale": 1.0}, since_version=10
+    ),
+    ("", "Scale"): RuntimeSchema(1, {"scale": 1.0}, since_version=10),
     ("", "SimplifiedLayerNormalization"): RuntimeSchema(
         2, {"axis": -1, "epsilon": 1e-05, "stash_type": 1}
     ),
+    (_MICROSOFT, "Attention"): RuntimeSchema(
+        7,
+        {
+            "do_rotary": None,
+            "mask_filter_value": None,
+            "num_heads": None,
+            "past_present_share_buffer": None,
+            "qkv_hidden_sizes": None,
+            "rotary_embedding_dim": None,
+            "scale": None,
+            "unidirectional": 0,
+        },
+    ),
     (_MICROSOFT, "BiasGelu"): RuntimeSchema(2, {}),
+    (_MICROSOFT, "EmbedLayerNormalization"): RuntimeSchema(
+        9, {"epsilon": 1e-12, "mask_index_type": None}
+    ),
+    (_MICROSOFT, "ExpandDims"): RuntimeSchema(2, {}),
     (_MICROSOFT, "FastGelu"): RuntimeSchema(2, {}),
+    (_MICROSOFT, "FusedConv"): RuntimeSchema(
+        4,
+        {
+            "activation": None,
+            "activation_params": None,
+            "auto_pad": "NOTSET",
+            "dilations": None,
+            "group": 1,
+            "kernel_shape": None,
+            "pads": None,
+            "strides": None,
+        },
+    ),
+    (_MICROSOFT, "FusedMatMul"): RuntimeSchema(
+        2,
+        {"alpha": 1.0, "transA": 0, "transB": 0, "transBatchA": 0, "transBatchB": 0},
+    ),
     (_MICROSOFT, "GroupQueryAttention"): RuntimeSchema(
         14,
         {
@@ -401,6 +461,28 @@ RUNTIME_SCHEMAS: dict[tuple[str, str], RuntimeSchema] = {
         6,
         {"K": None, "N": None, "accuracy_level": 0, "bits": 4, "block_size": None},
     ),
+    (_MICROSOFT, "MatMulInteger16"): RuntimeSchema(2, {}),
+    (_MICROSOFT, "MaxpoolWithMask"): RuntimeSchema(
+        2,
+        {
+            "auto_pad": "NOTSET",
+            "kernel_shape": None,
+            "pads": None,
+            "storage_order": 0,
+            "strides": None,
+        },
+    ),
+    (_MICROSOFT, "NhwcMaxPool"): RuntimeSchema(
+        1,
+        {
+            "auto_pad": "NOTSET",
+            "ceil_mode": 0,
+            "dilations": None,
+            "kernel_shape": None,
+            "pads": None,
+            "strides": None,
+        },
+    ),
     (_MICROSOFT, "RotaryEmbedding"): RuntimeSchema(
         4,
         {
@@ -415,6 +497,7 @@ RUNTIME_SCHEMAS: dict[tuple[str, str], RuntimeSchema] = {
     (_MICROSOFT, "SkipSimplifiedLayerNormalization"): RuntimeSchema(
         4, {"epsilon": 1e-12}
     ),
+    (_MICROSOFT, "Trilu"): RuntimeSchema(2, {"upper": 1}),
     (_MICROSOFT, "MultiHeadAttention"): RuntimeSchema(
         10,
         {
@@ -442,6 +525,7 @@ RUNTIME_SCHEMAS: dict[tuple[str, str], RuntimeSchema] = {
             "unidirectional": 0,
         },
     ),
+    (_MICROSOFT, "QEmbedLayerNormalization"): RuntimeSchema(18, {"epsilon": 1e-12}),
     (_MICROSOFT, "QGemm"): RuntimeSchema(9, {"alpha": 1.0, "transA": 0, "transB": 0}),
     (_MICROSOFT, "QLinearAdd"): RuntimeSchema(8, {}),
     (_MICROSOFT, "QLinearAveragePool"): RuntimeSchema(

@@ -8,12 +8,16 @@ intervals of their operands do not overlap; the logic ops combine these
 bounds, and ``Where`` picks the bound of the chosen input (``sound.py``).
 The other ops of this module give the values they copy or create: Trilu
 and the Scatter ops the values of their data and zeros or updates, Range
-the values between its start and limit, ArgMax and ArgMin the indices of
-the reduced axis, Shape and Size the dims they read.
+the values between its start and limit, ArgMax, ArgMin and TopK the
+indices of the axis (TopK also the values of its input), Shape and Size
+the dims they read, EyeLike zeros and ones, IsInf and IsNaN zeros for
+finite bounds. The bitwise ops bound their result by the sign and the
+bit length of their operands.
 """
 
 from __future__ import annotations
 
+import functools
 from dataclasses import replace
 from typing import Callable
 
@@ -21,7 +25,7 @@ import numpy as np
 import onnx
 from onnx import helper, numpy_helper
 
-from .boxes import Box, NodeContext
+from .boxes import Box, NodeContext, node_evaluator
 from .sound import Result, _monotone, _rule
 
 # -- comparisons -----------------------------------------------------------------
@@ -246,3 +250,177 @@ def _cast_like(ctx: NodeContext) -> Result:
         **attributes,
     )
     return _monotone(replace(ctx, node=cast))
+
+
+@_rule("Trilu", domain="com.microsoft", attributes=("upper",))
+def _contrib_trilu(ctx: NodeContext) -> Result:
+    """The Trilu of onnx (opset 14)."""
+    node = onnx.NodeProto()
+    node.CopyFrom(ctx.node)
+    node.domain = ""
+    return _trilu(replace(ctx, node=node, opset=max(ctx.opset, 14)))
+
+
+@_rule("Scatter", attributes=("axis",))
+def _scatter(ctx: NodeContext) -> Result:
+    """ScatterElements before opset 11."""
+    return _scattered(ctx)
+
+
+@_rule("TensorScatter", attributes=("axis", "mode"))
+def _tensor_scatter(ctx: NodeContext) -> Result:
+    """The past cache with rows of the update written into it."""
+    cache, update = ctx.box(0), ctx.box(1)
+    if cache is None or update is None:
+        return None
+    low, high = update.hull()
+    return Box(np.minimum(cache.low, low), np.maximum(cache.high, high))
+
+
+@_rule("TopK", attributes=("axis", "largest", "sorted"))
+def _top_k(ctx: NodeContext) -> Result:
+    """The values are order statistics, which rise with every input element:
+    per element for a constant K and a known shape, else the hull of the
+    input. The indices are those of the axis."""
+    x = ctx.box(0)
+    shape = ctx.static_shape(0)
+    if x is None:
+        return None
+    indices = None
+    if shape:
+        dim = shape[int(ctx.attribute("axis", -1)) % len(shape)]  # type: ignore[call-overload]
+        if dim > 0:
+            indices = Box.interval(0.0, float(dim - 1))
+    values = Box.interval(*x.hull())
+    k, full = ctx.constant(1), ctx.full(0)
+    if k is not None and shape is not None and full is not None:
+        evaluator = node_evaluator(ctx)
+        feeds = {ctx.name(1): k}
+        low = evaluator.run(None, {ctx.name(0): full.low, **feeds})[0]
+        high = evaluator.run(None, {ctx.name(0): full.high, **feeds})[0]
+        values = Box(np.asarray(low, np.float64), np.asarray(high, np.float64))
+    return [values, indices]
+
+
+@_rule("IsInf", "IsNaN", attributes=("detect_negative", "detect_positive"))
+def _is_special(ctx: NodeContext) -> Result:
+    """False: a value within finite bounds is neither infinite nor NaN."""
+    x = ctx.box(0)
+    if x is None or not (np.isfinite(x.low).all() and np.isfinite(x.high).all()):
+        return None
+    zeros = np.zeros_like(x.low)
+    return Box(zeros, zeros)
+
+
+@_rule("EyeLike", attributes=("dtype", "k"))
+def _eye_like(ctx: NodeContext) -> Result:
+    """The identity of the input's shape, which a known shape fixes."""
+    shape = ctx.static_shape(0)
+    if shape is None:
+        return Box.interval(0.0, 1.0)
+    evaluator = node_evaluator(ctx)
+    eye = evaluator.run(None, {ctx.name(0): np.zeros(shape, np.float32)})[0]
+    return Box.point(np.asarray(eye, np.float64))
+
+
+# -- bitwise ops -----------------------------------------------------------------
+
+
+def _bit_length(values: np.ndarray) -> np.ndarray:
+    """The bits of a two's complement value without its sign bit."""
+    magnitude = np.where(values < 0, -values - 1, values)
+    return np.frexp(magnitude)[1]
+
+
+def _signed_limit(*boxes: Box) -> np.ndarray:
+    """``2**k`` for the smallest ``k`` with every bound in ``[-2**k, 2**k)``,
+    which the bitwise ops keep their results in."""
+    bits = functools.reduce(
+        np.maximum,
+        [_bit_length(bound) for box in boxes for bound in (box.low, box.high)],
+    )
+    return np.ldexp(1.0, bits)
+
+
+@_rule("BitwiseAnd", "BitwiseOr", "BitwiseXor", attributes=())
+def _bitwise(ctx: NodeContext) -> Result:
+    """Within ``[-2**k, 2**k)`` like their operands. And only clears bits:
+    with a non-negative operand it is between 0 and that operand, of two
+    negative ones at most the smaller. Or only sets bits: of non-negative
+    operands at least the larger one, with a negative one negative. Xor of
+    operands of one sign is non-negative, of opposite signs negative."""
+    a, b = ctx.box(0), ctx.box(1)
+    if a is None or b is None:
+        return None
+    limit = _signed_limit(a, b)
+    low, high = -limit, limit - 1
+    a_positive, b_positive = a.low >= 0, b.low >= 0
+    a_negative, b_negative = a.high < 0, b.high < 0
+    op_type = ctx.node.op_type
+    if op_type == "BitwiseAnd":
+        low = np.where(a_positive | b_positive, 0.0, low)
+        high = np.where(a_positive, np.minimum(high, a.high), high)
+        high = np.where(b_positive, np.minimum(high, b.high), high)
+        high = np.where(a_negative & b_negative, np.minimum(a.high, b.high), high)
+    elif op_type == "BitwiseOr":
+        low = np.where(a_positive & b_positive, np.maximum(a.low, b.low), low)
+        high = np.where(a_negative | b_negative, -1.0, high)
+    else:
+        same_sign = (a_positive & b_positive) | (a_negative & b_negative)
+        opposite_sign = (a_positive & b_negative) | (a_negative & b_positive)
+        low = np.where(same_sign, 0.0, low)
+        high = np.where(opposite_sign, -1.0, high)
+    return Box(low, high)
+
+
+@_rule("BitwiseNot", attributes=())
+def _bitwise_not(ctx: NodeContext) -> Result:
+    """``-x - 1`` for a signed type, ``2**n - 1 - x`` for an unsigned one."""
+    x = ctx.box(0)
+    elem_type = ctx.output_type()
+    if x is None or elem_type is None:
+        return None
+    try:
+        limits = np.iinfo(np.dtype(elem_type))
+    except (TypeError, ValueError):
+        return None
+    largest = -1.0 if limits.min < 0 else float(limits.max)
+    return Box(largest - x.high, largest - x.low)
+
+
+@_rule("BitShift", attributes=("direction",))
+def _bit_shift(ctx: NodeContext) -> Result:
+    """``x * 2**s`` or ``floor(x / 2**s)``: monotone in x, and in s in the
+    direction of the sign of x, so the extremes lie at the corners. A shift
+    beyond the bits of the type gives no bound; a left shift that leaves
+    the type wraps around, which ``_typed`` rejects."""
+    x, shift = ctx.box(0), ctx.box(1)
+    elem_type = ctx.output_type()
+    if x is None or shift is None or elem_type is None:
+        return None
+    try:
+        bits = np.iinfo(np.dtype(elem_type)).bits
+    except (TypeError, ValueError):
+        return None
+    if np.any(shift.low < 0) or np.any(shift.high >= bits):
+        return None
+    direction = ctx.attribute("direction", b"")
+    if isinstance(direction, bytes):
+        direction = direction.decode()
+    if direction == "LEFT":
+        corners = [
+            x_bound * 2.0**s
+            for x_bound in (x.low, x.high)
+            for s in (shift.low, shift.high)
+        ]
+    elif direction == "RIGHT":
+        corners = [
+            np.floor(x_bound / 2.0**s)
+            for x_bound in (x.low, x.high)
+            for s in (shift.low, shift.high)
+        ]
+    else:
+        return None
+    return Box(
+        functools.reduce(np.minimum, corners), functools.reduce(np.maximum, corners)
+    )

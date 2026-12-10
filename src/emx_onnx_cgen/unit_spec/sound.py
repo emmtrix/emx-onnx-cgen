@@ -23,7 +23,8 @@ and indices (``sound_logic.py``), the activations that are not monotone
 (``sound_normalization.py``), the reductions that are not monotone, Hardmax
 and CumProd (``sound_reductions.py``), the resampling ops
 (``sound_spatial.py``), the quantized ops of ONNX Runtime
-(``sound_quantized.py``) and the recurrent ops (``sound_recurrent.py``).
+(``sound_quantized.py``), the recurrent ops (``sound_recurrent.py``) and
+the experimental ops of the first opsets (``sound_experimental.py``).
 
 A tensor whose shape is unknown keeps one interval for all elements (a box
 of rank 0), as long as the ops keep their values within it.
@@ -265,6 +266,9 @@ _MONOTONE: dict[str, Mapping[int, int] | None] = {
             "DepthToSpace",
             "SpaceToDepth",
             "Pad",
+            "CenterCropPad",
+            "ReverseSequence",
+            "Compress",
             "Split",
             "ReduceMax",
             "ReduceMin",
@@ -285,6 +289,8 @@ _MONOTONE: dict[str, Mapping[int, int] | None] = {
     # Every input is a data input.
     "Concat": None,
     "Where": {1: 1, 2: 1},
+    # Each element is the off or the on value of input 2.
+    "OneHot": {2: 1},
     **_SCALAR_SIGNS,
 }
 # Increasing only for these attribute values.
@@ -321,6 +327,9 @@ _WITHIN_HULL = frozenset(
         "GatherND",
         "DepthToSpace",
         "SpaceToDepth",
+        "ReverseSequence",
+        "Compress",
+        "OneHot",
         "Split",
         "ReduceMax",
         "ReduceMin",
@@ -1113,6 +1122,7 @@ def _merge_heads(values: np.ndarray) -> np.ndarray:
 from . import (  # noqa: E402, F401
     sound_activations,
     sound_contrib,
+    sound_experimental,
     sound_logic,
     sound_normalization,
     sound_quantized,

@@ -1,7 +1,8 @@
 """Interval rules for the elementwise ops that are not monotone.
 
 The activations HardSwish, Mish and Swish (and Gelu, ``sound_contrib.py``)
-fall down to one minimum and rise after it (``Valley``). PRelu is linear on
+fall down to one minimum and rise after it (``Valley``); SwiGLU multiplies
+the Swish of its gate with its value. PRelu is linear on
 either side of 0, Cosh has its minimum at 0, and Tan rises between its
 poles. The monotone elementwise ops share the rule of ``sound.py``.
 """
@@ -85,11 +86,23 @@ def _valley(ctx: NodeContext) -> Result:
 
 @_rule("Swish", attributes=("alpha",))
 def _swish(ctx: NodeContext) -> Result:
-    """x sigmoid(alpha x) = silu(alpha x) / alpha."""
     x = ctx.box(0)
-    if x is None:
+    alpha = float(ctx.attribute("alpha", 1.0))  # type: ignore[arg-type]
+    return None if x is None else _swish_box(x, alpha)
+
+
+@_rule("SwiGLU", attributes=("alpha",))
+def _swiglu(ctx: NodeContext) -> Result:
+    """Swish of the gate A times the value B."""
+    gate, value = ctx.box(0), ctx.box(1)
+    if gate is None or value is None:
         return None
     alpha = float(ctx.attribute("alpha", 1.0))  # type: ignore[arg-type]
+    return _product(_swish_box(gate, alpha), value)
+
+
+def _swish_box(x: Box, alpha: float) -> Box:
+    """x sigmoid(alpha x) = silu(alpha x) / alpha."""
     if alpha == 0:
         return Box(0.5 * x.low, 0.5 * x.high)
     scaled = _product(x, Box.interval(alpha, alpha))
