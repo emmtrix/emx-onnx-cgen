@@ -202,7 +202,9 @@ class ZonotopePropagation:
     def apply(self, ctx: NodeContext) -> list[Zonotope | None]:
         """The zonotope of each output of the node, where a rule gives one."""
         node = ctx.node
-        rule = _RULES.lookup(node.op_type, node.domain, ctx.opset, NodeAttributes(node))
+        rule = _RULES.lookup(
+            node.op_type, node.domain, ctx.opset, NodeAttributes(node), node.input
+        )
         if rule is None or ctx.output_type() not in (None, *FLOAT_TYPES):
             return []
         try:

@@ -11,7 +11,13 @@ import pytest
 from onnx import TensorProto, helper, numpy_helper
 
 from emx_onnx_cgen.unit_spec import classes, coverage, sound, templates, zonotope
-from emx_onnx_cgen.unit_spec.coverage import REVIEWED_VERSIONS, uncovered
+from emx_onnx_cgen.unit_spec.attributes import attribute_json
+from emx_onnx_cgen.unit_spec.coverage import (
+    REVIEWED_VERSIONS,
+    RUNTIME_SCHEMAS,
+    RuntimeSchema,
+    uncovered,
+)
 from emx_onnx_cgen.unit_spec.onnx_spec import OnnxNode
 from emx_onnx_cgen.unit_spec.sound import sound_bounds
 
@@ -26,11 +32,12 @@ _REGISTRIES = {
 
 
 def _default_domain_ops() -> dict[str, list[str]]:
-    """Per op of the default domain with a rule: the modules of its rules."""
+    """Per op of onnx with a rule: the modules of its rules."""
     ops: dict[str, list[str]] = defaultdict(list)
     for module, registry in _REGISTRIES.items():
         for domain, op_type in registry.keys():
-            if not domain:
+            if (domain, op_type) not in RUNTIME_SCHEMAS:
+                assert not domain, f"{domain}.{op_type} needs RUNTIME_SCHEMAS"
                 ops[op_type].append(module)
     return ops
 
@@ -74,7 +81,12 @@ def test_declared_attributes_exist() -> None:
         for domain, op_type in registry.keys():
             registration = registry.registration(domain, op_type)
             assert registration is not None
-            if domain or registration.attributes is None:
+            if registration.attributes is None:
+                continue
+            runtime = RUNTIME_SCHEMAS.get((domain, op_type))
+            if runtime is not None:
+                unknown = registration.attributes - set(runtime.attributes)
+                assert not unknown, (module, domain, op_type, unknown)
                 continue
             ops, _ = by_rule.setdefault(
                 id(registration.rule), ([], registration.attributes)
@@ -83,6 +95,43 @@ def test_declared_attributes_exist() -> None:
         for ops, attributes in by_rule.values():
             known = set().union(*(_attributes_of_all_versions(op) for op in ops))
             assert attributes <= known, (module, ops, attributes - known)
+
+
+def _runtime_schemas() -> dict:
+    ort = pytest.importorskip("onnxruntime")
+    from onnxruntime.capi import onnxruntime_pybind11_state as state
+
+    if ort.__version__ != "1.27.0":
+        pytest.skip(f"RUNTIME_SCHEMAS follow onnxruntime 1.27.0, not {ort.__version__}")
+    return {
+        (schema.domain, schema.name): schema
+        for schema in state.get_all_operator_schema()
+    }
+
+
+def _runtime_defaults(schema) -> dict[str, object]:
+    defaults: dict[str, object] = {}
+    for name, attribute in schema.attributes.items():
+        if attribute._default_value:
+            proto = onnx.AttributeProto()
+            proto.ParseFromString(attribute._default_value)
+            defaults[name] = attribute_json(proto)
+    return defaults
+
+
+@pytest.mark.parametrize("key", sorted(RUNTIME_SCHEMAS), ids="/".join)
+def test_rules_follow_the_installed_onnxruntime(key: tuple[str, str]) -> None:
+    """ONNX Runtime adds inputs and attributes to its ops without a new
+    version: review the rules of the op, then update ``RUNTIME_SCHEMAS``."""
+    schema = _runtime_schemas().get(key)
+    assert schema is not None, f"onnxruntime has no op {key}"
+    assert coverage.schema_of(key[1], key[0], None) is None
+    reviewed = RUNTIME_SCHEMAS[key]
+    assert schema.since_version == 1
+    assert len(schema.inputs) == reviewed.inputs
+    assert set(schema.attributes) == set(reviewed.attributes)
+    for name, default in _runtime_defaults(schema).items():
+        assert reviewed.attributes[name] == default, name
 
 
 def test_every_registration_declares_its_attributes() -> None:
@@ -112,6 +161,31 @@ def test_a_newer_version_than_reviewed_is_not_covered(monkeypatch) -> None:
         "the node is Relu-14, the rule follows Relu-6"
     )
     assert uncovered("Relu", "", 12, {}, None) is None
+
+
+def test_runtime_ops_are_covered_by_their_reviewed_schema() -> None:
+    schema = RuntimeSchema(2, {"alpha": 0.5, "mode": None})
+    key = ("com.example", "Op")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(RUNTIME_SCHEMAS, key, schema)
+        assert uncovered("Op", "com.example", 1, {"alpha": 0.5}, frozenset()) is None
+        assert uncovered("Op", "com.example", 1, {"alpha": 0.25}, frozenset()) == (
+            "the rule does not handle the attribute alpha = 0.25"
+        )
+        # An attribute without a default is covered only if it is handled.
+        assert uncovered("Op", "com.example", 1, {"mode": 1}, frozenset()) == (
+            "the rule does not handle the attribute mode = 1"
+        )
+        assert (
+            uncovered("Op", "com.example", 1, {"mode": 1}, frozenset({"mode"})) is None
+        )
+        assert uncovered("Op", "com.example", 1, {}, None, ("a", "", "")) is None
+        assert uncovered("Op", "com.example", 1, {}, None, ("a", "", "c")) == (
+            "the rule follows 2 inputs of Op, the node has input 2"
+        )
+    assert uncovered("Op", "com.example", 1, {}, None) == (
+        "no schema of com.example.Op was reviewed for the rule"
+    )
 
 
 def _batch_normalization(**attributes) -> onnx.ModelProto:

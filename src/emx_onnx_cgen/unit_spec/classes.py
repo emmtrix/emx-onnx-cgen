@@ -96,7 +96,9 @@ def register_class_rule(
 
 def op_boundaries(data: ClassInput) -> tuple[Boundary, ...]:
     node = data.node
-    rules = _OP_RULES.lookup(node.op_type, node.domain, node.opset, node.attributes)
+    rules = _OP_RULES.lookup(
+        node.op_type, node.domain, node.opset, node.attributes, node.inputs
+    )
     rule = rules.get(data.index) if rules is not None else None
     return tuple(rule(data)) if rule is not None else ()
 
