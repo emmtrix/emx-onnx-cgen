@@ -5514,7 +5514,9 @@ class CEmitter:
         }
         step_input_values: dict[str, np.ndarray] = {}
         initial_state_values: dict[str, np.ndarray] = {}
-        index_bounds: dict[str, int] = {}
+        # Keep index-like inputs (e.g. TensorScatter write positions) inside
+        # the buffers they address.
+        index_bounds = self._sanitized_index_input_bounds(model)
         state_steps = 0
         if model.state_bindings:
             state_testbench = state_testbench or StateTestbenchData(steps=1)
@@ -5535,7 +5537,6 @@ class CEmitter:
             testbench_inputs = {
                 name: values[0] for name, values in step_input_values.items()
             }
-            index_bounds = self._sanitized_index_input_bounds(model)
 
         def concrete_shape_for_testbench(
             shape: tuple[int, ...],
@@ -5704,8 +5705,10 @@ class CEmitter:
                     rng_requires_i64 = True
                 else:
                     rng_requires_u64 = True
-                    # The multi-step testbench draws bounded integers from u64.
-                    rng_requires_i64 = not model.state_bindings
+                    # Bounded integers and those of the multi-step testbench
+                    # are drawn from u64.
+                    if not model.state_bindings and name not in index_bounds:
+                        rng_requires_i64 = True
             if dtype in {ScalarType.F16, ScalarType.BF16, ScalarType.F32}:
                 random_expr = "rng_next_float()"
             elif dtype == ScalarType.F64:
@@ -5717,10 +5720,8 @@ class CEmitter:
             elif dtype.is_typedef_float:
                 mask = "0x0F" if dtype.is_float4 else "0xFF"
                 random_expr = f"({dtype.c_type})(rng_next_i64() & {mask})"
-            elif model.state_bindings:
-                # Keep index-like inputs (e.g. TensorScatter write positions)
-                # inside the buffers they address.
-                random_bound = index_bounds.get(name, 4)
+            elif model.state_bindings or name in index_bounds:
+                random_bound = max(1, index_bounds.get(name, 4))
                 random_expr = f"({dtype.c_type})(rng_next_u64() % {random_bound}ull)"
             else:
                 random_expr = f"({dtype.c_type})rng_next_i64()"
