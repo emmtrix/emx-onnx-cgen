@@ -84,7 +84,9 @@ kernels (`Expand`, `Tile`, `Gather`, `GatherElements` and `GatherND` with
 data and indices, `ScatterND` and `ScatterElements` with data, indices and
 updates, `Concat`, `QLinearConcat`, `Split`, `Slice`, `Pad`) and the MatMul
 family (`MatMul`, `MatMulInteger`,
-`MatMulInteger16`, `QLinearMatMul`, `FusedMatMul`, `Gemm` with A, B and C),
+`MatMulInteger16`, `QLinearMatMul`, `FusedMatMul`, `Gemm` with A, B and C,
+`QGemm` with A and B, the A input of `MatMulNBits` and `MatMulBnb4`,
+`Einsum`),
 the Conv family with input and weights (`Conv`, `FusedConv`, `ConvInteger`,
 `QLinearConv`, `ConvTranspose`) and the pools (`AveragePool`, `MaxPool`,
 `LpPool`, `QLinearAveragePool`). The pool templates take the reference as a
@@ -107,7 +109,9 @@ computed from `ctx_shape(input)`) takes it from the output or from
 `seen_dim_names`), and declares the parameter with the
 shape of the tensor it is passed. A tuple field such as `inputs` of `Sum`
 has one view per element (`view_key("inputs", 1)`): `Sum(x, Transpose(x))`
-reads `x` twice, once through the view.
+reads `x` twice, once through the view. The emitter derives the runtime dim
+names of an op's output from those of its inputs by matching axes of equal
+size; for an input read through a view it matches the axes the op sees.
 
 The fold is a rule on the graph, not a runtime estimate: a Transpose folds
 whenever all of its consumers can read the view, whatever the shapes. A

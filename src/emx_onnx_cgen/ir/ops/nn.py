@@ -28,7 +28,7 @@ from ..op_base import (
 )
 from ..op_context import OpContext
 from ..tensor_param import TensorParam
-from ..tensor_view import TensorView, input_views, seen_dim_names
+from ..tensor_view import TensorView, input_views, seen_dim_names, view_key
 
 
 def _shape_product(shape: tuple[int, ...]) -> int:
@@ -1133,6 +1133,9 @@ class MatMulNBitsOp(RenderableOpBase):
             return {"#include <math.h>"}
         return set()
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -1166,13 +1169,15 @@ class MatMulNBitsOp(RenderableOpBase):
         n_var = output_loop_vars[-1] if output_loop_vars else "i0"
 
         input0_index_parts = list(batch_vars) + [m_var, "k"]
-        input0_index_expr = f"{params['input0']}" + "".join(
-            f"[{var}]" for var in input0_index_parts
+        input_param = _viewed_input(
+            emitter,
+            self,
+            "input0",
+            params["input0"],
+            self.input0_dtype.c_type,
+            self.input0_shape,
         )
-
-        input0_suffix = emitter.param_array_suffix(
-            self.input0_shape, emitter.dim_names_for(self.input0)
-        )
+        input0_index_expr = input_param.ref_at(input0_index_parts)
 
         b_shape = (self.n, self.n_blocks_per_col, self.blob_size)
         b_suffix = emitter.param_array_suffix(b_shape)
@@ -1185,7 +1190,7 @@ class MatMulNBitsOp(RenderableOpBase):
         b_c_type = self.b_dtype.c_type
 
         param_entries: list[tuple[str | None, str, str, bool] | tuple] = [
-            (params["input0"], self.input0_dtype.c_type, input0_suffix, True),
+            input_param.decl_spec(),
             (params["input1"], b_c_type, b_suffix, True),
             (params["scales"], self.scales_dtype.c_type, scales_suffix, True),
         ]
@@ -1238,9 +1243,6 @@ class MatMulNBitsOp(RenderableOpBase):
         if use_int8:
             batch_m_vars = list(output_loop_vars[:-1])
             batch_m_bounds = list(output_shape[:-1])
-            a_prefix = f"{params['input0']}" + "".join(
-                f"[{var}]" for var in input0_index_parts[:-1]
-            )
             rendered = (
                 state.templates["matmul_nbits_int8"]
                 .render(
@@ -1253,7 +1255,7 @@ class MatMulNBitsOp(RenderableOpBase):
                     acc_zero=acc_zero_literal,
                     output_c_type=self.output_dtype.c_type,
                     output_index_expr=output_index_expr,
-                    a_prefix=a_prefix,
+                    a_ref=input0_index_expr,
                     qa="qa_row",
                     a_scale="a_scale_row",
                     batch_m_vars=batch_m_vars,
@@ -1414,6 +1416,9 @@ class MatMulBnb4Op(RenderableOpBase):
     def _dequant_table(self) -> tuple[float, ...]:
         return _NF4_DEQUANT_TABLE if self.quant_type == 1 else _FP4_DEQUANT_TABLE
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -1444,13 +1449,15 @@ class MatMulBnb4Op(RenderableOpBase):
 
         # Input A indexing  (..., m, k)
         input0_index_parts = list(output_loop_vars[:-1]) + ["k"]
-        input0_index_expr = f"{params['input0']}" + "".join(
-            f"[{var}]" for var in input0_index_parts
+        input_param = _viewed_input(
+            emitter,
+            self,
+            "input0",
+            params["input0"],
+            self.input0_dtype.c_type,
+            self.input0_shape,
         )
-
-        input0_suffix = emitter.param_array_suffix(
-            self.input0_shape, emitter.dim_names_for(self.input0)
-        )
+        input0_index_expr = input_param.ref_at(input0_index_parts)
 
         # B is flat packed: shape (packed_size,)
         b_suffix = emitter.param_array_suffix((self.packed_size,))
@@ -1462,7 +1469,7 @@ class MatMulBnb4Op(RenderableOpBase):
         acc_zero_literal = emitter.format_literal(acc_dtype, 0)
 
         param_entries: list[tuple[str | None, str, str, bool] | tuple] = [
-            (params["input0"], self.input0_dtype.c_type, input0_suffix, True),
+            input_param.decl_spec(),
             (params["input1"], self.b_dtype.c_type, b_suffix, True),
             (params["absmax"], self.absmax_dtype.c_type, absmax_suffix, True),
             (
@@ -1547,6 +1554,9 @@ class EinsumOp(MatMulLikeOpBase):
                     labels.append(label)
         return tuple(labels)
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("inputs",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -1558,7 +1568,19 @@ class EinsumOp(MatMulLikeOpBase):
             ]
         )
         output_dim_names = emitter.dim_names_for(self.output)
-        input_dim_names = [emitter.dim_names_for(name) for name in self.inputs]
+        input_params: list[TensorParam] = []
+        for idx, (name, shape) in enumerate(zip(self.inputs, self.input_shapes)):
+            view = input_views(emitter, self).get(view_key("inputs", idx))
+            _, suffix = _view_suffix(emitter, name, shape, view)
+            input_params.append(
+                TensorParam(
+                    params[f"input{idx}"],
+                    self.input_dtype.c_type,
+                    suffix,
+                    False,
+                    view=view,
+                )
+            )
         loop_var: dict[str, str] = {}
         output_loops: list[tuple[str, str | int]] = []
         output_bounds = CEmitterCompat.shape_dim_exprs(
@@ -1578,23 +1600,16 @@ class EinsumOp(MatMulLikeOpBase):
                 for axis, label in enumerate(labels)
             ]
             input_exprs.append(
-                params[f"input{idx}"]
-                + "".join(f"[{sub}]" for sub in subscripts or ["0"])
+                input_params[idx].ref_at(subscripts)
+                if subscripts
+                else f"{params[f'input{idx}']}[0]"
             )
         output_expr = params["output"] + "".join(
             f"[{var}]" for var, _ in output_loops or [("0", 1)]
         )
         param_decls = emitter.build_param_decls(
             [
-                *(
-                    (
-                        params[f"input{idx}"],
-                        self.input_dtype.c_type,
-                        emitter.param_array_suffix(shape, input_dim_names[idx]),
-                        True,
-                    )
-                    for idx, shape in enumerate(self.input_shapes)
-                ),
+                *(param.decl_spec() for param in input_params),
                 (
                     params["output"],
                     self.dtype.c_type,
@@ -1625,10 +1640,13 @@ class EinsumOp(MatMulLikeOpBase):
         """The size of a summed label, by its dim name if it is a runtime dim
         (lowering made all occurrences of a label agree)."""
 
-        for name, labels, shape in zip(
-            self.inputs, self.input_labels, self.input_shapes
+        views = input_views(emitter, self)
+        for idx, (name, labels, shape) in enumerate(
+            zip(self.inputs, self.input_labels, self.input_shapes)
         ):
-            dim_names = emitter.dim_names_for(name)
+            dim_names = seen_dim_names(
+                emitter.dim_names_for(name), views.get(view_key("inputs", idx))
+            )
             for axis, input_label in enumerate(labels):
                 if input_label == label:
                     return str(dim_names[axis]) if axis in dim_names else shape[axis]
@@ -2034,6 +2052,9 @@ class QGemmOp(GemmLikeOpBase):
         ctx.set_derived(self, "c_shape", c_shape)
         ctx.set_derived(self, "c_axis", c_axis)
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input_a", "input_b")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -2063,8 +2084,6 @@ class QGemmOp(GemmLikeOpBase):
 
         input_a_shape = (k, m) if trans_a else (m, k)
         input_b_shape = (n, k) if trans_b else (k, n)
-        input_a_suffix = emitter.param_array_suffix(input_a_shape)
-        input_b_suffix = emitter.param_array_suffix(input_b_shape)
         output_suffix = emitter.param_array_suffix((m, n))
         a_scale_suffix = emitter.param_array_suffix(self.a_scale_shape)
         a_zero_suffix = emitter.param_array_suffix(self.a_zero_shape)
@@ -2076,9 +2095,15 @@ class QGemmOp(GemmLikeOpBase):
         output_c_type = output_dtype.c_type
         a_c_type = self.input_a_dtype.c_type
         b_c_type = self.input_b_dtype.c_type
+        a_param = _viewed_input(
+            emitter, self, "input_a", params["input_a"], a_c_type, input_a_shape
+        )
+        b_param = _viewed_input(
+            emitter, self, "input_b", params["input_b"], b_c_type, input_b_shape
+        )
 
         param_entries: list[tuple[str | None, str, str, bool]] = [
-            (params["input_a"], a_c_type, input_a_suffix, True),
+            a_param.decl_spec(),
             (params["a_scale"], self.a_scale_dtype.c_type, a_scale_suffix, True),
             (
                 params["a_zero_point"],
@@ -2086,7 +2111,7 @@ class QGemmOp(GemmLikeOpBase):
                 a_zero_suffix,
                 True,
             ),
-            (params["input_b"], b_c_type, input_b_suffix, True),
+            b_param.decl_spec(),
             (params["b_scale"], self.b_scale_dtype.c_type, b_scale_suffix, True),
             (
                 params["b_zero_point"],
@@ -2165,10 +2190,10 @@ class QGemmOp(GemmLikeOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input_a=params["input_a"],
+                a_ref=a_param.ref_at(("k", "i") if trans_a else ("i", "k")),
                 a_scale=params["a_scale"],
                 a_zero_point=params["a_zero_point"],
-                input_b=params["input_b"],
+                b_ref=b_param.ref_at(("j", "k") if trans_b else ("k", "j")),
                 b_scale=params["b_scale"],
                 b_zero_point=params["b_zero_point"],
                 input_c=params["input_c"],

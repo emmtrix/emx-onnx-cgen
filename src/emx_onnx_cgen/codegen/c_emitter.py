@@ -74,6 +74,7 @@ from ..ir.tensor_view import (
     input_views,
     seen_dim_names,
     seen_shape,
+    view_keys,
 )
 from ..ir.op_context import OpContext
 from ..ir.model import SequenceType, TensorType, ValueType
@@ -4938,6 +4939,20 @@ class CEmitter:
                     dim_names = tensor_dim_names.get(input_name)
                     if not dim_names:
                         continue
+                    slot_views = {
+                        input_views(self, op).get(key)
+                        for key in view_keys(
+                            op, op.input_fields_reading(input_name) or (), input_name
+                        )
+                    }
+                    if len(slot_views) > 1:
+                        # Read with different axis orders: no single one to match.
+                        continue
+                    view = next(iter(slot_views), None)
+                    if view is not None:
+                        # Match the axes the op sees, not those of the source.
+                        dim_names = dict(seen_dim_names(dim_names, view))
+                        input_shape = seen_shape(self.ctx_shape(input_name), view)
                     if input_shape == output_shape:
                         for axis, dim_ref in dim_names.items():
                             propagated.setdefault(axis, dim_ref)

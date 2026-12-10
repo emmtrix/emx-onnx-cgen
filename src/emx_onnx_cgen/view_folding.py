@@ -16,7 +16,7 @@ from .codegen.c_emitter import NodeInfo
 from .ir.op_base import OpBase
 from .ir.op_context import OpContext
 from .ir.ops import TransposeOp
-from .ir.tensor_view import INPUT_VIEWS_KEY, TensorView, input_views, view_key
+from .ir.tensor_view import INPUT_VIEWS_KEY, TensorView, input_views, view_keys
 
 # `--tensor-views`: `on` folds, `off` keeps every op that only moves data.
 TENSOR_VIEWS_CHOICES = ("on", "off")
@@ -96,25 +96,8 @@ def _view_consumers(
             op.view_input_fields(op_ctx)
         ):
             return None
-        consumers.append((index, _view_keys(op, fields, transpose.output)))
+        consumers.append((index, view_keys(op, fields, transpose.output)))
     return consumers or None
-
-
-def _view_keys(op: OpBase, fields: tuple[str, ...], name: str) -> tuple[str, ...]:
-    """The `view_key` of every input slot of `op` in `fields` that reads `name`:
-    the field, or each element of a tuple field."""
-    keys: list[str] = []
-    for field in fields:
-        value = getattr(op, field)
-        if isinstance(value, tuple):
-            keys.extend(
-                view_key(field, index)
-                for index, element in enumerate(value)
-                if element == name
-            )
-        else:
-            keys.append(view_key(field))
-    return tuple(keys)
 
 
 def _read_through_view(
