@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Callable
+
 import ml_dtypes
 import numpy as np
 import onnx
@@ -36,11 +38,12 @@ def checked_bounds(
     reference: bool = False,
     samples: int = 30,
     opset: int = 21,
+    run: Callable[[dict[str, np.ndarray]], list[np.ndarray]] | None = None,
 ) -> dict[str, tuple[float, float]]:
     """The bounds of the outputs of ``nodes``, checked to hold for the
-    outputs of ONNX Runtime (or of onnx.reference) on the bounds of the
-    ranges and on random inputs within them. ``types`` gives the type of
-    each output (float by default)."""
+    outputs of ONNX Runtime (or of onnx.reference, or of ``run``) on the
+    bounds of the ranges and on random inputs within them. ``types`` gives
+    the type of each output (float by default)."""
     constants = constants or {}
     types = types or {}
     outputs = [name for node in nodes for name in node.output if name]
@@ -90,7 +93,9 @@ def checked_bounds(
         | {name: _TYPE_NAMES[types.get(name, np.float32)] for name in outputs},
         opset,
     )
-    if reference:
+    if run is not None:
+        pass
+    elif reference:
         evaluator = ReferenceEvaluator(model)
         run = lambda feeds: evaluator.run(outputs, feeds)  # noqa: E731
     else:

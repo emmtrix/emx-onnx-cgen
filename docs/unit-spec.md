@@ -349,9 +349,23 @@ spatial elements of a channel or of a group of channels, then scaled and
 shifted per channel. LpNormalization: `x_i / (|x_i|^p + s)^(1/p)` rises
 with `x_i` and falls in magnitude with the sum `s` over the other
 elements, so each bound lies at the bound of `x_i` and of `s`.
-MeanVarianceNormalization has no rule: its function body computes the
-variance as `E[x²] - E[x]²`, which rounds below 0 for nearly constant
-inputs (NaN).
+MeanVarianceNormalization divides `d = x_i - mean` by the standard
+deviation plus 1e-9, which is at least `|d| / sqrt(n - 1)`: at most
+`|d| / (|d| / sqrt(n - 1) + 1e-9)` in magnitude. The bound is that of the
+exact variance; the function body computes it as `E[x²] - E[x]²`, which
+can round below 0 (NaN) for nearly constant inputs, emx subtracts the mean
+first. LRN: with the sum `o` of the other squares in the window fixed,
+`t / (b + k·t²)^beta` (`t = |x|`, `b = bias + k·o`, `k = alpha / size`)
+rises up to `sqrt(b / (k·(2·beta - 1)))` and falls behind it, and it falls
+with `o`.
+
+ReduceL1, ReduceL2 and ReduceSumSquare (`unit_spec/sound_reductions.py`)
+are the reduction of the smallest and of the largest magnitudes (no rule
+for `noop_with_empty_axes` without axes); ReduceLogSum and ReduceLogSumExp
+are monotone. ReduceProd and CumProd multiply the intervals of the
+elements one after the other, exact per element. Hardmax is 1 where the
+lower bound of the element is above the upper bounds of all others, 0
+where its upper bound is below the lower bound of another, else `[0..1]`.
 
 Resize and Upsample with nearest or linear interpolation
 (`unit_spec/sound_spatial.py`) are monotone (non-negative weights that add
