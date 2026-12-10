@@ -22,7 +22,7 @@ or a state.
    (offsets along the concat axis), the copy disappears. This needs buffer
    planning to place the parts in the output's buffer and is a design of its
    own; the growing state of `docs/state-aliasing.md` is a special case of it.
-   It stays opt-in: several kernels then write one buffer, and a tool that
+   It stays opt-in: several kernels then write one tensor, and a tool that
    reorders or parallelizes them (TESSY, source-level optimizers) has to prove
    that their writes are disjoint, where with `single-write` the data flow
    shows it.
