@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
+
 from shared.scalar_functions import ScalarFunction
 from shared.scalar_types import ScalarType
 
@@ -19,7 +21,7 @@ from ..op_base import (
     same_dim,
 )
 from ..axis_loops import ElementLoopNest
-from ..helper_calls import HelperCall, InputElement
+from ..helper_calls import Constant, HelperCall, InputElement, Larger
 from ..tensor_param import TensorParam
 from ..tensor_view import TensorView, input_views, seen_shape, view_key
 from ..op_context import OpContext
@@ -857,6 +859,46 @@ class ClipOp(ElementwiseOpBase):
 
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
         return ("input0", "input_min", "input_max")
+
+    def helper_calls(self, emitter: Emitter) -> tuple[HelperCall, ...]:
+        dtype = emitter.ctx_dtype(self.input0)
+        value = InputElement((0,))
+        low = self._limit(1, self.input_min, self.min_value, dtype, lowest=True)
+        high = self._limit(2, self.input_max, self.max_value, dtype, lowest=False)
+        return (
+            HelperCall(
+                ScalarFunction.MAXIMUM,
+                dtype,
+                (value, low),
+                "input 0 of {op_type} and its min",
+            ),
+            HelperCall(
+                ScalarFunction.MINIMUM,
+                dtype,
+                (Larger(value, low), high),
+                "max(input 0, min) of {op_type} and its max",
+            ),
+        )
+
+    @staticmethod
+    def _limit(
+        index: int,
+        tensor: str | None,
+        value: float | None,
+        dtype: ScalarType,
+        *,
+        lowest: bool,
+    ) -> InputElement | Constant:
+        """The min or max the kernel passes: the input, the attribute of
+        opset < 11, or the limit of the type (infinite for floats)."""
+        if tensor is not None:
+            return InputElement((index,))
+        if value is not None:
+            return Constant(value)
+        if dtype.is_float:
+            return Constant(-np.inf if lowest else np.inf)
+        info = np.iinfo(dtype.np_dtype)
+        return Constant(float(info.min if lowest else info.max))
 
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()

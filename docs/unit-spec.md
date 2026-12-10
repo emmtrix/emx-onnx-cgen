@@ -188,7 +188,8 @@ do (weight file, heap buffers).
 
 - **Templates per op** (`unit_spec/templates.py`, registered with
   `register_requirement_template` in `unit_spec/op_templates.py`,
-  `pooling_templates.py` and `reduction_templates.py`) add the
+  `pooling_templates.py`, `reduction_templates.py`, `layout_templates.py`
+  and `quantize_templates.py`) add the
   ONNX semantics for the concrete shapes and attributes: a formula for every
   output element (`output[i, j] = sum(k = 0 .. 2) input_a[i, k] *
   input_b[j, k] + input_c[j]`), the shapes, and the attributes that matter.
@@ -209,6 +210,17 @@ do (weight file, heap buffers).
   Conv and pooling state the input index each window position reads
   (`o0 * 2 + k0 - 1`), with the pads from `auto_pad` worked out; the
   reductions name the reduced axes and how keepdims shapes the output.
+  Reshape, Flatten, Squeeze and Unsqueeze read the element at the same
+  row-major position (`x[p / 12, p / 4 % 3, p % 4]` with
+  `p = i0 * 6 + i1`; static shapes only), Transpose names the input axis of
+  every output axis, and Concat states one formula per input with its
+  offset on the axis. QuantizeLinear and DequantizeLinear (of onnx and of
+  `com.microsoft`) state the scale and zero point an element uses
+  (per-tensor, per-axis or blocked), the rounding (to nearest, halfway
+  cases to even) and the saturation range of the integer type; float8 and
+  float4 types and the `precision` attribute keep the generic requirement.
+  The tests evaluate the formulas of these templates and of the pooling
+  window and compare them with ONNX Runtime.
 - **Generated code.** A separate paragraph states what emx guarantees beyond
   ONNX, so that a reviewer sees which statements come from where: the C
   types a kernel declares its accumulators as (taken from
@@ -309,7 +321,10 @@ declares itself.
   so from 0) and `1 / p` to `pow`. A sum that can exceed the largest
   finite value of the type the kernel adds in gets no range: the argument
   is then inf. A constant argument (p) is stated as its exact value in the
-  element type. The tests check the declarations against the
+  element type. Clip passes the element and its min to `maximum` and that
+  maximum and its max to `minimum`; without a min or max, a float Clip
+  passes an infinite limit, and that parameter gets no range (an integer
+  Clip passes the limits of its type). The tests check the declarations against the
   generated code. An argument is the union over all calls of all callers;
   if one call has no declaration (e.g. MaxPool, whose running maximum
   starts at -inf), an input without range or a sum over a dynamic extent,
@@ -676,10 +691,17 @@ input it reads it as, or to a scalar helper and its parameter:
 - Relu, LeakyRelu, PRelu and Abs input 0 at 0 (`[lo..-step]`, `[0..hi]`);
   ThresholdedRelu at `alpha` (which belongs to the lower class); Clip at a
   constant `min` (in the upper class) and `max` (in the lower class), from
-  the inputs or, before opset 11, the attributes;
-- the `relu` and `abs` helpers at 0; the `exp` helper where its result
-  rounds to 0, becomes subnormal and overflows in float or double. These
-  boundaries are four places from the limit on either side
+  the inputs or, before opset 11, the attributes; Log input 0 below 0
+  (NaN) and at 0 (-inf, a class `[0..0]`); Sqrt input 0 below 0 (NaN);
+  Sigmoid input 0 where the result rounds to 0 and to 1, and Tanh input 0
+  where it rounds to -1 and 1, in float or double (the exact function
+  rounded once: Sigmoid is 1 from `ln(2^25 - 1)` = 17.3287 on in float);
+- the `relu` and `abs` helpers at 0, `log`, `sqrt` and `tanh` as the ops;
+  the `sigmoid` helper as it is defined, `1 / (1 + exp(-a))` in its type:
+  1 from `24 ln 2` = 16.6356 on, 0 where `exp(-a)` overflows (float); the
+  `exp` helper where its result rounds to 0, becomes
+  subnormal and overflows in float or double. The boundaries of exp,
+  sigmoid and tanh are four places from the limit on either side
   (`[..-103.9721]`, `[-103.9720..]` around `ln(2^-150)` for float), so
   that the class bounds stay on their side when the test tool rounds them
   to the parameter type.

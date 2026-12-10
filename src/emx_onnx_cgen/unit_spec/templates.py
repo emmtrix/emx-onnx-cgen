@@ -239,3 +239,5 @@ def shapes_paragraph(args: Sequence[TensorArg | None]) -> str:
 from . import op_templates as _op_templates  # noqa: E402,F401  (registers)
 from . import pooling_templates as _pooling_templates  # noqa: E402,F401
 from . import reduction_templates as _reduction_templates  # noqa: E402,F401
+from . import layout_templates as _layout_templates  # noqa: E402,F401
+from . import quantize_templates as _quantize_templates  # noqa: E402,F401
