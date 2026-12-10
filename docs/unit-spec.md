@@ -401,6 +401,27 @@ The ops of ONNX Runtime exports have rules of their own
 - MatMulNBits with constant weights, scales and zero points of 2, 4 or 8
   bits: dequantized, then as MatMul.
 
+The quantized ops of ONNX Runtime have their rules in
+`unit_spec/sound_quantized.py`. They need constant positive scales:
+
+- QLinearAdd, QLinearMul, QLinearSigmoid, QLinearLeakyRelu,
+  QLinearAveragePool, QLinearGlobalAveragePool, QLinearSoftmax (the
+  Softmax of the opset the node names), QLinearConcat and QLinearWhere
+  dequantize their inputs (`(x - zero_point) * scale`) and apply the rule
+  of the float op. The result is quantized again, one step wider, as
+  QuantizeLinear. Channels-last pooling is not covered.
+- QGemm: `alpha * a_scale * b_scale * ((A - a_zp) @ (B - b_zp) + C)`, with
+  scale and zero point of `B` per column. ORT scales the int32 `C` with
+  `alpha` too. The result is quantized with `y_scale`; without it, it
+  stays float.
+- MatMulIntegerToFloat: the product of the dequantized factors plus
+  `bias`; one scale for `A`.
+- DynamicQuantizeMatMul quantizes `A` to uint8 over the range of its
+  values and 0. Each element moves by at most one step of that scale
+  (rounding, and saturation after the rounded zero point); the bound
+  widens `A` by the largest step.
+- The contrib QuantizeLinear and DequantizeLinear follow the onnx ops.
+
 A tensor behind an op without a rule, or behind a graph input without
 `range`, gets no range; the `spec` names the op where the propagation
 stops. Integer bounds beyond the limits of the type are dropped, because

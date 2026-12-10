@@ -56,6 +56,8 @@ class RuntimeSchema:
     # Per attribute: its default as a JSON-compatible value; None without
     # one (ONNX Runtime gives some defaults only in their description).
     attributes: Mapping[str, object]
+    # The last input repeats (QLinearConcat): any number of them.
+    variadic: bool = False
 
 
 class RuleRegistry(Generic[R]):
@@ -191,7 +193,7 @@ def _runtime_uncovered(
             return f"onnx has no schema of {op_type} for opset {opset}"
         return f"no schema of {domain}.{op_type} was reviewed for the rule"
     for index, name in enumerate(inputs):
-        if name and index >= runtime.inputs:
+        if name and index >= runtime.inputs and not runtime.variadic:
             return (
                 f"the rule follows {runtime.inputs} inputs of {op_type}, the "
                 f"node has input {index}"
@@ -400,4 +402,30 @@ RUNTIME_SCHEMAS: dict[tuple[str, str], RuntimeSchema] = {
     (_MICROSOFT, "SkipSimplifiedLayerNormalization"): RuntimeSchema(
         4, {"epsilon": 1e-12}
     ),
+    # The quantized ops (sound_quantized.py).
+    (_MICROSOFT, "DequantizeLinear"): RuntimeSchema(3, {"axis": None}),
+    (_MICROSOFT, "DynamicQuantizeMatMul"): RuntimeSchema(5, {}),
+    (_MICROSOFT, "MatMulIntegerToFloat"): RuntimeSchema(7, {}),
+    (_MICROSOFT, "QGemm"): RuntimeSchema(9, {"alpha": 1.0, "transA": 0, "transB": 0}),
+    (_MICROSOFT, "QLinearAdd"): RuntimeSchema(8, {}),
+    (_MICROSOFT, "QLinearAveragePool"): RuntimeSchema(
+        5,
+        {
+            "auto_pad": "NOTSET",
+            "ceil_mode": 0,
+            "channels_last": 0,
+            "count_include_pad": 0,
+            "kernel_shape": None,
+            "pads": None,
+            "strides": None,
+        },
+    ),
+    (_MICROSOFT, "QLinearConcat"): RuntimeSchema(3, {"axis": None}, variadic=True),
+    (_MICROSOFT, "QLinearGlobalAveragePool"): RuntimeSchema(5, {"channels_last": 0}),
+    (_MICROSOFT, "QLinearLeakyRelu"): RuntimeSchema(5, {"alpha": 0.01}),
+    (_MICROSOFT, "QLinearMul"): RuntimeSchema(8, {}),
+    (_MICROSOFT, "QLinearSigmoid"): RuntimeSchema(5, {}),
+    (_MICROSOFT, "QLinearSoftmax"): RuntimeSchema(5, {"axis": -1, "opset": None}),
+    (_MICROSOFT, "QLinearWhere"): RuntimeSchema(9, {}),
+    (_MICROSOFT, "QuantizeLinear"): RuntimeSchema(3, {"axis": None}),
 }

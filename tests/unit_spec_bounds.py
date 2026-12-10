@@ -14,6 +14,8 @@ _TYPE_NAMES = {
     np.float32: "float",
     np.int64: "int64",
     np.int32: "int32",
+    np.uint8: "uint8",
+    np.int8: "int8",
     np.bool_: "bool",
 }
 
@@ -57,7 +59,11 @@ def checked_bounds(
         [numpy_helper.from_array(value, name) for name, value in constants.items()],
     )
     model = helper.make_model(
-        graph, opset_imports=[helper.make_operatorsetid("", opset)]
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid("", opset),
+            helper.make_operatorsetid("com.microsoft", 1),
+        ],
     )
     model.ir_version = 10
     inferred = onnx.shape_inference.infer_shapes(model)

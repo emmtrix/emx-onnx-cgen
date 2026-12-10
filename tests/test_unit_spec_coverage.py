@@ -129,6 +129,8 @@ def test_rules_follow_the_installed_onnxruntime(key: tuple[str, str]) -> None:
     reviewed = RUNTIME_SCHEMAS[key]
     assert schema.since_version == 1
     assert len(schema.inputs) == reviewed.inputs
+    variadic = str(schema.inputs[-1].option).endswith("Variadic")
+    assert variadic == reviewed.variadic
     assert set(schema.attributes) == set(reviewed.attributes)
     for name, default in _runtime_defaults(schema).items():
         assert reviewed.attributes[name] == default, name
