@@ -230,6 +230,9 @@ class ScalarFunction(str, Enum):
     LOGIT = _common_unary_from_f32_spec("logit")
     LT = _scalar_function_spec("lt")
     MAXIMUM = _bool_binary_from_f32_spec("maximum")
+    # Like maximum and minimum, but NaN if an argument is NaN (as numpy's
+    # maximum.reduce in ReduceMax).
+    MAX_OR_NAN = _bool_binary_from_f32_spec("max_or_nan")
     MEAN = _scalar_function_spec(
         "mean",
         supports_signed_int=False,
@@ -237,6 +240,7 @@ class ScalarFunction(str, Enum):
         supports_bool=False,
     )
     MINIMUM = _bool_binary_from_f32_spec("minimum")
+    MIN_OR_NAN = _bool_binary_from_f32_spec("min_or_nan")
     MISH = _common_unary_from_f32_spec("mish")
     MUL = _bool_binary_from_f32_spec("mul")
     NAN_TO_NUM = _common_unary_from_f32_spec("nan_to_num")
@@ -665,6 +669,14 @@ def _float_logical_not(dtype_info: _ScalarTypeInfo) -> _GeneratedScalar:
     one = _float_literal(1.0, dtype_info)
     zero = _float_literal(0.0, dtype_info)
     return _simple_unary(dtype_info, "logical_not", f"a == {zero} ? {one} : {zero}")
+
+
+def _float_extremum_or_nan(
+    dtype_info: _ScalarTypeInfo, name: str, op: str
+) -> _GeneratedScalar:
+    # b replaces a only if it is NaN or beyond it; a NaN a stays, since no
+    # comparison with it is true.
+    return _simple_binary(dtype_info, name, f"(isnan(b) || b {op} a) ? b : a")
 
 
 def _float_remainder(dtype_info: _ScalarTypeInfo) -> _GeneratedScalar:
@@ -1583,6 +1595,12 @@ _FLOAT_OP_DISPATCH: Mapping[str, Callable[[_ScalarTypeInfo], _GeneratedScalar]] 
     "fmax": _float_binary_math_handler("fmax", "fmax"),
     "minimum": _float_binary_math_handler("minimum", "fmin"),
     "fmin": _float_binary_math_handler("fmin", "fmin"),
+    "max_or_nan": lambda dtype_info: _float_extremum_or_nan(
+        dtype_info, "max_or_nan", ">"
+    ),
+    "min_or_nan": lambda dtype_info: _float_extremum_or_nan(
+        dtype_info, "min_or_nan", "<"
+    ),
     "le": _float_comparison_handler("le", "<="),
     "lt": _float_comparison_handler("lt", "<"),
     "ge": _float_comparison_handler("ge", ">="),
@@ -1844,7 +1862,12 @@ def _int_bool_literal(dtype_info: _ScalarTypeInfo, value: bool) -> str:
 
 
 def _int_binary_op(dtype_info: _ScalarTypeInfo, name: str, op: str) -> _GeneratedScalar:
-    expr = _cast_value(f"a {op} b", dtype_info)
+    left = "a"
+    if op == "*" and not dtype_info.is_signed and dtype_info.bits == 16:
+        # uint16_t promotes to int, and 65535 * 65535 overflows a 32-bit
+        # int (undefined); unsigned int wraps, as the result must.
+        left = "(unsigned int)a"
+    expr = _cast_value(f"{left} {op} b", dtype_info)
     return _simple_binary(dtype_info, name, expr)
 
 
@@ -2187,6 +2210,8 @@ _INT_OP_DISPATCH: Mapping[str, Callable[[_ScalarTypeInfo], _GeneratedScalar]] = 
     "div": _int_div,
     "maximum": _int_simple_binary_handler("maximum", "a > b ? a : b"),
     "minimum": _int_simple_binary_handler("minimum", "a < b ? a : b"),
+    "max_or_nan": _int_simple_binary_handler("max_or_nan", "a > b ? a : b"),
+    "min_or_nan": _int_simple_binary_handler("min_or_nan", "a < b ? a : b"),
     "le": _int_comparison_handler("le", "<="),
     "lt": _int_comparison_handler("lt", "<"),
     "ge": _int_comparison_handler("ge", ">="),

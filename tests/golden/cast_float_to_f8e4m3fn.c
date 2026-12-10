@@ -58,7 +58,10 @@
 #define EMX_SEQUENCE_MAX_LEN 32
 #endif
 
+#ifndef EMX_FLOAT8E4M3FN_T_DEFINED
+#define EMX_FLOAT8E4M3FN_T_DEFINED
 typedef uint8_t emx_float8e4m3fn_t;
+#endif
 
 static inline emx_float8e4m3fn_t ref_scalar_f8e4m3fn_from_f32(float v) {
     if (v != v) return 0x7Fu;

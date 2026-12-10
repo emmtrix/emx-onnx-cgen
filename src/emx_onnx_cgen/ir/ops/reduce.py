@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -7,7 +8,16 @@ import numpy as np
 from shared.scalar_functions import ScalarFunction
 from shared.scalar_types import ScalarType
 
-from ..helper_calls import HelperArgument, HelperCall, InputElement, SumOfTerms
+from ..helper_calls import (
+    Constant,
+    HelperArgument,
+    HelperCall,
+    InputElement,
+    MinusMaximum,
+    OneOf,
+    SumOfExpMinusMaximum,
+    SumOfTerms,
+)
 
 from ..op_base import CEmitterCompat, Emitter, EmitContext, ReduceOpBase
 from ..op_context import OpContext
@@ -18,6 +28,7 @@ from ...errors import CodegenError
 
 
 _ELEMENT = "an element of input 0 of {op_type}"
+_RUNNING = "the running {name} and an element of input 0 of {{op_type}}"
 _SUM = "the sum of {term} over the reduced elements x of input 0 of {{op_type}}"
 
 
@@ -70,9 +81,10 @@ class ReduceOp(ReduceOpBase):
 
     def helper_calls(self, emitter: Emitter) -> tuple[HelperCall, ...]:
         """The helpers of the kernel (CEmitter._render_reduce_like_op): abs
-        and exp get an element, sqrt and log the sum over the reduced
-        elements. It adds in the accumulation type for constant axes and in
-        the output type otherwise."""
+        gets an element, sqrt and log the sum over the reduced elements, the
+        maximum and minimum the running value and an element. It adds in the
+        accumulation type for constant axes and in the output type
+        otherwise."""
         output_dtype = emitter.ctx_dtype(self.output)
         dtype = (
             emitter.accumulation_dtype(output_dtype)
@@ -82,6 +94,21 @@ class ReduceOp(ReduceOpBase):
         element = (InputElement((0,)),)
         if self.reduce_kind == "l1":
             return (HelperCall(ScalarFunction.ABS, dtype, element, _ELEMENT),)
+        if self.reduce_kind in ("max", "min"):
+            function = (
+                ScalarFunction.MAX_OR_NAN
+                if self.reduce_kind == "max"
+                else ScalarFunction.MIN_OR_NAN
+            )
+            name = "maximum" if self.reduce_kind == "max" else "minimum"
+            return (
+                HelperCall(
+                    function,
+                    dtype,
+                    (self._running_extremum(dtype), *element),
+                    _RUNNING.format(name=name),
+                ),
+            )
         if not dtype.is_float:
             return ()
         limit = float(np.finfo(dtype.np_dtype).max)
@@ -107,12 +134,44 @@ class ReduceOp(ReduceOpBase):
             )
         if self.reduce_kind == "logsumexp":
             return (
-                HelperCall(ScalarFunction.EXP, dtype, element, _ELEMENT),
                 HelperCall(
-                    ScalarFunction.LOG, dtype, sum_of("exp"), _SUM.format(term="exp(x)")
+                    ScalarFunction.MAXIMUM,
+                    dtype,
+                    (self._running_extremum(dtype), *element),
+                    _RUNNING.format(name="maximum"),
+                ),
+                HelperCall(
+                    ScalarFunction.EXP,
+                    dtype,
+                    (MinusMaximum(),),
+                    "x - max(x), x an element of input 0 of {op_type} and max(x) "
+                    "the maximum over the reduced elements",
+                ),
+                HelperCall(
+                    ScalarFunction.LOG,
+                    dtype,
+                    (SumOfExpMinusMaximum(count),),
+                    _SUM.format(term="exp(x - max(x))"),
                 ),
             )
         return ()
+
+    def _running_extremum(self, dtype: ScalarType) -> HelperArgument:
+        """The running maximum (minimum): it starts at the first reduced
+        element, or at the bound of the type (-inf, the smallest integer)
+        if the reduction is empty or has dynamic axes."""
+        element = InputElement((0,))
+        if self.axes_input is None and self.reduce_count:
+            return element
+        if dtype.is_float:
+            low, high = -math.inf, math.inf
+        elif dtype == ScalarType.BOOL:
+            low, high = 0.0, 1.0
+        else:
+            info = np.iinfo(dtype.np_dtype)
+            low, high = float(info.min), float(info.max)
+        start = high if self.reduce_kind == "min" else low
+        return OneOf((Constant(start), element))
 
     def c_op_inputs(
         self, emitter: "Emitter"

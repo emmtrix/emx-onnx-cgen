@@ -46,6 +46,7 @@ from .binding import (
 )
 from .memory_report import MEMORY_TITLE, MemoryReport, TemporaryMemory
 from .temp_pool import PoolPlan, PoolRequest, live_ranges, plan_temp_pool
+from ..own_types import own_type_definitions
 from .image_decoder_libs import (
     DEFAULT_IMAGE_DECODER_LIBS,
     IMAGE_DECODER_LIBRARIES,
@@ -460,6 +461,23 @@ class LoweredModel:
     op_context: OpContext
     # Input/output pairs sharing one persistent buffer (see state_aliasing).
     state_bindings: tuple[StateBinding, ...] = ()
+
+
+@dataclass(frozen=True)
+class _ReduceMaxPass:
+    """The loop of ReduceLogSumExp that finds the maximum first."""
+
+    init: str
+    update: str
+    finish: str
+
+
+@dataclass(frozen=True)
+class _EmittedModel:
+    source: str
+    # Definitions of the inline constants (--emit-data-file), else None.
+    data_source: str | None = None
+    binding_facts: BindingFacts | None = None
 
 
 @dataclass
@@ -1773,19 +1791,26 @@ class CEmitter:
                 variable_dim_outputs=variable_dim_outputs,
                 state_testbench=state_testbench,
             )
-        )[0]
+        ).source
 
     def emit_model_with_binding(
-        self, model: LoweredModel, **emit_options: Any
-    ) -> tuple[str, BindingManifest]:
-        """Like ``emit_model``, plus which function and parameter carries
-        which node and tensor (see ``binding_manifest``)."""
-        rendered, facts = self._resolve_auto_storage(
-            lambda: self._emit_model(model, with_binding=True, **emit_options)
+        self, model: LoweredModel, *, data_file: bool = False, **emit_options: Any
+    ) -> tuple[str, str | None, BindingManifest]:
+        """Like ``emit_model`` (with the data file of ``data_file``), plus
+        which function and parameter carries which node and tensor (see
+        ``binding_manifest``)."""
+        emitted = self._resolve_auto_storage(
+            lambda: self._emit_model(
+                model, with_binding=True, data_file=data_file, **emit_options
+            )
         )
-        assert facts is not None
+        assert emitted.binding_facts is not None
         # Only the emit pass that auto storage keeps is parsed.
-        return rendered, build_binding_manifest(rendered, facts)
+        return (
+            emitted.source,
+            emitted.data_source,
+            build_binding_manifest(emitted.source, emitted.binding_facts),
+        )
 
     def _emit_model(
         self,
@@ -1800,7 +1825,11 @@ class CEmitter:
         variable_dim_outputs: Mapping[int, Mapping[int, str]] | None = None,
         state_testbench: StateTestbenchData | None = None,
         with_binding: bool = False,
-    ) -> tuple[str, BindingFacts | None]:
+        data_file: bool = False,
+    ) -> _EmittedModel:
+        """``data_file`` moves the definitions of the inline constants to a
+        second translation unit; ``with_binding`` adds the facts of the
+        binding manifest."""
         original_model = model
         model, name_map = self._sanitize_model_names_with_map(model)
         self._copy_derived(model.op_context, original_model.ops, model.ops)
@@ -1987,7 +2016,7 @@ class CEmitter:
             ),
             *self._api_header_include(),
         ]
-        float8_typedefs = CEmitter._emit_float8_typedefs(
+        float8_typedefs = own_type_definitions(
             {
                 *original_model.input_dtypes,
                 *original_model.output_dtypes,
@@ -2009,11 +2038,12 @@ class CEmitter:
         )
         if storage_declarations:
             sections.extend((storage_declarations.rstrip(), ""))
-        constants_section = self._emit_constant_definitions(
-            inline_constants, storage_prefix="const"
-        )
-        if constants_section:
-            sections.extend((constants_section.rstrip(), ""))
+        if not data_file:
+            constants_section = self._emit_constant_definitions(
+                inline_constants, storage_prefix="const"
+            )
+            if constants_section:
+                sections.extend((constants_section.rstrip(), ""))
         large_constants_section = self._emit_constant_storage_definitions(
             large_constants, storage_prefix="", heap=self._weight_storage == "malloc"
         )
@@ -2050,22 +2080,52 @@ class CEmitter:
         rendered = "\n".join(sections)
         if not rendered.endswith("\n"):
             rendered += "\n"
+        data_source = (
+            self._emit_data_source(model, inline_constants) if data_file else None
+        )
         if not with_binding:
-            return rendered, None
+            return _EmittedModel(rendered, data_source)
         load_allocates = bool(
             self._temp_pool_allocation_lines(model, pool_plan)
             or self._state_allocation_lines(model)
             or (self._weight_storage == "malloc" and large_constants)
         )
-        return rendered, self._binding_facts(
-            original_model,
-            model,
-            name_map,
-            call_names=call_names,
-            dim_order=tuple(dim_order),
-            file_weights=tuple(const.name for const in large_constants),
-            load_allocates=load_allocates,
+        return _EmittedModel(
+            rendered,
+            data_source,
+            self._binding_facts(
+                original_model,
+                model,
+                name_map,
+                call_names=call_names,
+                dim_order=tuple(dim_order),
+                file_weights=tuple(const.name for const in large_constants),
+                load_allocates=load_allocates,
+            ),
         )
+
+    def _emit_data_source(
+        self, model: LoweredModel, inline_constants: Sequence[ConstTensor]
+    ) -> str:
+        """The translation unit with the definitions of the inline constants
+        (``--emit-data-file``)."""
+        data_includes = self._collect_constant_includes(inline_constants)
+        data_sections = [self._emit_header_comment(model.header), ""]
+        if data_includes:
+            data_sections.extend((*data_includes, ""))
+        else:
+            data_sections.append("")
+        data_sections.extend((self._emit_unused_define(), ""))
+        data_constants = self._emit_constant_definitions(
+            inline_constants, storage_prefix="const"
+        )
+        if data_constants:
+            data_sections.append(data_constants.rstrip())
+        data_sections.append("")
+        data_rendered = "\n".join(data_sections)
+        if not data_rendered.endswith("\n"):
+            data_rendered += "\n"
+        return data_rendered
 
     def _helper_arguments(self, op: OpBase) -> tuple[HelperArguments, ...]:
         """The helper calls the op declares, named as in the generated code.
@@ -2180,9 +2240,10 @@ class CEmitter:
         variable_dim_outputs: Mapping[int, Mapping[int, str]] | None = None,
         state_testbench: StateTestbenchData | None = None,
     ) -> tuple[str, str]:
-        return self._resolve_auto_storage(
-            lambda: self._emit_model_with_data_file(
+        emitted = self._resolve_auto_storage(
+            lambda: self._emit_model(
                 model,
+                data_file=True,
                 emit_testbench=emit_testbench,
                 testbench_output_format=testbench_output_format,
                 testbench_inputs=testbench_inputs,
@@ -2193,281 +2254,8 @@ class CEmitter:
                 state_testbench=state_testbench,
             )
         )
-
-    def _emit_model_with_data_file(
-        self,
-        model: LoweredModel,
-        *,
-        emit_testbench: bool = False,
-        testbench_output_format: str = "json",
-        testbench_inputs: Mapping[str, tuple[float | int | bool, ...]] | None = None,
-        testbench_outputs: Mapping[str, np.ndarray | list[np.ndarray]] | None = None,
-        testbench_optional_inputs: Mapping[str, bool] | None = None,
-        variable_dim_inputs: Mapping[int, Mapping[int, str]] | None = None,
-        variable_dim_outputs: Mapping[int, Mapping[int, str]] | None = None,
-        state_testbench: StateTestbenchData | None = None,
-    ) -> tuple[str, str]:
-        original_model = model
-        model, name_map = self._sanitize_model_names_with_map(model)
-        self._copy_derived(model.op_context, original_model.ops, model.ops)
-        testbench_inputs = self._sanitize_testbench_inputs(testbench_inputs, name_map)
-        testbench_outputs = self._sanitize_testbench_outputs(
-            testbench_outputs, name_map
-        )
-        testbench_optional_inputs = self._sanitize_testbench_optional_inputs(
-            testbench_optional_inputs, name_map
-        )
-        state_testbench = self._sanitize_state_testbench(state_testbench, name_map)
-        inline_constants, large_constants = self._partition_constants(model.constants)
-        (
-            dim_order,
-            input_dim_names,
-            output_dim_names,
-            dim_values,
-        ) = self._build_variable_dim_names(
-            model,
-            variable_dim_inputs,
-            variable_dim_outputs,
-        )
-        tensor_dim_names = self._build_tensor_dim_names(
-            model,
-            input_dim_names,
-            output_dim_names,
-            name_map,
-        )
-        dim_args = self._format_dim_args_prefix(dim_order)
-        self._template_globals["dim_args"] = dim_args
-        templates = self._load_templates(emit_testbench)
-        scalar_registry = ScalarFunctionRegistry()
-        fft_kernel_registry = FFTKernelRegistry(
-            literal_formatter=CEmitter._format_literal
-        )
-        self._setup_template_resolvers(scalar_registry, fft_kernel_registry)
-        testbench_template = templates.get("testbench")
-        initial_name_map = self._build_value_name_map(name_map, {})
-        sequence_shape_hints = {
-            name_map.get(name, name): hint
-            for name, hint in self._sequence_element_shapes.items()
-        }
-        sequence_dim_max_sizes = self._build_sequence_dim_max_sizes(
-            model, sequence_shape_hints
-        )
-        self._emit_state = _EmitState(
-            model=model,
-            templates=templates,
-            scalar_registry=scalar_registry,
-            fft_kernel_registry=fft_kernel_registry,
-            dim_args=dim_args,
-            dim_names=frozenset(dim_order),
-            tensor_dim_names=tensor_dim_names,
-            sequence_shape_hints=sequence_shape_hints,
-            sequence_dim_max_sizes=sequence_dim_max_sizes,
-            op_context=model.op_context,
-            value_name_map=initial_name_map,
-        )
-        reserved_names = {
-            model.name,
-            *model.input_names,
-            *model.output_names,
-            *(name for name in model.input_optional_names if name is not None),
-            *(name for name in model.output_optional_names if name is not None),
-            *(const.name for const in model.constants),
-            *self._model_global_names(model.name),
-        }
-        temp_buffers = self._temp_buffers(model, reserved_names=reserved_names)
-        temp_name_map = {
-            original: buffer.name for original, buffer in temp_buffers.items()
-        }
-        self._copy_temp_buffer_dim_names(tensor_dim_names, temp_name_map)
-        resolved_ops = [self._resolve_op(op, temp_name_map) for op in model.ops]
-        self._copy_derived(model.op_context, model.ops, resolved_ops)
-        value_name_map = self._build_value_name_map(name_map, temp_name_map)
-        self._emit_state.value_name_map = value_name_map
-        self._propagate_tensor_dim_names(resolved_ops, tensor_dim_names)
-        # After propagation: the wrapper decides heap vs static from these names.
-        heap_temp_include = {
-            "#include <stdlib.h>"
-            for temp in temp_buffers.values()
-            if self._temp_buffer_uses_heap(
-                temp,
-                tensor_dim_names.get(temp.name),
-            )
-        }
-        if self._state_on_heap(model) or self._heap_weights(model):
-            heap_temp_include.add("#include <stdlib.h>")
-        pool_align_define = self._pool_align_defines(
-            temp_buffers.values(), tensor_dim_names
-        )
-        call_args = self._call_arg_lists(
-            model, resolved_ops, tuple(temp_buffers.values()), dim_order
-        )
-        operator_fns, call_names, call_comments = self._emit_operator_functions(
-            model, resolved_ops, call_args
-        )
-        wrapper_fn, pool_plan, temp_memory = self._emit_model_wrapper(
-            model,
-            resolved_ops,
-            tuple(temp_buffers.values()),
-            call_args=call_args,
-            call_names=call_names,
-            call_comments=call_comments,
-            dim_order=dim_order,
-            input_dim_names=input_dim_names,
-            output_dim_names=output_dim_names,
-        )
-        self._last_pool_size = pool_plan.size if pool_plan.offsets else 0
-        emitted_testbench = None
-        if emit_testbench and testbench_template is not None:
-            emitted_testbench = self._emit_testbench(
-                model,
-                testbench_template,
-                testbench_output_format=testbench_output_format,
-                testbench_inputs=testbench_inputs,
-                testbench_outputs=testbench_outputs,
-                testbench_optional_inputs=testbench_optional_inputs,
-                input_dim_names=input_dim_names,
-                output_dim_names=output_dim_names,
-                dim_order=dim_order,
-                dim_values=dim_values,
-                weight_data_filename=self._weight_data_filename(model),
-                state_testbench=state_testbench,
-            )
-        scalar_functions = scalar_registry.render()
-        scalar_include_lines = (
-            scalar_registry.include_lines() if scalar_functions else []
-        )
-        scalar_includes = {
-            line for line in scalar_include_lines if line.startswith("#include ")
-        }
-        scalar_preamble = [
-            line for line in scalar_include_lines if not line.startswith("#include ")
-        ]
-        image_decoder_support = self._emit_image_decoder_support(resolved_ops)
-        fft_kernel_functions = fft_kernel_registry.render()
-        fft_kernel_include_lines = (
-            fft_kernel_registry.include_lines() if fft_kernel_functions else []
-        )
-        fft_kernel_includes = {
-            line for line in fft_kernel_include_lines if line.startswith("#include ")
-        }
-        fft_kernel_preamble = [
-            line
-            for line in fft_kernel_include_lines
-            if not line.startswith("#include ")
-        ]
-        testbench_math_include = set()
-        if emit_testbench and self._testbench_requires_math(
-            model, self._testbench_value_arrays(testbench_inputs, state_testbench)
-        ):
-            testbench_math_include.add("#include <math.h>")
-        includes = self._collect_includes(
-            original_model,
-            list(original_model.ops),
-            emit_testbench=emit_testbench,
-            extra_includes=(
-                scalar_includes
-                | fft_kernel_includes
-                | testbench_math_include
-                | heap_temp_include
-            ),
-            needs_weight_loader=bool(large_constants),
-        )
-        memory = self._memory_report(
-            model, inline_constants, large_constants, temp_memory
-        )
-        sections = [
-            self._emit_header_comment(model.header, memory=memory),
-            "",
-            *includes,
-            "",
-            # One blank line between the #ifndef blocks of the macros.
-            "\n\n".join(
-                (
-                    self._emit_index_type_define(),
-                    self._emit_unused_define(),
-                    self._emit_node_function_define(model),
-                    self._emit_string_max_len_define(),
-                    self._emit_sequence_max_len_define(),
-                    *pool_align_define,
-                )
-            ),
-            *self._api_header_include(),
-        ]
-        float8_typedefs = CEmitter._emit_float8_typedefs(
-            {
-                *original_model.input_dtypes,
-                *original_model.output_dtypes,
-                *(c.dtype for c in original_model.constants),
-            }
-        )
-        if float8_typedefs:
-            sections.extend(("", float8_typedefs))
-        if scalar_preamble:
-            sections.extend(("", *scalar_preamble))
-        if fft_kernel_preamble:
-            sections.extend(("", *fft_kernel_preamble))
-        sections.append("")
-        constants_section = self._emit_constant_declarations(inline_constants)
-        if constants_section:
-            sections.extend((constants_section.rstrip(), ""))
-        storage_declarations = self._emit_constant_storage_declarations(
-            large_constants, heap=self._weight_storage == "malloc"
-        )
-        if storage_declarations:
-            sections.extend((storage_declarations.rstrip(), ""))
-        large_constants_section = self._emit_constant_storage_definitions(
-            large_constants, storage_prefix="", heap=self._weight_storage == "malloc"
-        )
-        if large_constants_section:
-            sections.extend((large_constants_section.rstrip(), ""))
-        if scalar_functions:
-            sections.extend(("\n".join(scalar_functions), ""))
-        if fft_kernel_functions:
-            sections.extend(("\n".join(fft_kernel_functions), ""))
-        if image_decoder_support:
-            sections.extend((image_decoder_support.rstrip(), ""))
-        weight_loader = self._emit_weight_loader(model, large_constants, pool_plan)
-        if model.state_bindings:
-            sections.extend((self._emit_state_buffers(model, name_map), ""))
-        sections.extend(
-            (
-                operator_fns.rstrip(),
-                "",
-                weight_loader.rstrip(),
-                "",
-            )
-        )
-        if model.state_bindings:
-            sections.extend((self._emit_state_reset(model), ""))
-        sections.append(wrapper_fn)
-        if emitted_testbench is not None:
-            sections.extend(
-                (
-                    "",
-                    emitted_testbench,
-                )
-            )
-        sections.append("")
-        main_rendered = "\n".join(sections)
-        if not main_rendered.endswith("\n"):
-            main_rendered += "\n"
-        data_includes = self._collect_constant_includes(inline_constants)
-        data_sections = [self._emit_header_comment(model.header), ""]
-        if data_includes:
-            data_sections.extend((*data_includes, ""))
-        else:
-            data_sections.append("")
-        data_sections.extend((self._emit_unused_define(), ""))
-        data_constants = self._emit_constant_definitions(
-            inline_constants, storage_prefix="const"
-        )
-        if data_constants:
-            data_sections.append(data_constants.rstrip())
-        data_sections.append("")
-        data_rendered = "\n".join(data_sections)
-        if not data_rendered.endswith("\n"):
-            data_rendered += "\n"
-        return main_rendered, data_rendered
+        assert emitted.data_source is not None
+        return emitted.source, emitted.data_source
 
     def emit_testbench(
         self,
@@ -2772,6 +2560,8 @@ class CEmitter:
             ScalarFunction.LOGICAL_XOR,
             ScalarFunction.ISNEGINF,
             ScalarFunction.ISPOSINF,
+            ScalarFunction.MAX_OR_NAN,
+            ScalarFunction.MIN_OR_NAN,
         }
         if function in {ScalarFunction.MAXIMUM, ScalarFunction.MINIMUM}:
             if dtype in {ScalarType.BF16, ScalarType.F32, ScalarType.F64}:
@@ -2914,23 +2704,6 @@ class CEmitter:
                 "#endif",
             )
         )
-
-    @staticmethod
-    def _emit_float8_typedefs(model_dtypes: set[ScalarType]) -> str | None:
-        _FLOAT8_TYPEDEFS = {
-            ScalarType.F4E2M1: "typedef uint8_t emx_float4e2m1_t;",
-            ScalarType.F8E4M3FN: "typedef uint8_t emx_float8e4m3fn_t;",
-            ScalarType.F8E4M3FNUZ: "typedef uint8_t emx_float8e4m3fnuz_t;",
-            ScalarType.F8E5M2: "typedef uint8_t emx_float8e5m2_t;",
-            ScalarType.F8E5M2FNUZ: "typedef uint8_t emx_float8e5m2fnuz_t;",
-            ScalarType.F8E8M0FNU: "typedef uint8_t emx_float8e8m0fnu_t;",
-        }
-        lines = [
-            _FLOAT8_TYPEDEFS[dt]
-            for dt in sorted(_FLOAT8_TYPEDEFS, key=lambda d: d.value)
-            if dt in model_dtypes
-        ]
-        return "\n".join(lines) if lines else None
 
     @staticmethod
     def _emit_unused_define() -> str:
@@ -4609,6 +4382,35 @@ class CEmitter:
         state = self._emit_state
         return self._render_op(state, op, ctx.op_index)
 
+    def _reduce_extremum_fn(self, op: ReduceOp, dtype: ScalarType) -> str:
+        """The helper of ReduceMax or ReduceMin: NaN propagates, as ONNX
+        defines the reductions like numpy."""
+        function = (
+            ScalarFunction.MAX_OR_NAN
+            if op.reduce_kind == "max"
+            else ScalarFunction.MIN_OR_NAN
+        )
+        return self._scalar_function_name(
+            function, dtype, self._active_emit_state.scalar_registry
+        )
+
+    def _logsumexp_max_pass(
+        self, dtype: ScalarType, value_expr: str, init: str
+    ) -> _ReduceMaxPass:
+        """ReduceLogSumExp subtracts the maximum before exp, so that exp
+        does not overflow where the result is finite. An infinite maximum
+        (an element inf, or all -inf) is replaced by 0: exp then gives inf
+        or 0 and log the infinite result."""
+        maximum = self._scalar_function_name(
+            ScalarFunction.MAXIMUM, dtype, self._active_emit_state.scalar_registry
+        )
+        zero = CEmitter._format_literal(dtype, 0)
+        return _ReduceMaxPass(
+            init=init,
+            update=f"max_value = {maximum}(max_value, {value_expr});",
+            finish=f"max_value = isinf(max_value) ? {zero} : max_value;",
+        )
+
     def _render_reduce_like_op(
         self,
         *,
@@ -4677,9 +4479,23 @@ class CEmitter:
                 ]
             output_index_expr = "".join(f"[{var}]" for var in output_loop_vars)
             value_expr = input_param.ref_at(input_indices)
+            # The first reduced element starts a running maximum or minimum,
+            # so that the helper gets only elements; an empty or dynamic
+            # reduction starts at the bound of the type.
+            first_expr = (
+                input_param.ref_at(
+                    [
+                        "0" if index in reduce_loop_vars else index
+                        for index in input_indices
+                    ]
+                )
+                if op.reduce_count
+                else None
+            )
             update_expr = None
             init_literal = None
             final_expr = "acc"
+            max_pass = None
             fabs_fn = self._scalar_function_name(
                 ScalarFunction.ABS, acc_dtype, self._active_emit_state.scalar_registry
             )
@@ -4704,12 +4520,13 @@ class CEmitter:
                 init_literal = CEmitter._format_literal(acc_dtype, 0)
                 update_expr = f"acc += {value_expr};"
                 final_expr = f"acc / {count_literal}"
-            elif op.reduce_kind == "max":
-                init_literal = acc_dtype.min_literal
-                update_expr = f"if ({value_expr} > acc) acc = {value_expr};"
-            elif op.reduce_kind == "min":
-                init_literal = acc_dtype.max_literal
-                update_expr = f"if ({value_expr} < acc) acc = {value_expr};"
+            elif op.reduce_kind in ("max", "min"):
+                init_literal = first_expr or (
+                    acc_dtype.min_literal
+                    if op.reduce_kind == "max"
+                    else acc_dtype.max_literal
+                )
+                update_expr = f"acc = {self._reduce_extremum_fn(op, acc_dtype)}(acc, {value_expr});"
             elif op.reduce_kind == "prod":
                 init_literal = CEmitter._format_literal(acc_dtype, 1)
                 update_expr = f"acc *= {value_expr};"
@@ -4725,9 +4542,12 @@ class CEmitter:
                 update_expr = f"acc += {value_expr};"
                 final_expr = f"{log_fn}(acc)"
             elif op.reduce_kind == "logsumexp":
+                max_pass = self._logsumexp_max_pass(
+                    acc_dtype, value_expr, first_expr or acc_dtype.min_literal
+                )
                 init_literal = CEmitter._format_literal(acc_dtype, 0)
-                update_expr = f"acc += {exp_fn}({value_expr});"
-                final_expr = f"{log_fn}(acc)"
+                update_expr = f"acc += {exp_fn}({value_expr} - max_value);"
+                final_expr = f"{log_fn}(acc) + max_value"
             elif op.reduce_kind == "sumsquare":
                 init_literal = CEmitter._format_literal(acc_dtype, 0)
                 update_expr = f"acc += {value_expr} * {value_expr};"
@@ -4761,6 +4581,7 @@ class CEmitter:
                     acc_zero_literal=CEmitter._format_literal(acc_dtype, 0),
                     update_expr=update_expr,
                     final_expr=final_expr,
+                    max_pass=max_pass,
                     use_kahan=False,
                     kahan_value_expr=None,
                 )
@@ -4809,6 +4630,7 @@ class CEmitter:
             update_expr = None
             init_literal = None
             post_expr = None
+            max_pass = None
             reduce_dtype = self._ctx_dtype(op.output)
             fabs_fn = self._scalar_function_name(
                 ScalarFunction.ABS,
@@ -4837,12 +4659,9 @@ class CEmitter:
                 init_literal = zero_literal
                 update_expr = f"acc += {value_expr};"
                 post_expr = "acc = acc / reduce_count;"
-            elif op.reduce_kind == "max":
-                init_literal = min_literal
-                update_expr = f"if ({value_expr} > acc) acc = {value_expr};"
-            elif op.reduce_kind == "min":
-                init_literal = max_literal
-                update_expr = f"if ({value_expr} < acc) acc = {value_expr};"
+            elif op.reduce_kind in ("max", "min"):
+                init_literal = min_literal if op.reduce_kind == "max" else max_literal
+                update_expr = f"acc = {self._reduce_extremum_fn(op, reduce_dtype)}(acc, {value_expr});"
             elif op.reduce_kind == "prod":
                 init_literal = CEmitter._format_literal(reduce_dtype, 1)
                 update_expr = f"acc *= {value_expr};"
@@ -4858,9 +4677,12 @@ class CEmitter:
                 update_expr = f"acc += {value_expr};"
                 post_expr = f"acc = {log_fn}(acc);"
             elif op.reduce_kind == "logsumexp":
+                max_pass = self._logsumexp_max_pass(
+                    reduce_dtype, value_expr, min_literal
+                )
                 init_literal = zero_literal
-                update_expr = f"acc += {exp_fn}({value_expr});"
-                post_expr = f"acc = {log_fn}(acc);"
+                update_expr = f"acc += {exp_fn}({value_expr} - max_value);"
+                post_expr = f"acc = {log_fn}(acc) + max_value;"
             elif op.reduce_kind == "sumsquare":
                 init_literal = zero_literal
                 update_expr = f"acc += {value_expr} * {value_expr};"
@@ -4904,6 +4726,7 @@ class CEmitter:
                     init_literal=init_literal,
                     update_expr=update_expr,
                     post_expr=post_expr,
+                    max_pass=max_pass,
                     keepdims=op.keepdims,
                     noop_with_empty_axes=op.noop_with_empty_axes,
                     axes_count=axes_count,

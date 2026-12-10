@@ -74,6 +74,10 @@ static inline float ref_scalar_f32_sqrt(float a) {
     return sqrtf(a);
 }
 
+static inline float ref_scalar_f32_max_or_nan(float a, float b) {
+    return (isnan(b) || b > a) ? b : a;
+}
+
 /*
  * Node 0:
  * OpType: ReduceMax
@@ -84,11 +88,11 @@ static inline float ref_scalar_f32_sqrt(float a) {
  *   keepdims: 1
  */
 EMX_NODE_FN void node0_reducemax(const float input0[restrict 3][2][2], float output[restrict 1][1][1]) {
-    float acc = -INFINITY;
+    float acc = input0[0][0][0];
     for (idx_t r0 = 0; r0 < 3; ++r0) {
         for (idx_t r1 = 0; r1 < 2; ++r1) {
             for (idx_t r2 = 0; r2 < 2; ++r2) {
-                if (input0[r0][r1][r2] > acc) acc = input0[r0][r1][r2];
+                acc = ref_scalar_f32_max_or_nan(acc, input0[r0][r1][r2]);
             }
         }
     }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -648,21 +649,29 @@ def test_cli_writes_spec_files(tmp_path: Path) -> None:
     assert (tmp_path / "spec" / "mlp_unit.rst").is_file()
 
 
-def test_cli_rejects_spec_with_data_file(tmp_path: Path) -> None:
-    model_path = tmp_path / "mlp.onnx"
-    onnx.save_model(_mlp_model(), model_path)
-    result = cli.run_cli_command(
-        [
-            "compile",
-            str(model_path),
-            str(tmp_path / "mlp.c"),
-            "--emit-data-file",
-            "--spec-out",
-            str(tmp_path / "mlp_unit"),
-        ]
+def test_source_model_names_the_external_data_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The import reads external data relative to the working directory.
+    monkeypatch.chdir(tmp_path)
+    onnx.save_model(
+        _mlp_model(),
+        "mlp.onnx",
+        save_as_external_data=True,
+        location="mlp.weights",
+        size_threshold=0,
     )
-    assert result.exit_code != 0
-    assert "--emit-data-file" in (result.result or "")
+    exit_code = cli.main(
+        ["compile", "mlp.onnx", "mlp.c", "--emit-data-file", "--spec-out", "spec"]
+    )
+    assert exit_code == 0
+    model_hash = hashlib.sha256(Path("mlp.onnx").read_bytes()).hexdigest()
+    data_hash = hashlib.sha256(Path("mlp.weights").read_bytes()).hexdigest()
+    rst = Path("spec.rst").read_text("utf-8")
+    assert (
+        f"Source model: mlp.onnx sha256:{model_hash}, mlp.weights sha256:{data_hash}"
+        in rst
+    )
 
 
 def test_parameter_names_that_differ_in_case_get_unique_ids() -> None:

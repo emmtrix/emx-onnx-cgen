@@ -17,6 +17,7 @@ from ..helper_calls import (
     InputElement,
     Magnitude,
     MinusMaximum,
+    OneOf,
     SumOfExpMinusMaximum,
     SumOfTerms,
 )
@@ -10104,6 +10105,21 @@ class MomentumOp(RenderableOpBase):
         return tuple(outputs)
 
 
+def _first_inside(var: str, stride: int, pad: int, dilation: int) -> str:
+    """The first index ``var * stride - pad + k * dilation`` that is not
+    negative, for the smallest such k."""
+    start = var if stride == 1 else f"{var} * {stride}"
+    if pad == 0:
+        return start
+    if dilation == 1:
+        return f"({start} < {pad} ? 0 : {start} - {pad})"
+    # In the padding, the window steps ceil((pad - start) / dilation) times.
+    return (
+        f"({start} < {pad} ? ({pad} - {start} + {dilation - 1}) / {dilation} * "
+        f"{dilation} - ({pad} - {start}) : {start} - {pad})"
+    )
+
+
 @dataclass(frozen=True)
 class MaxPoolOp(RenderableOpBase):
     __io_inputs__ = ("input0",)
@@ -10144,6 +10160,53 @@ class MaxPoolOp(RenderableOpBase):
 
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
         return ("input0",)
+
+    _OUTPUT_VARS = {1: ("ox",), 2: ("oh", "ow"), 3: ("od", "oh", "ow")}
+
+    def first_inside(self) -> tuple[str, ...] | None:
+        """Per spatial axis, the C expression of the first input index of
+        the window of an output position that lies inside the input: the
+        running maximum starts there, so that its helper gets elements only.
+        None if a window lies wholly in the padding or the kernel also
+        writes the indices (whose fold needs the start below every element);
+        the running maximum then starts at the smallest value of the type."""
+        if self.indices is not None:
+            return None
+        expressions = []
+        for axis, var in enumerate(self._OUTPUT_VARS[self.spatial_rank]):
+            size, count = self.in_spatial[axis], self.out_spatial[axis]
+            if not isinstance(size, int) or not isinstance(count, int):
+                return None
+            stride, pad = self.strides[axis], self.pads[axis]
+            dilation, extent = self.dilations[axis], self.kernel_shape[axis]
+            for position in range(count):
+                start = position * stride - pad
+                if not any(
+                    0 <= start + step * dilation < size for step in range(extent)
+                ):
+                    return None
+            expressions.append(_first_inside(var, stride, pad, dilation))
+        return tuple(expressions)
+
+    def helper_calls(self, emitter: Emitter) -> tuple[HelperCall, ...]:
+        """maxpool_op.c.j2 folds the window positions inside the input with
+        maximum, from the first of them (``first_inside``)."""
+        element = InputElement((0,))
+        if self.first_inside() is not None:
+            running = element
+        elif self.dtype.is_float:
+            running = OneOf((Constant(-float("inf")), element))
+        else:
+            start = float(np.iinfo(self.dtype.np_dtype).min)
+            running = OneOf((Constant(start), element))
+        return (
+            HelperCall(
+                ScalarFunction.MAXIMUM,
+                self.dtype,
+                (running, element),
+                "the running maximum and an element of input 0 of {op_type}",
+            ),
+        )
 
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
@@ -10208,6 +10271,7 @@ class MaxPoolOp(RenderableOpBase):
                 params=param_decls,
                 c_type=c_type,
                 min_literal=min_literal,
+                first_inside=self.first_inside(),
                 input_suffix=input_suffix,
                 output_suffix=output_suffix,
                 indices_suffix=indices_suffix,

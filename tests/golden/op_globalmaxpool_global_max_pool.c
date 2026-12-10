@@ -74,6 +74,10 @@ static inline float ref_scalar_f32_sqrt(float a) {
     return sqrtf(a);
 }
 
+static inline float ref_scalar_f32_max_or_nan(float a, float b) {
+    return (isnan(b) || b > a) ? b : a;
+}
+
 /*
  * Node 0:
  * OpType: GlobalMaxPool
@@ -84,10 +88,10 @@ static inline float ref_scalar_f32_sqrt(float a) {
  */
 EMX_NODE_FN void node0_globalmaxpool(const float input0[restrict 1][2][4][3], float output[restrict 1][2][1][1]) {
     for (idx_t i1 = 0; i1 < 2; ++i1) {
-        float acc = -INFINITY;
+        float acc = input0[0][i1][0][0];
         for (idx_t r0 = 0; r0 < 4; ++r0) {
             for (idx_t r1 = 0; r1 < 3; ++r1) {
-                if (input0[0][i1][r0][r1] > acc) acc = input0[0][i1][r0][r1];
+                acc = ref_scalar_f32_max_or_nan(acc, input0[0][i1][r0][r1]);
             }
         }
         output[0][i1][0][0] = acc;

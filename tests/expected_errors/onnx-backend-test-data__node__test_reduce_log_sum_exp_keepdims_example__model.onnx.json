@@ -1,10 +1,10 @@
 {
-  "error": "OK (max ULP 0)",
+  "error": "OK (max ULP 1)",
   "command_line": "verify --model-base-dir onnx-backend-test-data/node/test_reduce_log_sum_exp_keepdims_example model.onnx --test-data-dir test_data_set_0",
   "verification_mode": "Data/Data",
   "operators": [
     "ReduceLogSumExp"
   ],
   "opset_version": 28,
-  "generated_checksum": "1dd83e98bbe2f4c28549b4475370d1758ae3d77f905061f8a577a1dc1174bbae"
+  "generated_checksum": "4f727453f33ddce55e3838c9d969057f2f6f19243b09ab1c6ceafac7fb59a19f"
 }
