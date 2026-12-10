@@ -225,3 +225,80 @@ def test_softmax_exp_argument_gets_the_float32_limits() -> None:
         "[-103.9720..-87.3366], [-87.3365..0.0000]"
     )
     assert "exp returns 0 up to -103.9721" in exp.content
+
+
+def test_sigmoid_and_tanh_classes_stay_on_their_side_of_the_saturation() -> None:
+    """The classes of the ops round to 0 or 1 (Sigmoid) and -1 or 1 (Tanh) in
+    float32 exactly where the rules say, for the exact function rounded
+    once."""
+    tanh = helper_boundaries("ref_scalar_f32_tanh", 0)
+    result, _ = split_classes(_range("[-20.0..20.0]"), tanh)
+    assert _classes(result) == [
+        "[-20.0000..-9.0110]",
+        "[-9.0109..9.0109]",
+        "[9.0110..20.0000]",
+    ]
+
+    def sigmoid_f32(text: str) -> np.float32:
+        x = Decimal(float(np.float32(text)))
+        return np.float32(float(1 / (1 + (-x).exp())))
+
+    def tanh_f32(text: str) -> np.float32:
+        two = (2 * Decimal(float(np.float32(text)))).exp()
+        return np.float32(float((two - 1) / (two + 1)))
+
+    assert sigmoid_f32("-103.9721") == 0 < sigmoid_f32("-103.9720")
+    assert sigmoid_f32("17.3286") < 1 == sigmoid_f32("17.3287")
+    assert tanh_f32("-9.0110") == -1 < tanh_f32("-9.0109")
+    assert tanh_f32("9.0109") < 1 == tanh_f32("9.0110")
+
+
+def test_sigmoid_helper_classes_follow_its_definition() -> None:
+    """The helper computes 1 / (1 + exp(-a)) in float: it saturates before
+    the exact function does."""
+    boundaries = helper_boundaries("ref_scalar_f32_sigmoid", 0)
+    result, reasons = split_classes(_range("[-200.0..50.0]"), boundaries)
+    assert _classes(result) == [
+        "[-200.0000..-88.7229]",
+        "[-88.7228..16.6355]",
+        "[16.6356..50.0000]",
+    ]
+    assert len(reasons) == 2
+
+    def sigmoid(text: str) -> np.float32:
+        a = np.float32(text)
+        with np.errstate(over="ignore"):
+            return np.float32(1) / (np.float32(1) + np.exp(-a))
+
+    assert sigmoid("-88.7229") == 0 < sigmoid("-88.7228")
+    assert sigmoid("16.6355") < 1 == sigmoid("16.6356")
+
+
+def test_log_input_gets_a_class_for_nan_and_one_for_zero() -> None:
+    model = _model(helper.make_node("Log", ["x"], ["y"], name="log"))
+    need = _node_input(_spec_needs(model), "x")
+    assert need.fields["constraint"] == (
+        "Range: [-1.0..1.0]; Classes: [-1.0..-0.1], [0.0..0.0], [0.1..1.0]"
+    )
+    assert "Log returns NaN below 0" in need.content
+    assert "Log returns -inf at 0" in need.content
+
+
+def test_sqrt_input_gets_a_class_for_nan() -> None:
+    model = _model(helper.make_node("Sqrt", ["x"], ["y"], name="sqrt"))
+    need = _node_input(_spec_needs(model), "x")
+    assert need.fields["constraint"] == (
+        "Range: [-1.0..1.0]; Classes: [-1.0..-0.1], [0.0..1.0]"
+    )
+
+
+def test_sigmoid_input_gets_the_float32_saturation() -> None:
+    model = _model(
+        helper.make_node("Sigmoid", ["x"], ["y"], name="sigmoid"),
+        range="[-20.0..20.0]",
+    )
+    need = _node_input(_spec_needs(model), "x")
+    assert need.fields["constraint"] == (
+        "Range: [-20.0000..20.0000]; Classes: [-20.0000..17.3286], [17.3287..20.0000]"
+    )
+    assert "Sigmoid rounds to 1 from 17.3287 on" in need.content

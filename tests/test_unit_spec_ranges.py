@@ -1284,3 +1284,57 @@ def test_saturated_quantization_stays_at_the_type_limit() -> None:
         model, constants, (10.0, 20.0), types={"q": "int8", "z": "int8"}
     )
     assert bounds["q"] == (126.0, 127.0)
+
+
+def test_clip_helper_calls_match_the_kernel() -> None:
+    low = numpy_helper.from_array(np.array(0.0, np.float32), "low")
+    high = numpy_helper.from_array(np.array(1.0, np.float32), "high")
+    model = _model(
+        [helper.make_node("Clip", ["x", "low", "high"], ["y"], name="c")],
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [4])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [4])],
+        initializers=[low, high],
+    )
+    _meta(model.graph.input[0], range="[-1.0..2.0]")
+    body, function = _node_function(model)
+    assert re.search(r"value = ref_scalar_f32_maximum\(value, min_value\);", body)
+    assert re.search(r"value = ref_scalar_f32_minimum\(value, max_value\);", body)
+    declared = [item.helper for item in function.helper_arguments]
+    assert declared == ["ref_scalar_f32_maximum", "ref_scalar_f32_minimum"]
+    _, _, spec = _unit_spec(model, "c")
+    needs = _needs(spec)
+    assert needs["IF-C-REF_F32_MAXIMUM-A"]["constraint"] == "Range: [-1.0..2.0]"
+    assert needs["IF-C-REF_F32_MAXIMUM-B"]["constraint"] == "Range: [0.0..0.0]"
+    # max(x, 0) in [0..2] goes on to minimum.
+    assert needs["IF-C-REF_F32_MINIMUM-A"]["constraint"] == "Range: [0.0..2.0]"
+    assert needs["IF-C-REF_F32_MINIMUM-B"]["constraint"] == "Range: [1.0..1.0]"
+
+
+def test_clip_without_max_passes_an_infinite_value() -> None:
+    low = numpy_helper.from_array(np.array(0.0, np.float32), "low")
+    model = _model(
+        [helper.make_node("Clip", ["x", "low"], ["y"], name="c")],
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [4])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [4])],
+        initializers=[low],
+    )
+    _meta(model.graph.input[0], range="[-1.0..2.0]")
+    _, _, spec = _unit_spec(model, "c")
+    needs = _needs(spec)
+    assert needs["IF-C-REF_F32_MAXIMUM-B"]["constraint"] == "Range: [0.0..0.0]"
+    minimum = needs["IF-C-REF_F32_MINIMUM-B"]
+    assert minimum["constraint"] is None
+    assert "Clip c passes an infinite value" in minimum["content"]
+
+
+def test_integer_clip_passes_the_limits_of_its_type() -> None:
+    model = _model(
+        [helper.make_node("Clip", ["x"], ["y"], name="c")],
+        [helper.make_tensor_value_info("x", TensorProto.INT8, [4])],
+        [helper.make_tensor_value_info("y", TensorProto.INT8, [4])],
+    )
+    _meta(model.graph.input[0], range="[-3..5]")
+    _, _, spec = _unit_spec(model, "c")
+    needs = _needs(spec)
+    assert needs["IF-C-REF_I8_MAXIMUM-B"]["constraint"] == "Range: [-128..-128]"
+    assert needs["IF-C-REF_I8_MINIMUM-B"]["constraint"] == "Range: [127..127]"

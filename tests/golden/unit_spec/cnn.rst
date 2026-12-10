@@ -236,13 +236,13 @@ ref_scalar_f32_log
    :id: IF-CNN-REF_F32_LOG-A
    :function: ref_scalar_f32_log
    :element: a
-   :constraint: Range: [0.0..66.6]
+   :constraint: Range: [0.0..66.6]; Classes: [0.0..0.0], [0.1..66.6]
    :range_source: derived
    :source_model: cnn.onnx
    :links: REQ-CNN-REF_F32_LOG-001
    :tags: generated, emx-onnx-cgen
 
-   Range: derived from what the callers pass (node2_lse passes the sum of exp(x) over the reduced elements x of input 0 of ReduceLogSumExp).
+   Range: derived from what the callers pass (node2_lse passes the sum of exp(x) over the reduced elements x of input 0 of ReduceLogSumExp). Classes: split where the behavior changes: log returns -inf at 0.
 
 cnn_load
 --------

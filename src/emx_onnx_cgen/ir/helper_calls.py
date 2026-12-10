@@ -80,6 +80,21 @@ class Constant:
 
 
 @dataclass(frozen=True)
+class Larger:
+    """``max(a, b)`` of two arguments (Clip passes ``max(x, min)`` on to
+    its ``minimum``)."""
+
+    first: HelperArgument
+    second: HelperArgument
+
+    def bound(self, inputs: Sequence[Bound | None]) -> Bound | None:
+        first, second = self.first.bound(inputs), self.second.bound(inputs)
+        if first is None or second is None:
+            return None
+        return max(first[0], second[0]), max(first[1], second[1])
+
+
+@dataclass(frozen=True)
 class Magnitude:
     """``|x|`` for x an element of ``input``."""
 

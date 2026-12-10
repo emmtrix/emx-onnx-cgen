@@ -9,6 +9,7 @@ tensor, so it cannot make a wrong kernel pass.
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -629,6 +630,16 @@ class SpecBuilder:
                             f"an input of {where} has no range (or its shape is "
                             "unknown)"
                         )
+                    if not all(
+                        math.isfinite(value)
+                        for bound in bounds
+                        if bound is not None
+                        for value in bound
+                    ):
+                        return [], (
+                            f"{where} passes an infinite value (such as the "
+                            "limit of Clip without min or max)"
+                        )
                     derivation = _Derivation(
                         tuple(bound for bound in bounds if bound is not None),
                         item.reason.format(op_type=node.op_type),
@@ -891,11 +902,14 @@ class SpecBuilder:
         node = self._origin_node(call)
         if node is None or param.role != "input" or param.index is None:
             return ()
+        name = node.inputs[param.index] if param.index < len(node.inputs) else ""
+        tensor = self._spec.tensor(name) if name else None
         return op_boundaries(
             ClassInput(
                 node=node,
                 index=param.index,
                 constant=lambda index: self._single_value(node, index),
+                elem_type=tensor.elem_type if tensor is not None else None,
             )
         )
 

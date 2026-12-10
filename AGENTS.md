@@ -592,7 +592,9 @@ When adding support for a new operator:
    `tests/golden/operators/<operator>.c`.
 8. **Unit spec (optional):** a requirement template in
    `src/emx_onnx_cgen/unit_spec/op_templates.py` (Conv and pooling in
-   `pooling_templates.py`, the reductions in `reduction_templates.py`)
+   `pooling_templates.py`, the reductions in `reduction_templates.py`,
+   Reshape, Transpose and Concat in `layout_templates.py`, the
+   quantization ops in `quantize_templates.py`)
    gives the op's ONNX semantics for the concrete shapes in `--spec-out`
    (`docs/unit-spec.md`);
    write it from the ONNX spec, not from the kernel. Every rule of the
