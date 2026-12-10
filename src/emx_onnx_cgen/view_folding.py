@@ -21,9 +21,11 @@ from .ir.op_context import OpContext
 from .ir.ops import TransposeOp
 from .ir.tensor_view import INPUT_VIEWS_KEY, TensorView, input_views, view_keys
 
-# `--tensor-views`: `on` folds, `off` keeps every op that only moves data.
-TENSOR_VIEWS_CHOICES = ("on", "off")
-DEFAULT_TENSOR_VIEWS = "on"
+# `--tensor-views`: `single-write` folds the ops that only move data into the
+# kernels that read them, so that every variable keeps one writer; `off` keeps
+# every such op as a copy.
+TENSOR_VIEWS_CHOICES = ("single-write", "off")
+DEFAULT_TENSOR_VIEWS = "single-write"
 
 
 @dataclasses.dataclass(frozen=True)

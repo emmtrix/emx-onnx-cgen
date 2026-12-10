@@ -735,7 +735,7 @@ class Compiler:
                 f"Unknown tensor views mode {self._options.tensor_views!r}; "
                 f"expected one of {', '.join(TENSOR_VIEWS_CHOICES)}"
             )
-        if self._options.tensor_views == "on":
+        if self._options.tensor_views == "single-write":
             ops, node_infos = fold_views(
                 ops,
                 node_infos,
