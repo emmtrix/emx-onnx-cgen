@@ -28,7 +28,6 @@ Each step is one PR or a series of PRs, one per group of ops:
    of Reshape or Compress/Unique without `axis`; sequences and strings;
    arrays passed on to another function or library; state buffers). Groups
    left:
-   - `DynamicQuantizeLinear`, `BitCast`;
    - `Shape` (reads no element).
    Legacy kernels with flat pointers are converted to one subscript per axis
    in the same step.
