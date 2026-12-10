@@ -30,7 +30,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                         {% for dim in range(spatial_rank) %}
                         for (idx_t {{ kernel_indices[dim] }} = 0; {{ kernel_indices[dim] }} < {{ kernel_shape[dim] }}; ++{{ kernel_indices[dim] }}) {
                         {% endfor %}
-                            {% for dim in range(spatial_rank) %}
+                            {% for dim in range(spatial_rank) if bounds_checks[dim] or mentions(input_ref, in_indices[dim]) %}
                             const idx_t {{ in_indices[dim] }} = {{ out_indices[dim] }} * {{ strides[dim] }} + {{ kernel_indices[dim] }} * {{ dilations[dim] }} - {{ pads_begin[dim] }};
                             {% endfor %}
 {% if true in bounds_checks %}

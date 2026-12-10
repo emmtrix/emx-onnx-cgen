@@ -44,7 +44,11 @@ class TensorParam:
         if self.is_scalar:
             return self.ref("")
         if self.view is not None:
-            subscripts = self.view.source_subscripts(subscripts)
+            # Legacy kernels index a rank-0 tensor as `[1]` with subscript 0, on
+            # either side of the view.
+            if self.view.rank == 0 and tuple(subscripts) == ("0",):
+                subscripts = ()
+            subscripts = self.view.source_subscripts(subscripts) or ("0",)
         return self.ref("".join(f"[{subscript}]" for subscript in subscripts))
 
     def decl_spec(self) -> tuple[str, str, str, bool]:
