@@ -5896,7 +5896,28 @@ class QLinearAveragePoolOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    @property
+    def covers_whole_image(self) -> bool:
+        """Whether the window is the whole input without pads, where onnxruntime
+        sums the integer values instead of the dequantized ones."""
+        return (self.kernel_d, self.kernel_h, self.kernel_w) == (
+            self.in_d,
+            self.in_h,
+            self.in_w,
+        ) and not any(
+            (
+                self.pad_front,
+                self.pad_back,
+                self.pad_top,
+                self.pad_bottom,
+                self.pad_left,
+                self.pad_right,
+            )
+        )
+
     def accumulation_order(self) -> str | None:
+        if self.covers_whole_image:
+            return None  # an integer sum, exact in any order
         # The dequantized values are added in float, as in onnxruntime.
         return "over the pooling window in row-major order of the kernel axes"
 
@@ -6010,6 +6031,7 @@ class QLinearAveragePoolOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
+                whole_image=self.covers_whole_image,
                 input0=params["input0"],
                 input_at=input_param.ref_at,
                 input_scale=params["input_scale"],
