@@ -118,6 +118,15 @@ def test_in_place_kernel_has_one_parameter_for_input_and_output() -> None:
         ),
         pytest.param(
             [
+                helper.make_node("Relu", ["x"], ["r"]),
+                helper.make_node("Add", ["r", "r"], ["a"]),
+                helper.make_node("Neg", ["a"], ["y"]),
+            ],
+            {"y": (FLOAT, [2, 3])},
+            id="input-read-through-two-fields",
+        ),
+        pytest.param(
+            [
                 helper.make_node("Relu", ["b"], ["r"]),
                 helper.make_node("Add", ["x", "r"], ["y0"]),
                 helper.make_node("Neg", ["y0"], ["y"]),

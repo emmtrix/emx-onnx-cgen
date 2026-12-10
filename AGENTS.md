@@ -334,6 +334,10 @@ writes `output[i0][i1] = exp_values[i1] / sum`.
   from a copy of `data`, and GroupQueryAttention appends the new rows to the KV cache in
   `present_key`/`present_value` and attends over them (a state that is aliased with its
   past input is in/out anyway, and a local copy of the new rows is too large in prefill).
+* An elementwise kernel that `--tensor-views multi-write` lets write its output into the
+  variable of an input has one in/out parameter for both; it reads each element before
+  it overwrites it. The emitter does this (`in_place.py`); a kernel needs no code of its
+  own for it.
 * Ops that scatter into the output (ConvTranspose, Col2Im) gather instead: per output
   element, loop over the contributing inputs in the original order so the sum is
   bit-identical.

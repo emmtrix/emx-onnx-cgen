@@ -38,7 +38,7 @@ def plan_in_place(
 
     Both must be temporaries: outputs of `ops` that are not in `kept_names`
     (graph outputs, state inputs). No other op and no subgraph may read the
-    input, and the op must read it only through fields that it declares
+    input, and the op must read it through one field, which it declares
     in-place safe.
     """
     temporaries = {
@@ -90,7 +90,8 @@ def _in_place_source(
             name in temporaries
             and readers.get(name) == {index}
             and name not in subgraph_reads
-            and set(op.input_fields_reading(name)) <= set(safe_fields)
+            # One field: the kernel gets one parameter for it and the output.
+            and op.input_fields_reading(name) == (field,)
             and _same_variable_type(op_ctx, name, output)
         ):
             return name

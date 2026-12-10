@@ -91,7 +91,8 @@ buffer, because both are alive while the op runs. An input qualifies if
 - the op is elementwise and declares the field in-place safe
   (`OpBase.in_place_input_fields`: the inputs that are not broadcast and not
   read through a view; each element is read before the output element of the
-  same index is written) and reads the input through no other field,
+  same index is written) and reads the input through no other field (not
+  `Add(r, r)`),
 - the input and the output are temporaries (no graph input, graph output,
   weight or state) with the same dtype, shape and named dims,
 - no other op and no subgraph reads the input.
