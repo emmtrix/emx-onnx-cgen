@@ -14,6 +14,7 @@ from shared.scalar_types import ScalarType
 from .contrib_shape_inference import drop_unknown_value_info, infer_contrib_shapes
 from .dtypes import scalar_type_from_onnx
 from .errors import ShapeInferenceError, UnsupportedOpError
+from .contrib_layouts import reshape_flat_matmul_nbits_params
 from .node_paths import node_path, stamp_node_paths
 from .symbolic_shapes import infer_dim_param_shapes, infer_symbolic_shapes
 from .sparse_inputs import dense_array, expand_sparse_inputs
@@ -2358,6 +2359,7 @@ def prepare_onnx_model(
     # Before any rewrite, so that copied and inlined nodes keep their path.
     stamp_node_paths(prepared)
     _canonicalize_ms_qdq_nodes(prepared)
+    reshape_flat_matmul_nbits_params(prepared)
     prepared, _ = expand_sparse_inputs(prepared)
     prepared, _ = _expand_flexattention_nodes(prepared)
     # Scan unrolling slices its scan inputs, so it needs their static shapes up
