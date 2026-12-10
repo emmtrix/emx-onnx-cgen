@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 from shared.scalar_types import ScalarType
 
 from ..ir.ops import ReduceOp
@@ -45,6 +47,9 @@ def lower_global_max_pool(graph: Graph, node: Node) -> ReduceOp:
             f"{expected_output_shape}, got {output_shape}"
         )
     axes = tuple(range(2, len(input_shape)))
+    spatial = input_shape[2:]
+    # None for a runtime-sized axis, as in the Reduce lowering.
+    reduce_count = math.prod(spatial) if all(dim >= 0 for dim in spatial) else None
     return ReduceOp(
         input0=node.inputs[0],
         output=node.outputs[0],
@@ -53,5 +58,5 @@ def lower_global_max_pool(graph: Graph, node: Node) -> ReduceOp:
         keepdims=True,
         noop_with_empty_axes=False,
         reduce_kind="max",
-        reduce_count=None,
+        reduce_count=reduce_count,
     )

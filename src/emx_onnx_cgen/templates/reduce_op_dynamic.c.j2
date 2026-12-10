@@ -63,6 +63,17 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
         }
 {% endfor %}
 {% endif %}
+{% if max_pass %}
+        {{ c_type }} max_value = {{ max_pass.init }};
+{% for dim in input_shape %}
+        for (idx_t {{ input_loop_vars[loop.index0] }} = in_start[{{ loop.index0 }}]; {{ input_loop_vars[loop.index0] }} < in_end[{{ loop.index0 }}]; ++{{ input_loop_vars[loop.index0] }}) {
+{% endfor %}
+            {{ max_pass.update }}
+{% for _ in input_shape %}
+        }
+{% endfor %}
+        {{ max_pass.finish }}
+{% endif %}
         {{ c_type }} acc = {{ init_literal }};
 {% for dim in input_shape %}
         for (idx_t {{ input_loop_vars[loop.index0] }} = in_start[{{ loop.index0 }}]; {{ input_loop_vars[loop.index0] }} < in_end[{{ loop.index0 }}]; ++{{ input_loop_vars[loop.index0] }}) {

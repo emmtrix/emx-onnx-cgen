@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import itertools
 import re
+import shutil
+import subprocess
 
 import numpy as np
 import onnxruntime
@@ -11,6 +13,12 @@ import pytest
 from onnx import TensorProto, helper, numpy_helper
 
 from emx_onnx_cgen.codegen.binding import CallGraph, function_bodies
+from shared.scalar_functions import (
+    ScalarFunction,
+    ScalarFunctionKey,
+    ScalarFunctionRegistry,
+)
+from shared.scalar_types import ScalarType
 from emx_onnx_cgen.unit_spec.helper_templates import helper_requirement
 from emx_onnx_cgen.unit_spec.onnx_spec import OnnxNode
 from emx_onnx_cgen.unit_spec.pooling_templates import _window
@@ -168,14 +176,161 @@ def test_registry_rejects_a_second_template() -> None:
         ("ref_scalar_f64_maximum", ("a", "b"), "return fmax(a, b)", True),
         ("ref_scalar_f32_mul", ("a", "b"), "return a * b, the IEEE 754", True),
         ("ref_scalar_f32_sigmoid", ("a",), "1 / (1 + expf(-a))", True),
+        ("ref_scalar_f32_max_or_nan", ("a", "b"), "NaN if a or b is NaN", True),
+        ("ref_scalar_f16_min_or_nan", ("a", "b"), "the smaller of a and b", True),
+        ("ref_scalar_u8_max_or_nan", ("a", "b"), "the larger of a and b", True),
         ("ref_scalar_bool_relu", ("a",), "has no definition", False),
         ("ref_scalar_f32_gelu", ("a",), "has no definition", False),
+        ("ref_scalar_f16_exp", ("a",), "rounds the result to _Float16", True),
+        ("ref_scalar_bf16_add", ("a", "b"), "operation in __bf16", True),
+        ("ref_scalar_i8_add", ("a", "b"), "wraps modulo 2^8", True),
+        ("ref_scalar_i32_mul", ("a", "b"), "Precondition: the result", True),
+        ("ref_scalar_u16_mul", ("a", "b"), "a * b modulo 2^16", True),
+        ("ref_scalar_i64_abs", ("a",), "returns INT64_MIN", True),
+        ("ref_scalar_bool_logical_xor", ("a", "b"), "exactly one", True),
+        ("ref_scalar_i4_add", ("a", "b"), "has no definition", False),
+        ("ref_scalar_i32_div", ("a", "b"), "has no definition", False),
     ],
 )
 def test_helper_requirements(name, params, expected, defined) -> None:
     text = helper_requirement(name, params)
     assert expected in text.text
     assert text.defined is defined
+
+
+def _wrap(value: int, bits: int, signed: bool) -> int:
+    value %= 1 << bits
+    if signed and value >= 1 << (bits - 1):
+        value -= 1 << bits
+    return value
+
+
+# What the definitions of helper_templates say: function -> (arity,
+# result for the arguments, the bits and the signedness).
+_INTEGER_DEFINITIONS = {
+    "maximum": (2, lambda a, b, bits, signed: max(a, b)),
+    "minimum": (2, lambda a, b, bits, signed: min(a, b)),
+    "max_or_nan": (2, lambda a, b, bits, signed: max(a, b)),
+    "min_or_nan": (2, lambda a, b, bits, signed: min(a, b)),
+    "add": (2, lambda a, b, bits, signed: _wrap(a + b, bits, signed)),
+    "sub": (2, lambda a, b, bits, signed: _wrap(a - b, bits, signed)),
+    "mul": (2, lambda a, b, bits, signed: _wrap(a * b, bits, signed)),
+    "neg": (1, lambda a, bits, signed: _wrap(-a, bits, signed)),
+    "abs": (1, lambda a, bits, signed: _wrap(abs(a), bits, signed)),
+    "relu": (1, lambda a, bits, signed: max(a, 0)),
+}
+_BOOL_DEFINITIONS = {
+    "logical_and": (2, lambda a, b: a and b),
+    "logical_or": (2, lambda a, b: a or b),
+    "logical_xor": (2, lambda a, b: a != b),
+    "logical_not": (1, lambda a: not a),
+}
+_INTEGER_TYPES = {
+    ScalarType.I8: (8, True),
+    ScalarType.I16: (16, True),
+    ScalarType.I32: (32, True),
+    ScalarType.I64: (64, True),
+    ScalarType.U8: (8, False),
+    ScalarType.U16: (16, False),
+    ScalarType.U32: (32, False),
+    ScalarType.U64: (64, False),
+}
+
+
+def _integer_cases(bits: int, signed: bool) -> list[int]:
+    if signed:
+        low, high = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
+    else:
+        low, high = 0, (1 << bits) - 1
+    return sorted({low, low + 1, -1 if signed else 1, 0, 1, 2, high - 1, high})
+
+
+def _c_literal(value: int, signed: bool) -> str:
+    if not signed:
+        return f"{value}ULL"
+    # -9223372036854775808LL would negate a constant that overflows.
+    return f"({value + 1}LL - 1)" if value < 0 else f"{value}LL"
+
+
+def _exact(function: str, args: tuple[int, ...]) -> int | None:
+    """The unwrapped result of add, sub and mul."""
+    if function == "add":
+        return args[0] + args[1]
+    if function == "sub":
+        return args[0] - args[1]
+    if function == "mul":
+        return args[0] * args[1]
+    return None
+
+
+def test_integer_and_bool_helpers_follow_their_definitions(tmp_path) -> None:
+    """Runs the generated helpers and compares them with their definitions.
+
+    int32 and int64 add, sub and mul have the precondition that the result
+    is in range, so only those cases run.
+    """
+    compiler = shutil.which("cc") or shutil.which("gcc")
+    if compiler is None:
+        pytest.skip("no C compiler")
+    registry = ScalarFunctionRegistry()
+    checks = []
+    for scalar_type, (bits, signed) in _INTEGER_TYPES.items():
+        values = _integer_cases(bits, signed)
+        for function, (arity, definition) in _INTEGER_DEFINITIONS.items():
+            name = registry.request(
+                ScalarFunctionKey(ScalarFunction(function), scalar_type)
+            )
+            assert helper_requirement(name, ("a", "b")[:arity]).defined
+            for args in itertools.product(values, repeat=arity):
+                exact = _exact(function, args)
+                if signed and bits >= 32 and exact is not None:
+                    if exact != _wrap(exact, bits, signed):
+                        continue
+                literals = ", ".join(_c_literal(value, signed) for value in args)
+                checks.append(
+                    (f"{name}({literals})", definition(*args, bits, signed), signed)
+                )
+    for function, (arity, definition) in _BOOL_DEFINITIONS.items():
+        name = registry.request(
+            ScalarFunctionKey(ScalarFunction(function), ScalarType.BOOL)
+        )
+        assert helper_requirement(name, ("a", "b")[:arity]).defined
+        for args in itertools.product((False, True), repeat=arity):
+            literals = ", ".join(str(int(value)) for value in args)
+            checks.append((f"{name}({literals})", int(definition(*args)), True))
+    lines = [
+        "#include <stdbool.h>",
+        "#include <stdint.h>",
+        "#include <stdio.h>",
+        "#include <math.h>",
+        *registry.render(),
+        "int main(void) {",
+    ]
+    for call, _, signed in checks:
+        if signed:
+            lines.append(f'    printf("%lld\\n", (long long)({call}));')
+        else:
+            lines.append(f'    printf("%llu\\n", (unsigned long long)({call}));')
+    lines += ["    return 0;", "}"]
+    (tmp_path / "helpers.c").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    build = subprocess.run(
+        [compiler, "-std=c99", "helpers.c", "-o", "helpers"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert build.returncode == 0, build.stderr
+    run = subprocess.run(
+        [str(tmp_path / "helpers")], capture_output=True, text=True, check=True
+    )
+    results = [int(line) for line in run.stdout.split()]
+    mismatches = [
+        (call, expected, actual)
+        for (call, expected, _), actual in zip(checks, results)
+        if expected != actual
+    ]
+    assert len(results) == len(checks)
+    assert not mismatches
 
 
 def test_mismatching_broadcast_shapes_are_generic() -> None:

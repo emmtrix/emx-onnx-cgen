@@ -19,6 +19,7 @@ from typing import Sequence
 import onnx
 
 from ..binding_manifest import BindingManifest, FunctionBinding, ParamBinding
+from ..own_types import OWN_TYPE_RE, own_type_definition
 from ..errors import UnitSpecError
 from .metadata import MODEL_KEYS, SPEC_PREFIX, spec_props
 from .needs import Need
@@ -37,8 +38,6 @@ _C_FILE_MACROS = {
     "EMX_STRING_MAX_LEN": "256",
     "EMX_SEQUENCE_MAX_LEN": "32",
 }
-# Types the C file declares itself; a header would declare them a second time.
-_OWN_TYPES_RE = re.compile(r"\bemx_float\w*_t\b")
 
 
 @dataclass(frozen=True)
@@ -66,13 +65,7 @@ def build_api_header(
         if match["name"] != "main"
     ]
     prototypes = "\n".join(declaration for _, declaration in definitions)
-    own_type = _OWN_TYPES_RE.search(prototypes)
-    if own_type is not None:
-        raise UnitSpecError(
-            f"--header-out does not support graph inputs or outputs of type "
-            f"{own_type[0]} yet: the C file declares the type itself. Hint: "
-            "compile without --header-out"
-        )
+    own_types = sorted(set(OWN_TYPE_RE.findall(prototypes)))
     model_function = binding.function(binding.model_function)
     dim_names = {dim.name for dim in binding.dims}
     macro_prefix = _macro_part(options.model_name)
@@ -89,7 +82,7 @@ def build_api_header(
         "",
     ]
     used = set(_IDENTIFIER_RE.findall(prototypes))
-    if "idx_t" in used or re.search(r"\bu?int\d+_t\b", prototypes):
+    if own_types or "idx_t" in used or re.search(r"\bu?int\d+_t\b", prototypes):
         lines += ["#include <stdint.h>", ""]
     for macro, default in _C_FILE_MACROS.items():
         if macro in used:
@@ -114,6 +107,12 @@ def build_api_header(
             "#endif",
             "",
         ]
+    if own_types:
+        lines += [
+            "/* Bits of the float8 and float4 types, as the C file stores them. */"
+        ]
+        for c_type in own_types:
+            lines += [own_type_definition(c_type), ""]
     lines += ["#ifdef __cplusplus", 'extern "C" {', "#endif", ""]
     sizes = _size_macros(model_function, macro_prefix, dim_names)
     if sizes:

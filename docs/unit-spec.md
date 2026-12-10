@@ -20,8 +20,9 @@ a unit specification next to the C file:
   `<base>.rst` (Sphinx-Needs directives for a documentation project). Both
   hold the same needs.
 
-The C code is the same with and without `--spec-out`. Not supported yet:
-`--emit-data-file` (see `docs/plans/unit-spec.md`). `verify --spec-out` rejects
+The C code is the same with and without `--spec-out`, also with
+`--emit-data-file` (the spec does not depend on which file defines the
+constants). `verify --spec-out` rejects
 `--per-node-accuracy` and `--verification segmented|local`, which compile the
 model with its intermediate tensors as extra outputs.
 
@@ -45,7 +46,9 @@ ONNX model ──> stage 1: ONNX spec (per node, per tensor) ──┐
   opset and the attributes completed with the defaults of the onnx schema;
   types and shapes from ONNX shape inference; the values of initializers and
   of tensors computed from constants only (evaluated with
-  `onnx.reference`); the spec metadata.
+  `onnx.reference`), in the graph and its subgraphs (a subgraph sees the
+  constants of the graphs around it; of two branches that use one name,
+  the first keeps it); the spec metadata.
 - **Stage 2** (`binding_manifest.py`, filled by `codegen/binding.py`) only
   states which C function and parameter carries which ONNX node and tensor:
   "parameter `input_b` of `node0_fc1_gemm` carries input 1 of node
@@ -173,7 +176,9 @@ no parameter because the code uses its constant value),
 nodes, their paths from the parameter to the input), `onnx_tensor`,
 `semantics_source` (`onnx`; `lowering` for a node without ONNX origin;
 `emx` for `_load`/`_unload`, which ONNX does not define; `helper` for the
-scalar helpers), `source_model` (`<file> sha256:<hash>` of the ONNX file),
+scalar helpers), `source_model` (`<file> sha256:<hash>` of the ONNX file,
+then of each external data file, as the model names it; the import reads
+external data relative to the working directory),
 `range_source`, `class_names`, `precondition` and
 `postcondition` (of a function's `req`), the link fields `links` (a `spec`
 to the `req` of its function) and `satisfies`, and the tags
@@ -239,10 +244,21 @@ do (weight file, heap buffers).
   (`unit_spec/helper_templates.py`): the C99 `<math.h>` function for the
   float or double type (`ref_scalar_f32_exp(a)` returns `expf(a)`), the IEEE
   754 operation for `add`, `sub`, `mul` and `div`, and the definitions of
-  `neg`, `relu`, `reciprocal` and `sigmoid`. The definitions are written
-  independently of the code that generates the helpers
-  (`shared/scalar_functions.py`). Helpers of other types or functions keep
-  a generic requirement. Their parameters get derived ranges (see below).
+  `neg`, `relu`, `reciprocal`, `sigmoid` and of `max_or_nan`/`min_or_nan`
+  (NaN if an argument is NaN, else the larger or smaller; ReduceMax and
+  ReduceMin). The float16 and bfloat16 helpers compute the same in double
+  and round the result to their type. The integer helpers of int8 to int64
+  and uint8 to uint64 define `maximum`, `minimum`, `add`, `sub`, `mul`,
+  `neg`, `abs` and `relu`: unsigned results wrap modulo 2^n; int8 and int16
+  compute in int and wrap on conversion (C99 leaves that
+  implementation-defined); int32 and int64 `add`, `sub` and `mul` have the
+  precondition that the result is in range, since a signed overflow is
+  undefined. The bool helpers define the logical operations. The
+  definitions are written independently of the code that generates the
+  helpers (`shared/scalar_functions.py`); a test runs the integer and bool
+  helpers against them. Other helpers (int2/int4, float8, conversions,
+  division) keep a generic requirement. Their parameters get derived
+  ranges (see below).
 
 **Outputs get no constraint**, only a `postcondition` on the function's
 `req`: a constraint describes test data, and on an output it would make the
@@ -284,9 +300,10 @@ The C file includes the header by its file name after its macros, so a
 prototype that does not match its definition is a compile error. The header
 compiles as C99 and as C++ (`extern "C"`); a model with runtime dimensions
 needs C99 variable-length array parameters, so the header stops a C++
-compiler with `#error`. Not supported yet: `--emit-data-file`, and graph
-inputs and outputs of the float8 and float4 types, which the C file
-declares itself.
+compiler with `#error`. Graph inputs and outputs of the float8 and float4
+types use types the C file declares itself (`uint8_t` that holds the bits);
+the header declares those it uses, with the guard macro of the C file
+(`EMX_FLOAT8E4M3FN_T_DEFINED`), so that the type is declared once.
 
 ## Value ranges
 
@@ -313,9 +330,17 @@ declares itself.
   the inputs and the running result for Max/Min, and for Softmax/LogSoftmax
   the input and the running maximum (`maximum`), `x - max(x)` in
   `[lo - hi..0]` (`exp`) and the sum of the exponentials over `n` elements
-  in `[1..n]` (`log`). The reductions pass an element to `abs` (ReduceL1)
-  and `exp` (ReduceLogSumExp) and the sum over the `n` reduced elements to
-  `sqrt` (ReduceL2, the squares) and `log` (ReduceLogSum, ReduceLogSumExp);
+  in `[1..n]` (`log`). The reductions pass an element to `abs` (ReduceL1),
+  the sum over the `n` reduced elements to `sqrt` (ReduceL2, the squares)
+  and `log` (ReduceLogSum), the running value and an element to
+  `max_or_nan`/`min_or_nan` (ReduceMax, ReduceMin), and as Softmax the
+  running maximum, `x - max(x)` and the sum of the exponentials to
+  `maximum`, `exp` and `log` (ReduceLogSumExp); the running value starts at
+  the first reduced element, at -inf (the smallest integer) only if the
+  reduction is empty or its axes or their extents are known only at
+  runtime. MaxPool passes the
+  running maximum and an element to `maximum`; it starts at the first
+  window position inside the input, at -inf only with the Indices output;
   LpPool passes an element to `abs`, `|x|` and p to `pow`, and the sum of
   `|x|^p` over at most the window size of elements (fewer at the border,
   so from 0) and `1 / p` to `pow`. A sum that can exceed the largest
@@ -326,9 +351,8 @@ declares itself.
   passes an infinite limit, and that parameter gets no range (an integer
   Clip passes the limits of its type). The tests check the declarations against the
   generated code. An argument is the union over all calls of all callers;
-  if one call has no declaration (e.g. MaxPool, whose running maximum
-  starts at -inf), an input without range or a sum over a dynamic extent,
-  it gets none.
+  if one call has no declaration, passes an infinite value, has an input
+  without range or a sum over a dynamic extent, it gets none.
 
 Ranges belong to ONNX tensors (stage 1) and reach a parameter through the
 binding.
@@ -696,7 +720,9 @@ input it reads it as, or to a scalar helper and its parameter:
   Sigmoid input 0 where the result rounds to 0 and to 1, and Tanh input 0
   where it rounds to -1 and 1, in float or double (the exact function
   rounded once: Sigmoid is 1 from `ln(2^25 - 1)` = 17.3287 on in float);
-- the `relu` and `abs` helpers at 0, `log`, `sqrt` and `tanh` as the ops;
+- the `relu` and `abs` helpers at 0 (also of float16, bfloat16 and the
+  signed integers), `log` and `sqrt` as the ops (also of float16 and
+  bfloat16), `tanh` as the op;
   the `sigmoid` helper as it is defined, `1 / (1 + exp(-a))` in its type:
   1 from `24 ln 2` = 16.6356 on, 0 where `exp(-a)` overflows (float); the
   `exp` helper where its result rounds to 0, becomes
@@ -727,3 +753,33 @@ a Softmax, where the interval rule of MatMul uses that the weights add
 up to 1. The tool
 needs torch, onnx2torch and auto_LiRPA (Python 3.11) in an environment of
 its own (see its docstring); they are no dependencies of emx-onnx-cgen.
+
+## Not covered
+
+Ops without a requirement template keep the generic requirement, and ops
+without a range rule stop the propagation. Strings, sequences, random
+numbers, training, tokenizers and hashes, ImageDecoder, MoE, DFT and STFT,
+Det and Inverse, the loss functions, and QLinearConv and QLinearReduceMean
+of `com.microsoft` (which emx does not lower yet) get a rule only when a
+model needs one.
+
+Not planned:
+
+- Constraints as Doxygen `@param` comments in the C file: a second copy
+  that has to stay in sync with the spec; only if users ask for it.
+- Reference vectors (inputs with expected outputs, per model function and
+  per node function, chosen to detect faults): needs its own design note.
+
+Open questions:
+
+- Key prefix `com.emmtrix.spec.`: final?
+- Should the spec list the measured per-node deviation from
+  `verify --per-node-accuracy` as an extra field, next to the tolerance?
+- Models with runtime dims: the range of a dim parameter is `[1..<bound>]`
+  from `--input-dim NAME<=N`; without a bound it has no constraint. Good
+  enough?
+- Branches whose condition is fixed at generation time (e.g. padding checks
+  in pooling kernels) leave uncovered code in unit tests. Should the
+  emitter drop them? That changes the C code and is a separate topic.
+
+Design discussion: emmtrix/emx-onnx-cgen#871.

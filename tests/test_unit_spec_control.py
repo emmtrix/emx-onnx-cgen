@@ -417,3 +417,52 @@ def test_an_empty_tensor_has_no_bound() -> None:
     )
     assert "empty" not in bounds
     assert bounds["y"] == (0.0, 2.0)
+
+
+def test_constants_inside_subgraphs_get_their_values() -> None:
+    then_branch = helper.make_graph(
+        [
+            helper.make_node(
+                "Constant",
+                [],
+                ["three"],
+                value=helper.make_tensor("t", _FLOAT, [], [3.0]),
+            ),
+            helper.make_node("Mul", ["three", "two"], ["six"]),
+            helper.make_node("Mul", ["x", "six"], ["then_y"]),
+        ],
+        "then",
+        [],
+        [_value("then_y")],
+        [helper.make_tensor("two", _FLOAT, [], [2.0])],
+    )
+    # The other branch uses the name three for another value.
+    else_branch = helper.make_graph(
+        [
+            helper.make_node(
+                "Constant",
+                [],
+                ["three"],
+                value=helper.make_tensor("t", _FLOAT, [], [-1.0]),
+            ),
+            helper.make_node("Neg", ["three"], ["one"]),
+            helper.make_node("Mul", ["x", "one"], ["else_y"]),
+        ],
+        "else",
+        [],
+        [_value("else_y")],
+    )
+    node = helper.make_node(
+        "If", ["condition"], ["y"], then_branch=then_branch, else_branch=else_branch
+    )
+    model = _model(
+        [node],
+        [_value("x", shape=[2, 3]), _value("condition", TensorProto.BOOL, [])],
+        [_value("y", shape=[2, 3])],
+    )
+    spec = build_onnx_spec(model)
+    assert spec.tensors["two"].kind == "initializer"
+    assert spec.tensors["six"].kind == "constant"
+    # Each branch computes from its own three.
+    assert spec.tensors["six"].value_range.text == "[6.0..6.0]"
+    assert spec.tensors["one"].value_range.text == "[1.0..1.0]"
