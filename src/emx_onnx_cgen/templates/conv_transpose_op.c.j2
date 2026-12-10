@@ -19,7 +19,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                             {{ c_type }} acc = {{ zero_literal }};
                             for (idx_t ic = 0; ic < {{ group_in_channels }}; ++ic) {
                                 const idx_t ic_global = g * {{ group_in_channels }} + ic;
-                                acc += {{ input0 }}[n][ic_global]{% for dim in range(spatial_rank) %}[{{ in_index(dim) }}]{% endfor %} * {{ weights }}[ic_global][oc]{% for dim in range(spatial_rank) %}[{{ kernel_indices[dim] }}]{% endfor %};
+                                acc += {{ input_ref }} * {{ weight_ref }};
                             }
                             sum += acc;
                         }

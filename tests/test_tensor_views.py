@@ -322,6 +322,11 @@ def _const(name: str, array: np.ndarray) -> onnx.TensorProto:
     return numpy_helper.from_array(array, name)
 
 
+def _ramp(shape: tuple[int, ...], dtype: type) -> np.ndarray:
+    """Distinct small values, so that a wrong subscript changes the result."""
+    return (np.arange(np.prod(shape)) % 11 - 5).astype(dtype).reshape(shape) / 4
+
+
 def _scales(prefix: str, scale: float, zero_point: int, dtype: type) -> list:
     return [
         _const(f"{prefix}_scale", np.array(scale, dtype=np.float32)),
@@ -766,6 +771,103 @@ _VIEW_CASES = {
         [],
         {"": 13, MS_DOMAIN: 1},
     ),
+    # The weights come in HWIO layout and are transposed to OIHW (a TF export).
+    "conv": (
+        [
+            helper.make_node("Transpose", ["w_hwio"], ["w"], perm=[3, 2, 0, 1]),
+            helper.make_node("Conv", ["t", "w", "bias"], ["y"], pads=[1, 1, 1, 1]),
+        ],
+        [_info("x", FLOAT, [5, 4, 2, 1])],
+        [_info("y", FLOAT, [1, 3, 4, 5])],
+        [
+            _const("w_hwio", _ramp((3, 3, 2, 3), np.float32)),
+            _const("bias", np.array([0.5, -1.0, 2.0], dtype=np.float32)),
+        ],
+        {"": 13},
+    ),
+    "conv_transpose": (
+        [helper.make_node("ConvTranspose", ["t", "w"], ["y"], strides=[2, 2])],
+        [_info("x", FLOAT, [4, 3, 2, 1])],
+        [_info("y", FLOAT, [1, 3, 6, 8])],
+        [_const("w", _ramp((2, 3, 2, 2), np.float32))],
+        {"": 13},
+    ),
+    "conv_integer": (
+        [helper.make_node("ConvInteger", ["t", "w", "x_zero_point"], ["y"])],
+        [_info("x", TensorProto.UINT8, [5, 4, 2, 1])],
+        [_info("y", TensorProto.INT32, [1, 3, 2, 3])],
+        [
+            _const("w", (np.arange(54) % 7).astype(np.uint8).reshape(3, 2, 3, 3)),
+            _const("x_zero_point", np.array(5, dtype=np.uint8)),
+        ],
+        {"": 13},
+    ),
+    "qlinear_conv": (
+        [
+            helper.make_node(
+                "QLinearConv",
+                ["t", "a_scale", "a_zero_point", "w", "w_scale", "w_zero_point"]
+                + ["y_scale", "y_zero_point"],
+                ["y"],
+            )
+        ],
+        [_info("x", TensorProto.UINT8, [5, 4, 2, 1])],
+        [_info("y", TensorProto.UINT8, [1, 3, 2, 3])],
+        [
+            _const("w", (np.arange(54) % 7).astype(np.uint8).reshape(3, 2, 3, 3)),
+            *_scales("a", 0.05, 10, np.uint8),
+            *_scales("w", 0.1, 3, np.uint8),
+            *_scales("y", 2.0, 20, np.uint8),
+        ],
+        {"": 13},
+    ),
+    "fused_conv": (
+        [
+            helper.make_node(
+                "FusedConv", ["t", "w"], ["y"], domain=MS_DOMAIN, activation="Relu"
+            )
+        ],
+        [_info("x", FLOAT, [5, 4, 2, 1])],
+        [_info("y", FLOAT, [1, 3, 2, 3])],
+        [_const("w", _ramp((3, 2, 3, 3), np.float32))],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    "average_pool": (
+        [helper.make_node("AveragePool", ["t"], ["y"], kernel_shape=[2, 2])],
+        [_info("x", FLOAT, [5, 4, 2, 1])],
+        [_info("y", FLOAT, [1, 2, 3, 4])],
+        [],
+        {"": 13},
+    ),
+    "max_pool_with_indices": (
+        [helper.make_node("MaxPool", ["t"], ["y", "i"], kernel_shape=[2, 2])],
+        [_info("x", FLOAT, [5, 4, 2, 1])],
+        [_info("y", FLOAT, [1, 2, 3, 4]), _info("i", INT64, [1, 2, 3, 4])],
+        [],
+        {"": 13},
+    ),
+    "lp_pool": (
+        [helper.make_node("LpPool", ["t"], ["y"], kernel_shape=[2, 2], p=2)],
+        [_info("x", FLOAT, [5, 4, 2, 1])],
+        [_info("y", FLOAT, [1, 2, 3, 4])],
+        [],
+        {"": 13},
+    ),
+    "qlinear_average_pool": (
+        [
+            helper.make_node(
+                "QLinearAveragePool",
+                ["t", "a_scale", "a_zero_point", "y_scale", "y_zero_point"],
+                ["y"],
+                domain=MS_DOMAIN,
+                kernel_shape=[2, 2],
+            )
+        ],
+        [_info("x", TensorProto.UINT8, [5, 4, 2, 1])],
+        [_info("y", TensorProto.UINT8, [1, 2, 3, 4])],
+        [*_scales("a", 0.25, 10, np.uint8), *_scales("y", 0.25, 12, np.uint8)],
+        {"": 13, MS_DOMAIN: 1},
+    ),
     # `axes`, `starts` and `ends` are graph inputs: the kernels for runtime
     # parameters (values in _FIXED_INPUTS).
     "reduce_runtime_axes": (
@@ -802,8 +904,9 @@ _FIXED_INPUTS = {
 
 
 # onnx.reference computes Softmax-11 over `axis` only (the opset-13 semantics)
-# instead of over all axes from `axis` on.
-_ORT_REFERENCE_CASES = frozenset({"softmax_legacy"})
+# instead of over all axes from `axis` on, and leaves the batch and channel
+# offset out of the MaxPool indices (the spec flattens the whole input).
+_ORT_REFERENCE_CASES = frozenset({"softmax_legacy", "max_pool_with_indices"})
 
 
 @pytest.mark.parametrize("case", sorted(_VIEW_CASES))

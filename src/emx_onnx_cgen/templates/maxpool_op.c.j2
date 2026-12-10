@@ -10,7 +10,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 for (idx_t kx = 0; kx < {{ kernel_shape[0] }}; ++kx) {
                     const idx_t ix = ox * {{ strides[0] }} + kx * {{ dilations[0] }} - {{ pads[0] }};
                     if (ix >= 0 && ix < {{ in_spatial[0] }}) {
-                        {{ c_type }} val = {{ input0 }}[n][c][ix];
+                        {{ c_type }} val = {{ input_at(("n", "c", "ix")) }};
 {% if indices %}
                         const {{ c_type }} prev_max = max_value;
                         max_value = {{ scalar_fn(SF.MAXIMUM, dtype) }}(max_value, val);
@@ -40,7 +40,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                             for (idx_t kw = 0; kw < {{ kernel_shape[1] }}; ++kw) {
                                 const idx_t iw = ow * {{ strides[1] }} + kw * {{ dilations[1] }} - {{ pads[1] }};
                                 if (iw >= 0 && iw < {{ in_spatial[1] }}) {
-                                    {{ c_type }} val = {{ input0 }}[n][c][ih][iw];
+                                    {{ c_type }} val = {{ input_at(("n", "c", "ih", "iw")) }};
 {% if indices %}
                                     const {{ c_type }} prev_max = max_value;
                                     max_value = {{ scalar_fn(SF.MAXIMUM, dtype) }}(max_value, val);
@@ -83,7 +83,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                                         for (idx_t kw = 0; kw < {{ kernel_shape[2] }}; ++kw) {
                                             const idx_t iw = ow * {{ strides[2] }} + kw * {{ dilations[2] }} - {{ pads[2] }};
                                             if (iw >= 0 && iw < {{ in_spatial[2] }}) {
-                                                {{ c_type }} val = {{ input0 }}[n][c][id][ih][iw];
+                                                {{ c_type }} val = {{ input_at(("n", "c", "id", "ih", "iw")) }};
 {% if indices %}
                                                 const {{ c_type }} prev_max = max_value;
                                                 max_value = {{ scalar_fn(SF.MAXIMUM, dtype) }}(max_value, val);
