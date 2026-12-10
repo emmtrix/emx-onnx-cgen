@@ -7,9 +7,10 @@ Expand, Identity and Gather with a constant scalar index fold into the kernels
 that read them, and every kernel reads its inputs through views unless it opts
 out (`--tensor-views`, `view_folding.py`; design and exceptions in
 [`docs/tensor-views.md`](../tensor-views.md)). `multi-write` (the default)
-also lets an elementwise op write in place of an input and the elementwise
-ops that compute a part of a Concat write it into the Concat output. Left:
-the steps below.
+also lets an elementwise op write in place of an input, and the op that
+computes a part of a Concat write it into the Concat output if its kernel
+writes through a view (elementwise ops, Cast, Softmax, MatMul, Gemm, Conv,
+AveragePool, MaxPool, BatchNormalization). Left: the steps below.
 
 ## Problem
 
@@ -20,12 +21,14 @@ In Qwen2.5-0.5B the attention transposes stay because they feed such a
 
 ## Steps
 
-1. **More writers of Concat parts.** Let more kernels write their output
-   through a view (`OpBase.view_output_fields`): MatMul, Gemm, Conv, the
-   normalizations, Softmax, Cast, and a nested Concat (its parts then write
-   into the outer Concat output, the views compose). A part that other ops
-   read too could be placed if they read it through a view of the Concat
-   output, and a Concat that is a graph output if the parts are not.
+1. **More Concat parts in place.** A nested Concat: its parts then write
+   into the outer Concat output, the views compose (DenseNet's dense blocks
+   chain Concats, but each one is also read by the next BatchNormalization,
+   so this needs the next point too). A part that other ops read too could
+   be placed if they read it through a view of the Concat output, and a
+   Concat that is a graph output if the parts are not. Further kernels that
+   compute parts in real models can opt in the same way
+   (`OpBase.view_output_fields`).
 2. **Pad on the write side.** A `Pad` with constant pads (as
    `--explicit-padding` inserts them in front of Conv): the op that computes
    its input writes into the interior of the padded buffer, and the Pad
