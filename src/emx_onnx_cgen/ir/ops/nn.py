@@ -4489,6 +4489,9 @@ class CausalConvWithStateOp(RenderableOpBase):
     dtype: ScalarType
     activation: str
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "weights")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -4512,10 +4515,26 @@ class CausalConvWithStateOp(RenderableOpBase):
                 ("present_state", self.present_state),
             ]
         )
+        views = input_views(emitter, self)
+        input0_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=views.get("input0"),
+        )
+        weights_param = emitter.tensor_param(
+            self,
+            self.weights,
+            params["weights"],
+            is_output=False,
+            view=views.get("weights"),
+        )
         input_shape = (self.batch, self.channels, self.seq_len)
-        weight_shape = (self.channels, 1, self.kernel_size)
         state_shape = (self.batch, self.channels, self.pad)
-        input_dim_names = emitter.dim_names_for(self.input0)
+        input_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.input0), views.get("input0")
+        )
         output_dim_names = emitter.dim_names_for(self.output)
         present_dim_names = emitter.dim_names_for(self.present_state)
         input_shape_expr = CEmitterCompat.shape_dim_exprs(input_shape, input_dim_names)
@@ -4525,15 +4544,13 @@ class CausalConvWithStateOp(RenderableOpBase):
         state_shape_expr = CEmitterCompat.shape_dim_exprs(
             state_shape, present_dim_names
         )
-        input_suffix = emitter.param_array_suffix(input_shape, input_dim_names)
-        weight_suffix = emitter.param_array_suffix(weight_shape)
         bias_suffix = emitter.param_array_suffix((self.channels,))
         state_suffix = emitter.param_array_suffix(state_shape, present_dim_names)
         output_suffix = emitter.param_array_suffix(input_shape, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
-                (params["weights"], c_type, weight_suffix, True),
+                input0_param.decl_spec(),
+                weights_param.decl_spec(),
                 (
                     (params["bias"], c_type, bias_suffix, True)
                     if params["bias"]
@@ -4555,7 +4572,9 @@ class CausalConvWithStateOp(RenderableOpBase):
                 op_name=op_name,
                 params=param_decls,
                 input0=params["input0"],
+                input_at=input0_param.ref_at,
                 weights=params["weights"],
+                weight_at=weights_param.ref_at,
                 bias=params["bias"],
                 past_state=params["past_state"],
                 output=params["output"],
@@ -5353,6 +5372,9 @@ class Col2ImOp(RenderableOpBase):
     dilations: tuple[int, ...]
     dtype: ScalarType
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -5365,13 +5387,20 @@ class Col2ImOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
+        views = input_views(emitter, self)
+        input0_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=views.get("input0"),
+        )
         kernel_total = 1
         for b in self.block_shape:
             kernel_total *= b
         col_total = 1
         for c in self.col_dims:
             col_total *= c
-        input_shape = (self.batch, self.channels * kernel_total, col_total)
         output_shape = (self.batch, self.channels, *self.image_shape)
         out_indices = tuple(f"od{dim}" for dim in range(self.spatial_rank))
         kernel_indices = tuple(f"kd{dim}" for dim in range(self.spatial_rank))
@@ -5390,11 +5419,10 @@ class Col2ImOp(RenderableOpBase):
             for d in range(dim + 1, self.spatial_rank):
                 mul *= self.col_dims[d]
             col_multipliers.append(mul)
-        input_suffix = emitter.param_array_suffix(input_shape)
         output_suffix = emitter.param_array_suffix(output_shape)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
+                input0_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -5404,6 +5432,7 @@ class Col2ImOp(RenderableOpBase):
                 model_name=model.name,
                 op_name=op_name,
                 input0=params["input0"],
+                input_at=input0_param.ref_at,
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
@@ -5464,6 +5493,9 @@ class DeformConvOp(ConvLikeOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "weights", "offset", "mask")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -5479,55 +5511,57 @@ class DeformConvOp(ConvLikeOpBase):
                 ("output", self.output),
             ]
         )
+        views = input_views(emitter, self)
+        input0_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=views.get("input0"),
+        )
+        weights_param = emitter.tensor_param(
+            self,
+            self.weights,
+            params["weights"],
+            is_output=False,
+            view=views.get("weights"),
+        )
+        offset_param = emitter.tensor_param(
+            self,
+            self.offset,
+            params["offset"],
+            is_output=False,
+            view=views.get("offset"),
+        )
+        mask_param = (
+            emitter.tensor_param(
+                self, self.mask, params["mask"], is_output=False, view=views.get("mask")
+            )
+            if self.mask is not None
+            else None
+        )
         acc_dtype = emitter.accumulation_dtype(self.dtype)
         acc_type = acc_dtype.c_type
         acc_zero_literal = emitter.format_literal(acc_dtype, 0)
         acc_one_literal = emitter.format_literal(acc_dtype, 1)
-        input_shape = (self.batch, self.in_channels, self.in_h, self.in_w)
-        weight_shape = (
-            self.out_channels,
-            self.in_channels // self.group,
-            self.kernel_h,
-            self.kernel_w,
-        )
-        offset_shape = (
-            self.batch,
-            self.offset_group * self.kernel_h * self.kernel_w * 2,
-            self.out_h,
-            self.out_w,
-        )
         bias_shape = (self.out_channels,)
-        mask_shape = (
-            self.batch,
-            self.offset_group * self.kernel_h * self.kernel_w,
-            self.out_h,
-            self.out_w,
-        )
         output_shape = (self.batch, self.out_channels, self.out_h, self.out_w)
         group_in_channels = self.in_channels // self.group
         group_out_channels = self.out_channels // self.group
         ics_per_offset_group = self.in_channels // self.offset_group
-        input_suffix = emitter.param_array_suffix(input_shape)
-        weight_suffix = emitter.param_array_suffix(weight_shape)
-        offset_suffix = emitter.param_array_suffix(offset_shape)
         bias_suffix = emitter.param_array_suffix(bias_shape)
-        mask_suffix = emitter.param_array_suffix(mask_shape)
         output_suffix = emitter.param_array_suffix(output_shape)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
-                (params["weights"], c_type, weight_suffix, True),
-                (params["offset"], c_type, offset_suffix, True),
+                input0_param.decl_spec(),
+                weights_param.decl_spec(),
+                offset_param.decl_spec(),
                 (
                     (params["bias"], c_type, bias_suffix, True)
                     if params["bias"]
                     else (None, "", "", True)
                 ),
-                (
-                    (params["mask"], c_type, mask_suffix, True)
-                    if params["mask"]
-                    else (None, "", "", True)
-                ),
+                (mask_param.decl_spec() if params["mask"] else (None, "", "", True)),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -5537,10 +5571,14 @@ class DeformConvOp(ConvLikeOpBase):
                 model_name=model.name,
                 op_name=op_name,
                 input0=params["input0"],
+                input_at=input0_param.ref_at,
                 weights=params["weights"],
+                weight_at=weights_param.ref_at,
                 offset=params["offset"],
+                offset_at=offset_param.ref_at,
                 bias=params["bias"],
                 mask=params["mask"],
+                mask_at=mask_param.ref_at if mask_param else None,
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
@@ -6010,6 +6048,9 @@ class QLinearGlobalAveragePoolOp(RenderableOpBase):
     input_zero_shape: tuple[int, ...]
     output_zero_shape: tuple[int, ...]
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -6024,14 +6065,19 @@ class QLinearGlobalAveragePoolOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
+        views = input_views(emitter, self)
+        input0_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=views.get("input0"),
+        )
         out_spatial = tuple(1 for _ in self.in_spatial)
         if self.channels_last:
-            input_shape = (self.batch, *self.in_spatial, self.channels)
             output_shape = (self.batch, *out_spatial, self.channels)
         else:
-            input_shape = (self.batch, self.channels, *self.in_spatial)
             output_shape = (self.batch, self.channels, *out_spatial)
-        input_suffix = emitter.param_array_suffix(input_shape)
         output_suffix = emitter.param_array_suffix(output_shape)
         input_scale_suffix = emitter.param_array_suffix(self.input_scale_shape)
         output_scale_suffix = emitter.param_array_suffix(self.output_scale_shape)
@@ -6039,7 +6085,7 @@ class QLinearGlobalAveragePoolOp(RenderableOpBase):
         output_zero_suffix = emitter.param_array_suffix(self.output_zero_shape)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], self.input_dtype.c_type, input_suffix, True),
+                input0_param.decl_spec(),
                 (
                     params["input_scale"],
                     self.input_scale_dtype.c_type,
@@ -6082,6 +6128,7 @@ class QLinearGlobalAveragePoolOp(RenderableOpBase):
                 model_name=model.name,
                 op_name=op_name,
                 input0=params["input0"],
+                input_at=input0_param.ref_at,
                 input_scale=params["input_scale"],
                 input_zero_point=params["input_zero_point"],
                 output_scale=params["output_scale"],
@@ -10246,6 +10293,9 @@ class NhwcMaxPoolOp(RenderableOpBase):
             includes.add("#include <limits.h>")
         return includes
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -10259,19 +10309,28 @@ class NhwcMaxPoolOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
+        views = input_views(emitter, self)
+        input0_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=views.get("input0"),
+        )
         input_shape = (self.batch, *self.in_spatial, self.channels)
         output_shape = (self.batch, *self.out_spatial, self.channels)
-        input_dim_names = emitter.dim_names_for(self.input0)
+        input_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.input0), views.get("input0")
+        )
         output_dim_names = emitter.dim_names_for(self.output)
         input_shape_expr = CEmitterCompat.shape_dim_exprs(input_shape, input_dim_names)
         output_shape_expr = CEmitterCompat.shape_dim_exprs(
             output_shape, output_dim_names
         )
-        input_suffix = emitter.param_array_suffix(input_shape, input_dim_names)
         output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
+                input0_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -10281,12 +10340,11 @@ class NhwcMaxPoolOp(RenderableOpBase):
                 model_name=model.name,
                 op_name=op_name,
                 input0=params["input0"],
+                input_at=input0_param.ref_at,
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
                 min_literal=min_literal,
-                input_suffix=input_suffix,
-                output_suffix=output_suffix,
                 dtype=self.dtype,
                 batch=input_shape_expr[0],
                 channels=input_shape_expr[-1],

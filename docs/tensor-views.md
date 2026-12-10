@@ -88,8 +88,10 @@ family (`MatMul`, `MatMulInteger`,
 `QGemm` with A and B, the A input of `MatMulNBits` and `MatMulBnb4`,
 `Einsum`),
 the Conv family with input and weights (`Conv`, `FusedConv`, `ConvInteger`,
-`QLinearConv`, `ConvTranspose`) and the pools (`AveragePool`, `MaxPool`,
-`LpPool`, `QLinearAveragePool`). The pool templates take the reference as a
+`QLinearConv`, `ConvTranspose`, `ConvTransposeWithDynamicPads`, `DeformConv`
+with offset and mask, `CausalConvWithState`), `Col2Im` and the pools
+(`AveragePool`, `MaxPool`, `LpPool`, `QLinearAveragePool`, `NhwcMaxPool`,
+`QLinearGlobalAveragePool`). The pool templates take the reference as a
 callable (`input_at`), because they spell out one access per layout.
 A kernel with runtime parameters
 (`Slice` with a `starts` input, a reduction with an `axes` input) passes

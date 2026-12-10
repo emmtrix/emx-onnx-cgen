@@ -29,6 +29,11 @@ def write_test_data(
         ]
         if tensor_type.elem_type == TensorProto.INT64:
             array = np.ones(shape, dtype=np.int64)
+        elif tensor_type.elem_type in (TensorProto.INT8, TensorProto.UINT8):
+            dtype = onnx.helper.tensor_dtype_to_np_dtype(tensor_type.elem_type)
+            limits = np.iinfo(dtype)
+            array = rng.integers(limits.min, limits.max, shape, endpoint=True)
+            array = array.astype(dtype)
         else:
             array = rng.standard_normal(shape).astype(np.float32)
         tensor = numpy_helper.from_array(array, value_info.name)

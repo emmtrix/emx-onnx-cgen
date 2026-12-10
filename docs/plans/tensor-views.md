@@ -3,8 +3,8 @@
 **Status**: in progress. A `TensorView` maps every source axis to one
 subscript (permutation, offset and step, fixed subscript); a Transpose folds
 into the elementwise ops, the quantization ops, the Softmax family, the
-reductions, the copy kernels, the MatMul family, the Conv family and the
-pools
+reductions, the copy kernels, the MatMul family and the windowed kernels
+(the Conv family, the pools, `Col2Im`)
 (`view_folding.py`, `--tensor-views`; the list is in
 [`docs/tensor-views.md`](../tensor-views.md)). Left: the steps below.
 
@@ -28,9 +28,6 @@ Each step is one PR or a series of PRs, one per group of ops:
    of Reshape or Compress/Unique without `axis`; sequences and strings;
    arrays passed on to another function or library; state buffers). Groups
    left:
-   - the other windowed kernels (`DeformConv`, `Col2Im`,
-     `ConvTransposeWithDynamicPads`, `NhwcMaxPool`,
-     `QLinearGlobalAveragePool`, `CausalConvWithState`);
    - `Shape` (reads no element).
    Legacy kernels with flat pointers are converted to one subscript per axis
    in the same step.

@@ -11,9 +11,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                         sample = ({{ acc_type }}){{ past_state }}[b][c][window_idx];
                         {% endif %}
                     } else {
-                        sample = ({{ acc_type }}){{ input0 }}[b][c][window_idx - {{ pad }}];
+                        sample = ({{ acc_type }}){{ input_at(("b", "c", "window_idx - " ~ pad)) }};
                     }
-                    acc += sample * ({{ acc_type }}){{ weights }}[c][0][k];
+                    acc += sample * ({{ acc_type }}){{ weight_at(("c", "0", "k")) }};
                 }
                 {% if apply_silu %}
                 acc = {{ silu_fn }}(acc);
@@ -28,7 +28,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     sample = {{ past_state }}[b][c][concat_idx];
                     {% endif %}
                 } else {
-                    sample = {{ input0 }}[b][c][concat_idx - {{ pad }}];
+                    sample = {{ input_at(("b", "c", "concat_idx - " ~ pad)) }};
                 }
                 {{ present_state }}[b][c][state_idx] = sample;
             }
