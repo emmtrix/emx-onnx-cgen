@@ -287,6 +287,22 @@ def test_view_of_a_tensor_with_a_dynamic_dim(tmp_path: Path) -> None:
     verify_for_dims(model, tmp_path, [{"N": 1}, {"N": 5}])
 
 
+def test_conv_reads_an_nhwc_input_with_a_dynamic_height(tmp_path: Path) -> None:
+    # The dynamic height is axis 1 of the NHWC source and axis 2 of the view.
+    model = _model(
+        [
+            helper.make_node("Transpose", ["x"], ["t"], perm=[0, 3, 1, 2]),
+            helper.make_node("Conv", ["t", "w"], ["y"], pads=[1, 1, 1, 1]),
+        ],
+        [helper.make_tensor_value_info("x", FLOAT, [1, "H", 5, 2])],
+        [helper.make_tensor_value_info("y", FLOAT, [1, 3, "H", 5])],
+        (_const("w", _ramp((3, 2, 3, 3), np.float32)),),
+    )
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert not _has_transpose_kernel(generated)
+    verify_for_dims(model, tmp_path, [{"H": 1}, {"H": 4}])
+
+
 def test_transpose_of_a_state_input_stays() -> None:
     model = _model(
         [

@@ -4359,7 +4359,9 @@ class ConvOp(ConvLikeOpBase):
             *self.kernel_shape,
         )
         output_shape = (self.batch, self.out_channels, *self.out_spatial)
-        input_dim_names = emitter.dim_names_for(self.input0)
+        input_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.input0), input_views(emitter, self).get("input0")
+        )
         output_dim_names = emitter.dim_names_for(self.output)
         input_shape_expr = CEmitterCompat.shape_dim_exprs(input_shape, input_dim_names)
         output_shape_expr = CEmitterCompat.shape_dim_exprs(
@@ -4404,6 +4406,7 @@ class ConvOp(ConvLikeOpBase):
                     self.strides,
                     self.dilations,
                     self.pads[: self.spatial_rank],
+                    input_views(emitter, self).get("input0"),
                 ),
                 model_name=model.name,
                 op_name=op_name,
@@ -4635,7 +4638,9 @@ class FusedConvOp(ConvLikeOpBase):
             *self.kernel_shape,
         )
         output_shape = (self.batch, self.out_channels, *self.out_spatial)
-        input_dim_names = emitter.dim_names_for(self.input0)
+        input_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.input0), input_views(emitter, self).get("input0")
+        )
         output_dim_names = emitter.dim_names_for(self.output)
         input_shape_expr = CEmitterCompat.shape_dim_exprs(input_shape, input_dim_names)
         output_shape_expr = CEmitterCompat.shape_dim_exprs(
@@ -4691,6 +4696,7 @@ class FusedConvOp(ConvLikeOpBase):
                     self.strides,
                     self.dilations,
                     self.pads[: self.spatial_rank],
+                    input_views(emitter, self).get("input0"),
                 ),
                 model_name=model.name,
                 op_name=op_name,
@@ -4866,6 +4872,7 @@ class ConvIntegerOp(ConvLikeOpBase):
                     self.strides,
                     self.dilations,
                     self.pads[: self.spatial_rank],
+                    input_views(emitter, self).get("input0"),
                 ),
                 model_name=model.name,
                 op_name=op_name,
@@ -5122,6 +5129,7 @@ class QLinearConvOp(ConvLikeOpBase):
                     self.strides,
                     self.dilations,
                     self.pads[: self.spatial_rank],
+                    input_views(emitter, self).get("input0"),
                 ),
                 model_name=model.name,
                 op_name=op_name,
@@ -5590,7 +5598,9 @@ class AveragePoolOp(RenderableOpBase):
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
-        input_dim_names = emitter.dim_names_for(self.input0)
+        input_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.input0), input_views(emitter, self).get("input0")
+        )
         output_dim_names = emitter.dim_names_for(self.output)
         if self.spatial_rank == 3:
             input_shape = (
@@ -5648,6 +5658,7 @@ class AveragePoolOp(RenderableOpBase):
             strides,
             dilations,
             pads_begin,
+            input_views(emitter, self).get("input0"),
         )
         # With count_include_pad, a window position counts if it lies inside the padded input;
         # it can only leave it at the end (ceil_mode) or with a dynamic dimension.
@@ -10097,7 +10108,9 @@ class MaxPoolOp(RenderableOpBase):
         )
         input_shape = (self.batch, self.channels, *self.in_spatial)
         output_shape = (self.batch, self.channels, *self.out_spatial)
-        input_dim_names = emitter.dim_names_for(self.input0)
+        input_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.input0), input_views(emitter, self).get("input0")
+        )
         output_dim_names = emitter.dim_names_for(self.output)
         indices_c_type = (
             self.indices_dtype.c_type
