@@ -33,7 +33,9 @@ Each step is one PR and usable on its own:
 1. Range rules for more ops, added by need: more contrib ops
    (MultiHeadAttention, the quantized ones such as QLinearAdd, QLinearMul,
    QGemm, a quantized KV cache of GroupQueryAttention, …), the
-   default-domain ops without a rule (the comparisons, …), zonotope rules for
+   default-domain ops without a rule (the activations HardSwish, Mish,
+   Swish and PRelu, Resize, ConvTranspose, InstanceNormalization and
+   GroupNormalization, the subgraphs of If and Loop, …), zonotope rules for
    LayerNormalization and Attention, and for a MatMul behind Softmax, that
    the weights add up to 1 (the decomposed attention stays at the interval
    bound of `weights @ V`).
