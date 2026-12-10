@@ -228,12 +228,20 @@ class ZonotopePropagation:
         if elem_type not in (None, *FLOAT_TYPES) or self._uses[name] == 0:
             return
         if zonotope is None:
-            if box.low.ndim == 0 and box.high.ndim == 0:
-                if shape is None:
+            if shape is None:
+                if box.low.ndim == 0 and box.high.ndim == 0:
                     return  # unknown shape: one interval for all elements
-                box = Box(
-                    np.broadcast_to(box.low, shape), np.broadcast_to(box.high, shape)
-                )
+            elif box.low.shape != shape or box.high.shape != shape:
+                # A box of a lower rank or with extents 1 (a rule's result
+                # broadcasts like the op) holds for the elements it
+                # broadcasts to.
+                try:
+                    box = Box(
+                        np.broadcast_to(box.low, shape),
+                        np.broadcast_to(box.high, shape),
+                    )
+                except ValueError:
+                    return
             self._store_box(name, box)
             return
         self._store(name, zonotope)

@@ -16,7 +16,9 @@ midpoint-radius form; Softmax and LogSoftmax are exact per element too.
 Pow, Sin, Cos, LayerNormalization and Attention have rules of their own;
 the quantized MatMul and Conv ops dequantize, multiply in midpoint-radius
 form and quantize again.
-The ops of ONNX Runtime exports have their rules in ``sound_contrib.py``.
+The ops of ONNX Runtime exports have their rules in ``sound_contrib.py``,
+comparisons, logic and the ops that build masks and indices in
+``sound_logic.py``.
 
 A tensor whose shape is unknown keeps one interval for all elements (a box
 of rank 0), as long as the ops keep their values within it.
@@ -181,6 +183,8 @@ def _static(shape: tuple[int | str | None, ...] | None) -> tuple[int, ...] | Non
 
 
 def _constant_box(values: np.ndarray) -> Box | None:
+    if values.dtype == np.bool_:
+        values = values.view(np.uint8)  # 0 and 1, not copied
     if values.size == 0 or not (
         np.issubdtype(values.dtype, np.floating)
         or np.issubdtype(values.dtype, np.integer)
@@ -200,6 +204,11 @@ def _typed(box: Box, elem_type: str | None) -> Box | None:
         low, high = box.hull()
         largest = FLOAT_MAX.get(elem_type or "float", FLOAT_MAX["float"])
         return box if -largest <= low and high <= largest else None
+    if elem_type == "bool":
+        # Every value is 0 or 1, whatever the rule.
+        return Box(
+            np.clip(np.floor(box.low), 0.0, 1.0), np.clip(np.ceil(box.high), 0.0, 1.0)
+        )
     try:
         limits = np.iinfo(np.dtype(elem_type))
     except (TypeError, ValueError):  # bool, small floats, strings
@@ -344,6 +353,10 @@ def _monotone(ctx: NodeContext) -> Result:
         return None
     if op_type == "Dropout":
         return _dropout(ctx)
+    if op_type == "Where" and ctx.constant(0) is None:
+        return _where(ctx)
+    if op_type == "Cast" and ctx.output_type() == "bool":
+        return _nonzero(ctx.box(0))
     if op_type == "Cast" and not _cast_is_monotone(ctx):
         return None
     signs = _MONOTONE.get(op_type, _INCREASING_FIRST)
@@ -464,6 +477,31 @@ def _hull(ctx: NodeContext, signs: Mapping[int, int]) -> Box | None:
         return None
     hulls = [box.hull() for box in boxes if box is not None]
     return Box.interval(min(h[0] for h in hulls), max(h[1] for h in hulls))
+
+
+def _where(ctx: NodeContext) -> Result:
+    """The bound of the input the condition picks where its bound decides
+    it (``[1..1]`` or ``[0..0]``), else of both."""
+    condition, x, y = ctx.box(0), ctx.box(1), ctx.box(2)
+    if condition is None or x is None or y is None:
+        return _hull(ctx, {1: 1, 2: 1})
+    true, false = condition.low >= 1, condition.high <= 0
+    return Box(
+        np.where(true, x.low, np.where(false, y.low, np.minimum(x.low, y.low))),
+        np.where(true, x.high, np.where(false, y.high, np.maximum(x.high, y.high))),
+    )
+
+
+def _nonzero(box: Box | None) -> Box | None:
+    """Cast to bool: true where no value within the bounds is zero, false
+    where all are."""
+    if box is None:
+        return None
+    zero = (box.low == 0) & (box.high == 0)
+    return Box(
+        np.asarray((box.low > 0) | (box.high < 0), np.float64),
+        np.asarray(~zero, np.float64),
+    )
 
 
 def _dropout(ctx: NodeContext) -> Result:
@@ -1033,5 +1071,5 @@ def _merge_heads(values: np.ndarray) -> np.ndarray:
     return values.transpose(0, 2, 1, 3).reshape(batch, length, heads * size)
 
 
-# The rules of the ops of ONNX Runtime exports register themselves.
-from . import sound_contrib  # noqa: E402, F401
+# The rules of the other modules register themselves.
+from . import sound_contrib, sound_logic  # noqa: E402, F401

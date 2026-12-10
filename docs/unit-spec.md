@@ -335,6 +335,25 @@ rule (column `Range analysis`):
   keys (and 0, where a mask can hide every key of a query row); the
   present key and value are concatenations.
 
+Comparisons, logic and the ops that build masks and indices have rules in
+`unit_spec/sound_logic.py`. A bool tensor gets `[0..1]` per element, or
+`[1..1]` and `[0..0]` where its value is the same for every input:
+
+- the comparisons decide where the intervals of their operands do not
+  overlap (Equal where both are one and the same value); Not, And, Or and
+  Xor combine these bounds, Cast to bool decides where the interval does
+  not contain 0, and Where with a computed condition takes the bound of
+  the input the condition picks, or of both where it is not decided;
+- Mod: the remainder has the sign of the divisor (`fmod` 0) or of the
+  dividend (`fmod` 1) and is smaller than the divisor in magnitude; exact
+  where the quotient is the same for the whole interval of the dividend;
+- Trilu, ScatterND and ScatterElements (without a sum or product
+  reduction): the values of the data and 0 or the updates; Range the
+  values between start and limit (no bound for 16-bit floats, whose sum
+  can round beyond them); ConstantOfShape its value; ArgMax and ArgMin the
+  indices of the reduced axis; Shape and Size the dims they read, where
+  they are known; CastLike as Cast.
+
 The ops of ONNX Runtime exports have rules of their own
 (`unit_spec/sound_contrib.py`):
 
