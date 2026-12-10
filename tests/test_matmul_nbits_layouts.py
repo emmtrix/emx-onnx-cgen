@@ -13,6 +13,7 @@ from onnx import TensorProto, helper, numpy_helper
 
 from dynamic_dim_verify import verify_for_dims
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
+from emx_onnx_cgen.contrib_layouts import reshape_flat_matmul_nbits_params
 from emx_onnx_cgen.errors import UnsupportedOpError
 
 _M, _K, _N, _BLOCK_SIZE = 2, 48, 3, 16
@@ -105,3 +106,22 @@ def test_flat_and_2d_layouts_generate_the_same_kernel() -> None:
 def test_flat_scales_from_a_graph_input_are_rejected() -> None:
     with pytest.raises(UnsupportedOpError, match=r"shape \(3, 3\)"):
         Compiler(CompilerOptions()).compile(_model(scales_as_input=True))
+
+
+def test_flat_scales_read_in_a_subgraph_keep_their_shape() -> None:
+    model = _model()
+    branch = helper.make_graph(
+        [helper.make_node("Identity", ["scales"], ["s"])],
+        "branch",
+        [],
+        [helper.make_tensor_value_info("s", TensorProto.FLOAT, [_N * _K_BLOCKS])],
+    )
+    model.graph.node.append(
+        helper.make_node(
+            "If", ["cond"], ["s_out"], then_branch=branch, else_branch=branch
+        )
+    )
+    model.graph.initializer.append(numpy_helper.from_array(np.array(True), "cond"))
+    reshape_flat_matmul_nbits_params(model)
+    scales = next(t for t in model.graph.initializer if t.name == "scales")
+    assert list(scales.dims) == [_N * _K_BLOCKS]

@@ -32,7 +32,7 @@ def reshape_flat_matmul_nbits_params(model: onnx.ModelProto) -> None:
 def _reshape_graph(graph: onnx.GraphProto) -> None:
     initializers = {tensor.name: tensor for tensor in graph.initializer}
     interface = {value.name for value in (*graph.input, *graph.output)}
-    uses = Counter(name for node in graph.node for name in node.input if name)
+    uses = _uses(graph)
     for node in graph.node:
         for attr in node.attribute:
             if attr.HasField("g"):
@@ -55,6 +55,18 @@ def _reshape_graph(graph: onnx.GraphProto) -> None:
             if len(tensor.dims) == 1 and tensor.dims[0] == n * columns:
                 tensor.dims[:] = [n, columns]
                 _drop_value_info(graph, name)
+
+
+def _uses(graph: onnx.GraphProto) -> Counter[str]:
+    """How often each name is read in `graph`, its subgraphs included (they may
+    read an initializer of the outer graph)."""
+    uses: Counter[str] = Counter()
+    for node in graph.node:
+        uses.update(name for name in node.input if name)
+        for attr in node.attribute:
+            for sub_graph in (*([attr.g] if attr.HasField("g") else []), *attr.graphs):
+                uses.update(_uses(sub_graph))
+    return uses
 
 
 def _block_columns(node: onnx.NodeProto, *, packed: bool) -> int:
