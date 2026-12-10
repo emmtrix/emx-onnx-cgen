@@ -2208,7 +2208,8 @@ class TransposeOp(RenderableOpBase):
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
-        c_type = emitter.ctx_dtype(self.output).c_type
+        dtype = emitter.ctx_dtype(self.output)
+        c_type = dtype.c_type
         input_shape = emitter.ctx_shape(self.input0)
         output_shape_raw = emitter.ctx_shape(self.output)
         input_dim_names = emitter.dim_names_for(self.input0)
@@ -2220,8 +2221,12 @@ class TransposeOp(RenderableOpBase):
             output_shape_raw, output_dim_names
         )
         loop_nest = ElementLoopNest.over(output_shape)
-        output_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
-        input_suffix = emitter.param_array_suffix(input_shape, input_dim_names)
+        output_suffix = emitter.param_array_suffix(
+            output_shape_raw, output_dim_names, dtype=dtype
+        )
+        input_suffix = emitter.param_array_suffix(
+            input_shape, input_dim_names, dtype=dtype
+        )
         param_decls = emitter.build_param_decls(
             [
                 (params["input0"], c_type, input_suffix, True),
@@ -2247,6 +2252,7 @@ class TransposeOp(RenderableOpBase):
                 output_suffix=output_suffix,
                 loop_nest=loop_nest,
                 input_indices=input_indices,
+                is_string=dtype == ScalarType.STRING,
             )
             .rstrip()
         )
