@@ -1,10 +1,10 @@
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     for (idx_t roi_idx = 0; roi_idx < {{ num_rois }}; ++roi_idx) {
-        const int32_t batch_index = {{ box_ind }}[roi_idx];
-        const {{ c_type }} y1 = {{ rois }}[roi_idx][0];
-        const {{ c_type }} x1 = {{ rois }}[roi_idx][1];
-        const {{ c_type }} y2 = {{ rois }}[roi_idx][2];
-        const {{ c_type }} x2 = {{ rois }}[roi_idx][3];
+        const int32_t batch_index = {{ box_ind_at(["roi_idx"]) }};
+        const {{ c_type }} y1 = {{ rois_at(["roi_idx", "0"]) }};
+        const {{ c_type }} x1 = {{ rois_at(["roi_idx", "1"]) }};
+        const {{ c_type }} y2 = {{ rois_at(["roi_idx", "2"]) }};
+        const {{ c_type }} x2 = {{ rois_at(["roi_idx", "3"]) }};
 
         for (idx_t c = 0; c < {{ channels }}; ++c) {
             for (idx_t oy = 0; oy < {{ output_height }}; ++oy) {
@@ -34,7 +34,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                         idx_t nx = (idx_t)(in_x + ({{ c_type }})0.5);
                         if (ny >= {{ input_height }}) ny = {{ input_height }} - 1;
                         if (nx >= {{ input_width }}) nx = {{ input_width }} - 1;
-                        {{ output }}[roi_idx][c][oy][ox] = {{ x }}[batch_index][c][ny][nx];
+                        {{ output }}[roi_idx][c][oy][ox] = {{ x_at(["batch_index", "c", "ny", "nx"]) }};
 {% else %}
                         idx_t top = (idx_t)in_y;
                         idx_t left = (idx_t)in_x;
@@ -45,10 +45,10 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                         const {{ c_type }} y_lerp = in_y - ({{ c_type }})top;
                         const {{ c_type }} x_lerp = in_x - ({{ c_type }})left;
                         {{ output }}[roi_idx][c][oy][ox] =
-                            (({{ c_type }})1.0 - y_lerp) * (({{ c_type }})1.0 - x_lerp) * {{ x }}[batch_index][c][top][left] +
-                            (({{ c_type }})1.0 - y_lerp) * x_lerp * {{ x }}[batch_index][c][top][right] +
-                            y_lerp * (({{ c_type }})1.0 - x_lerp) * {{ x }}[batch_index][c][bottom][left] +
-                            y_lerp * x_lerp * {{ x }}[batch_index][c][bottom][right];
+                            (({{ c_type }})1.0 - y_lerp) * (({{ c_type }})1.0 - x_lerp) * {{ x_at(["batch_index", "c", "top", "left"]) }} +
+                            (({{ c_type }})1.0 - y_lerp) * x_lerp * {{ x_at(["batch_index", "c", "top", "right"]) }} +
+                            y_lerp * (({{ c_type }})1.0 - x_lerp) * {{ x_at(["batch_index", "c", "bottom", "left"]) }} +
+                            y_lerp * x_lerp * {{ x_at(["batch_index", "c", "bottom", "right"]) }};
 {% endif %}
                     }
                 }

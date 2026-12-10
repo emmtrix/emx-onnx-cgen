@@ -961,6 +961,7 @@ class ClipOp(ElementwiseOpBase):
 @dataclass(frozen=True)
 class IdentityOp(ElementwiseOpBase):
     __io_inputs__ = ("input0",)
+    __reads_views__ = False  # to produce views (docs/plans/tensor-views.md)
     input0: str
     output: str
 

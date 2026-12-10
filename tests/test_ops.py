@@ -10250,6 +10250,15 @@ def test_array_feature_extractor_reference_compare() -> None:
     _run_reference_testbench_compare(model)
 
 
+def test_array_feature_extractor_of_a_vector_gives_one_row() -> None:
+    model = _make_array_feature_extractor_model(
+        data_shape=[5],
+        indices_shape=[2, 2],
+        output_shape=[1, 4],
+    )
+    _run_reference_testbench_compare(model)
+
+
 def _make_fused_matmul_model(
     *,
     input_a_shape: list[int],

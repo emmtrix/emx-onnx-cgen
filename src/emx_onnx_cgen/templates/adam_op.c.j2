@@ -1,6 +1,6 @@
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
-    const {{ c_type }} r = {{ rate }}[0];
-    const int64_t t = {{ timestep }}[0];
+    const {{ c_type }} r = {{ rate }};
+    const int64_t t = {{ timestep }};
     const {{ c_type }} one_minus_alpha = {{ one_literal }} - {{ alpha_literal }};
     const {{ c_type }} one_minus_beta = {{ one_literal }} - {{ beta_literal }};
     const {{ c_type }} one_minus_norm_post = {{ one_literal }} - {{ norm_coefficient_post_literal }};

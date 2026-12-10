@@ -1,18 +1,17 @@
+{# The kernel reads the coordinates of both boxes (through a view if it has one) and
+   passes them by value. #}
 static inline int {{ op_name }}_suppress_by_iou(
-    const {{ input_c_type }} boxes[][4],
-    idx_t box_index1,
-    idx_t box_index2,
+    {{ compute_type }} box1_0,
+    {{ compute_type }} box1_1,
+    {{ compute_type }} box1_2,
+    {{ compute_type }} box1_3,
+    {{ compute_type }} box2_0,
+    {{ compute_type }} box2_1,
+    {{ compute_type }} box2_2,
+    {{ compute_type }} box2_3,
     int center_point_box,
     {{ compute_type }} iou_threshold
 ) {
-    {{ compute_type }} box1_0 = ({{ compute_type }})boxes[box_index1][0];
-    {{ compute_type }} box1_1 = ({{ compute_type }})boxes[box_index1][1];
-    {{ compute_type }} box1_2 = ({{ compute_type }})boxes[box_index1][2];
-    {{ compute_type }} box1_3 = ({{ compute_type }})boxes[box_index1][3];
-    {{ compute_type }} box2_0 = ({{ compute_type }})boxes[box_index2][0];
-    {{ compute_type }} box2_1 = ({{ compute_type }})boxes[box_index2][1];
-    {{ compute_type }} box2_2 = ({{ compute_type }})boxes[box_index2][2];
-    {{ compute_type }} box2_3 = ({{ compute_type }})boxes[box_index2][3];
     {{ compute_type }} x1_min;
     {{ compute_type }} x1_max;
     {{ compute_type }} x2_min;
@@ -89,16 +88,16 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     {{ compute_type }} score_threshold_value = {{ score_threshold_default }};
 {% if max_output_boxes_per_class %}
     max_output_boxes_per_class_value =
-        (int64_t){{ max_output_boxes_per_class }}[0];
+        (int64_t){{ max_output_boxes_per_class }};
     if (max_output_boxes_per_class_value < 0) {
         max_output_boxes_per_class_value = 0;
     }
 {% endif %}
 {% if iou_threshold %}
-    iou_threshold_value = ({{ compute_type }}){{ iou_threshold }}[0];
+    iou_threshold_value = ({{ compute_type }}){{ iou_threshold }};
 {% endif %}
 {% if score_threshold %}
-    score_threshold_value = ({{ compute_type }}){{ score_threshold }}[0];
+    score_threshold_value = ({{ compute_type }}){{ score_threshold }};
 {% endif %}
     if (output_capacity == 0 || max_output_boxes_per_class_value == 0) {
         for (idx_t idx = 0; idx < output_capacity; ++idx) {
@@ -118,7 +117,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
             idx_t selected_count = 0;
             for (idx_t box_index = 0; box_index < {{ num_boxes }}; ++box_index) {
                 {{ compute_type }} score = ({{ compute_type }})
-                    {{ scores }}[batch_index][class_index][box_index];
+                    {{ scores_at(["batch_index", "class_index", "box_index"]) }};
 {% if score_threshold_enabled %}
                 if (score <= score_threshold_value) {
                     continue;
@@ -153,9 +152,11 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 int selected = 1;
                 for (idx_t selected_idx = 0; selected_idx < selected_count; ++selected_idx) {
                     if ({{ op_name }}_suppress_by_iou(
-                        {{ boxes }}[batch_index],
-                        candidate_index,
-                        selected_indices[selected_idx],
+{% for box_index in ("candidate_index", "selected_indices[selected_idx]") %}
+{% for coordinate in range(4) %}
+                        ({{ compute_type }}){{ boxes_at(["batch_index", box_index, coordinate | string]) }},
+{% endfor %}
+{% endfor %}
                         {{ center_point_box }},
                         iou_threshold_value)) {
                         selected = 0;

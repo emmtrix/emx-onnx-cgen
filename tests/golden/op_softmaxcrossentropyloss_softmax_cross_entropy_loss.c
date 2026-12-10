@@ -79,7 +79,7 @@ static inline float ref_scalar_f32_log(float a) {
  * Attrs:
  *   reduction: mean
  */
-EMX_NODE_FN void node0_softmaxcrossentropyloss(const float input0[restrict 2][3], const int64_t target[restrict 2], float output[restrict 1], float log_prob[restrict 2][3]) {
+EMX_NODE_FN void node0_softmaxcrossentropyloss(const float input0[restrict 2][3], const int64_t target[restrict 2], float *restrict output, float log_prob[restrict 2][3]) {
     float loss_sum = 0.0f;
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         int64_t target_value = target[i0];
@@ -105,7 +105,7 @@ EMX_NODE_FN void node0_softmaxcrossentropyloss(const float input0[restrict 2][3]
         }
         loss_sum += loss_value;
     }
-    output[0] = loss_sum / (2);
+    *output = loss_sum / (2);
 }
 
 _Bool model_load(const char *path) {

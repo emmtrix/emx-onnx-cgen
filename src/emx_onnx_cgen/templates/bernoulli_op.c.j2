@@ -19,7 +19,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% for dim in shape %}
     for (idx_t {{ loop_vars[loop.index0] }} = 0; {{ loop_vars[loop.index0] }} < {{ dim }}; ++{{ loop_vars[loop.index0] }}) {
 {% endfor %}
-    const double prob = (double){{ input0 }}{{ input_index_expr }};
+    const double prob = (double){{ input_expr }};
     int is_one = 0;
     if (prob >= 1.0) {
         is_one = 1;

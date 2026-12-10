@@ -1,34 +1,34 @@
 {% import "axis_loops.c.j2" as axis_loops %}
-{# The input (and log_prob) element of class `cls` for the current sample: x[i0][cls][i2]... #}
+{# The log_prob element of class `cls` for the current sample: log_prob[i0][cls][i2]... #}
 {% macro at_class(cls) %}[i0][{{ cls }}]{{ spatial_index }}{% endmacro %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% if reduction != "none" %}
     {{ acc_type }} loss_sum = {{ acc_zero_literal }};
-{% if reduction == "mean" and (weight or use_ignore_index) %}
+{% if reduction == "mean" and (weight_ref or use_ignore_index) %}
     {{ acc_type }} weight_sum = {{ acc_zero_literal }};
 {% endif %}
 {% endif %}
 {% call axis_loops.loops(sample_vars, sample_sizes) %}
-{{ target_c_type }} target_value = {{ target }}{{ sample_index }};
+{{ target_c_type }} target_value = {{ target_ref }};
 {% if use_ignore_index %}
 bool ignored = ((int64_t)target_value == {{ ignore_index }});
 {% endif %}
 idx_t class_index = (idx_t)target_value;
-{{ acc_type }} max_value = ({{ acc_type }}){{ input0 }}{{ at_class(0) }};
+{{ acc_type }} max_value = ({{ acc_type }}){{ input_at_class("0") }};
 for (idx_t c_idx = 1; c_idx < {{ classes }}; ++c_idx) {
-    {{ acc_type }} value = ({{ acc_type }}){{ input0 }}{{ at_class("c_idx") }};
+    {{ acc_type }} value = ({{ acc_type }}){{ input_at_class("c_idx") }};
     max_value = {{ scalar_fn(SF.MAXIMUM, acc_dtype) }}(max_value, value);
 }
 {{ acc_type }} sum = {{ acc_zero_literal }};
 for (idx_t c_idx = 0; c_idx < {{ classes }}; ++c_idx) {
-    {{ acc_type }} value = ({{ acc_type }}){{ input0 }}{{ at_class("c_idx") }} - max_value;
+    {{ acc_type }} value = ({{ acc_type }}){{ input_at_class("c_idx") }} - max_value;
     sum += {{ scalar_fn(SF.EXP, acc_dtype) }}(value);
 }
 {{ acc_type }} logsum = {{ scalar_fn(SF.LOG, acc_dtype) }}(sum);
 {% if log_prob %}
 {{ acc_type }} loss_value = {{ acc_zero_literal }};
 for (idx_t c_idx = 0; c_idx < {{ classes }}; ++c_idx) {
-    {{ acc_type }} log_prob_value = ({{ acc_type }}){{ input0 }}{{ at_class("c_idx") }} - max_value - logsum;
+    {{ acc_type }} log_prob_value = ({{ acc_type }}){{ input_at_class("c_idx") }} - max_value - logsum;
     {{ log_prob }}{{ at_class("c_idx") }} = ({{ c_type }})log_prob_value;
     if (c_idx == class_index) {
         loss_value = -log_prob_value;
@@ -37,7 +37,7 @@ for (idx_t c_idx = 0; c_idx < {{ classes }}; ++c_idx) {
 {% if use_ignore_index %}
 if (ignored) {
 {% if reduction == "none" %}
-    {{ output }}{{ sample_index }} = {{ zero_literal }};
+    {{ output_sample_ref }} = {{ zero_literal }};
 {% endif %}
 }
 {% endif %}
@@ -46,11 +46,11 @@ if (ignored) {
 {% if use_ignore_index %}
 if (ignored) {
 {% if reduction == "none" %}
-    {{ output }}{{ sample_index }} = {{ zero_literal }};
+    {{ output_sample_ref }} = {{ zero_literal }};
 {% endif %}
 } else {
 {% endif %}
-    {{ acc_type }} log_prob_value = ({{ acc_type }}){{ input0 }}{{ at_class("class_index") }} - max_value - logsum;
+    {{ acc_type }} log_prob_value = ({{ acc_type }}){{ input_at_class("class_index") }} - max_value - logsum;
     loss_value = -log_prob_value;
 {% if use_ignore_index %}
 }
@@ -59,16 +59,16 @@ if (ignored) {
 {% if use_ignore_index %}
 if (!ignored) {
 {% endif %}
-{% if weight %}
-    {{ acc_type }} sample_weight = {{ weight }}[class_index];
+{% if weight_ref %}
+    {{ acc_type }} sample_weight = {{ weight_ref }};
     loss_value *= sample_weight;
 {% endif %}
 {% if reduction == "none" %}
-    {{ output }}{{ sample_index }} = loss_value;
+    {{ output_sample_ref }} = loss_value;
 {% else %}
     loss_sum += loss_value;
 {% if reduction == "mean" %}
-{% if weight %}
+{% if weight_ref %}
     weight_sum += sample_weight;
 {% elif use_ignore_index %}
     weight_sum += {{ acc_one_literal }};
@@ -80,16 +80,16 @@ if (!ignored) {
 {% endif %}
 {% endcall %}
 {% if reduction == "mean" %}
-{% if weight or use_ignore_index %}
+{% if weight_ref or use_ignore_index %}
     if (weight_sum == {{ acc_zero_literal }}) {
-        {{ output }}[0] = {{ zero_literal }};
+        {{ output_total_ref }} = {{ zero_literal }};
     } else {
-        {{ output }}[0] = loss_sum / weight_sum;
+        {{ output_total_ref }} = loss_sum / weight_sum;
     }
 {% else %}
-    {{ output }}[0] = loss_sum / ({{ sample_count }});
+    {{ output_total_ref }} = loss_sum / ({{ sample_count }});
 {% endif %}
 {% elif reduction == "sum" %}
-    {{ output }}[0] = loss_sum;
+    {{ output_total_ref }} = loss_sum;
 {% endif %}
 }

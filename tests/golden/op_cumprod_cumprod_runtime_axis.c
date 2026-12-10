@@ -66,8 +66,8 @@
  *   exclusive: 1
  *   reverse: 1
  */
-EMX_NODE_FN void node0_cumprod(const float input0[restrict 2][3][4], const int64_t axis_input[restrict 1], float output[restrict 2][3][4]) {
-    int axis = (int)axis_input[0];
+EMX_NODE_FN void node0_cumprod(const float input0[restrict 2][3][4], const int64_t axis_input, float output[restrict 2][3][4]) {
+    int axis = (int)axis_input;
     if (axis < 0) {
         axis += 3;
     }
@@ -125,5 +125,5 @@ void model_unload(void) {
 }
 
 void model(const float input[restrict 2][3][4], const int64_t axis[restrict 1], float output[restrict 2][3][4]) {
-    node0_cumprod(input, axis, output);
+    node0_cumprod(input, axis[0], output);
 }

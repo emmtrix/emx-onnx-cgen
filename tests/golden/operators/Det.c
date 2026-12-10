@@ -64,51 +64,49 @@
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_det(const float input0[restrict 2][2], float output[restrict 1]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        float mat[2][2];
-        for (idx_t r0 = 0; r0 < 2; ++r0) {
-            for (idx_t c0 = 0; c0 < 2; ++c0) {
-                mat[r0][c0] = input0[r0][c0];
-            }
+EMX_NODE_FN void node0_det(const float input0[restrict 2][2], float *restrict output) {
+    float mat[2][2];
+    for (idx_t r0 = 0; r0 < 2; ++r0) {
+        for (idx_t c0 = 0; c0 < 2; ++c0) {
+            mat[r0][c0] = input0[r0][c0];
         }
-        float det_value = (float)1;
-        for (idx_t p0 = 0; p0 < 2; ++p0) {
-            idx_t pivot_row = p0;
-            float max_abs = mat[p0][p0] < (float)0 ? -mat[p0][p0] : mat[p0][p0];
-            for (idx_t r0 = p0 + 1; r0 < 2; ++r0) {
-                float abs_value = mat[r0][p0] < (float)0 ? -mat[r0][p0] : mat[r0][p0];
-                if (abs_value > max_abs) {
-                    max_abs = abs_value;
-                    pivot_row = r0;
-                }
-            }
-            if (max_abs == (float)0) {
-                det_value = (float)0;
-                break;
-            }
-            if (pivot_row != p0) {
-                for (idx_t c0 = p0; c0 < 2; ++c0) {
-                    float tmp = mat[p0][c0];
-                    mat[p0][c0] = mat[pivot_row][c0];
-                    mat[pivot_row][c0] = tmp;
-                }
-                det_value = -det_value;
-            }
-            float pivot = mat[p0][p0];
-            det_value *= pivot;
-            for (idx_t r0 = p0 + 1; r0 < 2; ++r0) {
-                float factor = mat[r0][p0] / pivot;
-                if (factor == (float)0) {
-                    continue;
-                }
-                for (idx_t c0 = p0 + 1; c0 < 2; ++c0) {
-                    mat[r0][c0] -= factor * mat[p0][c0];
-                }
-            }
-        }
-        output[i0] = det_value;
     }
+    float det_value = (float)1;
+    for (idx_t p0 = 0; p0 < 2; ++p0) {
+        idx_t pivot_row = p0;
+        float max_abs = mat[p0][p0] < (float)0 ? -mat[p0][p0] : mat[p0][p0];
+        for (idx_t r0 = p0 + 1; r0 < 2; ++r0) {
+            float abs_value = mat[r0][p0] < (float)0 ? -mat[r0][p0] : mat[r0][p0];
+            if (abs_value > max_abs) {
+                max_abs = abs_value;
+                pivot_row = r0;
+            }
+        }
+        if (max_abs == (float)0) {
+            det_value = (float)0;
+            break;
+        }
+        if (pivot_row != p0) {
+            for (idx_t c0 = p0; c0 < 2; ++c0) {
+                float tmp = mat[p0][c0];
+                mat[p0][c0] = mat[pivot_row][c0];
+                mat[pivot_row][c0] = tmp;
+            }
+            det_value = -det_value;
+        }
+        float pivot = mat[p0][p0];
+        det_value *= pivot;
+        for (idx_t r0 = p0 + 1; r0 < 2; ++r0) {
+            float factor = mat[r0][p0] / pivot;
+            if (factor == (float)0) {
+                continue;
+            }
+            for (idx_t c0 = p0 + 1; c0 < 2; ++c0) {
+                mat[r0][c0] -= factor * mat[p0][c0];
+            }
+        }
+    }
+    *output = det_value;
 }
 
 _Bool model_load(const char *path) {

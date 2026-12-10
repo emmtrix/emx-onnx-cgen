@@ -7,15 +7,15 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
             for (int ki = 0; ki < {{ total_seq }}; ++ki) {
                 if (ki < {{ past_seq }}) {
                     for (int d = 0; d < {{ qk_head_size }}; ++d) {
-                        {{ output_present_key }}[b][h][ki][d] = {{ input_past_key }}[b][h][ki][d];
+                        {{ output_present_key }}[b][h][ki][d] = {{ input_past_key_at(["b", "h", "ki", "d"]) }};
                     }
                 } else {
                     int k_index = ki - {{ past_seq }};
                     for (int d = 0; d < {{ qk_head_size }}; ++d) {
                         {% if k_rank == 4 %}
-                        {{ output_present_key }}[b][h][ki][d] = {{ input_k }}[b][h][k_index][d];
+                        {{ output_present_key }}[b][h][ki][d] = {{ input_k_at(["b", "h", "k_index", "d"]) }};
                         {% else %}
-                        {{ output_present_key }}[b][h][ki][d] = {{ input_k }}[b][k_index][h * {{ qk_head_size }} + d];
+                        {{ output_present_key }}[b][h][ki][d] = {{ input_k_at(["b", "k_index", "h * " ~ qk_head_size ~ " + d"]) }};
                         {% endif %}
                     }
                 }
@@ -29,15 +29,15 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
             for (int ki = 0; ki < {{ total_seq }}; ++ki) {
                 if (ki < {{ past_seq }}) {
                     for (int d = 0; d < {{ v_head_size }}; ++d) {
-                        {{ output_present_value }}[b][h][ki][d] = {{ input_past_value }}[b][h][ki][d];
+                        {{ output_present_value }}[b][h][ki][d] = {{ input_past_value_at(["b", "h", "ki", "d"]) }};
                     }
                 } else {
                     int v_index = ki - {{ past_seq }};
                     for (int d = 0; d < {{ v_head_size }}; ++d) {
                         {% if v_rank == 4 %}
-                        {{ output_present_value }}[b][h][ki][d] = {{ input_v }}[b][h][v_index][d];
+                        {{ output_present_value }}[b][h][ki][d] = {{ input_v_at(["b", "h", "v_index", "d"]) }};
                         {% else %}
-                        {{ output_present_value }}[b][h][ki][d] = {{ input_v }}[b][v_index][h * {{ v_head_size }} + d];
+                        {{ output_present_value }}[b][h][ki][d] = {{ input_v_at(["b", "v_index", "h * " ~ v_head_size ~ " + d"]) }};
                         {% endif %}
                     }
                 }
@@ -60,9 +60,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 {{ c_type }} q_scaled[{{ qk_head_size }}];
                 for (int d = 0; d < {{ qk_head_size }}; ++d) {
                     {% if q_rank == 4 %}
-                    q_scaled[d] = {{ input_q }}[b][h][qi][d] * sqrt_scale;
+                    q_scaled[d] = {{ input_q_at(["b", "h", "qi", "d"]) }} * sqrt_scale;
                     {% else %}
-                    q_scaled[d] = {{ input_q }}[b][qi][h * {{ qk_head_size }} + d] * sqrt_scale;
+                    q_scaled[d] = {{ input_q_at(["b", "qi", "h * " ~ qk_head_size ~ " + d"]) }} * sqrt_scale;
                     {% endif %}
                 }
                 {{ c_type }} scores[{{ total_seq }}];
@@ -74,19 +74,19 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                         {{ c_type }} k_val;
                         {% if input_past_key %}
                         if (ki < {{ past_seq }}) {
-                            k_val = {{ input_past_key }}[b][kv_head][ki][d];
+                            k_val = {{ input_past_key_at(["b", "kv_head", "ki", "d"]) }};
                         } else {
                             {% if k_rank == 4 %}
-                            k_val = {{ input_k }}[b][kv_head][k_index][d];
+                            k_val = {{ input_k_at(["b", "kv_head", "k_index", "d"]) }};
                             {% else %}
-                            k_val = {{ input_k }}[b][k_index][kv_head * {{ qk_head_size }} + d];
+                            k_val = {{ input_k_at(["b", "k_index", "kv_head * " ~ qk_head_size ~ " + d"]) }};
                             {% endif %}
                         }
                         {% else %}
                         {% if k_rank == 4 %}
-                        k_val = {{ input_k }}[b][kv_head][k_index][d];
+                        k_val = {{ input_k_at(["b", "kv_head", "k_index", "d"]) }};
                         {% else %}
-                        k_val = {{ input_k }}[b][k_index][kv_head * {{ qk_head_size }} + d];
+                        k_val = {{ input_k_at(["b", "k_index", "kv_head * " ~ qk_head_size ~ " + d"]) }};
                         {% endif %}
                         {% endif %}
                         k_val = k_val * sqrt_scale;
@@ -99,9 +99,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                         bias = {{ min_literal }};
                     } else {
                         {% if mask_is_bool %}
-                        bias = {{ input_attn_mask }}{{ mask_index }} ? {{ zero_literal }} : {{ min_literal }};
+                        bias = {{ input_attn_mask_at(mask_subscripts) }} ? {{ zero_literal }} : {{ min_literal }};
                         {% else %}
-                        bias = {{ input_attn_mask }}{{ mask_index }};
+                        bias = {{ input_attn_mask_at(mask_subscripts) }};
                         {% endif %}
                     }
                     {% endif %}
@@ -175,19 +175,19 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     for (int ki = 0; ki < {{ total_seq }}; ++ki) {
                         {% if input_past_value %}
                         if (ki < {{ past_seq }}) {
-                            acc += {{ acc_cast }}probs[ki] * {{ acc_cast }}{{ input_past_value }}[b][kv_head][ki][vd];
+                            acc += {{ acc_cast }}probs[ki] * {{ acc_cast }}{{ input_past_value_at(["b", "kv_head", "ki", "vd"]) }};
                         } else {
                             {% if v_rank == 4 %}
-                            acc += {{ acc_cast }}probs[ki] * {{ acc_cast }}{{ input_v }}[b][kv_head][ki - {{ past_seq }}][vd];
+                            acc += {{ acc_cast }}probs[ki] * {{ acc_cast }}{{ input_v_at(["b", "kv_head", "ki - " ~ past_seq, "vd"]) }};
                             {% else %}
-                            acc += {{ acc_cast }}probs[ki] * {{ acc_cast }}{{ input_v }}[b][ki - {{ past_seq }}][kv_head * {{ v_head_size }} + vd];
+                            acc += {{ acc_cast }}probs[ki] * {{ acc_cast }}{{ input_v_at(["b", "ki - " ~ past_seq, "kv_head * " ~ v_head_size ~ " + vd"]) }};
                             {% endif %}
                         }
                         {% else %}
                         {% if v_rank == 4 %}
-                        acc += {{ acc_cast }}probs[ki] * {{ acc_cast }}{{ input_v }}[b][kv_head][ki][vd];
+                        acc += {{ acc_cast }}probs[ki] * {{ acc_cast }}{{ input_v_at(["b", "kv_head", "ki", "vd"]) }};
                         {% else %}
-                        acc += {{ acc_cast }}probs[ki] * {{ acc_cast }}{{ input_v }}[b][ki][kv_head * {{ v_head_size }} + vd];
+                        acc += {{ acc_cast }}probs[ki] * {{ acc_cast }}{{ input_v_at(["b", "ki", "kv_head * " ~ v_head_size ~ " + vd"]) }};
                         {% endif %}
                         {% endif %}
                     }

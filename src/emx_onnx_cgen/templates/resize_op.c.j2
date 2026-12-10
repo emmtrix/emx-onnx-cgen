@@ -10,12 +10,12 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
         roi[r + {{ rank }}] = 1.0;
     }
 {% for axis in axes %}
-    roi[{{ axis }}] = (double){{ roi_input }}[{{ roi_axis_map[loop.index0] }}];
-    roi[{{ axis + rank }}] = (double){{ roi_input }}[{{ roi_axis_map[loop.index0] + (axes | length) }}];
+    roi[{{ axis }}] = (double){{ roi_input_at([roi_axis_map[loop.index0] | string]) }};
+    roi[{{ axis + rank }}] = (double){{ roi_input_at([(roi_axis_map[loop.index0] + (axes | length)) | string]) }};
 {% endfor %}
 {% else %}
     for (idx_t r = 0; r < {{ rank * 2 }}; ++r) {
-        roi[r] = (double){{ roi_input }}[r];
+        roi[r] = (double){{ roi_input_at(["r"]) }};
     }
 {% endif %}
 {% else %}
@@ -32,11 +32,11 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
         scales[r] = 1.0;
     }
 {% for axis in axes %}
-    scales[{{ axis }}] = (double){{ scales_input }}[{{ scales_axis_map[loop.index0] }}];
+    scales[{{ axis }}] = (double){{ scales_input_at([scales_axis_map[loop.index0] | string]) }};
 {% endfor %}
 {% else %}
 {% for axis in range(rank) %}
-    scales[{{ axis }}] = (double){{ scales_input }}[{{ axis }}];
+    scales[{{ axis }}] = (double){{ scales_input_at([axis | string]) }};
 {% endfor %}
 {% endif %}
 {% elif sizes_input %}
@@ -48,7 +48,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% endif %}
 {% for axis in axes %}
     {
-        const double size_axis = (double){{ sizes_input }}[{{ sizes_axis_map[loop.index0] }}];
+        const double size_axis = (double){{ sizes_input_at([sizes_axis_map[loop.index0] | string]) }};
         const double axis_scale = size_axis / (double)input_shape[{{ axis }}];
 {% if keep_aspect_ratio_policy == "not_larger" %}
         if (axis_scale < scale_value) {
@@ -72,7 +72,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
         scales[r] = 1.0;
     }
 {% for axis in axes %}
-    scales[{{ axis }}] = (double){{ sizes_input }}[{{ sizes_axis_map[loop.index0] }}] / (double)input_shape[{{ axis }}];
+    scales[{{ axis }}] = (double){{ sizes_input_at([sizes_axis_map[loop.index0] | string]) }} / (double)input_shape[{{ axis }}];
 {% endfor %}
 {% endif %}
 {% else %}
@@ -156,7 +156,7 @@ if (use_extrapolation) {
         idx{{ dim }} = (int)input_shape[{{ dim }}] - 1;
     }
 {% endfor %}
-    {{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = {{ input0 }}{% for dim in range(rank) %}[idx{{ dim }}]{% endfor %};
+    {{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = {{ input0_at(idx_vars) }};
 {% else %}
     double acc = 0.0;
 {% for dim in range(rank) %}
@@ -269,7 +269,7 @@ if (use_extrapolation) {
             idx{{ dim }} = (int)input_shape[{{ dim }}] - 1;
         }
 {% endfor %}
-        acc += weight * (double){{ input0 }}{% for dim in range(rank) %}[idx{{ dim }}]{% endfor %};
+        acc += weight * (double){{ input0_at(idx_vars) }};
 {% for dim in range(rank) %}
     }
 {% endfor %}

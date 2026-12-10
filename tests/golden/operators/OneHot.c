@@ -64,7 +64,7 @@
  * Outputs: y
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_onehot(const int64_t indices[restrict 3], const float depth[restrict 1], const int32_t values[restrict 2], int32_t output[restrict 3][12]) {
+EMX_NODE_FN void node0_onehot(const int64_t indices[restrict 3], const float depth, const int32_t values[restrict 2], int32_t output[restrict 3][12]) {
     (void)depth;
     const int32_t off_value = values[0];
     const int32_t on_value = values[1];
@@ -97,5 +97,5 @@ void model_unload(void) {
 }
 
 void model(const int64_t indices[restrict 3], const float depth[restrict 1], const int32_t values[restrict 2], int32_t y[restrict 3][12]) {
-    node0_onehot(indices, depth, values, y);
+    node0_onehot(indices, depth[0], values, y);
 }

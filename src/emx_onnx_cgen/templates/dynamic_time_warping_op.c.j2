@@ -1,11 +1,11 @@
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {{ cost_type }} dp[{{ M }}][{{ N }}];
-dp[0][0] = ({{ cost_type }}){{ input }}[0][0];
+dp[0][0] = ({{ cost_type }}){{ input_at(["0", "0"]) }};
 for (idx_t i0 = 1; i0 < {{ M }}; ++i0) {
-    dp[i0][0] = ({{ cost_type }}){{ input }}[i0][0] + dp[i0 - 1][0];
+    dp[i0][0] = ({{ cost_type }}){{ input_at(["i0", "0"]) }} + dp[i0 - 1][0];
 }
 for (idx_t j0 = 1; j0 < {{ N }}; ++j0) {
-    dp[0][j0] = ({{ cost_type }}){{ input }}[0][j0] + dp[0][j0 - 1];
+    dp[0][j0] = ({{ cost_type }}){{ input_at(["0", "j0"]) }} + dp[0][j0 - 1];
 }
 for (idx_t i0 = 1; i0 < {{ M }}; ++i0) {
     for (idx_t j0 = 1; j0 < {{ N }}; ++j0) {
@@ -14,7 +14,7 @@ for (idx_t i0 = 1; i0 < {{ M }}; ++i0) {
         {{ cost_type }} c0 = dp[i0][j0 - 1];
         {{ cost_type }} best0 = a0 < b0 ? a0 : b0;
         best0 = best0 < c0 ? best0 : c0;
-        dp[i0][j0] = ({{ cost_type }}){{ input }}[i0][j0] + best0;
+        dp[i0][j0] = ({{ cost_type }}){{ input_at(["i0", "j0"]) }} + best0;
     }
 }
 int32_t path_i[{{ max_path_len }}];

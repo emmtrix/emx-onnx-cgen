@@ -13,9 +13,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
             for (int h = 0; h < {{ hidden_size }}; ++h) {
                 {% if input_initial_h %}
                 {% if layout == 0 %}
-                H_prev[b][h] = {{ input_initial_h }}[dir][b][h];
+                H_prev[b][h] = {{ input_initial_h_at(["dir", "b", "h"]) }};
                 {% else %}
-                H_prev[b][h] = {{ input_initial_h }}[b][dir][h];
+                H_prev[b][h] = {{ input_initial_h_at(["b", "dir", "h"]) }};
                 {% endif %}
                 {% else %}
                 H_prev[b][h] = {{ zero_literal }};
@@ -25,7 +25,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
         for (int b = 0; b < {{ batch_size }}; ++b) {
             int seq_limit = {{ seq_length }};
             {% if input_sequence_lens %}
-            seq_limit = (int){{ input_sequence_lens }}[b];
+            seq_limit = (int){{ input_sequence_lens_at(["b"]) }};
             if (seq_limit < 0) {
                 seq_limit = 0;
             }
@@ -40,21 +40,21 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     {{ c_type }} gate_r = {{ zero_literal }};
                     for (int i = 0; i < {{ input_size }}; ++i) {
                         {% if layout == 0 %}
-                        {{ c_type }} x_val = {{ input_x }}[t][b][i];
+                        {{ c_type }} x_val = {{ input_x_at(["t", "b", "i"]) }};
                         {% else %}
-                        {{ c_type }} x_val = {{ input_x }}[b][t][i];
+                        {{ c_type }} x_val = {{ input_x_at(["b", "t", "i"]) }};
                         {% endif %}
-                        gate_z += x_val * {{ input_w }}[dir][h][i];
-                        gate_r += x_val * {{ input_w }}[dir][{{ hidden_size }} + h][i];
+                        gate_z += x_val * {{ input_w_at(["dir", "h", "i"]) }};
+                        gate_r += x_val * {{ input_w_at(["dir", hidden_size ~ " + h", "i"]) }};
                     }
                     for (int i = 0; i < {{ hidden_size }}; ++i) {
                         {{ c_type }} h_val = H_prev[b][i];
-                        gate_z += h_val * {{ input_r }}[dir][h][i];
-                        gate_r += h_val * {{ input_r }}[dir][{{ hidden_size }} + h][i];
+                        gate_z += h_val * {{ input_r_at(["dir", "h", "i"]) }};
+                        gate_r += h_val * {{ input_r_at(["dir", hidden_size ~ " + h", "i"]) }};
                     }
                     {% if input_b %}
-                    gate_z += {{ input_b }}[dir][h] + {{ input_b }}[dir][{{ hidden_size }} * 3 + h];
-                    gate_r += {{ input_b }}[dir][{{ hidden_size }} + h] + {{ input_b }}[dir][{{ hidden_size }} * 4 + h];
+                    gate_z += {{ input_b_at(["dir", "h"]) }} + {{ input_b_at(["dir", hidden_size ~ " * 3 + h"]) }};
+                    gate_r += {{ input_b_at(["dir", hidden_size ~ " + h"]) }} + {{ input_b_at(["dir", hidden_size ~ " * 4 + h"]) }};
                     {% endif %}
                     {% if use_clip %}
                     if (gate_z > {{ clip_literal }}) {
@@ -75,30 +75,30 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     {{ c_type }} gate_h = {{ zero_literal }};
                     for (int i = 0; i < {{ input_size }}; ++i) {
                         {% if layout == 0 %}
-                        {{ c_type }} x_val = {{ input_x }}[t][b][i];
+                        {{ c_type }} x_val = {{ input_x_at(["t", "b", "i"]) }};
                         {% else %}
-                        {{ c_type }} x_val = {{ input_x }}[b][t][i];
+                        {{ c_type }} x_val = {{ input_x_at(["b", "t", "i"]) }};
                         {% endif %}
-                        gate_h += x_val * {{ input_w }}[dir][{{ hidden_size }} * 2 + h][i];
+                        gate_h += x_val * {{ input_w_at(["dir", hidden_size ~ " * 2 + h", "i"]) }};
                     }
                     {% if linear_before_reset %}
                     {{ c_type }} recur = {{ zero_literal }};
                     for (int i = 0; i < {{ hidden_size }}; ++i) {
-                        recur += H_prev[b][i] * {{ input_r }}[dir][{{ hidden_size }} * 2 + h][i];
+                        recur += H_prev[b][i] * {{ input_r_at(["dir", hidden_size ~ " * 2 + h", "i"]) }};
                     }
                     {% if input_b %}
-                    recur += {{ input_b }}[dir][{{ hidden_size }} * 5 + h];
+                    recur += {{ input_b_at(["dir", hidden_size ~ " * 5 + h"]) }};
                     {% endif %}
                     gate_h += R_gate[b][h] * recur;
                     {% if input_b %}
-                    gate_h += {{ input_b }}[dir][{{ hidden_size }} * 2 + h];
+                    gate_h += {{ input_b_at(["dir", hidden_size ~ " * 2 + h"]) }};
                     {% endif %}
                     {% else %}
                     for (int i = 0; i < {{ hidden_size }}; ++i) {
-                        gate_h += (R_gate[b][i] * H_prev[b][i]) * {{ input_r }}[dir][{{ hidden_size }} * 2 + h][i];
+                        gate_h += (R_gate[b][i] * H_prev[b][i]) * {{ input_r_at(["dir", hidden_size ~ " * 2 + h", "i"]) }};
                     }
                     {% if input_b %}
-                    gate_h += {{ input_b }}[dir][{{ hidden_size }} * 2 + h] + {{ input_b }}[dir][{{ hidden_size }} * 5 + h];
+                    gate_h += {{ input_b_at(["dir", hidden_size ~ " * 2 + h"]) }} + {{ input_b_at(["dir", hidden_size ~ " * 5 + h"]) }};
                     {% endif %}
                     {% endif %}
                     {% if use_clip %}

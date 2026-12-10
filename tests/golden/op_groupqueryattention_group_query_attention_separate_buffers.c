@@ -97,7 +97,7 @@ static inline int32_t ref_scalar_i32_maximum(int32_t a, int32_t b) {
  *   kv_num_heads: 2
  *   num_heads: 4
  */
-EMX_NODE_FN void node0_groupqueryattention(const float query[restrict 1][1][32], const float key[restrict 1][1][16], const float value[restrict 1][1][16], const float past_key[restrict 1][2][4][8], const float past_value[restrict 1][2][4][8], const int32_t seqlens_k[restrict 1], const int32_t total_sequence_length[restrict 1], float output[restrict 1][1][32], float present_key[restrict 1][2][5][8], float present_value[restrict 1][2][5][8]) {
+EMX_NODE_FN void node0_groupqueryattention(const float query[restrict 1][1][32], const float key[restrict 1][1][16], const float value[restrict 1][1][16], const float past_key[restrict 1][2][4][8], const float past_value[restrict 1][2][4][8], const int32_t seqlens_k[restrict 1], const int32_t total_sequence_length, float output[restrict 1][1][32], float present_key[restrict 1][2][5][8], float present_value[restrict 1][2][5][8]) {
     const float scale_ = 0.353553391f;
     /* A runtime present length of 0 leaves no key to attend to. */
     if (5 < 1) {
@@ -203,5 +203,5 @@ void model_unload(void) {
 }
 
 void model(const float query[restrict 1][1][32], const float key[restrict 1][1][16], const float value[restrict 1][1][16], const float past_key[restrict 1][2][4][8], const float past_value[restrict 1][2][4][8], const int32_t seqlens_k[restrict 1], const int32_t total[restrict 1], float output[restrict 1][1][32], float present_key[restrict 1][2][5][8], float present_value[restrict 1][2][5][8]) {
-    node0_groupqueryattention(query, key, value, past_key, past_value, seqlens_k, total, output, present_key, present_value);
+    node0_groupqueryattention(query, key, value, past_key, past_value, seqlens_k, total[0], output, present_key, present_value);
 }

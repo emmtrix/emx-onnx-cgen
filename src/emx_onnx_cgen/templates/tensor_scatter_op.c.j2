@@ -3,7 +3,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% for dim in output_shape %}
 for (idx_t {{ output_loop_vars[loop.index0] }} = 0; {{ output_loop_vars[loop.index0] }} < {{ dim }}; ++{{ output_loop_vars[loop.index0] }}) {
 {% endfor %}
-    {{ output }}{% for var in output_loop_vars %}[{{ var }}]{% endfor %} = {{ past_cache }}{% for var in output_loop_vars %}[{{ var }}]{% endfor %};
+    {{ output }}{% for var in output_loop_vars %}[{{ var }}]{% endfor %} = {{ past_cache_ref }};
 {% for _ in output_shape %}
 }
 {% endfor %}
@@ -16,7 +16,7 @@ for (idx_t {{ prefix_loop_vars[loop.index0] }} = 0; {{ prefix_loop_vars[loop.ind
 {% endif %}
     idx_t {{ write_index_var }} = 0;
 {% if write_indices_present %}
-    {{ write_index_var }} = (idx_t){{ write_indices }}[{{ batch_index_var }}];
+    {{ write_index_var }} = (idx_t){{ write_index_ref }};
 {% endif %}
     for (idx_t {{ sequence_loop_var }} = 0; {{ sequence_loop_var }} < {{ sequence_dim }}; ++{{ sequence_loop_var }}) {
         idx_t {{ cache_index_var }} = {{ write_index_var }} + {{ sequence_loop_var }};

@@ -8,6 +8,6 @@ if (in_{{ i }} < 0 || in_{{ i }} >= (idx_t){{ input_shape[i] }}) {
     in_bounds = 0;
 }
 {% endfor %}
-{{ output }}{% for var in out_loop_vars %}[{{ var }}]{% endfor %} = in_bounds ? {{ input0 }}{% for i in range(output_shape | length) %}[in_{{ i }}]{% endfor %} : ({{ c_type }})0;
+{{ output }}{% for var in out_loop_vars %}[{{ var }}]{% endfor %} = in_bounds ? {{ input_at(in_vars) }} : ({{ c_type }})0;
 {% endcall %}
 }

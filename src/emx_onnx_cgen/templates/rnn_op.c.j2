@@ -10,9 +10,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
             for (int h = 0; h < {{ hidden_size }}; ++h) {
                 {% if input_initial_h %}
                 {% if layout == 0 %}
-                H_prev[b][h] = {{ input_initial_h }}[dir][b][h];
+                H_prev[b][h] = {{ input_initial_h_at(["dir", "b", "h"]) }};
                 {% else %}
-                H_prev[b][h] = {{ input_initial_h }}[b][dir][h];
+                H_prev[b][h] = {{ input_initial_h_at(["b", "dir", "h"]) }};
                 {% endif %}
                 {% else %}
                 H_prev[b][h] = {{ zero_literal }};
@@ -22,7 +22,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
         for (int b = 0; b < {{ batch_size }}; ++b) {
             int seq_limit = {{ seq_length }};
             {% if input_sequence_lens %}
-            seq_limit = (int){{ input_sequence_lens }}[b];
+            seq_limit = (int){{ input_sequence_lens_at(["b"]) }};
             if (seq_limit < 0) {
                 seq_limit = 0;
             }
@@ -36,17 +36,17 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     {{ c_type }} sum = {{ zero_literal }};
                     for (int i = 0; i < {{ input_size }}; ++i) {
                         {% if layout == 0 %}
-                        {{ c_type }} x_val = {{ input_x }}[t][b][i];
+                        {{ c_type }} x_val = {{ input_x_at(["t", "b", "i"]) }};
                         {% else %}
-                        {{ c_type }} x_val = {{ input_x }}[b][t][i];
+                        {{ c_type }} x_val = {{ input_x_at(["b", "t", "i"]) }};
                         {% endif %}
-                        sum += x_val * {{ input_w }}[dir][h][i];
+                        sum += x_val * {{ input_w_at(["dir", "h", "i"]) }};
                     }
                     for (int i = 0; i < {{ hidden_size }}; ++i) {
-                        sum += H_prev[b][i] * {{ input_r }}[dir][h][i];
+                        sum += H_prev[b][i] * {{ input_r_at(["dir", "h", "i"]) }};
                     }
                     {% if input_b %}
-                    sum += {{ input_b }}[dir][h] + {{ input_b }}[dir][{{ hidden_size }} + h];
+                    sum += {{ input_b_at(["dir", "h"]) }} + {{ input_b_at(["dir", hidden_size ~ " + h"]) }};
                     {% endif %}
                     {% if use_clip %}
                     if (sum > {{ clip_literal }}) {

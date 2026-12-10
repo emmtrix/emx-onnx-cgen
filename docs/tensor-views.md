@@ -66,40 +66,39 @@ one subscript per axis; a view can. `Reshape` that merges or splits axes does
 not qualify (its mapping needs `/` and `%`), nor do `DepthToSpace`,
 `SpaceToDepth` and `Pad`.
 
-### Ops opt in
+### Kernels read views by default
 
 `OpBase.view_input_fields` returns the input fields whose kernel can read a
 view. A field qualifies only if the kernel renders every access to it through
 a view-aware helper (`TensorParam.ref_at`, `CEmitterCompat.matmul_index_exprs`)
-and takes its shape from the view (`input_views`, `seen_shape`). Today these
-are the elementwise ops (unary, binary including PRelu, `Clip`, `Cast`, the
-variadic ops `Sum`/`Max`/`Min`/`Mean`, `SwiGLU`, `Where`, `StringConcat`),
-`QuantizeLinear` and `DequantizeLinear` (the data, and a per-axis or
-blockwise scale and zero point), `DynamicQuantizeLinear`, `BitCast`,
-`Shape` and `Size` (they read no element: the input keeps its declaration,
-`Shape` reports the dims of the view), `QLinearAdd`, `QLinearMul`, `QLinearWhere`,
-`QLinearSigmoid`/`QLinearLeakyRelu`, the ops that reduce over an axis range
-and write every element (`Softmax`, `LogSoftmax`, `Hardmax`,
-`QLinearSoftmax`, `LpNormalization`), the normalizations (`BatchNormalization`,
-`InstanceNormalization`, `GroupNormalization`, `LayerNormalization` and
-`RMSNormalization` also with their scale and bias, `SkipLayerNormalization`
-also with its skip, `MeanVarianceNormalization`, `LRN`,
-`EmbedLayerNormalization` and `QEmbedLayerNormalization` with their ids,
-mask and tables), the reductions (`ReduceSum` and the
-other `Reduce*`, also with an `axes` input, `ArgMax`, `ArgMin`), the copy
-kernels (`Expand`, `Tile`, `Gather`, `GatherElements` and `GatherND` with
-data and indices, `ScatterND` and `ScatterElements` with data, indices and
-updates, `Concat`, `QLinearConcat`, `Split`, `Slice`, `Pad`) and the MatMul
-family (`MatMul`, `MatMulInteger`,
-`MatMulInteger16`, `QLinearMatMul`, `FusedMatMul`, `Gemm` with A, B and C,
-`QGemm` with A and B, the A input of `MatMulNBits` and `MatMulBnb4`,
-`Einsum`),
-the Conv family with input and weights (`Conv`, `FusedConv`, `ConvInteger`,
-`QLinearConv`, `ConvTranspose`, `ConvTransposeWithDynamicPads`, `DeformConv`
-with offset and mask, `CausalConvWithState`), `Col2Im` and the pools
-(`AveragePool`, `MaxPool`, `LpPool`, `QLinearAveragePool`, `NhwcMaxPool`,
-`QLinearGlobalAveragePool`). The pool templates take the reference as a
-callable (`input_at`), because they spell out one access per layout.
+and takes its shape from the view (`input_views`, `seen_shape`). By default
+every input field qualifies. An op whose kernel reads all of its inputs
+directly sets `__reads_views__ = False`; an op that reads only some of them
+through views overrides `view_input_fields`.
+
+The exceptions are:
+- inputs that ONNX reads flat (`Reshape`, `Compress` and `Unique` without
+  `axis`);
+- sequences and optionals, and the ops on them;
+- strings handed to a helper (`RegexFullMatch`, `StringNormalizer`,
+  `StringSplit`, `Tokenizer`) and the encoded bytes of `ImageDecoder`;
+- control flow (the `Loop` ops);
+- generators that read only scalar parameters or shape values
+  (`ConstantOfShape`, `Range`, the window functions, `MelWeightMatrix`);
+- `Identity` and `Transpose` themselves: the fold composes Transposes, and
+  Identity is an op that produces a view (`docs/plans/tensor-views.md`).
+
+Within an op, a few inputs stay direct, among them inputs that the import
+builds and no Transpose can feed (the COO values of `SparseToDenseMatMul`),
+the `[E, in, out]` weights of `MoE` (ORT reads that memory as
+`[E][out][in]`), and inputs the kernel never reads (`k` of `TopK`, `depth`
+of `OneHot`).
+
+`test_every_kernel_that_reads_views_has_a_view_case`
+(`tests/test_tensor_views.py`) requires a test case with a view for every op
+class that reads views, so a new kernel that ignores its views fails a test.
+The pool, LSTM and attention templates take the reference as a callable
+(`input_at`), because they spell out one access per layout.
 A kernel with runtime parameters
 (`Slice` with a `starts` input, a reduction with an `axes` input) passes
 its runtime subscripts (`start_indices[0] + (i0 * step_values[0])`) to
@@ -169,7 +168,8 @@ axis its inner loop runs over; the compiler does not weigh that.
 - No copy and no temporary buffer for a folded transpose.
 - Kernel code of the consumers changes, so golden files change whenever a test
   model contains a foldable transpose.
-- Converting further templates to the view-aware helpers lets more ops take
-  views; it is the same refactoring the "index arrays directly" rule asks for.
+- A new kernel reads its inputs through views unless it opts out, so it is
+  written with the view-aware helpers from the start, as the "index arrays
+  directly" rule asks anyway.
 
 Design discussion: emmtrix/emx-onnx-cgen#868.

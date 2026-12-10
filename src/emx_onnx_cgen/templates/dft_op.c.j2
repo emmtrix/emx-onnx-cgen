@@ -17,8 +17,8 @@
             for (idx_t n = 0; n < {{ v.fft_length }}; ++n) {
 {% if inverse and onesided %}
                 if (n < input_axis_dim) {
-                    buf0_re[n] = {{ input0 }}{{ v.input_index }}[0];
-                    buf0_im[n] = {{ input0 }}{{ v.input_index }}[1];
+                    buf0_re[n] = {{ v.input_re }};
+                    buf0_im[n] = {{ v.input_im }};
                 } else {
                     const idx_t mirror = {{ v.fft_length }} - n;
                     if (mirror < input_axis_dim) {
@@ -31,9 +31,9 @@
                 }
 {% else %}
                 if (n < input_axis_dim) {
-                    buf0_re[n] = {{ input0 }}{{ v.input_index }}[0];
+                    buf0_re[n] = {{ v.input_re }};
 {% if input_components == 2 %}
-                    buf0_im[n] = {{ input0 }}{{ v.input_index }}[1];
+                    buf0_im[n] = {{ v.input_im }};
 {% else %}
                     buf0_im[n] = {{ zero_literal }};
 {% endif %}
@@ -197,8 +197,8 @@
 }
 {%- endmacro %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
-{% if axis_input %}
-    int axis = (int){{ axis_input }}[0];
+{% if axis_ref %}
+    int axis = (int){{ axis_ref }};
     if (axis < 0) {
         axis += {{ rank }};
     }

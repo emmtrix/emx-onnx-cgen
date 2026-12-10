@@ -3,9 +3,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     for (idx_t {{ loop_vars[loop.index0] }} = 0; {{ loop_vars[loop.index0] }} < {{ dim }}; ++{{ loop_vars[loop.index0] }}) {
 {% endfor %}
 {% if key_type == "string" %}
-        const char *key = {{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %};
+        const char *key = {{ input_expr }};
 {% else %}
-        const {{ key_c_type }} key = {{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %};
+        const {{ key_c_type }} key = {{ input_expr }};
 {% endif %}
         {{ output_c_type }} value = {{ default_value }};
 {% for i in range(num_entries) %}

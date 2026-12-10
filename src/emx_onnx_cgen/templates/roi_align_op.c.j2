@@ -1,10 +1,10 @@
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     for (idx_t roi_idx = 0; roi_idx < {{ num_rois }}; ++roi_idx) {
-        const idx_t batch_index = (idx_t){{ batch_indices }}[roi_idx];
-        const {{ c_type }} x1 = {{ rois }}[roi_idx][0] * ({{ c_type }})({{ spatial_scale }});
-        const {{ c_type }} y1 = {{ rois }}[roi_idx][1] * ({{ c_type }})({{ spatial_scale }});
-        const {{ c_type }} x2 = {{ rois }}[roi_idx][2] * ({{ c_type }})({{ spatial_scale }});
-        const {{ c_type }} y2 = {{ rois }}[roi_idx][3] * ({{ c_type }})({{ spatial_scale }});
+        const idx_t batch_index = (idx_t){{ batch_indices_at(["roi_idx"]) }};
+        const {{ c_type }} x1 = {{ rois_at(["roi_idx", "0"]) }} * ({{ c_type }})({{ spatial_scale }});
+        const {{ c_type }} y1 = {{ rois_at(["roi_idx", "1"]) }} * ({{ c_type }})({{ spatial_scale }});
+        const {{ c_type }} x2 = {{ rois_at(["roi_idx", "2"]) }} * ({{ c_type }})({{ spatial_scale }});
+        const {{ c_type }} y2 = {{ rois_at(["roi_idx", "3"]) }} * ({{ c_type }})({{ spatial_scale }});
 {% if coordinate_transformation_mode == "half_pixel" %}
         const {{ c_type }} roi_start_w = x1 - ({{ c_type }})0.5;
         const {{ c_type }} roi_start_h = y1 - ({{ c_type }})0.5;
@@ -84,10 +84,10 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                                 const {{ c_type }} hy = ({{ c_type }})1.0 - ly;
                                 const {{ c_type }} hx = ({{ c_type }})1.0 - lx;
 
-                                const {{ c_type }} v1 = {{ input0 }}[batch_index][c][y_low][x_low];
-                                const {{ c_type }} v2 = {{ input0 }}[batch_index][c][y_low][x_high];
-                                const {{ c_type }} v3 = {{ input0 }}[batch_index][c][y_high][x_low];
-                                const {{ c_type }} v4 = {{ input0 }}[batch_index][c][y_high][x_high];
+                                const {{ c_type }} v1 = {{ input0_at(["batch_index", "c", "y_low", "x_low"]) }};
+                                const {{ c_type }} v2 = {{ input0_at(["batch_index", "c", "y_low", "x_high"]) }};
+                                const {{ c_type }} v3 = {{ input0_at(["batch_index", "c", "y_high", "x_low"]) }};
+                                const {{ c_type }} v4 = {{ input0_at(["batch_index", "c", "y_high", "x_high"]) }};
 {% if mode == "avg" %}
                                 const {{ c_type }} bilinear =
                                     hy * hx * v1 +

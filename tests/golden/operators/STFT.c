@@ -166,14 +166,14 @@ static void emx_fft_kernel_f32_16_radix4(
  * Outputs: output
  * Attrs: n/a
  */
-EMX_NODE_FN void node0_stft(const float signal[restrict 1][128][1], const int64_t frame_step[restrict 1], const int64_t frame_length_input[restrict 1], float output[restrict 1][15][9][2]) {
+EMX_NODE_FN void node0_stft(const float signal[restrict 1][128][1], const int64_t frame_step, const int64_t frame_length_input, float output[restrict 1][15][9][2]) {
     const idx_t batch_count = (idx_t)(1);
     const idx_t signal_length = (idx_t)(128);
     const idx_t frame_count = (idx_t)(15);
     const idx_t output_bins = (idx_t)(9);
-    const idx_t frame_step_value = (idx_t)frame_step[0];
+    const idx_t frame_step_value = (idx_t)frame_step;
     idx_t runtime_frame_length = (idx_t)(16);
-    runtime_frame_length = (idx_t)frame_length_input[0];
+    runtime_frame_length = (idx_t)frame_length_input;
     if (frame_step_value <= 0 || runtime_frame_length <= 0) {
         for (idx_t batch = 0; batch < batch_count; ++batch) {
             for (idx_t frame = 0; frame < frame_count; ++frame) {
@@ -229,5 +229,5 @@ void model_unload(void) {
 }
 
 void model(const float signal[restrict 1][128][1], const int64_t frame_step[restrict 1], const int64_t frame_length[restrict 1], float output[restrict 1][15][9][2]) {
-    node0_stft(signal, frame_step, frame_length, output);
+    node0_stft(signal, frame_step[0], frame_length[0], output);
 }

@@ -115,6 +115,10 @@ class OpBase(ABC):
     # not yet declare and access their parameters through `Emitter.tensor_param`
     # keep them as one-element arrays.
     __scalar_rank0__: ClassVar[bool] = False
+    # The kernel reads its inputs through views (`view_input_fields`). The
+    # exceptions read them directly: inputs ONNX reads flat (Reshape), sequences,
+    # optionals, strings handed to a helper, generators of scalar parameters.
+    __reads_views__: ClassVar[bool] = True
 
     @property
     def input_names(self) -> tuple[str, ...]:
@@ -215,8 +219,15 @@ class OpBase(ABC):
         `CEmitterCompat.matmul_index_exprs`) and takes its shape from the view
         (`input_views`). Whether a field qualifies depends only on the kernel,
         not on an estimate of the runtime.
+
+        By default every input field qualifies; an op whose kernel reads all
+        its inputs directly sets `__reads_views__ = False`, one that reads only
+        some of them through views overrides this method.
         """
-        return ()
+        if not self.__reads_views__:
+            return ()
+        input_fields, _ = _io_field_names(type(self))
+        return input_fields
 
     def index_input_bounds(self, ctx: OpContext) -> dict[str, int]:
         """Return ``{input: n}`` for inputs whose values must lie in ``[0, n)``.

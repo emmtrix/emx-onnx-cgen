@@ -13,7 +13,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% else %}
                     c_in = (c_out * {{ blocksize }} + offset_h) * {{ blocksize }} + offset_w;
 {% endif %}
-                    {{ output }}[n][c_out][h_out][w_out] = {{ input0 }}[n][c_in][h_in][w_in];
+                    {{ output }}[n][c_out][h_out][w_out] = {{ input_at(["n", "c_in", "h_in", "w_in"]) }};
                 }
             }
         }

@@ -82,7 +82,7 @@ static idx_t node0_node1_search(const int64_t haystack[26], idx_t haystack_start
     return -1;
 }
 
-EMX_NODE_FN void node0_node1(const int64_t src_tokens[restrict 26], const int64_t cur_tokens[restrict 6], const int64_t match_idx_in[restrict 1], int64_t tokens[restrict 6], int64_t match_idx_out[restrict 1]) {
+EMX_NODE_FN void node0_node1(const int64_t src_tokens[restrict 26], const int64_t cur_tokens[restrict 6], const int64_t match_idx_in, int64_t tokens[restrict 6], int64_t *restrict match_idx_out) {
     idx_t actual_len;
 
     for (idx_t i = 0; i < (idx_t)(6); ++i) {
@@ -102,7 +102,7 @@ EMX_NODE_FN void node0_node1(const int64_t src_tokens[restrict 26], const int64_
         }
         suffix_idx = pos + ngram_len;
     }
-    match_idx_out[0] = suffix_idx;
+    *match_idx_out = suffix_idx;
 }
 
 _Bool model_load(const char *path) {
@@ -114,5 +114,5 @@ void model_unload(void) {
 }
 
 void model(const int64_t src_tokens[restrict 26], const int64_t cur_tokens[restrict 6], const int64_t find_end_idx[restrict 1], int64_t tokens[restrict 6], int64_t new_end_idx[restrict 1]) {
-    node0_node1(src_tokens, cur_tokens, find_end_idx, tokens, new_end_idx);
+    node0_node1(src_tokens, cur_tokens, find_end_idx[0], tokens, new_end_idx);
 }

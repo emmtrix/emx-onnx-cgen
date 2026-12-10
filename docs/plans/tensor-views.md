@@ -1,59 +1,24 @@
 # Tensor views: the remaining steps
 
 **Status**: in progress. A `TensorView` maps every source axis to one
-subscript (permutation, offset and step, fixed subscript); a Transpose folds
-into the elementwise ops, the quantization ops, the Softmax family, the
-reductions, the copy kernels, the MatMul family and the windowed kernels
-(the Conv family, the pools, `Col2Im`)
-(`view_folding.py`, `--tensor-views`; the list is in
-[`docs/tensor-views.md`](../tensor-views.md)). Left: the steps below.
+subscript (permutation, offset and step, fixed subscript), and every kernel
+reads its inputs through views unless it opts out (`--tensor-views`,
+`view_folding.py`; the design and the exceptions are in
+[`docs/tensor-views.md`](../tensor-views.md)). Transpose is the only op that
+folds. Left: the steps below.
 
 ## Problem
 
-Most kernels cannot read a view yet, and Transpose is the only op that folds.
-Every other op that only moves data (Slice, Split, Squeeze, Unsqueeze,
-Expand, Identity, Gather with a constant index) still copies, and a Transpose
-stays whenever one of its readers builds its subscripts itself. In
-Qwen2.5-0.5B the attention transposes stay because they feed `Reshape`
-or a state.
+Every op that only moves data other than Transpose (Slice, Split, Squeeze,
+Unsqueeze, Expand, Identity, Gather with a constant index) still copies. In
+Qwen2.5-0.5B the attention transposes stay because they feed `Reshape` or a
+state.
 
 ## Steps
 
 Each step is one PR or a series of PRs, one per group of ops:
 
-1. **Views in every kernel.** Kernels read an input through a view by
-   default: they declare it with `Emitter.tensor_param` and subscript it with
-   `TensorParam.ref_at`, so `view_input_fields` turns from an opt-in into an
-   opt-out for the exceptions (inputs that ONNX reads flat, such as the input
-   of Reshape or Compress/Unique without `axis`; sequences and strings;
-   arrays passed on to another function or library; state buffers). Groups
-   left (a survey of the ops without `view_input_fields`):
-   - attention: `Attention`, `MultiHeadAttention`, the contrib `Attention`,
-     `GroupQueryAttention` (not its KV-cache state),
-     `DecoderMaskedMultiHeadAttention`, `QAttention`, `LinearAttention`,
-     `RotaryEmbedding`;
-   - recurrent: `RNN`, `GRU`, `LSTM`, `AttnLSTM`, `DynamicQuantizeLSTM`;
-   - scans, sorting and masks: `CumSum`, `CumProd`, `TopK`, `Trilu`,
-     `ReverseSequence`, `NonZero`, `OneHot`, `NGramRepeatBlock`;
-   - resampling and rearranging: `Resize`, `GridSample`, `AffineGrid`,
-     `RoiAlign`, `CropAndResize`, `CenterCropPad`, `DepthToSpace`,
-     `SpaceToDepth`, `MaxUnpool`, `MaxpoolWithMask`, `UnfoldTensor`;
-   - the other contrib MatMul kernels: `MatMulIntegerToFloat`,
-     `DynamicQuantizeMatMul`, `GatherBlockQuantized`, `SparseToDenseMatMul`,
-     `MoE`, `QMoE`, `BiasGelu`, `FastGelu`;
-   - the rest: `Scatter`, `TensorScatter`, `Det`, `Inverse`, `CDist`, `DFT`,
-     `STFT`, the losses, `Dropout`, `ImageScaler`, the optimizers (`Adagrad`,
-     `Adam`, `Momentum`), the ML ops (`TreeEnsemble*`, `LabelEncoder`,
-     `ArrayFeatureExtractor`), `MurmurHash3`, `DynamicTimeWarping`,
-     `BifurcationDetector`, `WordConvEmbedding`, `Bernoulli`, and the ops
-     that read only the shape (`EyeLike`, `RandomUniformLike`).
-   The exceptions keep reading directly: `Reshape`, `Compress`, `Unique`
-   without `axis`, `Identity` and `Transpose` (step 2 and the fold itself),
-   the sequence, optional, string and control-flow ops, `ImageDecoder`,
-   `ConstantOfShape`, `Range` and the generators without a tensor input.
-   Legacy kernels with flat pointers are converted to one subscript per axis
-   in the same step.
-2. **More ops that produce a view**, one PR per group, each with tests
+1. **More ops that produce a view**, one PR per group, each with tests
    that compose with Transpose:
    - `Slice` and `Split` with constant starts (offset and step per axis);
    - `Squeeze`, `Unsqueeze`, and `Reshape` that only inserts or removes axes
@@ -63,13 +28,13 @@ Each step is one PR or a series of PRs, one per group of ops:
    A start known only at runtime (`Slice` with a runtime `starts` input)
    needs a subscript with a runtime term; it is a later extension of
    `ViewAxis`.
-3. **Unit specification of a folded consumer.** It has no origin today, so
+2. **Unit specification of a folded consumer.** It has no origin today, so
    `--spec-out` describes it as a node emx created, without the ONNX
    semantics and without a binding for the viewed parameter. Instead, the
    binding manifest could record the view of a parameter (source tensor and
    subscripts), the consumer keep its origin, and the spec state how the
    parameter relates to the ONNX input.
-4. **Views on the write side.** `Concat` copies its parts into one buffer;
+3. **Views on the write side.** `Concat` copies its parts into one buffer;
    if the ops that compute the parts write into views of the output instead
    (offsets along the concat axis), the copy disappears. This needs buffer
    planning to place the parts in the output's buffer and is a design of its

@@ -1,23 +1,22 @@
-{% set token_args %}const int64_t cur[{{ cur_len }}]{% if has_pred_tokens %}, const int64_t pred[{{ pred_len }}]{% endif %}{% endset %}
 {% set token_values %}{{ cur_tokens }}{% if has_pred_tokens %}, {{ pred_tokens }}{% endif %}{% endset %}
 {# Token t of the tokens output: the current tokens, then the accepted predicted ones.
    The search reads them from the inputs, so the output is only written. #}
 static int64_t {{ op_name }}_token({{ token_args }}, idx_t t) {
 {% if has_pred_tokens %}
-    return t < (idx_t)({{ cur_len }}) ? cur[t] : pred[t - (idx_t)({{ cur_len }})];
+    return t < (idx_t)({{ cur_len }}) ? {{ helper_cur_token }} : {{ helper_pred_token }};
 {% else %}
-    return cur[t];
+    return {{ helper_cur_token }};
 {% endif %}
 }
 
 {# Finds tokens[needle_start .. needle_start + needle_len) in haystack[haystack_start ..) and
    returns its position in haystack, or -1. #}
-static idx_t {{ op_name }}_search(const int64_t haystack[{{ src_len }}], idx_t haystack_start, {{ token_args }}, idx_t needle_start, idx_t needle_len) {
+static idx_t {{ op_name }}_search({{ haystack_decl }}, idx_t haystack_start, {{ token_args }}, idx_t needle_start, idx_t needle_len) {
     if (needle_len == 0 || needle_len > (idx_t)({{ src_len }}) - haystack_start) return -1;
     for (idx_t i = haystack_start; i <= (idx_t)({{ src_len }}) - needle_len; ++i) {
         idx_t j;
         for (j = 0; j < needle_len; ++j) {
-            if (haystack[i + j] != {{ op_name }}_token(cur{% if has_pred_tokens %}, pred{% endif %}, needle_start + j)) break;
+            if ({{ haystack_token }} != {{ op_name }}_token(cur{% if has_pred_tokens %}, pred{% endif %}, needle_start + j)) break;
         }
         if (j == needle_len) return i;
     }
@@ -28,18 +27,18 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     idx_t actual_len;
 
     for (idx_t i = 0; i < (idx_t)({{ cur_len }}); ++i) {
-        {{ tokens }}[i] = {{ cur_tokens }}[i];
+        {{ token_out }} = {{ cur_token }};
     }
 {% if has_pred_tokens %}
-    const int64_t prev_match = {{ match_idx_in }}[0];
+    const int64_t prev_match = {{ prev_match }};
     idx_t pred_bifur_idx = 0;
     for (; pred_bifur_idx < (idx_t)({{ src_len }}) - (idx_t)prev_match; ++pred_bifur_idx) {
-        if ({{ pred_tokens }}[pred_bifur_idx] != {{ src_tokens }}[pred_bifur_idx + (idx_t)prev_match]) {
+        if ({{ pred_bifur_token }} != {{ src_bifur_token }}) {
             break;
         }
     }
     for (idx_t i = 0; i <= pred_bifur_idx; ++i) {
-        {{ tokens }}[(idx_t)({{ cur_len }}) + i] = {{ pred_tokens }}[i];
+        {{ pred_token_out }} = {{ pred_token }};
     }
     actual_len = (idx_t)({{ cur_len }}) + pred_bifur_idx + 1;
 {% else %}
@@ -58,5 +57,5 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
         }
         suffix_idx = pos + ngram_len;
     }
-    {{ match_idx_out }}[0] = suffix_idx;
+    {{ match_idx_out }} = suffix_idx;
 }

@@ -15,9 +15,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}const {{ c_type }} {{ input0 }}{{ i
 {% endif %}
 {% if exclusive %}
             {{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = acc;
-            acc {{ accumulate_op }} {{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %};
+            acc {{ accumulate_op }} {{ input_ref }};
 {% else %}
-            acc {{ accumulate_op }} {{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %};
+            acc {{ accumulate_op }} {{ input_ref }};
             {{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = acc;
 {% endif %}
         }
@@ -25,7 +25,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}const {{ c_type }} {{ input0 }}{{ i
     }
 {% endfor %}
 {% else %}
-    int axis = (int){{ axis_input }}[0];
+    int axis = (int){{ axis_ref }};
     if (axis < 0) {
         axis += {{ rank }};
     }
@@ -49,9 +49,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}const {{ c_type }} {{ input0 }}{{ i
 {% endif %}
 {% if exclusive %}
                 {{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = acc;
-                acc {{ accumulate_op }} {{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %};
+                acc {{ accumulate_op }} {{ input_ref }};
 {% else %}
-                acc {{ accumulate_op }} {{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %};
+                acc {{ accumulate_op }} {{ input_ref }};
                 {{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = acc;
 {% endif %}
             }
