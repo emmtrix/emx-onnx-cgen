@@ -24,13 +24,17 @@ or a state.
    Conv): the op that computes its input writes into the interior of the
    padded buffer, and the Pad kernel only writes the border. Folding a Pad on
    the read side instead would bring back the bounds checks that explicit
-   padding removes. This needs buffer planning to place the parts in the
-   output's buffer and is a design of its own; the growing state of
-   `docs/state-aliasing.md` is a special case of it.
+   padding removes. An elementwise op whose input is a temporary that is not
+   read after it can write its output into the input's variable (in place,
+   for the inputs that `OpBase.in_place_input_fields` accepts): that saves no
+   copy but the memory of the output, which a pool cannot share with the
+   input because both are alive while the op runs. This needs buffer planning
+   to place the parts in the output's buffer and is a design of its own; the
+   growing state of `docs/state-aliasing.md` is a special case of it.
    It stays opt-in: several kernels then write one variable, and a tool that
    reorders or parallelizes them (TESSY, source-level optimizers) has to prove
-   that their writes are disjoint, where with `single-write` the data flow
-   shows it.
+   that their writes are disjoint or, in place, that the overwrite follows the
+   last read, where with `single-write` the data flow shows it.
 
 ## Deferred
 
