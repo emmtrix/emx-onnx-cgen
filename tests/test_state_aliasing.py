@@ -737,7 +737,9 @@ def test_state_testbench_rejects_testbench_inputs() -> None:
         )
 
 
-def _make_cast_position_model(seq: int = 2) -> onnx.ModelProto:
+def _make_cast_position_model(
+    seq: int = 2, pos_type: int = TensorProto.INT32
+) -> onnx.ModelProto:
     """``pos`` reaches TensorScatter through Cast and Reshape."""
     return _make_model(
         [
@@ -750,7 +752,7 @@ def _make_cast_position_model(seq: int = 2) -> onnx.ModelProto:
         [
             helper.make_tensor_value_info("past", TensorProto.FLOAT, [BATCH, seq, DIM]),
             helper.make_tensor_value_info("row", TensorProto.FLOAT, [BATCH, 1, DIM]),
-            helper.make_tensor_value_info("pos32", TensorProto.INT32, [BATCH, 1]),
+            helper.make_tensor_value_info("pos32", pos_type, [BATCH, 1]),
         ],
         [
             helper.make_tensor_value_info(
@@ -766,6 +768,14 @@ def test_index_bounds_follow_cast_and_reshape(tmp_path: Path) -> None:
     assert Compiler().index_input_bounds(model) == {"pos32": 2}
     result = _run_verify(
         model, tmp_path, "--state-pair", "past=present", "--state-steps", "6"
+    )
+    assert result.exit_code == 0, result.result
+
+
+def test_unsigned_index_inputs_stay_in_bounds(tmp_path: Path) -> None:
+    # Unsigned integers are drawn from [0, 8) unless they are bounded.
+    result = _run_verify(
+        _make_cast_position_model(pos_type=TensorProto.UINT8), tmp_path
     )
     assert result.exit_code == 0, result.result
 

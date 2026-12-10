@@ -5721,7 +5721,7 @@ class CEmitter:
                 mask = "0x0F" if dtype.is_float4 else "0xFF"
                 random_expr = f"({dtype.c_type})(rng_next_i64() & {mask})"
             elif model.state_bindings or name in index_bounds:
-                random_bound = index_bounds.get(name, 4)
+                random_bound = max(1, index_bounds.get(name, 4))
                 random_expr = f"({dtype.c_type})(rng_next_u64() % {random_bound}ull)"
             else:
                 random_expr = f"({dtype.c_type})rng_next_i64()"

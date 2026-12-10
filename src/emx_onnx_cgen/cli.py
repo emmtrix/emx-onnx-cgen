@@ -215,8 +215,10 @@ def _random_tensor_input(
     dtype: ScalarType,
     rng: np.random.Generator,
     *,
-    integer_range: tuple[int, int] = (-4, 4),
+    integer_range: tuple[int, int] | None = None,
 ) -> np.ndarray:
+    """Random values; integers from ``integer_range`` if given, else from
+    ``[-4, 4)`` (signed) or ``[0, 8)`` (unsigned)."""
     resolved_shape = tuple(10 if dim < 0 else dim for dim in shape)
     np_dtype = dtype.np_dtype
     if dtype == ScalarType.STRING:
@@ -226,11 +228,14 @@ def _random_tensor_input(
     if np.issubdtype(np_dtype, np.bool_):
         return rng.integers(0, 2, size=resolved_shape, dtype=np.int8).astype(np_dtype)
     if np.issubdtype(np_dtype, np.unsignedinteger):
-        return rng.integers(0, 8, size=resolved_shape, dtype=np.uint64).astype(np_dtype)
+        low, high = integer_range or (0, 8)
+        return rng.integers(
+            max(0, low), high, size=resolved_shape, dtype=np.uint64
+        ).astype(np_dtype)
     if np.issubdtype(np_dtype, np.integer):
-        return rng.integers(*integer_range, size=resolved_shape, dtype=np.int64).astype(
-            np_dtype
-        )
+        return rng.integers(
+            *(integer_range or (-4, 4)), size=resolved_shape, dtype=np.int64
+        ).astype(np_dtype)
     return np.zeros(resolved_shape, dtype=np_dtype)
 
 
@@ -255,7 +260,7 @@ def _generate_random_testbench_inputs(
             tuple(value.type.shape),
             value.type.dtype,
             rng,
-            integer_range=(-4, 4) if bound is None else (0, max(1, bound)),
+            integer_range=None if bound is None else (0, max(1, bound)),
         )
     return generated_inputs, optional_inputs
 
