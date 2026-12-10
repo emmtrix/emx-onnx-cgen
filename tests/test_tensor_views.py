@@ -3435,13 +3435,13 @@ def test_lstm_reads_a_view_with_a_dynamic_batch(tmp_path: Path) -> None:
 def _outputs_with_and_without_views(
     model: onnx.ModelProto, inputs: dict[str, np.ndarray]
 ) -> list[dict]:
-    """The testbench outputs for `inputs`, compiled with `--tensor-views` on
-    and off; on, no Transpose kernel is left."""
+    """The testbench outputs for `inputs`, compiled with `--tensor-views`
+    single-write and off; with single-write, no Transpose kernel is left."""
     compiler_cmd = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
     if compiler_cmd is None:
         pytest.skip("C compiler not available (set CC or install gcc/clang)")
     outputs = []
-    for tensor_views in ("on", "off"):
+    for tensor_views in ("single-write", "off"):
         options = CompilerOptions(
             emit_testbench=True, testbench_inputs=inputs, tensor_views=tensor_views
         )

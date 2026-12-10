@@ -52,7 +52,11 @@ MatMulOp(input0=x, input1=t)    ==>   input_views = {"input1": TensorView.permut
 ```
 
 `--tensor-views off` (`CompilerOptions.tensor_views`) turns the fold off, for
-`compile` and `verify` alike; every op that only moves data then copies.
+`compile` and `verify` alike; every op that only moves data then copies. The
+default, `single-write`, names what the fold keeps: views exist only on the
+read side, so every buffer still has exactly one writer. A tool that reorders
+or parallelizes the kernels sees their dependencies in the data flow, without
+proving that the writes of several kernels to one buffer are disjoint.
 
 The pass visits the ops from the last to the first, so a chain folds from its
 end: `MatMul(Unsqueeze(Transpose(x)))` first reads the Transpose output

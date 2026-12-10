@@ -5,28 +5,36 @@ subscript (permutation, offset and step, fixed subscript). Transpose, Slice
 with constant starts, Split, Squeeze, Unsqueeze, Reshape of axes of extent 1,
 Expand, Identity and Gather with a constant scalar index fold into the kernels
 that read them, and every kernel reads its inputs through views unless it opts
-out (`--tensor-views`, `view_folding.py`; design and exceptions in
+out (`--tensor-views single-write`, `view_folding.py`; design and exceptions in
 [`docs/tensor-views.md`](../tensor-views.md)). Left: the steps below.
 
 ## Problem
 
 A Reshape that merges or splits axes still copies (its mapping needs `/` and
-`%`), and so does a Slice whose starts are known only at runtime. In
+`%`), and so does `Concat`, which copies its parts into one buffer. In
 Qwen2.5-0.5B the attention transposes stay because they feed such a `Reshape`
 or a state.
 
 ## Steps
 
-Each step is one PR or a series of PRs, one per group of ops:
-
-1. **Slice with runtime starts.** A start known only at runtime (`Slice`
-   with a runtime `starts` input) needs a subscript with a runtime term; it is
-   an extension of `ViewAxis`.
-2. **Views on the write side.** `Concat` copies its parts into one buffer;
-   if the ops that compute the parts write into views of the output instead
+1. **Views on the write side (`--tensor-views multi-write`, opt-in).** If the
+   ops that compute the parts of a `Concat` write into views of its output
    (offsets along the concat axis), the copy disappears. This needs buffer
    planning to place the parts in the output's buffer and is a design of its
    own; the growing state of `docs/state-aliasing.md` is a special case of it.
+   It stays opt-in: several kernels then write one buffer, and a tool that
+   reorders or parallelizes them (TESSY, source-level optimizers) has to prove
+   that their writes are disjoint, where with `single-write` the data flow
+   shows it.
+
+## Deferred
+
+- **Slice with runtime starts.** A start known only at runtime needs a
+  subscript with a runtime term (an extension of `ViewAxis`), and every kernel
+  that reads such a view gets the start (with the clamping of `Slice`) as an
+  extra parameter. No model outside the ONNX backend tests has such a Slice
+  (Qwen2.5-0.5B, `tests/onnx` and the ORT artifacts have constant starts);
+  take it up when a model needs it.
 
 ## Open questions
 
