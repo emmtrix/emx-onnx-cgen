@@ -315,9 +315,9 @@ rule (column `Range analysis`):
   fractional power of a negative base has no bound), Sin and Cos (the
   values at the bounds, or ±1 where a maximum or minimum lies between
   them);
-- MatMul, Gemm and Conv in midpoint-radius form, exact per element where
-  the weights are constants (padding adds zeros); BatchNormalization in
-  inference form;
+- MatMul, Gemm, Conv and ConvTranspose in midpoint-radius form, exact per
+  element where the weights are constants (padding adds zeros);
+  BatchNormalization in inference form;
 - MatMulInteger and ConvInteger as the product of `x - zero_point` (the
   zero point may be computed, as by DynamicQuantizeLinear); QLinearMatMul
   and QLinearConv dequantize with constant positive scales (per row of `a`,
@@ -346,7 +346,19 @@ of 0, Cosh has its minimum at 0, and Tan rises between its poles (no bound
 across one). InstanceNormalization and GroupNormalization
 (`unit_spec/sound_normalization.py`) are LayerNormalization over the
 spatial elements of a channel or of a group of channels, then scaled and
-shifted per channel.
+shifted per channel. LpNormalization: `x_i / (|x_i|^p + s)^(1/p)` rises
+with `x_i` and falls in magnitude with the sum `s` over the other
+elements, so each bound lies at the bound of `x_i` and of `s`.
+MeanVarianceNormalization has no rule: its function body computes the
+variance as `E[x²] - E[x]²`, which rounds below 0 for nearly constant
+inputs (NaN).
+
+Resize and Upsample with nearest or linear interpolation
+(`unit_spec/sound_spatial.py`) are monotone (non-negative weights that add
+up to 1): per element for constant scales or sizes, else the hull of the
+input and the `extrapolation_value` of `tf_crop_and_resize`; cubic
+interpolation has negative weights and no rule. LpPool is the pool of the
+smallest and of the largest magnitudes.
 
 Comparisons, logic and the ops that build masks and indices have rules in
 `unit_spec/sound_logic.py`. A bool tensor gets `[0..1]` per element, or

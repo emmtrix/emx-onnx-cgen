@@ -292,7 +292,8 @@ def test_matmul_with_a_constant_is_exact_per_column() -> None:
         helper.make_node("Relu", ["m"], ["r"]),
         helper.make_node("Softmax", ["r"], ["s"]),
     ]
-    arguments = ({"x": (-1.0, 1.0)}, {"w": weights}, {"x": (1, 3)})
+    shapes = {"x": (1, 3), "m": (1, 2), "r": (1, 2)}
+    arguments = ({"x": (-1.0, 1.0)}, {"w": weights}, shapes)
     bounds = _bounds(nodes, *arguments, zonotopes=False)
     # Column 0: |1| + |3| + |-1| = 5, column 1: 6.
     assert bounds["m"] == (-6.0, 6.0)

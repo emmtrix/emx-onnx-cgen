@@ -64,11 +64,17 @@ class NodeContext:
 
     def full(self, index: int) -> Box | None:
         """The box of an input, with one interval per element where the
-        shape is known."""
+        shape is known, else one interval for all elements: a rule's box of
+        a lower rank (it broadcasts like the op) does not tell which axes of
+        the input it stands for."""
         box = self.box(index)
         shape = self.static_shape(index)
-        if box is None or shape is None or box.low.shape == shape:
+        if box is None or box.low.shape == shape:
             return box
+        if shape is None:
+            if box.low.ndim == 0 and box.high.ndim == 0:
+                return box
+            return Box.interval(*box.hull())
         try:
             return Box(
                 np.broadcast_to(box.low, shape), np.broadcast_to(box.high, shape)
@@ -81,7 +87,12 @@ class NodeContext:
         return self.constants.get(name) if name else None
 
     def static_shape(self, index: int) -> tuple[int, ...] | None:
+        """The shape of an input where it is known (a constant has the
+        shape of its value)."""
         shape = self.shapes.get(self.name(index))
+        constant = self.constant(index)
+        if shape is None and constant is not None:
+            return tuple(constant.shape)
         if shape is None or not all(isinstance(dim, int) and dim >= 0 for dim in shape):
             return None
         return tuple(shape)  # type: ignore[arg-type]
