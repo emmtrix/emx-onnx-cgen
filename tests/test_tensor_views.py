@@ -1510,6 +1510,106 @@ _VIEW_CASES = {
         ],
         {"": 13},
     ),
+    # scan
+    "cumsum": (
+        [helper.make_node("CumSum", ["t", "axis"], ["y"])],
+        [_info("x", FLOAT, [2, 3, 4])],
+        [_info("y", FLOAT, [4, 3, 2])],
+        [_const("axis", np.array(1, dtype=np.int64))],
+        {"": 14},
+    ),
+    # A runtime axis (value in _FIXED_INPUTS).
+    "cumprod_runtime_axis": (
+        [helper.make_node("CumProd", ["t", "axis"], ["y"], exclusive=1, reverse=1)],
+        [_info("x", FLOAT, [2, 3, 4]), _info("axis", INT64, [])],
+        [_info("y", FLOAT, [4, 3, 2])],
+        [],
+        {"": 26},
+    ),
+    "topk": (
+        [helper.make_node("TopK", ["t", "k"], ["values", "indices"], axis=1)],
+        [_info("x", FLOAT, [2, 3, 4])],
+        [_info("values", FLOAT, [4, 2, 2]), _info("indices", INT64, [4, 2, 2])],
+        [_const("k", np.array([2], dtype=np.int64))],
+        {"": 11},
+    ),
+    # A runtime diagonal offset k.
+    "trilu": (
+        [helper.make_node("Trilu", ["t", "k"], ["y"], upper=0)],
+        [_info("x", FLOAT, [2, 3, 4]), _info("k", INT64, [])],
+        [_info("y", FLOAT, [4, 3, 2])],
+        [],
+        {"": 14},
+    ),
+    # The lengths go through a Transpose of rank 1 (values in _FIXED_INPUTS).
+    "reverse_sequence": (
+        [
+            helper.make_node("Transpose", ["lens"], ["lens_t"], perm=[0]),
+            helper.make_node(
+                "ReverseSequence",
+                ["t", "lens_t"],
+                ["y"],
+                time_axis=0,
+                batch_axis=1,
+            ),
+        ],
+        [_info("x", FLOAT, [2, 3, 4]), _info("lens", INT64, [3])],
+        [_info("y", FLOAT, [4, 3, 2])],
+        [],
+        {"": 13},
+    ),
+    # The zeros in x (_FIXED_INPUTS) make the order of the indices depend on
+    # the axes the op sees.
+    "nonzero": (
+        [helper.make_node("NonZero", ["t"], ["y"])],
+        [_info("x", FLOAT, [2, 3, 4])],
+        [_info("y", INT64, [3, 8])],
+        [],
+        {"": 13},
+    ),
+    "one_hot": (
+        [
+            helper.make_node("Transpose", ["values"], ["values_t"], perm=[0]),
+            helper.make_node("OneHot", ["t", "depth", "values_t"], ["y"], axis=1),
+        ],
+        [_info("x", INT64, [2, 3])],
+        [_info("y", FLOAT, [3, 5, 2])],
+        [
+            _const("depth", np.array(5, dtype=np.int64)),
+            _const("values", np.array([-1.5, 2.5], dtype=np.float32)),
+        ],
+        {"": 11},
+    ),
+    "ngram_repeat_block": (
+        [
+            helper.make_node("Transpose", ["s"], ["s_t"], perm=[1, 0]),
+            helper.make_node(
+                "NGramRepeatBlock", ["t", "s_t"], ["y"], ngram_size=2, domain=MS_DOMAIN
+            ),
+        ],
+        [_info("x", INT64, [6, 2]), _info("s", FLOAT, [4, 2])],
+        [_info("y", FLOAT, [2, 4])],
+        [],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # Boxes and scores in _FIXED_INPUTS: the number of selected boxes is the
+    # output shape.
+    "non_max_suppression": (
+        [
+            helper.make_node("Transpose", ["s"], ["s_t"], perm=[2, 1, 0]),
+            helper.make_node(
+                "NonMaxSuppression", ["t", "s_t", "max", "iou", "score"], ["y"]
+            ),
+        ],
+        [_info("x", FLOAT, [4, 6, 1]), _info("s", FLOAT, [6, 2, 1])],
+        [_info("y", INT64, [6, 3])],
+        [
+            _const("max", np.array(3, dtype=np.int64)),
+            _const("iou", np.array([0.5], dtype=np.float32)),
+            _const("score", np.array(0.0, dtype=np.float32)),
+        ],
+        {"": 13},
+    ),
 }
 
 # Inputs that cannot be drawn at random: the output shape depends on them.
@@ -1529,6 +1629,24 @@ _FIXED_INPUTS = {
     "slice_runtime_starts": {
         "starts": np.array([1, 2], dtype=np.int64),
         "ends": np.array([5, -4], dtype=np.int64),
+    },
+    # scan
+    "cumprod_runtime_axis": {"axis": np.array(1, dtype=np.int64)},
+    "reverse_sequence": {"lens": np.array([4, 1, 3], dtype=np.int64)},
+    "nonzero": {
+        "x": (np.arange(24) % 3 == 0).astype(np.float32).reshape(2, 3, 4)
+        * np.arange(1, 25, dtype=np.float32).reshape(2, 3, 4)
+    },
+    "non_max_suppression": {
+        "x": np.array(
+            [[0, 0, 1, 1], [0, 0.1, 1, 1.1], [0, -0.1, 1, 0.9]]
+            + [[0, 10, 1, 11], [0, 10.1, 1, 11.1], [0, 100, 1, 101]],
+            dtype=np.float32,
+        ).T[:, :, None],
+        "s": np.array(
+            [[0.9, 0.75, 0.6, 0.95, 0.5, 0.3], [0.1, 0.8, 0.7, 0.2, 0.65, 0.4]],
+            dtype=np.float32,
+        ).T[:, :, None],
     },
 }
 
@@ -1637,3 +1755,30 @@ def test_views_compose() -> None:
 def test_view_axis_without_extent_needs_a_whole_source_axis() -> None:
     with pytest.raises(ValueError):
         TensorView((ViewAxis(0, 1),), (None,))
+
+
+# scan
+@pytest.mark.parametrize("op_type", ["Trilu", "ReverseSequence"])
+def test_scan_kernel_reads_a_view_with_a_dynamic_dim(
+    op_type: str, tmp_path: Path
+) -> None:
+    # x[3][4][N] is read as t[N][4][3]: the loop over N comes from the view.
+    inputs = [helper.make_tensor_value_info("x", FLOAT, [3, 4, "N"])]
+    if op_type == "Trilu":
+        node = helper.make_node("Trilu", ["t"], ["y"])
+    else:
+        node = helper.make_node(
+            "ReverseSequence", ["t", "lens"], ["y"], time_axis=1, batch_axis=0
+        )
+        inputs.append(helper.make_tensor_value_info("lens", INT64, ["N"]))
+    graph = helper.make_graph(
+        [helper.make_node("Transpose", ["x"], ["t"], perm=[2, 1, 0]), node],
+        "views",
+        inputs,
+        [helper.make_tensor_value_info("y", FLOAT, ["N", 4, 3])],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 14)])
+    model.ir_version = 10
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert not _has_transpose_kernel(generated)
+    verify_for_dims(model, tmp_path, [{"N": 1}, {"N": 5}])

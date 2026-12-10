@@ -2732,6 +2732,9 @@ class TriluOp(RenderableOpBase):
 
     __scalar_rank0__ = True
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "k_input")
+
     def extra_model_dtypes(self, ctx: OpContext) -> set["ScalarType"]:
         if self.k_input is not None:
             return {ctx.dtype(self.k_input)}
@@ -4272,6 +4275,9 @@ class NonZeroOp(RenderableOpBase):
     input0: str
     output: str
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -4626,6 +4632,15 @@ class NonMaxSuppressionOp(RenderableOpBase):
 
     __scalar_rank0__ = True
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return (
+            "boxes",
+            "scores",
+            "max_output_boxes_per_class",
+            "iou_threshold",
+            "score_threshold",
+        )
+
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <limits.h>"}
 
@@ -4899,6 +4914,9 @@ class CumulativeOpBase(RenderableOpBase):
     # Subclasses set `__identity__` (the start value of the running reduction) and
     # `__accumulate_op__` (its C compound assignment)
     __scalar_rank0__ = True
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "axis_input")
 
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
@@ -6271,6 +6289,10 @@ class OneHotOp(RenderableOpBase):
 
     __scalar_rank0__ = True
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        # The kernel takes the depth from the output shape and does not read `depth`.
+        return ("indices", "values")
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -7615,6 +7637,9 @@ class ReverseSequenceOp(RenderableOpBase):
     output: str
     batch_axis: int
     time_axis: int
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "sequence_lens")
 
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
@@ -9257,6 +9282,9 @@ class NGramRepeatBlockOp(RenderableOpBase):
 
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input_ids", "scores")
 
     def infer_types(self, ctx: OpContext) -> None:
         ctx.dtype(self.scores)

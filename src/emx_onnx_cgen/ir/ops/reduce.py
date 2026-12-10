@@ -489,6 +489,10 @@ class TopKOp(ReduceOpBase):
     largest: bool
     sorted: bool
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        # `k` is constant (`self.k`); the kernel does not read `k_input`.
+        return ("input0",)
+
     def extra_model_dtypes(self, ctx: OpContext) -> set["ScalarType"]:
         return {
             ctx.dtype(self.input0),
