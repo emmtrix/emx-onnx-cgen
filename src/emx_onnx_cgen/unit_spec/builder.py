@@ -781,9 +781,8 @@ class SpecBuilder:
         )
         if node is None:
             return (
-                "no node of the main ONNX graph computes it (emx-onnx-cgen "
-                "created it, or a subgraph computes it), so interval "
-                "propagation does not reach it"
+                "no ONNX node computes it (emx-onnx-cgen created or renamed "
+                "it), so interval propagation does not reach it"
             )
         where = f"{node.op_type} {rst_escape(node.path)}"
         if not has_rule(node.op_type, node.domain):

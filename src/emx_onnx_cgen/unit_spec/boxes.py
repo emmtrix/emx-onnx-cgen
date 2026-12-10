@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Mapping
+from typing import TYPE_CHECKING, Mapping
 
 import numpy as np
 import onnx
 from onnx import TypeProto, helper
+
+if TYPE_CHECKING:
+    from .sound import Subgraphs
 
 Bound = tuple[float, float]
 FLOAT_TYPES = frozenset({"float", "double", "float16", "bfloat16"})
@@ -54,6 +57,8 @@ class NodeContext:
     shapes: Mapping[str, tuple[int | str | None, ...]]
     elem_types: Mapping[str, str | None]
     opset: int
+    # Runs the subgraphs of If, Loop and Scan.
+    subgraphs: Subgraphs | None = None
 
     def name(self, index: int) -> str:
         return self.node.input[index] if index < len(self.node.input) else ""

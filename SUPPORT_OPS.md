@@ -92,7 +92,7 @@ Supported operators: 266 / 266
 | HardSwish | ✅ |  |  | interval |
 | Hardmax | ✅ |  |  | interval |
 | Identity | ✅ |  |  | interval, zonotope |
-| If | ✅ |  |  |  |
+| If | ✅ |  |  | interval |
 | ImageDecoder | ✅ | [Notes](docs/operator-notes.md#image-decoding-imagedecoder) | `--image-decoder-libs` |  |
 | ImageScaler | ✅ |  |  | interval |
 | InstanceNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) |  | interval |
@@ -107,7 +107,7 @@ Supported operators: 266 / 266
 | LinearAttention | ✅ |  |  |  |
 | Log | ✅ |  |  | interval, zonotope |
 | LogSoftmax | ✅ | [Notes](docs/operator-notes.md#softmax-and-logsoftmax) |  | interval, zonotope |
-| Loop | ✅ | [Notes](docs/operator-notes.md#control-flow-loop-scan) |  |  |
+| Loop | ✅ | [Notes](docs/operator-notes.md#control-flow-loop-scan) |  | interval |
 | LpNormalization | ✅ |  |  | interval |
 | LpPool | ✅ |  |  | interval |
 | MatMul | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval, zonotope |
@@ -162,7 +162,7 @@ Supported operators: 266 / 266
 | Round | ✅ |  |  | interval |
 | STFT | ✅ | [Notes](docs/operator-notes.md#fft-related-operators-dft-stft) |  |  |
 | Scale | ✅ |  |  | interval |
-| Scan | ✅ | [Notes](docs/operator-notes.md#control-flow-loop-scan) |  |  |
+| Scan | ✅ | [Notes](docs/operator-notes.md#control-flow-loop-scan) |  | interval |
 | Scatter | ✅ |  |  | interval |
 | ScatterElements | ✅ |  |  | interval |
 | ScatterND | ✅ |  |  | interval |
