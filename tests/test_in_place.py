@@ -11,7 +11,9 @@ import pytest
 from onnx import TensorProto, helper
 
 from dynamic_dim_verify import verify_for_dims
+from emx_onnx_cgen import cli
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
+from emx_onnx_cgen.ir.state import StatePair
 
 FLOAT = TensorProto.FLOAT
 
@@ -190,3 +192,31 @@ def test_in_place_writes_verify_with_a_dynamic_dim(tmp_path: Path) -> None:
         [{"N": 1}, {"N": 4}],
         extra_args=["--tensor-views", "multi-write"],
     )
+
+
+def test_in_place_writes_next_to_a_state_pair(tmp_path: Path) -> None:
+    model = _model(
+        [
+            helper.make_node("Relu", ["x"], ["r"]),
+            helper.make_node("Neg", ["r"], ["n"]),
+            helper.make_node("Add", ["past", "n"], ["present"]),
+        ],
+        {"x": [2, 3], "past": [2, 3]},
+        {"present": (FLOAT, [2, 3])},
+    )
+    body = _model_function(_compile(model, state_pairs=(StatePair("past", "present"),)))
+    assert "node1_neg(tmp0_r, tmp0_r);" in body
+    # Verifies several steps with random inputs (no --test-data-dir with
+    # state pairs).
+    onnx.save(model, tmp_path / "model.onnx")
+    result = cli.run_cli_command(
+        [
+            "verify",
+            "--tensor-views",
+            "multi-write",
+            "--state-pair",
+            "past=present",
+            str(tmp_path / "model.onnx"),
+        ]
+    )
+    assert result.exit_code == 0, result.result

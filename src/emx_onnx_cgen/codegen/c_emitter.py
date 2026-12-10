@@ -5439,10 +5439,12 @@ class CEmitter:
         tensor_dim_names: dict[str, dict[int, CodegenDim]],
         temp_name_map: Mapping[str, str],
     ) -> None:
+        # A temporary written in place (after its input in the map) keeps the
+        # dim names of the tensor that owns the variable.
         for original_name, temp_name in temp_name_map.items():
             dim_names = tensor_dim_names.get(original_name)
             if dim_names:
-                tensor_dim_names[temp_name] = dict(dim_names)
+                tensor_dim_names.setdefault(temp_name, dict(dim_names))
 
     @staticmethod
     def _loop_vars(shape: tuple[int | str, ...]) -> tuple[str, ...]:
