@@ -417,7 +417,21 @@ RUNTIME_SCHEMAS: dict[tuple[str, str], RuntimeSchema] = {
     # The quantized ops (sound_quantized.py).
     (_MICROSOFT, "DequantizeLinear"): RuntimeSchema(3, {"axis": None}),
     (_MICROSOFT, "DynamicQuantizeMatMul"): RuntimeSchema(5, {}),
+    (_MICROSOFT, "GatherBlockQuantized"): RuntimeSchema(
+        4, {"bits": 4, "block_size": 128, "gather_axis": 0, "quantize_axis": 1}
+    ),
     (_MICROSOFT, "MatMulIntegerToFloat"): RuntimeSchema(7, {}),
+    (_MICROSOFT, "QAttention"): RuntimeSchema(
+        9,
+        {
+            "do_rotary": None,
+            "mask_filter_value": None,
+            "num_heads": None,
+            "past_present_share_buffer": None,
+            "scale": None,
+            "unidirectional": 0,
+        },
+    ),
     (_MICROSOFT, "QGemm"): RuntimeSchema(9, {"alpha": 1.0, "transA": 0, "transB": 0}),
     (_MICROSOFT, "QLinearAdd"): RuntimeSchema(8, {}),
     (_MICROSOFT, "QLinearAveragePool"): RuntimeSchema(
