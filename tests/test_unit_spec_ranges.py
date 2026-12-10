@@ -90,7 +90,7 @@ def test_spec_names_the_op_where_propagation_stops() -> None:
     x = helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 3])
     model = _model(
         [
-            helper.make_node("Hardmax", ["x"], ["s"], name="hardmax"),
+            helper.make_node("Bernoulli", ["x"], ["s"], name="bernoulli"),
             helper.make_node("Relu", ["s"], ["r"], name="relu"),
             helper.make_node("Exp", ["r"], ["y"], name="exp"),
         ],
@@ -98,14 +98,15 @@ def test_spec_names_the_op_where_propagation_stops() -> None:
         [helper.make_tensor_value_info("y", TensorProto.FLOAT, [2, 3])],
     )
     _meta(model.graph.input[0], range="[-1.0..1.0]")
-    _, _, spec = _unit_spec(model, "hardmax")
+    _, _, spec = _unit_spec(model, "bernoulli")
     needs = _needs(spec)
-    relu_input = needs["IF-HARDMAX-NODE1-INPUT0"]
+    relu_input = needs["IF-BERNOULLI-NODE1-INPUT0"]
     assert relu_input["constraint"] is None
     assert (
-        "interval propagation has no rule for Hardmax hardmax" in relu_input["content"]
+        "interval propagation has no rule for Bernoulli bernoulli"
+        in relu_input["content"]
     )
-    second = needs["IF-HARDMAX-NODE2-INPUT0"]
+    second = needs["IF-BERNOULLI-NODE2-INPUT0"]
     assert "an input of Relu relu has no range" in second["content"]
 
 
@@ -830,7 +831,7 @@ def test_attention_output_needs_only_the_values() -> None:
     q = np.zeros((1, 1, 2, 2), np.float32)
     bounds = _bounds(
         [
-            helper.make_node("Hardmax", ["k_in"], ["k"]),
+            helper.make_node("Bernoulli", ["k_in"], ["k"]),
             helper.make_node("Attention", ["q", "k", "v"], ["y", "pk", "pv"]),
         ],
         {"k_in": (0.0, 1.0), "v": (-2.0, 3.0)},

@@ -20,9 +20,10 @@ Other rules have modules of their own: the ops of ONNX Runtime exports
 (``sound_contrib.py``), comparisons, logic and the ops that build masks
 and indices (``sound_logic.py``), the activations that are not monotone
 (``sound_activations.py``), the normalizations over groups of elements
-(``sound_normalization.py``), the resampling ops (``sound_spatial.py``) and
-the quantized ops of ONNX Runtime (``sound_quantized.py``) and the
-recurrent ops (``sound_recurrent.py``).
+(``sound_normalization.py``), the reductions that are not monotone, Hardmax
+and CumProd (``sound_reductions.py``), the resampling ops
+(``sound_spatial.py``), the quantized ops of ONNX Runtime
+(``sound_quantized.py``) and the recurrent ops (``sound_recurrent.py``).
 
 A tensor whose shape is unknown keeps one interval for all elements (a box
 of rank 0), as long as the ops keep their values within it.
@@ -269,6 +270,8 @@ _MONOTONE: dict[str, Mapping[int, int] | None] = {
             "ReduceMin",
             "ReduceMean",
             "ReduceSum",
+            "ReduceLogSum",
+            "ReduceLogSumExp",
             "CumSum",
             "MaxPool",
             "AveragePool",
@@ -975,10 +978,7 @@ def layer_normalized(
     low, high = x.low.reshape(rows), x.high.reshape(rows)
     sum_low = low.sum(axis=1, keepdims=True)
     sum_high = high.sum(axis=1, keepdims=True)
-    share = 1.0 - 1.0 / count
-    # x_i - mean = (1 - 1/n) x_i - (sum of the other elements) / n
-    d_low = share * low - (sum_high - high) / count
-    d_high = share * high - (sum_low - low) / count
+    d_low, d_high = deviation_from_mean(low, high)
     normalized = Box(
         -_normalized_magnitude(np.maximum(-d_low, 0.0), count, epsilon),
         _normalized_magnitude(np.maximum(d_high, 0.0), count, epsilon),
@@ -999,6 +999,22 @@ def layer_normalized(
         np.full(stats_shape, 1.0 / np.sqrt(epsilon) if epsilon > 0 else np.inf),
     )
     return [y, mean, inverse]
+
+
+def deviation_from_mean(
+    low: np.ndarray, high: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """The exact bounds of ``x_i - mean`` per element of rows (the last
+    axis) with the bounds ``low`` and ``high``."""
+    count = low.shape[-1]
+    sum_low = low.sum(axis=-1, keepdims=True)
+    sum_high = high.sum(axis=-1, keepdims=True)
+    share = 1.0 - 1.0 / count
+    # x_i - mean = (1 - 1/n) x_i - (sum of the other elements) / n
+    return (
+        share * low - (sum_high - high) / count,
+        share * high - (sum_low - low) / count,
+    )
 
 
 def _normalized_magnitude(distance: np.ndarray, count: int, epsilon: float):
@@ -1101,5 +1117,6 @@ from . import (  # noqa: E402, F401
     sound_normalization,
     sound_quantized,
     sound_recurrent,
+    sound_reductions,
     sound_spatial,
 )
