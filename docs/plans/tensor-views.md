@@ -5,7 +5,7 @@ subscript (permutation, offset and step, fixed subscript). Transpose, Slice
 with constant starts, Split, Squeeze, Unsqueeze, Reshape of axes of extent 1,
 Expand, Identity and Gather with a constant scalar index fold into the kernels
 that read them, and every kernel reads its inputs through views unless it opts
-out (`--tensor-views single-write`, `view_folding.py`; design and exceptions in
+out (`--tensor-views`, `view_folding.py`; design and exceptions in
 [`docs/tensor-views.md`](../tensor-views.md)). Left: the steps below.
 
 ## Problem
@@ -17,24 +17,20 @@ or a state.
 
 ## Steps
 
-1. **Views on the write side (`--tensor-views multi-write`, opt-in).** If the
+1. **Views on the write side (`--tensor-views multi-write`).** If the
    ops that compute the parts of a `Concat` write into views of its output
    (offsets along the concat axis), the copy disappears. The same holds for a
    `Pad` with constant pads (as `--explicit-padding` inserts them in front of
    Conv): the op that computes its input writes into the interior of the
    padded buffer, and the Pad kernel only writes the border. Folding a Pad on
    the read side instead would bring back the bounds checks that explicit
-   padding removes. An elementwise op whose input is a temporary that is not
-   read after it can write its output into the input's variable (in place,
-   for the inputs that `OpBase.in_place_input_fields` accepts): that saves no
-   copy but the memory of the output, which a pool cannot share with the
-   input because both are alive while the op runs. This needs buffer planning
-   to place the parts in the output's buffer and is a design of its own; the
-   growing state of `docs/state-aliasing.md` is a special case of it.
-   It stays opt-in: several kernels then write one variable, and a tool that
-   reorders or parallelizes them (TESSY, source-level optimizers) has to prove
-   that their writes are disjoint or, in place, that the overwrite follows the
-   last read, where with `single-write` the data flow shows it.
+   padding removes. This needs buffer planning to place the parts in the
+   output's buffer and is a design of its own; the growing state of
+   `docs/state-aliasing.md` is a special case of it. So far `multi-write`
+   only lets an elementwise op write its output in place of an input
+   (`docs/tensor-views.md`); writes into views of an output extend it.
+   A tool that reorders or parallelizes the kernels (TESSY, source-level
+   optimizers) then has to prove that their writes are disjoint.
 
 ## Deferred
 
@@ -57,6 +53,10 @@ or a state.
   reads a view.
 - Does any downstream tool (TESSY, source-level optimizers) mind a parameter
   that is read in a different axis order than it is declared?
+- Should a node that reads and writes a state buffer (state aliasing) also
+  get one parameter for both, as `multi-write` does for temporaries? Today
+  its call passes the buffer twice, the two parameters lose `restrict`, and
+  the unit tests of the function pass separate arrays.
 
 ## References
 

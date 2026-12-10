@@ -12,8 +12,8 @@
  * Memory:
  *   weights: 0 bytes
  *   state: none
- *   temporaries: heap peak 0 bytes + pool 2.0 KiB (heap, from _load), static 0 bytes, stack 0 bytes
- *   total: 2.0 KiB
+ *   temporaries: heap peak 0 bytes + pool 1.0 KiB (heap, from _load), static 0 bytes, stack 0 bytes
+ *   total: 1.0 KiB
  * Model checksum (sha256): 7de3678fddd04b262f8de0ae052df9ea60e34b2dd46e1c8b37546cb2b51f9f61
  * Model name: large_temp_malloc_pool_model
  * Graph name: large_temp_chain_graph
@@ -94,9 +94,9 @@ EMX_NODE_FN void node0_relu(const float input0[restrict 1][257], float output[re
  * Outputs: t2
  * Attrs: n/a
  */
-EMX_NODE_FN void node1_neg(const float input0[restrict 1][257], float output[restrict 1][257]) {
+EMX_NODE_FN void node1_neg(float input0[restrict 1][257]) {
     for (idx_t i1 = 0; i1 < 257; ++i1) {
-        output[0][i1] = ref_scalar_f32_neg(input0[0][i1]);
+        input0[0][i1] = ref_scalar_f32_neg(input0[0][i1]);
     }
 }
 
@@ -108,14 +108,14 @@ EMX_NODE_FN void node1_neg(const float input0[restrict 1][257], float output[res
  * Outputs: t3
  * Attrs: n/a
  */
-EMX_NODE_FN void node2_add(const float input0[restrict 1][257], const float input1[restrict 1][257], float output[restrict 1][257]) {
+EMX_NODE_FN void node2_add(float input0[restrict 1][257], const float input1[restrict 1][257]) {
     for (idx_t i1 = 0; i1 < 257; ++i1) {
-        output[0][i1] = ref_scalar_f32_add(input0[0][i1], input1[0][i1]);
+        input0[0][i1] = ref_scalar_f32_add(input0[0][i1], input1[0][i1]);
     }
 }
 
 #ifndef EMX_LARGE_TEMPS_ON_STACK
-/* pool: 2068 bytes for 3 temporaries, 3084 without sharing */
+/* pool: 1028 bytes for 1 temporary, 1028 without sharing */
 static unsigned char *large_temp_malloc_pool_model_tmp_pool;
 #endif
 
@@ -123,7 +123,7 @@ _Bool large_temp_malloc_pool_model_load(const char *path) {
     (void)path;
 #ifndef EMX_LARGE_TEMPS_ON_STACK
     if (large_temp_malloc_pool_model_tmp_pool == NULL) {
-        large_temp_malloc_pool_model_tmp_pool = malloc(2068);
+        large_temp_malloc_pool_model_tmp_pool = malloc(1028);
         if (large_temp_malloc_pool_model_tmp_pool == NULL) {
             return 0;
         }
@@ -153,20 +153,8 @@ void large_temp_malloc_pool_model(const float a[restrict 1][257], float out[rest
 #endif
     /* Node 0: Relu (a -> t1) */
     node0_relu(a, tmp0_t1);
-
-#ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp1_t2[1][257];
-#else
-    float (*tmp1_t2)[257] = (void *)(large_temp_malloc_pool_model_tmp_pool + 1040);
-#endif
-    node1_neg(tmp0_t1, tmp1_t2);
-
-#ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp2_t3[1][257];
-#else
-    float (*tmp2_t3)[257] = (void *)(large_temp_malloc_pool_model_tmp_pool + 0);
-#endif
-    node2_add(tmp1_t2, a, tmp2_t3);
+    node1_neg(tmp0_t1);
+    node2_add(tmp0_t1, a);
     /* Node 3: Relu (t3 -> out) */
-    node0_relu(tmp2_t3, out);
+    node0_relu(tmp0_t1, out);
 }

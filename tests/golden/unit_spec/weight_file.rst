@@ -15,7 +15,7 @@ weight_file
    :source_model: weight_file.onnx
    :tags: generated, emx-onnx-cgen
 
-   weight_file shall compute the outputs y of the ONNX graph shared (opsets ai.onnx 17) from the inputs x, as the ONNX operator definitions specify. It calls the node functions node0_add_a, node1_relu_a in this order.
+   weight_file shall compute the outputs y of the ONNX graph shared (opsets ai.onnx 17) from the inputs x, as the ONNX operator definitions specify. It calls the node functions node0_add_a, node1_relu_a, node2_add_b, node3_relu_b in this order.
 
    Precondition: weight_file_load returned 1 (true) before the first call.
 
@@ -60,24 +60,21 @@ node0_add_a
 
    Parameters: input0 = x (input 0), input1 = bias_a (input 1), output = a (output 0).
 
-   The same function also computes add_b (--share-node-functions).
-
    Generated code: node0_add_a writes every output element once and does not read it; does not allocate memory.
 
 .. spec:: node0_add_a: input0 value domain
    :id: IF-WEIGHT_FILE-NODE0-INPUT0
    :function: node0_add_a
    :element: input0
-   :constraint: Range: [-1.0..3.1]
+   :constraint: Range: [-1.0..1.0]
    :onnx_tensor: x
-   :range_source: sound
+   :range_source: specified
    :source_model: weight_file.onnx
    :links: REQ-WEIGHT_FILE-NODE0-001
    :tags: generated, emx-onnx-cgen
 
    Graph input x.
-   Other calls pass ra.
-   Range: the union of the ranges of the tensors of all calls.
+   Range: specified by the model owner (ONNX metadata).
 
 .. spec:: node0_add_a: input1 value domain
    :id: IF-WEIGHT_FILE-NODE0-INPUT1
@@ -91,8 +88,7 @@ node0_add_a
    :tags: generated, emx-onnx-cgen
 
    Constant initializer bias_a of the model; in the integrated model node0_add_a always receives these values.
-   Other calls pass bias_b.
-   Range: the union of the ranges of the tensors of all calls.
+   Range: min/max of the 6 values of bias_a.
 
 node1_relu_a
 ------------
@@ -104,23 +100,23 @@ node1_relu_a
    :onnx_op: Relu
    :onnx_attributes: {}
    :onnx_inputs: input0
-   :onnx_outputs: output
+   :onnx_outputs: input0
    :semantics_source: onnx
-   :postcondition: every element of output >= 0 or NaN
+   :postcondition: every element of input0 >= 0 or NaN
    :source_model: weight_file.onnx
    :tags: generated, emx-onnx-cgen
 
    node1_relu_a shall compute the ONNX operator Relu-17 as node relu_a of the model does, with the attributes in onnx_attributes.
 
-   For every element of output (shape [2, 3]), that is for 0 <= i0 < 2 and 0 <= i1 < 3: ``output[i0, i1] = max(0, input0[i0, i1])``.
+   For every element of input0 (shape [2, 3]), that is for 0 <= i0 < 2 and 0 <= i1 < 3: ``input0[i0, i1] = max(0, "a"[i0, i1])``.
 
-   Shapes: input0 [2, 3] (float), output [2, 3] (float).
+   Shapes: "a" [2, 3] (float), input0 [2, 3] (float).
 
-   Parameters: input0 = a (input 0), output = ra (output 0).
+   Parameters: input0 = a (input 0; on return output 0).
 
-   The same function also computes relu_b (--share-node-functions).
+   input0 holds input 0 (a) on entry, and node1_relu_a overwrites it with output 0 (ra): the output has no parameter of its own (--tensor-views multi-write).
 
-   Generated code: node1_relu_a writes every output element once and does not read it; does not allocate memory.
+   Generated code: node1_relu_a writes every output element once; it reads an element of input0 only before it writes the output element at the same index; does not allocate memory.
 
 .. spec:: node1_relu_a: input0 value domain
    :id: IF-WEIGHT_FILE-NODE1-INPUT0
@@ -134,8 +130,105 @@ node1_relu_a
    :tags: generated, emx-onnx-cgen
 
    Intermediate tensor a, computed by node add_a.
-   Other calls pass b.
-   Range: the union of the ranges of the tensors of all calls.
+   Range: bound for all graph inputs within their specified ranges, by interval and zonotope propagation through the model, rounded outward.
+   Classes: split where the behavior changes: Relu outputs 0 below 0.
+
+node2_add_b
+-----------
+
+.. req:: Add add_b
+   :id: REQ-WEIGHT_FILE-NODE2-001
+   :function: node2_add_b
+   :onnx_node: add_b
+   :onnx_op: Add
+   :onnx_attributes: {}
+   :onnx_inputs: input0, input1
+   :onnx_outputs: input0
+   :semantics_source: onnx
+   :source_model: weight_file.onnx
+   :tags: generated, emx-onnx-cgen
+
+   node2_add_b shall compute the ONNX operator Add-17 as node add_b of the model does, with the attributes in onnx_attributes.
+
+   For every element of input0 (shape [2, 3]), that is for 0 <= i0 < 2 and 0 <= i1 < 3: ``input0[i0, i1] = "ra"[i0, i1] + input1[i0, i1]``.
+
+   Shapes: "ra" [2, 3] (float), input1 [2, 3] (float), input0 [2, 3] (float).
+
+   The operator ``+`` is the IEEE 754 operation in the element type (round to nearest even).
+
+   Parameters: input0 = ra (input 0; on return output 0), input1 = bias_b (input 1).
+
+   input0 holds input 0 (ra) on entry, and node2_add_b overwrites it with output 0 (b): the output has no parameter of its own (--tensor-views multi-write).
+
+   Generated code: node2_add_b writes every output element once; it reads an element of input0 only before it writes the output element at the same index; does not allocate memory.
+
+.. spec:: node2_add_b: input0 value domain
+   :id: IF-WEIGHT_FILE-NODE2-INPUT0
+   :function: node2_add_b
+   :element: input0
+   :constraint: Range: [0.0..3.1] Units: activation
+   :onnx_tensor: ra
+   :range_source: sound
+   :source_model: weight_file.onnx
+   :links: REQ-WEIGHT_FILE-NODE2-001
+   :tags: generated, emx-onnx-cgen
+
+   Intermediate tensor ra, computed by node relu_a.
+   Range: bound for all graph inputs within their specified ranges, by interval and zonotope propagation through the model, rounded outward.
+
+.. spec:: node2_add_b: input1 value domain
+   :id: IF-WEIGHT_FILE-NODE2-INPUT1
+   :function: node2_add_b
+   :element: input1
+   :constraint: Range: [-1.65..1.67] Units: weight
+   :onnx_tensor: bias_b
+   :range_source: initializer
+   :source_model: weight_file.onnx
+   :links: REQ-WEIGHT_FILE-NODE2-001
+   :tags: generated, emx-onnx-cgen
+
+   Constant initializer bias_b of the model; in the integrated model node2_add_b always receives these values.
+   Range: min/max of the 6 values of bias_b.
+
+node3_relu_b
+------------
+
+.. req:: Relu relu_b
+   :id: REQ-WEIGHT_FILE-NODE3-001
+   :function: node3_relu_b
+   :onnx_node: relu_b
+   :onnx_op: Relu
+   :onnx_attributes: {}
+   :onnx_inputs: input0
+   :onnx_outputs: output
+   :semantics_source: onnx
+   :postcondition: every element of output >= 0 or NaN
+   :source_model: weight_file.onnx
+   :tags: generated, emx-onnx-cgen
+
+   node3_relu_b shall compute the ONNX operator Relu-17 as node relu_b of the model does, with the attributes in onnx_attributes.
+
+   For every element of output (shape [2, 3]), that is for 0 <= i0 < 2 and 0 <= i1 < 3: ``output[i0, i1] = max(0, input0[i0, i1])``.
+
+   Shapes: input0 [2, 3] (float), output [2, 3] (float).
+
+   Parameters: input0 = b (input 0), output = y (output 0).
+
+   Generated code: node3_relu_b writes every output element once and does not read it; does not allocate memory.
+
+.. spec:: node3_relu_b: input0 value domain
+   :id: IF-WEIGHT_FILE-NODE3-INPUT0
+   :function: node3_relu_b
+   :element: input0
+   :constraint: Range: [-1.7..3.1]; Classes: [-1.7..-0.1], [0.0..3.1] Units: activation
+   :onnx_tensor: b
+   :range_source: sound
+   :source_model: weight_file.onnx
+   :links: REQ-WEIGHT_FILE-NODE3-001
+   :tags: generated, emx-onnx-cgen
+
+   Intermediate tensor b, computed by node add_b.
+   Range: bound for all graph inputs within their specified ranges, by interval and zonotope propagation through the model, rounded outward.
    Classes: split where the behavior changes: Relu outputs 0 below 0.
 
 ref_scalar_f32_add
@@ -150,7 +243,7 @@ ref_scalar_f32_add
 
    ref_scalar_f32_add(a, b) shall return a + b, the IEEE 754 operation in float (round to nearest even).
 
-   Called by node0_add_a.
+   Called by node0_add_a, node2_add_b.
 
 .. spec:: ref_scalar_f32_add: a value domain
    :id: IF-WEIGHT_FILE-REF_F32_ADD-A
@@ -162,7 +255,7 @@ ref_scalar_f32_add
    :links: REQ-WEIGHT_FILE-REF_F32_ADD-001
    :tags: generated, emx-onnx-cgen
 
-   Range: derived from what the callers pass (node0_add_a passes input 0 and input 1 of Add), the union over all calls.
+   Range: derived from what the callers pass (node0_add_a passes input 0 and input 1 of Add; node2_add_b passes input 0 and input 1 of Add), the union over all calls.
 
 .. spec:: ref_scalar_f32_add: b value domain
    :id: IF-WEIGHT_FILE-REF_F32_ADD-B
@@ -174,7 +267,7 @@ ref_scalar_f32_add
    :links: REQ-WEIGHT_FILE-REF_F32_ADD-001
    :tags: generated, emx-onnx-cgen
 
-   Range: derived from what the callers pass (node0_add_a passes input 0 and input 1 of Add), the union over all calls.
+   Range: derived from what the callers pass (node0_add_a passes input 0 and input 1 of Add; node2_add_b passes input 0 and input 1 of Add), the union over all calls.
 
 ref_scalar_f32_relu
 -------------------
@@ -188,7 +281,7 @@ ref_scalar_f32_relu
 
    ref_scalar_f32_relu(a) shall return 0 if a < 0, else a (NaN and -0.0 are returned unchanged).
 
-   Called by node1_relu_a.
+   Called by node1_relu_a, node3_relu_b.
 
 .. spec:: ref_scalar_f32_relu: a value domain
    :id: IF-WEIGHT_FILE-REF_F32_RELU-A
@@ -200,7 +293,7 @@ ref_scalar_f32_relu
    :links: REQ-WEIGHT_FILE-REF_F32_RELU-001
    :tags: generated, emx-onnx-cgen
 
-   Range: derived from what the callers pass (node1_relu_a passes input 0 of Relu), the union over all calls. Classes: split where the behavior changes: relu returns 0 below 0.
+   Range: derived from what the callers pass (node1_relu_a passes input 0 of Relu; node3_relu_b passes input 0 of Relu), the union over all calls. Classes: split where the behavior changes: relu returns 0 below 0.
 
 weight_file_load
 ----------------

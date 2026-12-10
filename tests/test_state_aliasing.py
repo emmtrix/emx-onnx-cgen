@@ -527,7 +527,7 @@ def test_cli_reports_illegal_state_pair(tmp_path: Path) -> None:
 
 
 def test_subgraph_references_count_as_reads() -> None:
-    from emx_onnx_cgen.state_aliasing import _subgraph_references
+    from emx_onnx_cgen.state_aliasing import subgraph_references
 
     inner = helper.make_graph(
         [helper.make_node("Identity", ["past"], ["inner_out"])],
@@ -545,8 +545,8 @@ def test_subgraph_references_count_as_reads() -> None:
         [],
         [helper.make_tensor_value_info("branch_out", TensorProto.FLOAT, None)],
     )
-    assert {"past", "cond"} <= _subgraph_references([outer])
-    assert _subgraph_references([1, "x", (outer,)]) >= {"past"}
+    assert {"past", "cond"} <= subgraph_references([outer])
+    assert subgraph_references([1, "x", (outer,)]) >= {"past"}
 
 
 def _build_and_run(source: str, tmp_path: Path) -> subprocess.CompletedProcess:

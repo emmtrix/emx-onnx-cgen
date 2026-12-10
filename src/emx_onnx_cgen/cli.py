@@ -1165,7 +1165,10 @@ def _build_parser() -> argparse.ArgumentParser:
                 "Whether kernels read the source of an op that only moves data "
                 "through a view instead of a copy: single-write (such an op whose "
                 "readers all accept a view is dropped; every variable keeps one "
-                "writer) or off (every such op copies) (default: %(default)s)"
+                "writer), multi-write (also: an elementwise op writes its output "
+                "into the variable of an input that no other op reads and that is "
+                "not broadcast) or off (every such op copies) "
+                "(default: %(default)s)"
             ),
         )
 

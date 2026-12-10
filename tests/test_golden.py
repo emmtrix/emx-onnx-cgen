@@ -875,9 +875,10 @@ def _model_function_lines(source: str) -> list[str]:
 def test_large_temp_storage_malloc_scoped_frees_after_last_use(
     first_dim: str | int,
 ) -> None:
-    generated = Compiler(CompilerOptions(large_temp_storage="malloc-scoped")).compile(
-        _make_large_temp_chain_model(first_dim)
-    )
+    # single-write: every temporary keeps a variable of its own.
+    generated = Compiler(
+        CompilerOptions(large_temp_storage="malloc-scoped", tensor_views="single-write")
+    ).compile(_make_large_temp_chain_model(first_dim))
     lines = _model_function_lines(generated)
 
     def line_of(prefix: str) -> int:
@@ -984,9 +985,10 @@ def test_fixed_size_heap_temp_checks_only_for_null() -> None:
 
 
 def test_malloc_pool_places_fixed_size_temps_at_planned_offsets() -> None:
-    generated = Compiler(CompilerOptions(large_temp_storage="malloc-pool")).compile(
-        _make_large_temp_chain_model(1)
-    )
+    # single-write: every temporary keeps a variable of its own.
+    generated = Compiler(
+        CompilerOptions(large_temp_storage="malloc-pool", tensor_views="single-write")
+    ).compile(_make_large_temp_chain_model(1))
     # One allocation in model_load; t3 reuses the memory of t1, which is dead
     # after node 1.
     assert generated.count("malloc(") == 1
@@ -1160,9 +1162,10 @@ def test_malloc_pool_testbench_calls_are_not_shadowed(
 
 
 def test_static_pool_places_fixed_size_temps_without_allocator() -> None:
-    generated = Compiler(CompilerOptions(large_temp_storage="static-pool")).compile(
-        _make_large_temp_chain_model(1)
-    )
+    # single-write: every temporary keeps a variable of its own.
+    generated = Compiler(
+        CompilerOptions(large_temp_storage="static-pool", tensor_views="single-write")
+    ).compile(_make_large_temp_chain_model(1))
     assert "malloc(" not in generated
     assert "free(" not in generated
     assert "#include <stdlib.h>" not in generated
@@ -1276,13 +1279,14 @@ def test_static_pool_mixed_sizes_match_onnxruntime(tmp_path: Path) -> None:
 
 
 def test_static_pool_names_avoid_model_names() -> None:
+    # single-write: every temporary keeps a variable of its own.
     model = _make_large_temp_chain_model(1)
     model.graph.input[0].name = "tmp_pool"
     model.graph.node[0].input[0] = "tmp_pool"
     model.graph.node[2].input[1] = "tmp_pool"
-    generated = Compiler(CompilerOptions(large_temp_storage="static-pool")).compile(
-        model
-    )
+    generated = Compiler(
+        CompilerOptions(large_temp_storage="static-pool", tensor_views="single-write")
+    ).compile(model)
     assert "    static EMX_POOL_ALIGN unsigned char tmp_pool1[2068];" in generated
 
 
@@ -1422,10 +1426,11 @@ def test_runtime_sized_string_heap_temp_holds_whole_strings(tmp_path: Path) -> N
 
 
 def test_failed_heap_allocation_frees_earlier_temps() -> None:
+    # single-write: every temporary keeps a variable of its own.
     lines = _model_function_lines(
-        Compiler(CompilerOptions(large_temp_storage="malloc")).compile(
-            _make_large_temp_chain_model("N")
-        )
+        Compiler(
+            CompilerOptions(large_temp_storage="malloc", tensor_views="single-write")
+        ).compile(_make_large_temp_chain_model("N"))
     )
     start = lines.index("    if (tmp2_t3 == NULL && sizeof(*tmp2_t3) * N != 0) {")
     assert lines[start + 1 : start + 4] == [

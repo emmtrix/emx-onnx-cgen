@@ -51,6 +51,10 @@ class ParamBinding:
     # that compute the input from ``tensor``. The function reads ``tensor``
     # in place of the input and computes them as it reads it.
     folded: tuple[FoldedNode, ...] = ()
+    # role == "input" of a node function that writes an output in place of
+    # the input (--tensor-views multi-write): the index of that output. The
+    # parameter holds the input on entry and the output on return.
+    in_place_output: int | None = None
     # carries == "dim": the dim parameter.
     dim: str | None = None
 

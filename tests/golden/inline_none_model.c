@@ -12,8 +12,8 @@
  * Memory:
  *   weights: 0 bytes
  *   state: none
- *   temporaries: heap peak 0 bytes, static 0 bytes, stack 72 bytes
- *   total: 72 bytes
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 24 bytes
+ *   total: 24 bytes
  * Model checksum (sha256): 9e92d46da3b6708ae84af6943831857c094db9c548a2f4ae1eefe16d76d43528
  * Model name: inline_none_model
  * Graph name: chain
@@ -69,9 +69,11 @@ static inline float ref_scalar_f32_neg(float a) {
 }
 
 /*
- * Shared by nodes 0, 2
- * Named after node 0, the first of them
+ * Node 0:
  * OpType: Relu
+ * Name: n/a
+ * Inputs: x
+ * Outputs: t0
  * Attrs: n/a
  */
 EMX_NODE_FN void node0_relu(const float input0[restrict 2][3], float output[restrict 2][3]) {
@@ -83,12 +85,46 @@ EMX_NODE_FN void node0_relu(const float input0[restrict 2][3], float output[rest
 }
 
 /*
- * Shared by nodes 1, 3
- * Named after node 1, the first of them
+ * Node 1:
  * OpType: Neg
+ * Name: n/a
+ * Inputs: t0
+ * Outputs: t1
  * Attrs: n/a
  */
-EMX_NODE_FN void node1_neg(const float input0[restrict 2][3], float output[restrict 2][3]) {
+EMX_NODE_FN void node1_neg(float input0[restrict 2][3]) {
+    for (idx_t i0 = 0; i0 < 2; ++i0) {
+        for (idx_t i1 = 0; i1 < 3; ++i1) {
+            input0[i0][i1] = ref_scalar_f32_neg(input0[i0][i1]);
+        }
+    }
+}
+
+/*
+ * Node 2:
+ * OpType: Relu
+ * Name: n/a
+ * Inputs: t1
+ * Outputs: t2
+ * Attrs: n/a
+ */
+EMX_NODE_FN void node2_relu(float input0[restrict 2][3]) {
+    for (idx_t i0 = 0; i0 < 2; ++i0) {
+        for (idx_t i1 = 0; i1 < 3; ++i1) {
+            input0[i0][i1] = ref_scalar_f32_relu(input0[i0][i1]);
+        }
+    }
+}
+
+/*
+ * Node 3:
+ * OpType: Neg
+ * Name: n/a
+ * Inputs: t2
+ * Outputs: y
+ * Attrs: n/a
+ */
+EMX_NODE_FN void node3_neg(const float input0[restrict 2][3], float output[restrict 2][3]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
             output[i0][i1] = ref_scalar_f32_neg(input0[i0][i1]);
@@ -106,15 +142,9 @@ void inline_none_model_unload(void) {
 
 void inline_none_model(const float x[restrict 2][3], float y[restrict 2][3]) {
     float tmp0_t0[2][3];
-    float tmp1_t1[2][3];
-    float tmp2_t2[2][3];
 
-    /* Node 0: Relu (x -> t0) */
     node0_relu(x, tmp0_t0);
-    /* Node 1: Neg (t0 -> t1) */
-    node1_neg(tmp0_t0, tmp1_t1);
-    /* Node 2: Relu (t1 -> t2) */
-    node0_relu(tmp1_t1, tmp2_t2);
-    /* Node 3: Neg (t2 -> y) */
-    node1_neg(tmp2_t2, y);
+    node1_neg(tmp0_t0);
+    node2_relu(tmp0_t0);
+    node3_neg(tmp0_t0, y);
 }

@@ -12,8 +12,8 @@
  * Memory:
  *   weights: 64 bytes (64 bytes from heap_weights_model.bin, heap)
  *   state: none
- *   temporaries: heap peak 0 bytes, static 0 bytes, stack 48 bytes
- *   total: 112 bytes
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 24 bytes
+ *   total: 88 bytes
  * Model checksum (sha256): 45315d8402a36075296211b97374248b546688b328253719f053ae104b5c48a0
  * Model name: heap_weights_model
  * Graph name: weights
@@ -130,10 +130,10 @@ EMX_NODE_FN void node0_matmul(const float input0[restrict 2][4], const float inp
  * Outputs: xwb
  * Attrs: n/a
  */
-EMX_NODE_FN void node1_add(const float input0[restrict 2][3], const float input1[restrict 3], float output[restrict 2][3]) {
+EMX_NODE_FN void node1_add(float input0[restrict 2][3], const float input1[restrict 3]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
-            output[i0][i1] = ref_scalar_f32_add(input0[i0][i1], input1[i1]);
+            input0[i0][i1] = ref_scalar_f32_add(input0[i0][i1], input1[i1]);
         }
     }
 }
@@ -221,11 +221,10 @@ void heap_weights_model(const float x[restrict 2][4], float y[restrict 2][3]) {
         return;
     }
     float tmp0_xw[2][3];
-    float tmp1_xwb[2][3];
 
     node0_matmul(x, weight1_w, tmp0_xw);
-    node1_add(tmp0_xw, weight2_b, tmp1_xwb);
-    node2_mul(tmp1_xwb, weight3_s[0], y);
+    node1_add(tmp0_xw, weight2_b);
+    node2_mul(tmp0_xw, weight3_s[0], y);
 }
 
 static uint64_t rng_state = 0x243f6a8885a308d3ull;

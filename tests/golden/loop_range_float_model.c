@@ -11,8 +11,8 @@
  * Memory:
  *   weights: 0 bytes
  *   state: none
- *   temporaries: heap peak 0 bytes, static 0 bytes, stack 37 bytes
- *   total: 37 bytes
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 25 bytes
+ *   total: 25 bytes
  * Model checksum (sha256): de433b9db514a5b391b29e2313328862c8994440a664babe84ce9ae319c68e32
  * Model name: loop_range_float_model
  * Graph name: test_range_float_type_positive_delta_expanded
@@ -107,8 +107,8 @@ EMX_NODE_FN void node1_cast(const float input0[restrict 1], float output[restric
  * Outputs: Range_test_range_float_type_positive_delta_expanded_function_div_result
  * Attrs: n/a
  */
-EMX_NODE_FN void node3_div(const float input0, const float input1, float *restrict output) {
-    *output = ref_scalar_f32_div(input0, input1);
+EMX_NODE_FN void node3_div(float *restrict input0, const float input1) {
+    *input0 = ref_scalar_f32_div(*input0, input1);
 }
 
 /*
@@ -119,8 +119,8 @@ EMX_NODE_FN void node3_div(const float input0, const float input1, float *restri
  * Outputs: Range_test_range_float_type_positive_delta_expanded_function_ceil_result
  * Attrs: n/a
  */
-EMX_NODE_FN void node4_ceil(const float input0, float *restrict output) {
-    *output = ref_scalar_f32_ceil(input0);
+EMX_NODE_FN void node4_ceil(float *restrict input0) {
+    *input0 = ref_scalar_f32_ceil(*input0);
 }
 
 /*
@@ -131,8 +131,8 @@ EMX_NODE_FN void node4_ceil(const float input0, float *restrict output) {
  * Outputs: Range_test_range_float_type_positive_delta_expanded_function_ceil_result_relu
  * Attrs: n/a
  */
-EMX_NODE_FN void node5_relu(const float input0, float *restrict output) {
-    *output = ref_scalar_f32_relu(input0);
+EMX_NODE_FN void node5_relu(float *restrict input0) {
+    *input0 = ref_scalar_f32_relu(*input0);
 }
 
 /*
@@ -198,22 +198,19 @@ void loop_range_float_model(const float start[restrict 1], const float limit[res
     float tmp0_Range_test_range_float_type_positive_delta_expanded_function_sub_result;
     float tmp1_Range_test_range_float_type_positive_delta_expanded_function_sub_result_casted;
     float tmp2_Range_test_range_float_type_positive_delta_expanded_function_delta_casted;
-    float tmp3_Range_test_range_float_type_positive_delta_expanded_function_div_result;
-    float tmp4_Range_test_range_float_type_positive_delta_expanded_function_ceil_result;
-    float tmp5_Range_test_range_float_type_positive_delta_expanded_function_ceil_result_relu;
-    int64_t tmp6_Range_test_range_float_type_positive_delta_expanded_function_ceil_result_relu_int;
-    bool tmp7_Range_test_range_float_type_positive_delta_expanded_function_ceil_result_relu_bool;
-    float tmp8_Range_test_range_float_type_positive_delta_expanded_function_variadic_output;
+    int64_t tmp3_Range_test_range_float_type_positive_delta_expanded_function_ceil_result_relu_int;
+    bool tmp4_Range_test_range_float_type_positive_delta_expanded_function_ceil_result_relu_bool;
+    float tmp5_Range_test_range_float_type_positive_delta_expanded_function_variadic_output;
 
     node0_sub(limit[0], start[0], &tmp0_Range_test_range_float_type_positive_delta_expanded_function_sub_result);
     /* Node 1: Cast (Range_test_range_float_type_positive_delta_expanded_function_sub_result -> Range_test_range_float_type_positive_delta_expanded_function_sub_result_casted) */
     node1_cast(&tmp0_Range_test_range_float_type_positive_delta_expanded_function_sub_result, &tmp1_Range_test_range_float_type_positive_delta_expanded_function_sub_result_casted);
     /* Node 2: Cast (delta -> Range_test_range_float_type_positive_delta_expanded_function_delta_casted) */
     node1_cast(delta, &tmp2_Range_test_range_float_type_positive_delta_expanded_function_delta_casted);
-    node3_div(tmp1_Range_test_range_float_type_positive_delta_expanded_function_sub_result_casted, tmp2_Range_test_range_float_type_positive_delta_expanded_function_delta_casted, &tmp3_Range_test_range_float_type_positive_delta_expanded_function_div_result);
-    node4_ceil(tmp3_Range_test_range_float_type_positive_delta_expanded_function_div_result, &tmp4_Range_test_range_float_type_positive_delta_expanded_function_ceil_result);
-    node5_relu(tmp4_Range_test_range_float_type_positive_delta_expanded_function_ceil_result, &tmp5_Range_test_range_float_type_positive_delta_expanded_function_ceil_result_relu);
-    node6_cast(&tmp5_Range_test_range_float_type_positive_delta_expanded_function_ceil_result_relu, &tmp6_Range_test_range_float_type_positive_delta_expanded_function_ceil_result_relu_int);
-    node7_cast(&tmp5_Range_test_range_float_type_positive_delta_expanded_function_ceil_result_relu, &tmp7_Range_test_range_float_type_positive_delta_expanded_function_ceil_result_relu_bool);
-    node8_loop(&tmp6_Range_test_range_float_type_positive_delta_expanded_function_ceil_result_relu_int, &tmp7_Range_test_range_float_type_positive_delta_expanded_function_ceil_result_relu_bool, start, delta, &tmp8_Range_test_range_float_type_positive_delta_expanded_function_variadic_output, output);
+    node3_div(&tmp1_Range_test_range_float_type_positive_delta_expanded_function_sub_result_casted, tmp2_Range_test_range_float_type_positive_delta_expanded_function_delta_casted);
+    node4_ceil(&tmp1_Range_test_range_float_type_positive_delta_expanded_function_sub_result_casted);
+    node5_relu(&tmp1_Range_test_range_float_type_positive_delta_expanded_function_sub_result_casted);
+    node6_cast(&tmp1_Range_test_range_float_type_positive_delta_expanded_function_sub_result_casted, &tmp3_Range_test_range_float_type_positive_delta_expanded_function_ceil_result_relu_int);
+    node7_cast(&tmp1_Range_test_range_float_type_positive_delta_expanded_function_sub_result_casted, &tmp4_Range_test_range_float_type_positive_delta_expanded_function_ceil_result_relu_bool);
+    node8_loop(&tmp3_Range_test_range_float_type_positive_delta_expanded_function_ceil_result_relu_int, &tmp4_Range_test_range_float_type_positive_delta_expanded_function_ceil_result_relu_bool, start, delta, &tmp5_Range_test_range_float_type_positive_delta_expanded_function_variadic_output, output);
 }
