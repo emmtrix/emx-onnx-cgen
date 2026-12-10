@@ -141,6 +141,14 @@ def _widened(low: np.ndarray, high: np.ndarray, negative: float) -> Box:
     return Box(low - negative * width, high + negative * width)
 
 
+def _rounded(ctx: NodeContext, box: Box) -> Box:
+    """The bound of the result rounded to an integer output type."""
+    elem_type = ctx.output_type()
+    if elem_type is None or not np.issubdtype(np.dtype(elem_type), np.integer):
+        return box
+    return Box(np.floor(box.low), np.ceil(box.high))
+
+
 def _negative_sum(axes: list[float]) -> float:
     """The negative weights of a product of one weight per axis: their
     magnitudes multiply, and the sum ``1 + 2 n`` of the magnitudes too."""
@@ -172,7 +180,7 @@ def _resize_scales(ctx: NodeContext, shape: tuple[int, ...]) -> list[float] | No
         for axis, scale in zip(axes, scales.reshape(-1)):
             result[axis] = float(scale)
         return result
-    if sizes is None or sizes.size != len(axes):
+    if sizes is None or sizes.size != len(axes) or 0 in shape:
         return None
     ratios = [float(size) / shape[axis] for axis, size in zip(axes, sizes.reshape(-1))]
     policy = _text(ctx.attribute("keep_aspect_ratio_policy", "stretch"))
@@ -219,7 +227,7 @@ def _cubic_resize(ctx: NodeContext) -> Result:
     if mode == "tf_crop_and_resize":
         outside = float(ctx.attribute("extrapolation_value", 0.0))  # type: ignore[arg-type]
         bound = Box(np.minimum(bound.low, outside), np.maximum(bound.high, outside))
-    return bound
+    return _rounded(ctx, bound)
 
 
 # -- sampling at computed positions -------------------------------------------------
@@ -277,7 +285,7 @@ def _grid_sample(ctx: NodeContext) -> Result:
     spatial = grid[-1] if grid else x.low.ndim - 2 if x.low.ndim > 2 else 3
     negative = _cubic_negative_sum(-0.75, None, False)
     assert negative is not None
-    return _widened(low, high, _negative_sum([negative] * spatial))
+    return _rounded(ctx, _widened(low, high, _negative_sum([negative] * spatial)))
 
 
 def _over_batch(low: np.ndarray, high: np.ndarray) -> Box:

@@ -96,6 +96,23 @@ def test_resize_cubic_keeps_the_axes_of_scale_1() -> None:
     assert bound == pytest.approx((-1.5925, 2.5925))
 
 
+def test_resize_cubic_of_integers_rounds_outward() -> None:
+    node = helper.make_node("Resize", ["x", "", "scales"], ["y"], mode="cubic")
+    ranges = {"x": ((1, 1, 5, 6), np.uint8, 60, 150)}
+    constants = {"scales": np.array([1.0, 1.0, 1.0, 2.0], np.float32)}
+    # ONNX Runtime fails on a cubic Resize of uint8.
+    bounds = checked_bounds(
+        [node],
+        ranges,
+        constants,
+        types={"y": np.uint8},
+        reference=True,
+        vertices=200,
+    )
+    # 0.1975 of the width 90 beyond either end, rounded outward.
+    assert bounds["y"] == (42.0, 168.0)
+
+
 def test_resize_cubic_by_sizes_and_crop() -> None:
     node = helper.make_node(
         "Resize",
