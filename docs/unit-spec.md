@@ -360,6 +360,23 @@ input and the `extrapolation_value` of `tf_crop_and_resize`; cubic
 interpolation has negative weights and no rule. LpPool is the pool of the
 smallest and of the largest magnitudes.
 
+LSTM, GRU and RNN with constant weights, biases and peepholes
+(`unit_spec/sound_recurrent.py`) run their recurrence on boxes, step by
+step:
+- the gates are exact products with the weights;
+- the activations are monotone: Sigmoid, Tanh, Relu, Softsign and
+  Softplus. Activations with `activation_alpha` or `activation_beta`
+  have no rule;
+- the gates times the states are interval products. GRU's update is a
+  convex combination for a gate within [0, 1].
+
+`clip` widens each activation input by its clipped value, and
+`input_forget` takes the input gate as `1 - f`. With `sequence_lens`
+below the sequence length (or not constant), a batch element stops
+early, and a reverse direction starts late. Every step then takes the
+hull of the input over time. `Y` and the last states are the union of
+the states after any number of steps and 0.
+
 Comparisons, logic and the ops that build masks and indices have rules in
 `unit_spec/sound_logic.py`. A bool tensor gets `[0..1]` per element, or
 `[1..1]` and `[0..0]` where its value is the same for every input:

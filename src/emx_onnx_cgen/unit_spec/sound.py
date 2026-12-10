@@ -21,7 +21,8 @@ Other rules have modules of their own: the ops of ONNX Runtime exports
 and indices (``sound_logic.py``), the activations that are not monotone
 (``sound_activations.py``), the normalizations over groups of elements
 (``sound_normalization.py``), the resampling ops (``sound_spatial.py``) and
-the quantized ops of ONNX Runtime (``sound_quantized.py``).
+the quantized ops of ONNX Runtime (``sound_quantized.py``) and the
+recurrent ops (``sound_recurrent.py``).
 
 A tensor whose shape is unknown keeps one interval for all elements (a box
 of rank 0), as long as the ops keep their values within it.
@@ -1099,5 +1100,6 @@ from . import (  # noqa: E402, F401
     sound_logic,
     sound_normalization,
     sound_quantized,
+    sound_recurrent,
     sound_spatial,
 )

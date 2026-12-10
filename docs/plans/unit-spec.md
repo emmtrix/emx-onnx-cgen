@@ -35,7 +35,7 @@ Each step is one PR and usable on its own:
    `com.microsoft`, GatherBlockQuantized, a quantized KV cache of
    GroupQueryAttention, …), the
    default-domain ops without a rule (Resize with cubic interpolation,
-   the subgraphs of If and Loop, the recurrent ops LSTM, GRU and RNN, …),
+   the subgraphs of If and Loop, …),
    zonotope rules for
    LayerNormalization and Attention, and for a MatMul behind Softmax, that
    the weights add up to 1 (the decomposed attention stays at the interval
