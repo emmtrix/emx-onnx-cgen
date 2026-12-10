@@ -250,7 +250,7 @@ Supported operators: 266 / 266
 | com.microsoft.MatMulNBits | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | com.microsoft.MaxpoolWithMask | ✅ |  |  |  |
 | com.microsoft.MoE | ✅ |  |  |  |
-| com.microsoft.MultiHeadAttention | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
+| com.microsoft.MultiHeadAttention | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | com.microsoft.MurmurHash3 | ✅ |  |  |  |
 | com.microsoft.NGramRepeatBlock | ✅ |  |  |  |
 | com.microsoft.NhwcMaxPool | ✅ |  |  |  |

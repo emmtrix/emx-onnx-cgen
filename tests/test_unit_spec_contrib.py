@@ -323,3 +323,98 @@ def test_matmul_nbits_is_exact_per_element(bits: int, zero_points: str) -> None:
     ).reshape(n, -1)[:, :k]
     largest = np.abs(weights).sum(axis=1) + constants["bias"]
     assert bounds["y"][1] == pytest.approx(largest.max(), rel=1e-6)
+
+
+# -- MultiHeadAttention ------------------------------------------------------------
+
+_MHA = (1, 3, 2, 4)  # batch, length, heads, head size
+
+
+def _mha_ranges(**extra) -> dict:
+    batch, length, heads, size = _MHA
+    hidden = heads * size
+    return {
+        "q": ((batch, length, hidden), np.float32, -1.0, 1.0),
+        "k": ((batch, 5, hidden), np.float32, -2.0, 1.0),
+        "v": ((batch, 5, hidden), np.float32, 0.5, 2.0),
+    } | extra
+
+
+def _mha(inputs: list[str], outputs=("y",), **attributes) -> onnx.NodeProto:
+    return helper.make_node(
+        "MultiHeadAttention",
+        inputs,
+        list(outputs),
+        domain=_MICROSOFT,
+        num_heads=_MHA[2],
+        **attributes,
+    )
+
+
+@pytest.mark.parametrize("unidirectional", [0, 1])
+def test_multi_head_attention_within_the_values(unidirectional) -> None:
+    from unit_spec_bounds import checked_bounds
+
+    node = _mha(["q", "k", "v"], unidirectional=unidirectional, scale=0.7)
+    bounds = checked_bounds([node], _mha_ranges())
+    assert bounds == {"y": (0.5, 2.0)}
+
+
+def test_multi_head_attention_adds_the_bias_and_the_past() -> None:
+    from unit_spec_bounds import checked_bounds
+
+    batch, length, heads, size = _MHA
+    hidden = heads * size
+    bias = np.concatenate(
+        [np.zeros(hidden), np.full(hidden, 0.25), np.full(hidden, -0.5)]
+    ).astype(np.float32)
+    node = _mha(
+        ["q", "k", "v", "bias", "", "", "past_k", "past_v"],
+        ["y", "present_k", "present_v"],
+    )
+    ranges = _mha_ranges(
+        past_k=((batch, heads, 2, size), np.float32, -3.0, 0.0),
+        past_v=((batch, heads, 2, size), np.float32, 3.0, 4.0),
+    )
+    bounds = checked_bounds([node], ranges, {"bias": bias})
+    assert bounds == {
+        "y": (0.0, 4.0),
+        "present_k": (-3.0, 1.25),
+        "present_v": (0.0, 4.0),
+    }
+
+
+def test_multi_head_attention_with_a_mask_includes_zero() -> None:
+    from unit_spec_bounds import checked_bounds
+
+    node = _mha(["q", "k", "v", "", "mask"])
+    ranges = _mha_ranges(mask=((1, 5), np.int32, 0.0, 1.0))
+    assert checked_bounds([node], ranges) == {"y": (0.0, 2.0)}
+
+
+def test_multi_head_attention_with_keys_per_head() -> None:
+    from unit_spec_bounds import checked_bounds
+
+    batch, length, heads, size = _MHA
+    node = _mha(["q", "k", "v"])
+    ranges = _mha_ranges(
+        k=((batch, heads, 5, size), np.float32, -2.0, 1.0),
+        v=((batch, heads, 5, size), np.float32, 0.5, 2.0),
+    )
+    assert checked_bounds([node], ranges) == {"y": (0.5, 2.0)}
+
+
+def test_multi_head_attention_with_packed_inputs_has_no_bound() -> None:
+    """ONNX Runtime does not run packed keys and values on the CPU."""
+    batch, length, heads, size = _MHA
+    node = _mha(["q", "kv"])
+    graph = helper.make_graph([node], "g", [], [])
+    bounds = sound_bounds(
+        graph,
+        {"q": (-1.0, 1.0), "kv": (-1.0, 3.0)},
+        {},
+        {"q": (batch, length, heads * size), "kv": (batch, 5, heads, 2, size)},
+        {"q": "float", "kv": "float", "y": "float"},
+        21,
+    )
+    assert "y" not in bounds
