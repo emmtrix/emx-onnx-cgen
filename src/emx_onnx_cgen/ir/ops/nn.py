@@ -140,6 +140,36 @@ def _viewed_input(
     return TensorParam(name, c_type, suffix, False, view=view)
 
 
+def _optional_tensor_params(
+    emitter: Emitter,
+    op: RenderableOpBase,
+    params: dict[str, str | None],
+    fields: tuple[str, ...],
+) -> tuple[TensorParam | None, ...]:
+    """The input `fields` of `op` as parameters (None for an absent optional
+    input), declared with the shape of the tensor passed and read through the
+    view of the field, if any."""
+    views = input_views(emitter, op)
+    return tuple(
+        emitter.tensor_param(
+            op, tensor, params[field], is_output=False, view=views.get(field)
+        )
+        if (tensor := getattr(op, field)) is not None and params[field]
+        else None
+        for field in fields
+    )
+
+
+def _per_column_ref(
+    param: TensorParam | None, per_column: bool, column: str = "j"
+) -> str | None:
+    """The element of a quantization parameter (scale, zero point, bias) for
+    output column `column`: per column (`[N]`) or one for all (`[1]`, scalar)."""
+    if param is None:
+        return None
+    return param.ref_at((column if per_column else "0",))
+
+
 def _matmul_output_vars(
     loop_nest: ElementLoopNest,
     batch_rank: int,
@@ -2248,6 +2278,8 @@ class DynamicQuantizeMatMulOp(GemmLikeOpBase):
     scalar or per-column (shape ``[N]``).
     """
 
+    __scalar_rank0__ = True
+
     __io_inputs__ = (
         "input_a",
         "input_b",
@@ -2325,67 +2357,45 @@ class DynamicQuantizeMatMulOp(GemmLikeOpBase):
         n = int(emitter.derived(self, "n"))
         k = int(emitter.derived(self, "k"))
 
-        input_a_shape = (m, k)
-        input_b_shape = (k, n)
-        output_shape = (m, n)
-        input_a_suffix = emitter.param_array_suffix(input_a_shape)
-        input_b_suffix = emitter.param_array_suffix(input_b_shape)
-        output_suffix = emitter.param_array_suffix(output_shape)
-        b_scale_suffix = emitter.param_array_suffix(self.b_scale_shape)
+        output_suffix = emitter.param_array_suffix((m, n))
         output_c_type = ScalarType.F32.c_type
         # Use float32 compute type to match ORT's internal precision.
         compute_dtype = ScalarType.F32
         compute_type = ScalarType.F32.c_type
 
-        param_entries: list[tuple[str | None, str, str, bool]] = [
-            (params["input_a"], ScalarType.F32.c_type, input_a_suffix, True),
-            (params["input_b"], self.input_b_dtype.c_type, input_b_suffix, True),
-            (params["b_scale"], self.b_scale_dtype.c_type, b_scale_suffix, True),
-        ]
-        if params["b_zero_point"]:
-            assert self.b_zero_shape is not None
-            b_zero_suffix = emitter.param_array_suffix(self.b_zero_shape)
-            param_entries.append(
-                (
-                    params["b_zero_point"],
-                    self.input_b_dtype.c_type,
-                    b_zero_suffix,
-                    True,
-                )
-            )
-        else:
-            param_entries.append((None, "", "", True))
-        if params["bias"]:
-            assert self.bias_shape is not None
-            bias_suffix = emitter.param_array_suffix(self.bias_shape)
-            param_entries.append(
-                (params["bias"], ScalarType.F32.c_type, bias_suffix, True)
-            )
-        else:
-            param_entries.append((None, "", "", True))
-        param_entries.append((params["output"], output_c_type, output_suffix, False))
-        param_decls = emitter.build_param_decls(param_entries)
+        inputs = _optional_tensor_params(
+            emitter,
+            self,
+            params,
+            ("input_a", "input_b", "b_scale", "b_zero_point", "bias"),
+        )
+        a_param, b_param, b_scale_param, b_zero_param, bias_param = inputs
+        param_decls = emitter.build_param_decls(
+            [
+                *(
+                    param.decl_spec() if param is not None else (None, "", "", True)
+                    for param in inputs
+                ),
+                (params["output"], output_c_type, output_suffix, False),
+            ]
+        )
 
         rendered = (
             state.templates["dynamic_quantize_matmul"]
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input_a=params["input_a"],
-                input_b=params["input_b"],
-                b_scale=params["b_scale"],
-                b_zero_point=params["b_zero_point"],
-                bias=params["bias"],
+                a_ref=a_param.ref_at(("i", "k")),
+                b_ref=b_param.ref_at(("k", "j")),
+                b_scale_ref=_per_column_ref(b_scale_param, self.b_scale_per_column),
+                b_zero_ref=_per_column_ref(b_zero_param, self.b_zero_per_column),
+                bias_ref=_per_column_ref(bias_param, True),
                 output=params["output"],
                 params=param_decls,
                 output_c_type=output_c_type,
                 m=m,
                 n=n,
                 k=k,
-                has_b_zero=self.b_zero_point is not None,
-                has_bias=self.bias is not None,
-                b_scale_per_column=self.b_scale_per_column,
-                b_zero_per_column=self.b_zero_per_column,
                 compute_dtype=compute_dtype,
                 compute_type=compute_type,
                 dim_args=emitter.dim_args_str(),
@@ -2408,6 +2418,8 @@ class MatMulIntegerToFloatOp(GemmLikeOpBase):
     B may use per-column quantization.  Zero points are optional (default 0).
     Output is always float32.
     """
+
+    __scalar_rank0__ = True
 
     __io_inputs__ = (
         "input_a",
@@ -2488,69 +2500,53 @@ class MatMulIntegerToFloatOp(GemmLikeOpBase):
             ]
         )
 
-        input_a_suffix = emitter.param_array_suffix((self.m, self.k))
-        input_b_suffix = emitter.param_array_suffix((self.k, self.n))
         output_suffix = emitter.param_array_suffix((self.m, self.n))
-        a_scale_suffix = emitter.param_array_suffix(self.a_scale_shape)
-        b_scale_suffix = emitter.param_array_suffix(self.b_scale_shape)
-        a_zero_suffix = emitter.param_array_suffix(self.a_zero_shape or ())
-        b_zero_suffix = emitter.param_array_suffix(self.b_zero_shape or ())
-        bias_suffix = emitter.param_array_suffix(self.bias_shape or ())
-
-        output_dtype = emitter.ctx_dtype(self.output)
-        output_c_type = output_dtype.c_type
-        a_c_type = self.input_a_dtype.c_type
-        b_c_type = self.input_b_dtype.c_type
-
-        param_entries: list[tuple[str | None, str, str, bool]] = [
-            (params["input_a"], a_c_type, input_a_suffix, True),
-            (params["input_b"], b_c_type, input_b_suffix, True),
-            (params["a_scale"], self.a_scale_dtype.c_type, a_scale_suffix, True),
-            (params["b_scale"], self.b_scale_dtype.c_type, b_scale_suffix, True),
-        ]
-        if params["a_zero_point"]:
-            param_entries.append(
-                (params["a_zero_point"], a_c_type, a_zero_suffix, True)
-            )
-        else:
-            param_entries.append((None, "", "", True))
-        if params["b_zero_point"]:
-            param_entries.append(
-                (params["b_zero_point"], b_c_type, b_zero_suffix, True)
-            )
-        else:
-            param_entries.append((None, "", "", True))
-        if params["bias"]:
-            assert self.bias_dtype is not None
-            param_entries.append(
-                (params["bias"], self.bias_dtype.c_type, bias_suffix, True)
-            )
-        else:
-            param_entries.append((None, "", "", True))
-        param_entries.append((params["output"], output_c_type, output_suffix, False))
-        param_decls = emitter.build_param_decls(param_entries)
+        output_c_type = emitter.ctx_dtype(self.output).c_type
+        inputs = _optional_tensor_params(
+            emitter,
+            self,
+            params,
+            (
+                "input_a",
+                "input_b",
+                "a_scale",
+                "b_scale",
+                "a_zero_point",
+                "b_zero_point",
+                "bias",
+            ),
+        )
+        a_param, b_param, a_scale, b_scale, a_zero, b_zero, bias = inputs
+        param_decls = emitter.build_param_decls(
+            [
+                *(
+                    param.decl_spec() if param is not None else (None, "", "", True)
+                    for param in inputs
+                ),
+                (params["output"], output_c_type, output_suffix, False),
+            ]
+        )
 
         rendered = (
             state.templates["matmul_integer_to_float"]
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input_a=params["input_a"],
-                input_b=params["input_b"],
-                a_scale=params["a_scale"],
-                b_scale=params["b_scale"],
-                a_zero_point=params["a_zero_point"],
-                b_zero_point=params["b_zero_point"],
-                bias=params["bias"],
+                a_ref=a_param.ref_at(("i", "k")),
+                b_ref=b_param.ref_at(("k", "j")),
+                a_scale_ref=_per_column_ref(a_scale, False),
+                b_scale_ref=_per_column_ref(b_scale, self.b_scale_per_column),
+                a_zero_ref=_per_column_ref(a_zero, False),
+                b_zero_ref=_per_column_ref(
+                    b_zero, self.b_zero_shape not in {None, (), (1,)}
+                ),
+                bias_ref=_per_column_ref(bias, self.bias_shape == (self.n,)),
                 output=params["output"],
                 params=param_decls,
-                a_c_type=a_c_type,
-                b_c_type=b_c_type,
                 output_c_type=output_c_type,
                 m=self.m,
                 n=self.n,
                 k=self.k,
-                b_scale_per_column=self.b_scale_per_column,
                 dim_args=emitter.dim_args_str(),
             )
             .rstrip()
@@ -11311,48 +11307,25 @@ class MoEOp(RenderableOpBase):
             ("output", self.output),
         ]
         params = emitter.shared_param_map(io_pairs)
-
-        def _shape(name):
-            return emitter.ctx_shape(name) if name else None
-
-        def _suffix(name, shape):
-            return (
-                emitter.param_array_suffix(shape, emitter.dim_names_for(name))
-                if (name and shape is not None)
-                else ""
-            )
-
-        inp_shape = emitter.ctx_shape(self.input)
-        router_shape = emitter.ctx_shape(self.router_probs)
-        fc1_shape = emitter.ctx_shape(self.fc1_w)
-        fc1b_shape = _shape(self.fc1_bias)
-        fc2_shape = emitter.ctx_shape(self.fc2_w)
-        fc2b_shape = _shape(self.fc2_bias)
-        out_shape = emitter.ctx_shape(self.output)
-
-        decls = [
-            (params["input"], c_type, _suffix(self.input, inp_shape), True),
-            (
-                params["router_probs"],
-                c_type,
-                _suffix(self.router_probs, router_shape),
-                True,
-            ),
-            (params["fc1_w"], c_type, _suffix(self.fc1_w, fc1_shape), True),
-            (
-                (params["fc1_bias"], c_type, _suffix(self.fc1_bias, fc1b_shape), True)
-                if params["fc1_bias"]
-                else (None, "", "", True)
-            ),
-            (params["fc2_w"], c_type, _suffix(self.fc2_w, fc2_shape), True),
-            (
-                (params["fc2_bias"], c_type, _suffix(self.fc2_bias, fc2b_shape), True)
-                if params["fc2_bias"]
-                else (None, "", "", True)
-            ),
-            (params["output"], c_type, _suffix(self.output, out_shape), False),
-        ]
-        param_decls = emitter.build_param_decls(decls)
+        inputs = _optional_tensor_params(
+            emitter,
+            self,
+            params,
+            ("input", "router_probs", "fc1_w", "fc1_bias", "fc2_w", "fc2_bias"),
+        )
+        input_param, router_param, fc1_w, fc1_bias, fc2_w, fc2_bias = inputs
+        output_suffix = emitter.param_array_suffix(
+            emitter.ctx_shape(self.output), emitter.dim_names_for(self.output)
+        )
+        param_decls = emitter.build_param_decls(
+            [
+                *(
+                    param.decl_spec() if param is not None else (None, "", "", True)
+                    for param in inputs
+                ),
+                (params["output"], c_type, output_suffix, False),
+            ]
+        )
 
         rendered = (
             state.templates["moe"]
@@ -11364,12 +11337,14 @@ class MoEOp(RenderableOpBase):
                 zero_literal=zero_literal,
                 min_literal=min_literal,
                 beta_literal=emitter.format_floating(self.activation_beta, self.dtype),
-                input=params["input"],
-                router_probs=params["router_probs"],
+                input_at=input_param.ref_at,
+                router_probs_at=router_param.ref_at,
                 fc1_w=params["fc1_w"],
-                fc1_bias=params["fc1_bias"],
+                fc1_w_at=fc1_w.ref_at,
+                fc1_bias_at=fc1_bias.ref_at if fc1_bias is not None else None,
                 fc2_w=params["fc2_w"],
-                fc2_bias=params["fc2_bias"],
+                fc2_w_at=fc2_w.ref_at,
+                fc2_bias_at=fc2_bias.ref_at if fc2_bias is not None else None,
                 output=params["output"],
                 batch=self.batch,
                 model_dim=self.model_dim,
@@ -11430,6 +11405,14 @@ class SparseToDenseMatMulOp(RenderableOpBase):
                 emitter.ctx_shape(name), emitter.dim_names_for(name)
             )
 
+        b_param = emitter.tensor_param(
+            self,
+            self.input_b,
+            params["input_b"],
+            is_output=False,
+            view=input_views(emitter, self).get("input_b"),
+        )
+
         param_decls = emitter.build_param_decls(
             [
                 (params["values"], self.dtype.c_type, _suffix(self.values), True),
@@ -11439,7 +11422,7 @@ class SparseToDenseMatMulOp(RenderableOpBase):
                     _suffix(self.indices),
                     True,
                 ),
-                (params["input_b"], self.dtype.c_type, _suffix(self.input_b), True),
+                b_param.decl_spec(),
                 (params["output"], self.dtype.c_type, _suffix(self.output), False),
             ]
         )
@@ -11459,7 +11442,7 @@ class SparseToDenseMatMulOp(RenderableOpBase):
                 params=param_decls,
                 values=params["values"],
                 indices=params["indices"],
-                input_b=params["input_b"],
+                input_b_at=b_param.ref_at,
                 output=params["output"],
                 c_type=self.dtype.c_type,
                 zero_literal=self.dtype.zero_literal,
@@ -11540,7 +11523,6 @@ class QMoEOp(RenderableOpBase):
         min_literal = self.dtype.min_literal
         zero_literal = self.dtype.zero_literal
         acc_type = self.scale_dtype.c_type
-        weight_c_type = self.weight_dtype.c_type
 
         io_pairs = [
             ("input", self.input),
@@ -11555,102 +11537,24 @@ class QMoEOp(RenderableOpBase):
             ("output", self.output),
         ]
         params = emitter.shared_param_map(io_pairs)
-
-        def _shape(name: str | None) -> tuple[int, ...] | None:
-            return emitter.ctx_shape(name) if name else None
-
-        def _suffix(
-            name: str | None, shape: tuple[int, ...] | None, dtype_hint: ScalarType
-        ) -> str:
-            return (
-                emitter.param_array_suffix(
-                    shape, emitter.dim_names_for(name), dtype=dtype_hint
-                )
-                if (name and shape is not None)
-                else ""
-            )
-
-        inp_shape = emitter.ctx_shape(self.input)
-        router_shape = emitter.ctx_shape(self.router_probs)
-        fc1_w_shape = emitter.ctx_shape(self.fc1_w)
-        fc1_s_shape = emitter.ctx_shape(self.fc1_scales)
-        fc1b_shape = _shape(self.fc1_bias)
-        fc2_w_shape = emitter.ctx_shape(self.fc2_w)
-        fc2_s_shape = emitter.ctx_shape(self.fc2_scales)
-        fc2b_shape = _shape(self.fc2_bias)
-        rw_shape = _shape(self.router_weights)
-        out_shape = emitter.ctx_shape(self.output)
-
-        decls = [
-            (params["input"], c_type, _suffix(self.input, inp_shape, self.dtype), True),
-            (
-                params["router_probs"],
-                c_type,
-                _suffix(self.router_probs, router_shape, self.dtype),
-                True,
-            ),
-            (
-                params["fc1_w"],
-                weight_c_type,
-                _suffix(self.fc1_w, fc1_w_shape, self.weight_dtype),
-                True,
-            ),
-            (
-                params["fc1_scales"],
-                acc_type,
-                _suffix(self.fc1_scales, fc1_s_shape, self.scale_dtype),
-                True,
-            ),
-            (
-                (
-                    params["fc1_bias"],
-                    c_type,
-                    _suffix(self.fc1_bias, fc1b_shape, self.dtype),
-                    True,
-                )
-                if params["fc1_bias"]
-                else (None, "", "", True)
-            ),
-            (
-                params["fc2_w"],
-                weight_c_type,
-                _suffix(self.fc2_w, fc2_w_shape, self.weight_dtype),
-                True,
-            ),
-            (
-                params["fc2_scales"],
-                acc_type,
-                _suffix(self.fc2_scales, fc2_s_shape, self.scale_dtype),
-                True,
-            ),
-            (
-                (
-                    params["fc2_bias"],
-                    c_type,
-                    _suffix(self.fc2_bias, fc2b_shape, self.dtype),
-                    True,
-                )
-                if params["fc2_bias"]
-                else (None, "", "", True)
-            ),
-            (
-                (
-                    params["router_weights"],
-                    c_type,
-                    _suffix(self.router_weights, rw_shape, self.dtype),
-                    True,
-                )
-                if params["router_weights"]
-                else (None, "", "", True)
-            ),
-            (
-                params["output"],
-                c_type,
-                _suffix(self.output, out_shape, self.dtype),
-                False,
-            ),
-        ]
-        param_decls = emitter.build_param_decls(decls)
+        fields = tuple(field for field, _ in io_pairs[:-1])
+        inputs = _optional_tensor_params(emitter, self, params, fields)
+        output_suffix = emitter.param_array_suffix(
+            emitter.ctx_shape(self.output), emitter.dim_names_for(self.output)
+        )
+        param_decls = emitter.build_param_decls(
+            [
+                *(
+                    param.decl_spec() if param is not None else (None, "", "", True)
+                    for param in inputs
+                ),
+                (params["output"], c_type, output_suffix, False),
+            ]
+        )
+        input_at = {
+            f"{field}_at": param.ref_at if param is not None else None
+            for field, param in zip(fields, inputs)
+        }
 
         beta_literal = emitter.format_floating(self.activation_beta, self.scale_dtype)
 
@@ -11665,15 +11569,7 @@ class QMoEOp(RenderableOpBase):
                 zero_literal=zero_literal,
                 min_literal=min_literal,
                 beta_literal=beta_literal,
-                input=params["input"],
-                router_probs=params["router_probs"],
-                fc1_w=params["fc1_w"],
-                fc1_scales=params["fc1_scales"],
-                fc1_bias=params["fc1_bias"],
-                fc2_w=params["fc2_w"],
-                fc2_scales=params["fc2_scales"],
-                fc2_bias=params["fc2_bias"],
-                router_weights=params["router_weights"],
+                **input_at,
                 output=params["output"],
                 batch=self.batch,
                 model_dim=self.model_dim,

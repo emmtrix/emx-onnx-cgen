@@ -13,8 +13,8 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     for (int kj = 0; kj < ki; ++kj) {
                         if (chosen[kj] == e) { already = 1; break; }
                     }
-                    if (!already && {{ router_probs }}[b][e] > best_val) {
-                        best_val = {{ router_probs }}[b][e];
+                    if (!already && {{ router_probs_at(["b", "e"]) }} > best_val) {
+                        best_val = {{ router_probs_at(["b", "e"]) }};
                         best_idx = e;
                     }
                 }
@@ -23,25 +23,25 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
             /* Compute routing weights */
             {{ acc_type }} weight_sum = ({{ acc_type }})0.0f;
             for (int ki = 0; ki < {{ k }}; ++ki) {
-{% if router_weights %}
-                weight_sum += ({{ acc_type }}){{ router_weights }}[b][chosen[ki]];
+{% if router_weights_at %}
+                weight_sum += ({{ acc_type }}){{ router_weights_at(["b", "chosen[ki]"]) }};
 {% else %}
-                weight_sum += ({{ acc_type }}){{ router_probs }}[b][chosen[ki]];
+                weight_sum += ({{ acc_type }}){{ router_probs_at(["b", "chosen[ki]"]) }};
 {% endif %}
             }
             for (int ki = 0; ki < {{ k }}; ++ki) {
                 selected_experts[ki] = chosen[ki];
-{% if router_weights %}
+{% if router_weights_at %}
 {% if normalize_routing_weights %}
-                selected_weights[ki] = ({{ acc_type }}){{ router_weights }}[b][chosen[ki]] / weight_sum;
+                selected_weights[ki] = ({{ acc_type }}){{ router_weights_at(["b", "chosen[ki]"]) }} / weight_sum;
 {% else %}
-                selected_weights[ki] = ({{ acc_type }}){{ router_weights }}[b][chosen[ki]];
+                selected_weights[ki] = ({{ acc_type }}){{ router_weights_at(["b", "chosen[ki]"]) }};
 {% endif %}
 {% else %}
 {% if normalize_routing_weights %}
-                selected_weights[ki] = ({{ acc_type }}){{ router_probs }}[b][chosen[ki]] / weight_sum;
+                selected_weights[ki] = ({{ acc_type }}){{ router_probs_at(["b", "chosen[ki]"]) }} / weight_sum;
 {% else %}
-                selected_weights[ki] = ({{ acc_type }}){{ router_probs }}[b][chosen[ki]];
+                selected_weights[ki] = ({{ acc_type }}){{ router_probs_at(["b", "chosen[ki]"]) }};
 {% endif %}
 {% endif %}
             }
@@ -58,11 +58,11 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
             for (int k2 = 0; k2 < {{ fc1_out_size }}; ++k2) {
                 {{ acc_type }} acc = ({{ acc_type }})0.0f;
                 for (int i = 0; i < {{ model_dim }}; ++i) {
-                    {{ acc_type }} w = ({{ acc_type }})(signed char){{ fc1_w }}[e][k2][i] * ({{ acc_type }}){{ fc1_scales }}[e][k2];
-                    acc += ({{ acc_type }}){{ input }}[b][i] * w;
+                    {{ acc_type }} w = ({{ acc_type }})(signed char){{ fc1_w_at(["e", "k2", "i"]) }} * ({{ acc_type }}){{ fc1_scales_at(["e", "k2"]) }};
+                    acc += ({{ acc_type }}){{ input_at(["b", "i"]) }} * w;
                 }
-{% if fc1_bias %}
-                acc += ({{ acc_type }}){{ fc1_bias }}[e][k2];
+{% if fc1_bias_at %}
+                acc += ({{ acc_type }}){{ fc1_bias_at(["e", "k2"]) }};
 {% endif %}
                 fc1_out[k2] = acc;
             }
@@ -78,11 +78,11 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
             for (int j = 0; j < {{ model_dim }}; ++j) {
                 {{ acc_type }} acc = ({{ acc_type }})0.0f;
                 for (int k2 = 0; k2 < {{ fc2_in_size }}; ++k2) {
-                    {{ acc_type }} w = ({{ acc_type }})(signed char){{ fc2_w }}[e][k2][j] * ({{ acc_type }}){{ fc2_scales }}[e][k2];
+                    {{ acc_type }} w = ({{ acc_type }})(signed char){{ fc2_w_at(["e", "k2", "j"]) }} * ({{ acc_type }}){{ fc2_scales_at(["e", "k2"]) }};
                     acc += swiglu[k2] * w;
                 }
-{% if fc2_bias %}
-                acc += ({{ acc_type }}){{ fc2_bias }}[e][j];
+{% if fc2_bias_at %}
+                acc += ({{ acc_type }}){{ fc2_bias_at(["e", "j"]) }};
 {% endif %}
                 out_sum[j] += ({{ c_type }})(selected_weights[ki] * acc);
             }
