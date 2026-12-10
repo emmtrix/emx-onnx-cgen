@@ -1,6 +1,6 @@
 {% import "axis_loops.c.j2" as axis_loops %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% call axis_loops.loops(loop_nest.loop_vars, loop_nest.loop_sizes) %}
-{{ output }}{{ loop_nest.index }} = {{ cast_prefix }}{{ input_expr }}{{ cast_suffix }};
+{{ output_ref }} = {{ cast_prefix }}{{ input_expr }}{{ cast_suffix }};
 {% endcall %}
 }

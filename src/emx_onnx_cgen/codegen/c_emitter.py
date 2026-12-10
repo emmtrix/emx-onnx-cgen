@@ -73,6 +73,7 @@ from ..ir.tensor_param import TensorParam
 from ..ir.tensor_view import (
     TensorView,
     input_views,
+    output_views,
     seen_dim_names,
     seen_shape,
     view_keys,
@@ -4951,7 +4952,16 @@ class CEmitter:
         self,
         op: OpBase,
     ) -> tuple[tuple[str, tuple[int, ...], ScalarType], ...]:
-        return op.c_op_outputs(self)
+        outputs = op.c_op_outputs(self)
+        written = {getattr(op, field) for field in output_views(self, op)}
+        if not written:
+            return outputs
+        # An op that writes a part of a Concat output (--tensor-views
+        # multi-write) refers to the whole output, not to the part it computes.
+        return tuple(
+            (name, self._ctx_shape(name) if name in written else shape, dtype)
+            for name, shape, dtype in outputs
+        )
 
     def _op_output_shape(self, op: OpBase) -> tuple[int, ...]:
         return op.computed_output_shape(self)

@@ -255,8 +255,9 @@ A part is placed if:
 - the Concat is the only op that reads its tensor, reads it once and
   without a view, and one op writes it, before the Concat;
 - that op can write the output through a view (`OpBase.view_output_fields`;
-  no kernel by default, so far the elementwise Binary, Pow, Unary and Where
-  kernels, which write through `TensorParam.ref_at`);
+  no kernel by default; so far the elementwise Binary, Pow, Unary and Where
+  kernels, Cast, Softmax, MatMul, Gemm, Conv, AveragePool, MaxPool and
+  BatchNormalization, which write through `TensorParam.ref_at`);
 - neither the part nor the Concat output is a graph output or a state
   (the caller owns that buffer, and state aliasing finds one writer per
   state), and the Concat output has no runtime dim.

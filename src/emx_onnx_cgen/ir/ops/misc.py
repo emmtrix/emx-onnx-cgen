@@ -20,6 +20,7 @@ from ..tensor_view import (
     TensorView,
     ViewAxis,
     input_views,
+    output_views,
     seen_dim_names,
     seen_shape,
     view_key,
@@ -33,6 +34,8 @@ from ..op_base import (
     RenderableOpBase,
     ShapeLikeOpBase,
     runtime_dim_name,
+    seen_output_dim_names,
+    viewed_output,
 )
 from ..op_context import OpContext
 
@@ -168,6 +171,9 @@ class CastOp(RenderableOpBase):
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
         return ("input0",)
 
+    def view_output_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("output",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -175,14 +181,18 @@ class CastOp(RenderableOpBase):
         dim_args = emitter.dim_args_str()
         input_dtype = emitter.ctx_dtype(self.input0)
         output_dtype = emitter.ctx_dtype(self.output)
-        output_shape_raw = emitter.ctx_shape(self.output)
+        output_view = output_views(emitter, self).get("output")
+        output_shape_raw = seen_shape(emitter.ctx_shape(self.output), output_view)
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
-        output_dim_names = emitter.dim_names_for(self.output)
+        output_dim_names = seen_output_dim_names(emitter, self)
         shape = CEmitterCompat.shape_dim_exprs(output_shape_raw, output_dim_names)
         loop_nest = ElementLoopNest.over(shape)
         array_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
+        output_param = viewed_output(
+            emitter, self, params["output"], output_dtype.c_type, array_suffix
+        )
         input_param = TensorParam(
             params["input0"],
             input_dtype.c_type,
@@ -195,7 +205,7 @@ class CastOp(RenderableOpBase):
         param_decls = emitter.build_param_decls(
             [
                 input_param.decl_spec(),
-                (params["output"], output_dtype.c_type, array_suffix, False),
+                output_param.decl_spec(),
             ]
         )
         cast_prefix, cast_suffix = _cast_fn_for_float8(
@@ -207,7 +217,7 @@ class CastOp(RenderableOpBase):
                 model_name=model.name,
                 op_name=op_name,
                 input_expr=input_param.ref_at(loop_nest.index_vars),
-                output=params["output"],
+                output_ref=output_param.ref_at(loop_nest.index_vars),
                 params=param_decls,
                 input_c_type=input_dtype.c_type,
                 output_c_type=output_dtype.c_type,

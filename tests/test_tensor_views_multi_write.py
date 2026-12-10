@@ -3,6 +3,8 @@ write them into its output (docs/tensor-views.md)."""
 
 from __future__ import annotations
 
+import re
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -60,35 +62,101 @@ def _written_through_views(model: onnx.ModelProto) -> dict[str, str]:
     }
 
 
-# Op class -> nodes that compute part "p" ([2, 3]) from x and y ([2, 3]).
-_WRITE_CASES: dict[str, tuple[list[onnx.NodeProto], tuple[onnx.TensorProto, ...]]] = {
-    "BinaryOp": ([helper.make_node("Add", ["x", "y"], ["p"])], ()),
-    "PowOp": (
+def _weight(name: str, shape: tuple[int, ...]) -> onnx.TensorProto:
+    rng = np.random.default_rng(len(name) + sum(shape))
+    return numpy_helper.from_array(
+        rng.uniform(-1.0, 1.0, shape).astype(np.float32), name
+    )
+
+
+@dataclass(frozen=True)
+class _WriteCase:
+    """Nodes that compute part ``p`` of ``Concat(x, p, axis=1)`` from ``x``
+    and ``y`` (both of shape ``shape``); ``out`` is the shape of the Concat."""
+
+    nodes: list[onnx.NodeProto]
+    initializers: tuple[onnx.TensorProto, ...] = ()
+    shape: tuple[int, ...] = (2, 3)
+    out: tuple[int, ...] = (2, 6)
+
+
+_IMAGE = (1, 2, 4, 4)
+_WINDOW = {"kernel_shape": [3, 3], "pads": [1, 1, 1, 1]}
+
+# Op class -> a model in which it computes a part of a Concat.
+_WRITE_CASES: dict[str, _WriteCase] = {
+    "BinaryOp": _WriteCase([helper.make_node("Add", ["x", "y"], ["p"])]),
+    "PowOp": _WriteCase(
         [helper.make_node("Pow", ["x", "two"], ["p"])],
         (numpy_helper.from_array(np.array([2.0], np.float32), "two"),),
     ),
-    "UnaryOp": ([helper.make_node("Neg", ["x"], ["p"])], ()),
-    "WhereOp": (
+    "UnaryOp": _WriteCase([helper.make_node("Neg", ["x"], ["p"])]),
+    "WhereOp": _WriteCase(
         [
             helper.make_node("Greater", ["x", "y"], ["g"]),
             helper.make_node("Where", ["g", "x", "y"], ["p"]),
+        ]
+    ),
+    "CastOp": _WriteCase(
+        [
+            helper.make_node("Cast", ["x"], ["i"], to=TensorProto.INT32),
+            helper.make_node("Cast", ["i"], ["p"], to=FLOAT),
+        ]
+    ),
+    "SoftmaxOp": _WriteCase([helper.make_node("Softmax", ["x"], ["p"], axis=1)]),
+    "MatMulOp": _WriteCase(
+        [helper.make_node("MatMul", ["x", "w"], ["p"])], (_weight("w", (3, 3)),)
+    ),
+    "GemmOp": _WriteCase(
+        [helper.make_node("Gemm", ["x", "w", "b"], ["p"], transB=1)],
+        (_weight("w", (3, 3)), _weight("b", (3,))),
+    ),
+    "ConvOp": _WriteCase(
+        [helper.make_node("Conv", ["x", "w", "b"], ["p"], **_WINDOW)],
+        (_weight("w", (3, 2, 3, 3)), _weight("b", (3,))),
+        _IMAGE,
+        (1, 5, 4, 4),
+    ),
+    "AveragePoolOp": _WriteCase(
+        [helper.make_node("AveragePool", ["x"], ["p"], **_WINDOW)],
+        shape=_IMAGE,
+        out=(1, 4, 4, 4),
+    ),
+    "MaxPoolOp": _WriteCase(
+        [helper.make_node("MaxPool", ["x"], ["p"], **_WINDOW)],
+        shape=_IMAGE,
+        out=(1, 4, 4, 4),
+    ),
+    "BatchNormOp": _WriteCase(
+        [
+            helper.make_node(
+                "BatchNormalization", ["x", "scale", "bias", "mean", "var"], ["p"]
+            )
         ],
-        (),
+        (
+            _weight("scale", (2,)),
+            _weight("bias", (2,)),
+            _weight("mean", (2,)),
+            numpy_helper.from_array(np.array([0.5, 2.0], np.float32), "var"),
+        ),
+        _IMAGE,
+        (1, 4, 4, 4),
     ),
 }
 
 
 def _write_case_model(case: str) -> onnx.ModelProto:
-    nodes, initializers = _WRITE_CASES[case]
+    write_case = _WRITE_CASES[case]
+    shape = list(write_case.shape)
     return _model(
         [
-            *nodes,
+            *write_case.nodes,
             helper.make_node("Concat", ["x", "p"], ["c"], axis=1),
             helper.make_node("Relu", ["c"], ["out"]),
         ],
-        [_info("x", [2, 3]), _info("y", [2, 3])],
-        [_info("out", [2, 6])],
-        initializers,
+        [_info("x", shape), _info("y", shape)],
+        [_info("out", list(write_case.out))],
+        write_case.initializers,
     )
 
 
@@ -99,8 +167,9 @@ def test_producer_writes_its_part_into_the_concat_output(
     model = _write_case_model(case)
     assert _written_through_views(model) == {case: "c"}
     generated = _compile(model)
-    # The second part starts at column 3 of the Concat output.
-    assert "output[i0][3 + i1] = " in generated
+    # The second part starts after x along axis 1 of the Concat output.
+    offset = _WRITE_CASES[case].shape[1]
+    assert re.search(rf"output\[\w+\]\[{offset} \+ \w+\]", generated), generated
     verify_for_dims(model, tmp_path, [{}], MULTI_WRITE)
 
 
@@ -116,6 +185,25 @@ def test_every_kernel_that_writes_views_has_a_case() -> None:
         if cls.view_output_fields is not OpBase.view_output_fields
     }
     assert writing - covered == set()
+
+
+def test_buffer_of_a_dropped_concat_has_the_concat_shape(tmp_path: Path) -> None:
+    # Pooling kernels declare their output with the shape they compute; the
+    # buffer that they write into is the whole Concat output.
+    model = _model(
+        [
+            helper.make_node("MaxPool", ["x"], ["a"], **_WINDOW),
+            helper.make_node("AveragePool", ["x"], ["b"], **_WINDOW),
+            helper.make_node("Concat", ["a", "b"], ["c"], axis=1),
+            helper.make_node("Relu", ["c"], ["out"]),
+        ],
+        [_info("x", list(_IMAGE))],
+        [_info("out", [1, 4, 4, 4])],
+    )
+    assert not any(isinstance(op, ConcatOp) for op in _lowered(model).ops)
+    generated = _compile(model)
+    assert re.search(r"float tmp\d+_c\[1\]\[4\]\[4\]\[4\];", generated), generated
+    verify_for_dims(model, tmp_path, [{}], MULTI_WRITE)
 
 
 def test_concat_of_parts_that_are_all_written_in_place_disappears(
