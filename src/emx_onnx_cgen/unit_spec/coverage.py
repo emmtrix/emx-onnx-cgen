@@ -239,6 +239,7 @@ REVIEWED_VERSIONS: dict[str, int] = {
     "Acos": 22,
     "Acosh": 22,
     "Add": 14,
+    "AffineGrid": 20,
     "And": 7,
     "ArgMax": 13,
     "ArgMin": 13,
@@ -260,6 +261,7 @@ REVIEWED_VERSIONS: dict[str, int] = {
     "Celu": 28,
     "CenterCropPad": 18,
     "Clip": 13,
+    "Col2Im": 18,
     "Compress": 28,
     "Concat": 13,
     "ConstantOfShape": 25,
@@ -270,6 +272,7 @@ REVIEWED_VERSIONS: dict[str, int] = {
     "Cosh": 22,
     "CumProd": 26,
     "CumSum": 14,
+    "DeformConv": 22,
     "DepthToSpace": 28,
     "DequantizeLinear": 28,
     "Div": 14,
@@ -293,6 +296,7 @@ REVIEWED_VERSIONS: dict[str, int] = {
     "GlobalMaxPool": 22,
     "Greater": 13,
     "GreaterOrEqual": 16,
+    "GridSample": 22,
     "GroupNormalization": 21,
     "HardSigmoid": 22,
     "HardSwish": 22,
@@ -349,6 +353,7 @@ REVIEWED_VERSIONS: dict[str, int] = {
     "Reshape": 25,
     "Resize": 19,
     "ReverseSequence": 28,
+    "RoiAlign": 22,
     "RotaryEmbedding": 23,
     "Round": 22,
     "Scatter": 11,
@@ -418,6 +423,9 @@ RUNTIME_SCHEMAS: dict[tuple[str, str], RuntimeSchema] = {
         },
     ),
     (_MICROSOFT, "BiasGelu"): RuntimeSchema(2, {}),
+    (_MICROSOFT, "CropAndResize"): RuntimeSchema(
+        4, {"extrapolation_value": 0.0, "mode": "bilinear"}
+    ),
     (_MICROSOFT, "EmbedLayerNormalization"): RuntimeSchema(
         9, {"epsilon": 1e-12, "mask_index_type": None}
     ),
@@ -439,6 +447,9 @@ RUNTIME_SCHEMAS: dict[tuple[str, str], RuntimeSchema] = {
     (_MICROSOFT, "FusedMatMul"): RuntimeSchema(
         2,
         {"alpha": 1.0, "transA": 0, "transB": 0, "transBatchA": 0, "transBatchB": 0},
+    ),
+    (_MICROSOFT, "GridSample"): RuntimeSchema(
+        2, {"align_corners": 0, "mode": "bilinear", "padding_mode": "zeros"}
     ),
     (_MICROSOFT, "GroupQueryAttention"): RuntimeSchema(
         14,

@@ -372,8 +372,22 @@ where its upper bound is below the lower bound of another, else `[0..1]`.
 Resize and Upsample with nearest or linear interpolation
 (`unit_spec/sound_spatial.py`) are monotone (non-negative weights that add
 up to 1): per element for constant scales or sizes, else the hull of the
-input and the `extrapolation_value` of `tf_crop_and_resize`; cubic
-interpolation has negative weights and no rule. LpPool is the pool of the
+input and the `extrapolation_value` of `tf_crop_and_resize`. Cubic
+interpolation has negative weights that add up to 1: with `n` the largest
+sum of the negative weights of an output element, it lies within
+`[l - n·(h - l), h + n·(h - l)]` for inputs within `[l, h]`, the hull over
+the resized axes. Per axis, `n` is the largest negative sum over the
+positions between two input elements (0.1875 for the default
+`cubic_coeff_a` -0.75; with `exclude_outside` after the weights outside the
+input are dropped, with `antialias` for the wider kernel); the magnitudes
+`1 + 2n` of the axes multiply. GridSample, RoiAlign and CropAndResize
+sample within the values of a batch element and channel (RoiAlign and
+CropAndResize of any batch element), and 0 or the extrapolation value
+outside the input; cubic GridSample widens them as Resize does. AffineGrid
+is the last column of theta plus the others times coordinates within
+`[-1, 1]`. DeformConv: per batch and output channel the bias plus the
+weights times such samples (and 0), times the mask. Col2Im sums its
+blocks and is monotone. LpPool is the pool of the
 smallest and of the largest magnitudes.
 
 LSTM, GRU and RNN with constant weights, biases and peepholes

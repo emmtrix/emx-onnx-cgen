@@ -277,6 +277,8 @@ _MONOTONE: dict[str, Mapping[int, int] | None] = {
             "ReduceLogSum",
             "ReduceLogSumExp",
             "CumSum",
+            # Each output element is a sum of input elements.
+            "Col2Im",
             "MaxPool",
             "AveragePool",
             "GlobalMaxPool",
