@@ -6822,7 +6822,87 @@ def _loss_sample_loops(input_dims: tuple[int | str, ...]) -> dict[str, object]:
 
 
 @dataclass(frozen=True)
+class _LossInputs:
+    """The parameters of the inputs of a loss kernel: the scores `[N, C, d1, ...]`,
+    the target classes `[N, d1, ...]` and the optional class weights `[C]`."""
+
+    input0: TensorParam
+    target: TensorParam
+    weight: TensorParam | None
+    # Dimension expressions of the scores as the kernel sees them.
+    input_dims: tuple[int | str, ...]
+
+    @classmethod
+    def of(
+        cls,
+        emitter: Emitter,
+        op: "NegativeLogLikelihoodLossOp | SoftmaxCrossEntropyLossOp",
+        params: dict[str, str | None],
+        c_type: str,
+    ) -> "_LossInputs":
+        views = input_views(emitter, op)
+        input_param = _viewed_input(
+            emitter, op, "input0", params["input0"], c_type, op.input_shape
+        )
+        input_dims = CEmitterCompat.shape_dim_exprs(
+            op.input_shape,
+            seen_dim_names(emitter.dim_names_for(op.input0), input_param.view),
+        )
+        target_param = _viewed_input(
+            emitter,
+            op,
+            "target",
+            params["target"],
+            op.target_dtype.c_type,
+            op.target_shape,
+        )
+        weight_param = None
+        if params["weight"] and op.weight is not None:
+            weight_view = views.get("weight")
+            weight_suffix = (
+                f"[{input_dims[1]}]"
+                if weight_view is None
+                else emitter.param_array_suffix(
+                    emitter.ctx_shape(op.weight), emitter.dim_names_for(op.weight)
+                )
+            )
+            weight_param = TensorParam(
+                params["weight"], c_type, weight_suffix, False, view=weight_view
+            )
+        return cls(input_param, target_param, weight_param, input_dims)
+
+    def decl_specs(self) -> list[tuple[str | None, str, str, bool]]:
+        return [
+            self.input0.decl_spec(),
+            self.target.decl_spec(),
+            (
+                self.weight.decl_spec()
+                if self.weight is not None
+                else (None, "", "", True)
+            ),
+        ]
+
+    def template_args(self) -> dict[str, object]:
+        loops = _loss_sample_loops(self.input_dims)
+        sample_vars = loops["sample_vars"]
+        spatial_vars = sample_vars[1:]
+        return {
+            **loops,
+            "input_at_class": lambda cls: self.input0.ref_at(
+                ("i0", cls, *spatial_vars)
+            ),
+            "target_ref": self.target.ref_at(sample_vars),
+            "weight_ref": (
+                self.weight.ref_at(("class_index",))
+                if self.weight is not None
+                else None
+            ),
+        }
+
+
+@dataclass(frozen=True)
 class NegativeLogLikelihoodLossOp(RenderableOpBase):
+    __scalar_rank0__ = True
     __io_inputs__ = ("input0", "target", "weight")
     __io_outputs__ = ("output",)
     input0: str
@@ -6865,49 +6945,26 @@ class NegativeLogLikelihoodLossOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        input_dim_names = emitter.dim_names_for(self.input0)
-        input_dims = CEmitterCompat.shape_dim_exprs(self.input_shape, input_dim_names)
-        input_suffix = emitter.param_array_suffix(self.input_shape, input_dim_names)
-        target_suffix = emitter.param_array_suffix(
-            self.target_shape, emitter.dim_names_for(self.target)
+        inputs = _LossInputs.of(emitter, self, params, c_type)
+        output_param = emitter.tensor_param(
+            self, self.output, params["output"], is_output=True
         )
-        output_suffix = emitter.param_array_suffix(
-            self.output_shape, emitter.dim_names_for(self.output)
-        )
-        weight_suffix = f"[{input_dims[1]}]"
         param_decls = emitter.build_param_decls(
-            [
-                (params["input0"], c_type, input_suffix, True),
-                (params["target"], self.target_dtype.c_type, target_suffix, True),
-                (
-                    (
-                        params["weight"],
-                        c_type,
-                        weight_suffix,
-                        True,
-                    )
-                    if params["weight"]
-                    else (None, "", "", True)
-                ),
-                (params["output"], c_type, output_suffix, False),
-            ]
+            [*inputs.decl_specs(), output_param.decl_spec()]
         )
+        input_args = inputs.template_args()
         rendered = (
             state.templates["nllloss"]
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
-                target=params["target"],
-                weight=params["weight"],
-                output=params["output"],
+                output_sample_ref=output_param.ref(input_args["sample_index"]),
+                output_total_ref=output_param.ref_at(("0",) * len(self.output_shape)),
+                dim_args=emitter.dim_args_str(),
                 params=param_decls,
                 c_type=c_type,
                 target_c_type=self.target_dtype.c_type,
-                input_suffix=input_suffix,
-                target_suffix=target_suffix,
-                output_suffix=output_suffix,
-                **_loss_sample_loops(input_dims),
+                **input_args,
                 reduction=self.reduction,
                 ignore_index=self.ignore_index,
                 zero_literal=zero_literal,
@@ -6926,6 +6983,7 @@ class NegativeLogLikelihoodLossOp(RenderableOpBase):
 
 @dataclass(frozen=True)
 class SoftmaxCrossEntropyLossOp(RenderableOpBase):
+    __scalar_rank0__ = True
     __io_inputs__ = ("input0", "target", "weight")
     __io_outputs__ = ("output", "log_prob")
     input0: str
@@ -6979,14 +7037,9 @@ class SoftmaxCrossEntropyLossOp(RenderableOpBase):
         )
         use_ignore_index = int(self.ignore_index is not None)
         ignore_index = self.ignore_index if self.ignore_index is not None else -1
-        input_dim_names = emitter.dim_names_for(self.input0)
-        input_dims = CEmitterCompat.shape_dim_exprs(self.input_shape, input_dim_names)
-        input_suffix = emitter.param_array_suffix(self.input_shape, input_dim_names)
-        target_suffix = emitter.param_array_suffix(
-            self.target_shape, emitter.dim_names_for(self.target)
-        )
-        output_suffix = emitter.param_array_suffix(
-            self.output_shape, emitter.dim_names_for(self.output)
+        inputs = _LossInputs.of(emitter, self, params, c_type)
+        output_param = emitter.tensor_param(
+            self, self.output, params["output"], is_output=True
         )
         log_prob_suffix = (
             emitter.param_array_suffix(
@@ -6995,22 +7048,10 @@ class SoftmaxCrossEntropyLossOp(RenderableOpBase):
             if self.log_prob_shape is not None
             else ""
         )
-        weight_suffix = f"[{input_dims[1]}]"
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
-                (params["target"], self.target_dtype.c_type, target_suffix, True),
-                (
-                    (
-                        params["weight"],
-                        c_type,
-                        weight_suffix,
-                        True,
-                    )
-                    if params["weight"]
-                    else (None, "", "", True)
-                ),
-                (params["output"], c_type, output_suffix, False),
+                *inputs.decl_specs(),
+                output_param.decl_spec(),
                 (
                     (
                         params["log_prob"],
@@ -7023,26 +7064,20 @@ class SoftmaxCrossEntropyLossOp(RenderableOpBase):
                 ),
             ]
         )
+        input_args = inputs.template_args()
         rendered = (
             state.templates["softmax_cross_entropy_loss"]
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
-                target=params["target"],
-                weight=params["weight"],
-                output=params["output"],
+                output_sample_ref=output_param.ref(input_args["sample_index"]),
+                output_total_ref=output_param.ref_at(("0",) * len(self.output_shape)),
+                dim_args=emitter.dim_args_str(),
                 log_prob=params["log_prob"],
                 params=param_decls,
                 c_type=c_type,
                 target_c_type=self.target_dtype.c_type,
-                input_suffix=input_suffix,
-                target_suffix=target_suffix,
-                output_suffix=output_suffix,
-                log_prob_suffix=(
-                    log_prob_suffix if self.log_prob_shape is not None else None
-                ),
-                **_loss_sample_loops(input_dims),
+                **input_args,
                 reduction=self.reduction,
                 use_ignore_index=use_ignore_index,
                 ignore_index=ignore_index,

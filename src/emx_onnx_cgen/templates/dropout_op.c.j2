@@ -33,8 +33,8 @@ static inline double {{ op_name }}_rng_next_double(uint32_t state[624], uint32_t
 
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     float ratio_value = 0.5f;
-{% if ratio %}
-    ratio_value = (float){{ ratio }}{{ ratio_index_expr }};
+{% if ratio_ref %}
+    ratio_value = (float){{ ratio_ref }};
 {% endif %}
     if (ratio_value < 0.0f) {
         ratio_value = 0.0f;
@@ -44,8 +44,8 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     }
 
     int training = 0;
-{% if training_mode %}
-    training = {{ training_mode }}{{ training_index_expr }} ? 1 : 0;
+{% if training_mode_ref %}
+    training = {{ training_mode_ref }} ? 1 : 0;
 {% endif %}
 
     const float keep_prob = 1.0f - ratio_value;
@@ -60,15 +60,15 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
         const int keep = !training || (ratio_value <= 0.0f)
             ? 1
             : ({{ op_name }}_rng_next_double(rng_state, &rng_index) >= (double)ratio_value);
-{% if mask %}
-        {{ mask }}{{ index_expr }} = keep;
+{% if mask_ref %}
+        {{ mask_ref }} = keep;
 {% endif %}
         if (keep) {
-            {{ output }}{{ index_expr }} = training && ratio_value > 0.0f
-                ? ({{ c_type }})(((float){{ input0 }}{{ index_expr }}) * scale)
-                : {{ input0 }}{{ index_expr }};
+            {{ output_ref }} = training && ratio_value > 0.0f
+                ? ({{ c_type }})(((float){{ input_ref }}) * scale)
+                : {{ input_ref }};
         } else {
-            {{ output }}{{ index_expr }} = ({{ c_type }})0;
+            {{ output_ref }} = ({{ c_type }})0;
         }
 {% for _ in shape %}
     }
