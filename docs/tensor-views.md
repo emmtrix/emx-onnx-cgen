@@ -75,7 +75,9 @@ and takes its shape from the view (`input_views`, `seen_shape`). Today these
 are the elementwise ops (unary, binary including PRelu, `Clip`, `Cast`, the
 variadic ops `Sum`/`Max`/`Min`/`Mean`, `SwiGLU`, `Where`, `StringConcat`),
 `QuantizeLinear` and `DequantizeLinear` (the data, and a per-axis or
-blockwise scale and zero point), `DynamicQuantizeLinear`, `BitCast`, `QLinearAdd`, `QLinearMul`, `QLinearWhere`,
+blockwise scale and zero point), `DynamicQuantizeLinear`, `BitCast`,
+`Shape` and `Size` (they read no element: the input keeps its declaration,
+`Shape` reports the dims of the view), `QLinearAdd`, `QLinearMul`, `QLinearWhere`,
 `QLinearSigmoid`/`QLinearLeakyRelu`, the ops that reduce over an axis range
 and write every element (`Softmax`, `LogSoftmax`, `Hardmax`,
 `QLinearSoftmax`, `LpNormalization`), the reductions (`ReduceSum` and the
