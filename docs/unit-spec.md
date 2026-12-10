@@ -408,7 +408,8 @@ hull of the input over time. `Y` and the last states are the union of
 the states after any number of steps and 0.
 
 If, Loop and Scan (`unit_spec/sound_control.py`) run their subgraphs on
-boxes, with the boxes of the enclosing graphs in scope:
+boxes (intervals only, no zonotopes), with the boxes of the enclosing
+graphs in scope:
 - If joins the outputs of the branches that the interval of its condition
   allows. Unless the condition is a constant it runs both branches: the
   lowered code computes both and selects, so the tensors of both get

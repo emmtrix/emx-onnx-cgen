@@ -366,10 +366,11 @@ def _static(shape: tuple[int | str | None, ...] | None) -> tuple[int, ...] | Non
 
 def _shaped(box: Box, shape: tuple[int, ...] | None) -> Box:
     """``box`` in the shape of its tensor where it has its elements in
-    another shape: onnx.reference gives some rank-0 results as ``(1,)``."""
-    if shape is None or box.low.shape == shape or box.low.size != int(np.prod(shape)):
+    another shape: onnx.reference gives some rank-0 results as ``(1,)``.
+    Only axes of extent 1 may differ, so the elements keep their order."""
+    if shape is None or box.low.shape == shape or box.high.shape != box.low.shape:
         return box
-    if box.high.shape != box.low.shape:
+    if [dim for dim in box.low.shape if dim != 1] != [dim for dim in shape if dim != 1]:
         return box
     return Box(box.low.reshape(shape), box.high.reshape(shape))
 
