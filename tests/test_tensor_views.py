@@ -3057,9 +3057,8 @@ _VIEW_CASES = {
     ),
 }
 
-# Inputs that cannot be drawn at random: the output shape depends on them.
-# verify draws integer inputs of a model without state from [-4, 4), whatever
-# the ops index with them; the embedding ids need values in range.
+# Inputs that cannot be drawn at random: the output shape depends on them, or
+# the case needs values that make a wrong subscript visible.
 _EMBED_IDS = {
     "x": np.array([[0, 5, 2], [3, 1, 4]], dtype=np.int32),
     "g_src": np.array([[0, 1, 2], [2, 0, 1]], dtype=np.int32),
