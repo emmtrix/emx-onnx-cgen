@@ -5,7 +5,7 @@ subscript (permutation, offset and step, fixed subscript). Transpose, Slice
 with constant starts, Split, Squeeze, Unsqueeze, Reshape of axes of extent 1,
 Expand, Identity and Gather with a constant scalar index fold into the kernels
 that read them, and every kernel reads its inputs through views unless it opts
-out (`--tensor-views single-write`, `view_folding.py`; design and exceptions in
+out (`--tensor-views`, `view_folding.py`; design and exceptions in
 [`docs/tensor-views.md`](../tensor-views.md)). Left: the steps below.
 
 ## Problem
@@ -17,7 +17,7 @@ or a state.
 
 ## Steps
 
-1. **Views on the write side (`--tensor-views multi-write`, opt-in).** If the
+1. **Views on the write side (`--tensor-views multi-write`).** If the
    ops that compute the parts of a `Concat` write into views of its output
    (offsets along the concat axis), the copy disappears. The same holds for a
    `Pad` with constant pads (as `--explicit-padding` inserts them in front of
@@ -27,7 +27,7 @@ or a state.
    padding removes. This needs buffer planning to place the parts in the
    output's buffer and is a design of its own; the growing state of
    `docs/state-aliasing.md` is a special case of it. So far `multi-write`
-   only lets an op write its output in place of an input
+   only lets an elementwise op write its output in place of an input
    (`docs/tensor-views.md`); writes into views of an output extend it.
    A tool that reorders or parallelizes the kernels (TESSY, source-level
    optimizers) then has to prove that their writes are disjoint.
@@ -53,10 +53,10 @@ or a state.
   reads a view.
 - Does any downstream tool (TESSY, source-level optimizers) mind a parameter
   that is read in a different axis order than it is declared?
-- Should the unit specification say of a node function whose call passes
-  one variable for an input and the output (`multi-write`, state aliasing)
-  that it must stay correct when the two arrays are one, so that its unit
-  tests cover the in-place call? Today they pass separate arrays.
+- Should a node that reads and writes a state buffer (state aliasing) also
+  get one parameter for both, as `multi-write` does for temporaries? Today
+  its call passes the buffer twice, the two parameters lose `restrict`, and
+  the unit tests of the function pass separate arrays.
 
 ## References
 

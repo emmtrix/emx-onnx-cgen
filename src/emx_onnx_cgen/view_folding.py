@@ -23,11 +23,11 @@ from .ir.tensor_view import INPUT_VIEWS_KEY, TensorView, input_views, view_keys
 
 # `--tensor-views`: `single-write` folds the ops that only move data into the
 # kernels that read them, so that every variable keeps one writer;
-# `multi-write` also lets an op write its output into the variable of an input
-# it reads last (in_place.py); `off` keeps every op that only moves data as a
-# copy.
+# `multi-write` also lets an elementwise op write its output into the variable
+# of an input that only it reads (in_place.py); `off` keeps every op that only
+# moves data as a copy.
 TENSOR_VIEWS_CHOICES = ("single-write", "multi-write", "off")
-DEFAULT_TENSOR_VIEWS = "single-write"
+DEFAULT_TENSOR_VIEWS = "multi-write"
 
 
 @dataclasses.dataclass(frozen=True)

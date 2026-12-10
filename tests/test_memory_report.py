@@ -103,11 +103,12 @@ def test_unbounded_runtime_temporaries_have_no_total() -> None:
 
 
 def test_scoped_heap_peak_counts_only_live_temporaries() -> None:
+    # single-write: every temporary keeps a variable of its own.
     # a (2 KiB) dies after Neg, b (2 KiB) is created by Neg: both are alive
     # during Neg, so the peak is 4 KiB, not more.
-    generated = Compiler(CompilerOptions(large_temp_storage="malloc-scoped")).compile(
-        _chain_model()
-    )
+    generated = Compiler(
+        CompilerOptions(large_temp_storage="malloc-scoped", tensor_views="single-write")
+    ).compile(_chain_model())
     lines = memory_section_lines(generated)
     assert lines[0] == "weights: 0 bytes"
     assert lines[1] == "state: none"
@@ -116,13 +117,16 @@ def test_scoped_heap_peak_counts_only_live_temporaries() -> None:
 
 
 def test_static_and_stack_temporaries() -> None:
-    static = Compiler(CompilerOptions(large_temp_storage="static")).compile(
-        _chain_model()
-    )
+    # single-write: every temporary keeps a variable of its own.
+    static = Compiler(
+        CompilerOptions(large_temp_storage="static", tensor_views="single-write")
+    ).compile(_chain_model())
     assert memory_section_lines(static)[2] == (
         "temporaries: heap peak 0 bytes, static 4.0 KiB, stack 0 bytes"
     )
-    small = Compiler(CompilerOptions()).compile(_chain_model(width=8))
+    small = Compiler(CompilerOptions(tensor_views="single-write")).compile(
+        _chain_model(width=8)
+    )
     assert memory_section_lines(small)[2] == (
         "temporaries: heap peak 0 bytes, static 0 bytes, stack 64 bytes"
     )

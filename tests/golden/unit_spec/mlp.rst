@@ -133,21 +133,23 @@ node1__relu_relu
    :onnx_op: Relu
    :onnx_attributes: {}
    :onnx_inputs: input0
-   :onnx_outputs: output
+   :onnx_outputs: input0
    :semantics_source: onnx
-   :postcondition: every element of output >= 0 or NaN
+   :postcondition: every element of input0 >= 0 or NaN
    :source_model: mlp.onnx
    :tags: generated, emx-onnx-cgen
 
    node1__relu_relu shall compute the ONNX operator Relu-17 as node /relu/Relu of the model does, with the attributes in onnx_attributes.
 
-   For every element of output (shape [1, 4]), that is for 0 <= i0 < 1 and 0 <= i1 < 4: ``output[i0, i1] = max(0, input0[i0, i1])``.
+   For every element of input0 (shape [1, 4]), that is for 0 <= i0 < 1 and 0 <= i1 < 4: ``input0[i0, i1] = max(0, "h"[i0, i1])``.
 
-   Shapes: input0 [1, 4] (float), output [1, 4] (float).
+   Shapes: "h" [1, 4] (float), input0 [1, 4] (float).
 
-   Parameters: input0 = h (input 0), output = r (output 0).
+   Parameters: input0 = h (input 0; on return output 0).
 
-   Generated code: node1__relu_relu writes every output element once and does not read it; does not allocate memory.
+   input0 holds input 0 (h) on entry, and node1__relu_relu overwrites it with output 0 (r): the output has no parameter of its own (--tensor-views multi-write).
+
+   Generated code: node1__relu_relu writes every output element once; it reads an element of input0 only before it writes the output element at the same index; does not allocate memory.
 
 .. spec:: node1__relu_relu: input0 value domain
    :id: IF-MLP-NODE1-INPUT0

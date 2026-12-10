@@ -86,6 +86,9 @@ class NodeCallFacts:
     # Per input index: the ONNX nodes that compute the input from the tensor
     # in ``inputs`` (``ParamBinding.folded``); absent if there are none.
     folded: Mapping[int, tuple[FoldedNode, ...]] = field(default_factory=dict)
+    # Per input index: the output that the kernel writes into the parameter
+    # of that input (``ParamBinding.in_place_output``).
+    in_place: Mapping[int, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -369,6 +372,8 @@ def _node_call(
         role, index = slot
         if role == "output":
             direction = "out"
+        elif index in call.in_place:
+            direction = "inout"
         else:
             # A kernel that updates its input in place declares it writable.
             direction = "in" if param.is_const or not param.dims else "inout"
@@ -383,6 +388,7 @@ def _node_call(
                 index=index,
                 tensor=tensor,
                 folded=call.folded.get(index, ()) if role == "input" else (),
+                in_place_output=call.in_place.get(index) if role == "input" else None,
             )
         )
     return NodeCall(

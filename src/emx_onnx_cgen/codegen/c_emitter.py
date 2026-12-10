@@ -618,6 +618,10 @@ class CEmitter:
         self._fp16_accumulation_strategy = fp16_accumulation_strategy
         # Set while a kernel is emitted: the accumulation types it asks for.
         self._accumulation_log: set[str] | None = None
+        # Per op: the outputs it writes into the parameter of an input
+        # (LoweredModel.in_place), and while one op emits, their variables.
+        self._op_in_place_outputs: list[frozenset[int]] = []
+        self._in_place_variables: frozenset[str] = frozenset()
         self._op_accumulation_types: list[tuple[str, ...]] = []
         self._op_helper_arguments: list[tuple[HelperArguments, ...]] = []
         if truncate_weights_after is not None and truncate_weights_after < 1:
@@ -753,6 +757,9 @@ class CEmitter:
         )
         mapped: dict[str, str | None] = {}
         name_map: dict[str, str] = {}
+        # An op that writes an output in place of an input has one parameter
+        # for both, named after the input.
+        in_place: dict[str, str] = {}
         for key, name in params:
             if name is None:
                 mapped[key] = None
@@ -760,11 +767,16 @@ class CEmitter:
             if key in name_map:
                 mapped[key] = name_map[key]
                 continue
+            if name in in_place:
+                mapped[key] = in_place[name]
+                continue
             sanitized = self._sanitize_identifier(key)
             unique = self._ensure_unique_identifier(sanitized, used)
             used.add(unique)
             name_map[key] = unique
             mapped[key] = unique
+            if name in self._in_place_variables:
+                in_place[name] = unique
         return mapped
 
     def _accumulation_dtype(self, dtype: ScalarType) -> ScalarType:
@@ -1898,6 +1910,7 @@ class CEmitter:
             heap_temp_include.add("#include <stdlib.h>")
         # A temporary written in place shares the buffer of another one.
         unique_temps = tuple(dict.fromkeys(temp_buffers.values()))
+        self._op_in_place_outputs = self._in_place_outputs(model)
         pool_align_define = self._pool_align_defines(unique_temps, tensor_dim_names)
         call_args = self._call_arg_lists(model, resolved_ops, unique_temps, dim_order)
         operator_fns, call_names, call_comments = self._emit_operator_functions(
@@ -2110,9 +2123,11 @@ class CEmitter:
         temporaries take over their buffers.
         """
         reverse_name_map = {c_name: name for name, c_name in name_map.items()}
+        in_place_sources = dict(original_model.in_place)
         node_calls = []
         for index, op in enumerate(model.ops):
             info = model.node_infos[index]
+            in_place_outputs = self._op_in_place_outputs[index]
             args = (
                 *dim_order,
                 *self._op_call_args(
@@ -2120,8 +2135,14 @@ class CEmitter:
                     sequence_temp_count_names=set(),
                     temp_runtime_dim_names=set(),
                     growing_state_args={},
+                    in_place_outputs=in_place_outputs,
                 ),
             )
+            read_inputs = info.read_inputs()
+            in_place = {
+                read_inputs.index(in_place_sources[info.outputs[output]]): output
+                for output in in_place_outputs
+            }
             node_calls.append(
                 NodeCallFacts(
                     index=index,
@@ -2141,6 +2162,7 @@ class CEmitter:
                         for item in info.folded_inputs
                         if item.nodes
                     },
+                    in_place=in_place,
                 )
             )
         return BindingFacts(
@@ -2302,6 +2324,7 @@ class CEmitter:
             heap_temp_include.add("#include <stdlib.h>")
         # A temporary written in place shares the buffer of another one.
         unique_temps = tuple(dict.fromkeys(temp_buffers.values()))
+        self._op_in_place_outputs = self._in_place_outputs(model)
         pool_align_define = self._pool_align_defines(unique_temps, tensor_dim_names)
         call_args = self._call_arg_lists(model, resolved_ops, unique_temps, dim_order)
         operator_fns, call_names, call_comments = self._emit_operator_functions(
@@ -4084,9 +4107,18 @@ class CEmitter:
         sequence_temp_count_names: set[str],
         temp_runtime_dim_names: set[str],
         growing_state_args: Mapping[str, str],
+        in_place_outputs: AbstractSet[int] = frozenset(),
     ) -> list[str]:
-        """The arguments of an op's call after the dims, as the wrapper passes them."""
+        """The arguments of an op's call after the dims, as the wrapper passes them.
+
+        An output written in place of an input (`in_place_outputs`) has no
+        argument of its own: the kernel writes it into the input's parameter.
+        """
         op_args = list(op.call_args())
+        if in_place_outputs:
+            first_output = len(op.input_names)
+            dropped = {first_output + index for index in in_place_outputs}
+            op_args = [arg for index, arg in enumerate(op_args) if index not in dropped]
         if isinstance(op, SequenceIdentityOp):
             op_args = [
                 op.input_sequence,
@@ -4230,9 +4262,21 @@ class CEmitter:
                     sequence_temp_count_names=sequence_temp_count_names,
                     temp_runtime_dim_names=temp_runtime_dim_names,
                     growing_state_args=growing_state_args,
+                    in_place_outputs=self._op_in_place_outputs[index],
                 ),
             ]
-            for op in resolved_ops
+            for index, op in enumerate(resolved_ops)
+        ]
+
+    @staticmethod
+    def _in_place_outputs(model: LoweredModel) -> list[frozenset[int]]:
+        """Per op, the indices of the outputs it writes in place of an input."""
+        outputs = {output for output, _ in model.in_place}
+        return [
+            frozenset(
+                index for index, name in enumerate(op.output_names) if name in outputs
+            )
+            for op in model.ops
         ]
 
     def _with_restrict_params(self, text: str, name: str, args: Sequence[str]) -> str:
@@ -4307,6 +4351,9 @@ class CEmitter:
         self._op_helper_arguments = []
         for index, op in enumerate(resolved_ops):
             self._accumulation_log = set()
+            self._in_place_variables = frozenset(
+                op.output_names[output] for output in self._op_in_place_outputs[index]
+            )
             try:
                 rendered_ops.append(op.emit(self, EmitContext(op_index=index)))
                 self._op_helper_arguments.append(self._helper_arguments(op))
@@ -4322,6 +4369,7 @@ class CEmitter:
                     tuple(sorted(self._accumulation_log))
                 )
                 self._accumulation_log = None
+                self._in_place_variables = frozenset()
         indices = range(len(rendered_ops))
         names = tuple(self._op_function_name(model, index) for index in indices)
         # Before sharing: nodes with other aliasing get other (variant) code.
@@ -4452,22 +4500,34 @@ class CEmitter:
             return TensorParam(
                 param, dtype.c_type, "", is_output, restrict=self._restrict_arrays
             )
+        if tensor in self._in_place_variables and self._is_scalar_param(
+            op, tensor, in_place=True
+        ):
+            # Written in place of the input: one pointer for both.
+            return TensorParam(
+                param, dtype.c_type, "", True, restrict=self._restrict_arrays
+            )
         suffix = self._param_array_suffix(
             self._ctx_shape(tensor), self.dim_names_for(tensor), dtype=dtype
         )
         return TensorParam(param, dtype.c_type, suffix, is_output, view=view)
 
-    def _is_scalar_param(self, op: OpBase, tensor: str) -> bool:
+    def _is_scalar_param(
+        self, op: OpBase, tensor: str, *, in_place: bool = False
+    ) -> bool:
         """Whether `op`'s kernel takes `tensor` as a C scalar (`TensorParam`).
 
         Not a tensor that the op both reads and writes: the kernel would need it as
-        a pointer for the read too.
+        a pointer for the read too. With `in_place`, whether it is a rank-0
+        tensor that the kernel could take as a scalar if it only read it.
         """
         return (
             type(op).__scalar_rank0__
             and not self._ctx_shape(tensor)
             and self._ctx_dtype(tensor) != ScalarType.STRING
-            and not (tensor in op.input_names and tensor in op.output_names)
+            and (
+                in_place or not (tensor in op.input_names and tensor in op.output_names)
+            )
         )
 
     def _call_arg(self, op: OpBase, arg: str, scalar_buffers: AbstractSet[str]) -> str:

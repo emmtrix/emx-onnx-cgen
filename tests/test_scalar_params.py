@@ -47,7 +47,8 @@ def _rank0_model() -> onnx.ModelProto:
 
 def test_rank0_inputs_by_value_and_outputs_through_pointers(tmp_path: Path) -> None:
     model = _rank0_model()
-    generated = Compiler(CompilerOptions()).compile(model)
+    # single-write: every temporary keeps a variable of its own.
+    generated = Compiler(CompilerOptions(tensor_views="single-write")).compile(model)
     assert (
         "void node0_mul(const float input0, const float input1, "
         "float *restrict output) {\n"
@@ -70,8 +71,23 @@ def test_rank0_inputs_by_value_and_outputs_through_pointers(tmp_path: Path) -> N
 
 
 def test_rank0_output_pointer_without_restrict() -> None:
-    generated = Compiler(CompilerOptions(restrict_arrays=False)).compile(_rank0_model())
+    generated = Compiler(
+        CompilerOptions(restrict_arrays=False, tensor_views="single-write")
+    ).compile(_rank0_model())
     assert "void node1_sqrt(const float input0, float * output) {" in generated
+
+
+def test_rank0_temporary_written_in_place_is_one_pointer(tmp_path: Path) -> None:
+    """multi-write: Sqrt writes its output into the scalar variable of its
+    input, through one pointer parameter."""
+    model = _rank0_model()
+    generated = Compiler(CompilerOptions(tensor_views="multi-write")).compile(model)
+    assert (
+        "void node1_sqrt(float *restrict input0) {\n"
+        "    *input0 = ref_scalar_f32_sqrt(*input0);\n"
+    ) in generated
+    assert "node1_sqrt(&tmp0_m);" in generated
+    verify_for_dims(model, tmp_path, [{}])
 
 
 def test_rank0_state_updated_in_place_stays_an_array() -> None:

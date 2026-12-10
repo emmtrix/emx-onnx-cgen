@@ -11,8 +11,8 @@
  * Memory:
  *   weights: 0 bytes
  *   state: none
- *   temporaries: heap peak 0 bytes, static 0 bytes, stack 48 bytes
- *   total: 48 bytes
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 24 bytes
+ *   total: 24 bytes
  * Model checksum (sha256): 263c9b2de9ce71fb835627cc8eb8eedb289efc900341f0ea1af4d37826eb5e21
  * Model name: model
  * Graph name: mul_add_relu_graph
@@ -94,10 +94,10 @@ EMX_NODE_FN void node0_mul(const float input0[restrict 2][3], const float input1
  * Outputs: add_out
  * Attrs: n/a
  */
-EMX_NODE_FN void node1_add(const float input0[restrict 2][3], const float input1[restrict 2][3], float output[restrict 2][3]) {
+EMX_NODE_FN void node1_add(float input0[restrict 2][3], const float input1[restrict 2][3]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
-            output[i0][i1] = ref_scalar_f32_add(input0[i0][i1], input1[i0][i1]);
+            input0[i0][i1] = ref_scalar_f32_add(input0[i0][i1], input1[i0][i1]);
         }
     }
 }
@@ -128,9 +128,8 @@ void model_unload(void) {
 
 void model(const float a[restrict 2][3], const float b[restrict 2][3], const float c[restrict 2][3], float out[restrict 2][3]) {
     float tmp0_mul_out[2][3];
-    float tmp1_add_out[2][3];
 
     node0_mul(a, b, tmp0_mul_out);
-    node1_add(tmp0_mul_out, c, tmp1_add_out);
-    node2_relu(tmp1_add_out, out);
+    node1_add(tmp0_mul_out, c);
+    node2_relu(tmp0_mul_out, out);
 }

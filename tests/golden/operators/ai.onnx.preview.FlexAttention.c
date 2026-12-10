@@ -11,8 +11,8 @@
  * Memory:
  *   weights: 4 bytes
  *   state: none
- *   temporaries: heap peak 0 bytes, static 8.5 KiB, stack 52 bytes
- *   total: 8.6 KiB
+ *   temporaries: heap peak 0 bytes, static 8.5 KiB, stack 40 bytes
+ *   total: 8.5 KiB
  * Model checksum (sha256): dd720c5ae8537bd73ffe400173b089fe047d58b96dec6b889fadfa611b8cda2b
  * Model name: model
  * Graph name: test_flexattention
@@ -139,8 +139,8 @@ EMX_NODE_FN void node1_cast(const int64_t input0[restrict 4], float output[restr
  * OpType: Sqrt
  * Attrs: n/a
  */
-EMX_NODE_FN void node2_sqrt(const float input0, float *restrict output) {
-    *output = ref_scalar_f32_sqrt(input0);
+EMX_NODE_FN void node2_sqrt(float *restrict input0) {
+    *input0 = ref_scalar_f32_sqrt(*input0);
 }
 
 /*
@@ -151,8 +151,8 @@ EMX_NODE_FN void node2_sqrt(const float input0, float *restrict output) {
  * Outputs: _flexattn_0_CalculatedScale
  * Attrs: n/a
  */
-EMX_NODE_FN void node3_div(const float input0, const float input1, float *restrict output) {
-    *output = ref_scalar_f32_div(input0, input1);
+EMX_NODE_FN void node3_div(const float input0, float *restrict input1) {
+    *input1 = ref_scalar_f32_div(input0, *input1);
 }
 
 /*
@@ -327,10 +327,7 @@ void model_unload(void) {
 void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][16], const float V[restrict 2][4][6][16], float Y[restrict 2][4][8][16]) {
     int64_t tmp0__flexattn_0_QShapeAll[4];
     float tmp1__flexattn_0_QKHeadSizeF;
-    float tmp2__flexattn_0_SqrtHeadSize;
-    float tmp3__flexattn_0_CalculatedScale;
-    float tmp4__flexattn_0_ScaleFactorSqrtF32;
-    float tmp5__flexattn_0_ScaleFactorSqrt;
+    float tmp2__flexattn_0_ScaleFactorSqrt;
 
 #ifndef EMX_LARGE_TEMPS_ON_STACK
     /* pool: 8704 bytes for 5 temporaries, 11776 without sharing */
@@ -339,45 +336,45 @@ void model(const float Q[restrict 2][4][8][16], const float K[restrict 2][4][6][
     node0_shape(Q, tmp0__flexattn_0_QShapeAll);
     node1_cast(tmp0__flexattn_0_QShapeAll, &tmp1__flexattn_0_QKHeadSizeF);
     /* Node 2: Sqrt (_flexattn_0_QKHeadSizeF -> _flexattn_0_SqrtHeadSize) */
-    node2_sqrt(tmp1__flexattn_0_QKHeadSizeF, &tmp2__flexattn_0_SqrtHeadSize);
-    node3_div(weight1__flexattn_0_onef, tmp2__flexattn_0_SqrtHeadSize, &tmp3__flexattn_0_CalculatedScale);
+    node2_sqrt(&tmp1__flexattn_0_QKHeadSizeF);
+    node3_div(weight1__flexattn_0_onef, &tmp1__flexattn_0_QKHeadSizeF);
     /* Node 4: Sqrt (_flexattn_0_ScaleFactorF32 -> _flexattn_0_ScaleFactorSqrtF32) */
-    node2_sqrt(tmp3__flexattn_0_CalculatedScale, &tmp4__flexattn_0_ScaleFactorSqrtF32);
-    node5_cast(&tmp4__flexattn_0_ScaleFactorSqrtF32, &tmp5__flexattn_0_ScaleFactorSqrt);
+    node2_sqrt(&tmp1__flexattn_0_QKHeadSizeF);
+    node5_cast(&tmp1__flexattn_0_QKHeadSizeF, &tmp2__flexattn_0_ScaleFactorSqrt);
 
 #ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp6__flexattn_0_QScaled[2][4][8][16];
+    float tmp3__flexattn_0_QScaled[2][4][8][16];
 #else
-    float (*tmp6__flexattn_0_QScaled)[4][8][16] = (void *)(tmp_pool + 0);
+    float (*tmp3__flexattn_0_QScaled)[4][8][16] = (void *)(tmp_pool + 0);
 #endif
-    node6_mul(Q, tmp5__flexattn_0_ScaleFactorSqrt, tmp6__flexattn_0_QScaled);
+    node6_mul(Q, tmp2__flexattn_0_ScaleFactorSqrt, tmp3__flexattn_0_QScaled);
 
 #ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp7__flexattn_0_KScaled[2][4][6][16];
+    float tmp4__flexattn_0_KScaled[2][4][6][16];
 #else
-    float (*tmp7__flexattn_0_KScaled)[4][6][16] = (void *)(tmp_pool + 4096);
+    float (*tmp4__flexattn_0_KScaled)[4][6][16] = (void *)(tmp_pool + 4096);
 #endif
-    node7_mul(K, tmp5__flexattn_0_ScaleFactorSqrt, tmp7__flexattn_0_KScaled);
+    node7_mul(K, tmp2__flexattn_0_ScaleFactorSqrt, tmp4__flexattn_0_KScaled);
 
 #ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp8__flexattn_0_Score[2][4][8][6];
+    float tmp5__flexattn_0_Score[2][4][8][6];
 #else
-    float (*tmp8__flexattn_0_Score)[4][8][6] = (void *)(tmp_pool + 7168);
+    float (*tmp5__flexattn_0_Score)[4][8][6] = (void *)(tmp_pool + 7168);
 #endif
-    node8_matmul(tmp6__flexattn_0_QScaled, tmp7__flexattn_0_KScaled, tmp8__flexattn_0_Score);
+    node8_matmul(tmp3__flexattn_0_QScaled, tmp4__flexattn_0_KScaled, tmp5__flexattn_0_Score);
 
 #ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp9__flexattn_0_SoftmaxCast[2][4][8][6];
+    float tmp6__flexattn_0_SoftmaxCast[2][4][8][6];
 #else
-    float (*tmp9__flexattn_0_SoftmaxCast)[4][8][6] = (void *)(tmp_pool + 0);
+    float (*tmp6__flexattn_0_SoftmaxCast)[4][8][6] = (void *)(tmp_pool + 0);
 #endif
-    node9_cast(tmp8__flexattn_0_Score, tmp9__flexattn_0_SoftmaxCast);
+    node9_cast(tmp5__flexattn_0_Score, tmp6__flexattn_0_SoftmaxCast);
 
 #ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp10__flexattn_0_Prob[2][4][8][6];
+    float tmp7__flexattn_0_Prob[2][4][8][6];
 #else
-    float (*tmp10__flexattn_0_Prob)[4][8][6] = (void *)(tmp_pool + 1536);
+    float (*tmp7__flexattn_0_Prob)[4][8][6] = (void *)(tmp_pool + 1536);
 #endif
-    node10_softmax(tmp9__flexattn_0_SoftmaxCast, tmp10__flexattn_0_Prob);
-    node11_matmul(tmp10__flexattn_0_Prob, V, Y);
+    node10_softmax(tmp6__flexattn_0_SoftmaxCast, tmp7__flexattn_0_Prob);
+    node11_matmul(tmp7__flexattn_0_Prob, V, Y);
 }

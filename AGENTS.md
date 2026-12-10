@@ -559,8 +559,8 @@ When adding support for a new operator:
    same buffer (each element is read before it is written), override
    `OpBase.in_place_input_fields`; state aliasing (`docs/state-aliasing.md`)
    only accepts a node that reads and writes a state buffer if it does, and
-   `--tensor-views multi-write` lets it write its output into the variable of
-   such an input (`docs/tensor-views.md`).
+   for an elementwise op `--tensor-views multi-write` (the default) lets it
+   write its output into the variable of such an input (`docs/tensor-views.md`).
    Kernels read their inputs through views by default, so that a Transpose
    in front of them folds into the kernel (`OpBase.view_input_fields`,
    `docs/tensor-views.md`): read every input only through `TensorParam.ref_at`
