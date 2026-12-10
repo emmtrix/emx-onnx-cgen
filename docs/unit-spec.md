@@ -427,7 +427,8 @@ The ops of ONNX Runtime exports have rules of their own
   bits: dequantized, then as MatMul.
 
 The quantized ops of ONNX Runtime have their rules in
-`unit_spec/sound_quantized.py`. They need constant positive scales:
+`unit_spec/sound_quantized.py`. They need constant scales, positive
+except where noted:
 
 - QLinearAdd, QLinearMul, QLinearSigmoid, QLinearLeakyRelu,
   QLinearAveragePool, QLinearGlobalAveragePool, QLinearSoftmax (the
@@ -440,11 +441,23 @@ The quantized ops of ONNX Runtime have their rules in
   `alpha` too. The result is quantized with `y_scale`; without it, it
   stays float.
 - MatMulIntegerToFloat: the product of the dequantized factors plus
-  `bias`; one scale for `A`.
+  `bias`; one scale for `A`, scales of either sign.
 - DynamicQuantizeMatMul quantizes `A` to uint8 over the range of its
   values and 0. Each element moves by at most one step of that scale
   (rounding, and saturation after the rounded zero point); the bound
-  widens `A` by the largest step.
+  widens `A` by the largest step. The scale of `B` may be negative.
+- QAttention: Q, K and V are the product of the dequantized input and
+  weight (scales of either sign, the weight's per column) plus `bias`.
+  The output lies within the values of its batch, head and column over
+  the past and the new keys, and 0 with `mask_index`. The present is the
+  past key and value followed by the new rows; it gets no bound with
+  `do_rotary` or `past_present_share_buffer`.
+- GatherBlockQuantized with constant data, scales and zero points: a
+  Gather of the dequantized table (packed 2- and 4-bit values in uint8
+  unpacked, lowest bits first, the default zero point in the middle of an
+  unsigned type). Constant indices give the exact values; otherwise the
+  bound is the hull of the rows the indices can select, after the
+  clamping of the kernel.
 - The contrib QuantizeLinear and DequantizeLinear follow the onnx ops.
 
 A tensor behind an op without a rule, or behind a graph input without

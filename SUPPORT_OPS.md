@@ -239,7 +239,7 @@ Supported operators: 266 / 266
 | com.microsoft.FastGelu | ✅ |  |  | interval |
 | com.microsoft.FusedConv | ✅ | [Notes](docs/operator-notes.md#convolution-family-conv-convtranspose-deformconv) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | com.microsoft.FusedMatMul | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
-| com.microsoft.GatherBlockQuantized | ✅ |  |  |  |
+| com.microsoft.GatherBlockQuantized | ✅ |  |  | interval |
 | com.microsoft.GridSample | ✅ | [Notes](docs/operator-notes.md#spatial-sampling-resize-gridsample-roialign) |  |  |
 | com.microsoft.GroupQueryAttention | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | com.microsoft.Inverse | ✅ |  |  |  |
@@ -254,7 +254,7 @@ Supported operators: 266 / 266
 | com.microsoft.MurmurHash3 | ✅ |  |  |  |
 | com.microsoft.NGramRepeatBlock | ✅ |  |  |  |
 | com.microsoft.NhwcMaxPool | ✅ |  |  |  |
-| com.microsoft.QAttention | ✅ |  |  |  |
+| com.microsoft.QAttention | ✅ |  |  | interval |
 | com.microsoft.QEmbedLayerNormalization | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | com.microsoft.QGemm | ✅ |  |  | interval |
 | com.microsoft.QLinearAdd | ✅ |  |  | interval |

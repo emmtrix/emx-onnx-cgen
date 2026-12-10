@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ml_dtypes
 import numpy as np
 import onnx
 from onnx import helper, numpy_helper
@@ -11,11 +12,15 @@ from emx_onnx_cgen.unit_spec.sound import sound_bounds
 
 
 _TYPE_NAMES = {
+    ml_dtypes.int4: "int4",
+    ml_dtypes.uint4: "uint4",
     np.float32: "float",
     np.int64: "int64",
     np.int32: "int32",
     np.uint8: "uint8",
     np.int8: "int8",
+    np.int16: "int16",
+    np.uint16: "uint16",
     np.bool_: "bool",
 }
 

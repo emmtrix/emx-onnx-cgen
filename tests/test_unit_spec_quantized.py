@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ml_dtypes
 import numpy as np
 import pytest
 from onnx import helper
@@ -234,3 +235,200 @@ def test_contrib_quantize_linear(op_type) -> None:
     # QuantizeLinear: -20 .. 40 + 128, one step wider for the rounding.
     expected = (107.0, 169.0) if op_type == "QuantizeLinear" else (-1.4, 1.6)
     assert bounds["y"] == pytest.approx(expected)
+
+
+def _qattention_constants(per_column: bool) -> dict[str, np.ndarray]:
+    rng = np.random.default_rng(1)
+    columns = 6
+    return {
+        "w": rng.integers(0, 255, (4, columns), endpoint=True).astype(np.uint8),
+        "bias": rng.uniform(-1, 1, columns).astype(np.float32),
+        "xs": np.array(0.05, np.float32),
+        "xz": np.array(128, np.uint8),
+        "ws": (
+            rng.uniform(0.01, 0.03, columns).astype(np.float32)
+            if per_column
+            else np.array(0.02, np.float32)
+        ),
+        "wz": (
+            rng.integers(100, 150, columns).astype(np.uint8)
+            if per_column
+            else np.array(128, np.uint8)
+        ),
+    }
+
+
+@pytest.mark.parametrize("per_column", [False, True])
+@pytest.mark.parametrize("unidirectional", [0, 1])
+def test_qattention(per_column, unidirectional) -> None:
+    node = helper.make_node(
+        "QAttention",
+        ["x", "w", "bias", "xs", "ws", "", "xz", "wz"],
+        ["y"],
+        domain=_MS,
+        num_heads=2,
+        unidirectional=unidirectional,
+    )
+    ranges = {"x": ((2, 3, 4), np.uint8, 100.0, 160.0)}
+    bounds = checked_bounds([node], ranges, _qattention_constants(per_column))
+    assert np.isfinite(bounds["y"]).all()
+
+
+def test_qattention_with_past_and_mask() -> None:
+    node = helper.make_node(
+        "QAttention",
+        ["x", "w", "bias", "xs", "ws", "mask", "xz", "wz", "past"],
+        ["y", "present"],
+        domain=_MS,
+        num_heads=2,
+    )
+    ranges = {
+        "x": ((2, 3, 4), np.uint8, 100.0, 160.0),
+        "mask": ((2,), np.int32, 1.0, 5.0),
+        "past": ((2, 2, 2, 2, 1), np.float32, -0.5, 0.25),
+    }
+    bounds = checked_bounds([node], ranges, _qattention_constants(True))
+    assert np.isfinite(bounds["y"]).all()
+    assert bounds["present"][0] <= -0.5 and bounds["present"][1] >= 0.25
+
+
+_PACKED = np.arange(4 * 8, dtype=np.uint8).reshape(4, 8) * 7
+
+
+@pytest.mark.parametrize(
+    ("data", "zero", "ids"),
+    [
+        # Two 4-bit values per byte; one block per row, its zero point packed.
+        (_PACKED, np.array([[0x35], [0x08], [0xF1], [0x00]], np.uint8), (0, 3)),
+        (_PACKED, None, (-4, 3)),
+        (_PACKED[:, :1].repeat(16, axis=1), np.full((4, 1), 0x9A, np.uint8), (1, 2)),
+    ],
+)
+def test_gather_block_quantized_packed(data, zero, ids) -> None:
+    blocks = data.shape[1] * 2 // 16
+    inputs = ["data", "ids", "scales", "zero"] if zero is not None else None
+    constants = {
+        "data": data,
+        "scales": np.linspace(0.5, 2.0, 4 * blocks, dtype=np.float32).reshape(4, -1),
+    }
+    if zero is not None:
+        constants["zero"] = zero
+    node = helper.make_node(
+        "GatherBlockQuantized",
+        inputs or ["data", "ids", "scales"],
+        ["y"],
+        domain=_MS,
+        block_size=16,
+    )
+    ranges = {"ids": ((2, 3), np.int64, float(ids[0]), float(ids[1]))}
+    bounds = checked_bounds([node], ranges, constants)
+    assert np.isfinite(bounds["y"]).all()
+
+
+@pytest.mark.parametrize(
+    ("dtype", "gather_axis", "quantize_axis"),
+    [
+        (ml_dtypes.int4, 0, 1),
+        (ml_dtypes.uint4, 1, 0),
+        # 8 bits in uint8: one value per element, gathered along axis 0.
+        (np.uint8, 0, 1),
+    ],
+)
+def test_gather_block_quantized_unpacked(dtype, gather_axis, quantize_axis) -> None:
+    rng = np.random.default_rng(2)
+    low, high = {ml_dtypes.int4: (-8, 7), ml_dtypes.uint4: (0, 15)}.get(dtype, (0, 255))
+    data = rng.integers(low, high, (32, 32), endpoint=True).astype(dtype)
+    scale_shape = [32, 32]
+    scale_shape[quantize_axis] = 2
+    constants = {
+        "data": data,
+        "scales": rng.uniform(0.1, 1.0, scale_shape).astype(np.float32),
+        "zero": rng.integers(low, high, scale_shape, endpoint=True).astype(dtype),
+    }
+    node = helper.make_node(
+        "GatherBlockQuantized",
+        ["data", "ids", "scales", "zero"],
+        ["y"],
+        domain=_MS,
+        bits=4 if dtype in (ml_dtypes.int4, ml_dtypes.uint4) else 8,
+        block_size=16,
+        gather_axis=gather_axis,
+        quantize_axis=quantize_axis,
+    )
+    ranges = {"ids": ((3,), np.int32, 2.0, 9.0)}
+    bounds = checked_bounds([node], ranges, constants)
+    assert np.isfinite(bounds["y"]).all()
+
+
+def test_gather_block_quantized_constant_indices_are_exact() -> None:
+    data = np.array([[0x21, 0x43] * 8, [0x65, 0x87] * 8], np.uint8)
+    constants = {
+        "data": data,
+        "ids": np.array([1], np.int64),
+        "scales": np.array([[0.5, 1.0], [2.0, 4.0]], np.float32),
+    }
+    node = helper.make_node(
+        "GatherBlockQuantized",
+        ["data", "ids", "scales"],
+        ["y"],
+        domain=_MS,
+        block_size=16,
+    )
+    ranges = {"unused": ((1,), np.float32, 0.0, 1.0)}
+    bounds = checked_bounds([node], ranges, constants)
+    # Row 1: nibbles 5 .. 8 minus the zero point 8, times 2 and 4.
+    assert bounds["y"] == pytest.approx((-12.0, 0.0))
+
+
+def test_negative_weight_scales() -> None:
+    """A negative scale of B swaps the bounds of its dequantized values."""
+    weights = np.array([[1, -2], [3, 4], [-5, 6]], np.int8)
+    constants = {
+        "w": weights,
+        "ws": np.array([-0.1, 0.2], np.float32),
+        "wz": np.array([1, -1], np.int8),
+        "bias": np.array([0.5, -0.5], np.float32),
+    }
+    matmul = helper.make_node(
+        "MatMulIntegerToFloat",
+        ["a", "w", "xs", "ws", "xz", "wz", "bias"],
+        ["y"],
+        domain=_MS,
+    )
+    dynamic = helper.make_node(
+        "DynamicQuantizeMatMul", ["f", "w", "ws", "wz", "bias"], ["z"], domain=_MS
+    )
+    ranges = {
+        "a": ((2, 3), np.uint8, 120.0, 140.0),
+        "f": ((2, 3), np.float32, -1.5, 2.0),
+    }
+    bounds = checked_bounds([matmul, dynamic], ranges, _SCALES | constants)
+    assert np.isfinite(bounds["y"]).all() and np.isfinite(bounds["z"]).all()
+
+
+def test_qattention_with_a_negative_weight_scale() -> None:
+    constants = _qattention_constants(True)
+    constants["ws"] = -constants["ws"]
+    node = helper.make_node(
+        "QAttention",
+        ["x", "w", "bias", "xs", "ws", "", "xz", "wz"],
+        ["y"],
+        domain=_MS,
+        num_heads=2,
+    )
+    ranges = {"x": ((2, 3, 4), np.uint8, 100.0, 160.0)}
+    bounds = checked_bounds([node], ranges, constants)
+    assert np.isfinite(bounds["y"]).all()
+
+
+def test_qattention_without_zero_points() -> None:
+    node = helper.make_node(
+        "QAttention",
+        ["x", "w", "bias", "xs", "ws"],
+        ["y"],
+        domain=_MS,
+        num_heads=2,
+    )
+    ranges = {"x": ((2, 3, 4), np.uint8, 0.0, 40.0)}
+    bounds = checked_bounds([node], ranges, _qattention_constants(False))
+    assert np.isfinite(bounds["y"]).all()
