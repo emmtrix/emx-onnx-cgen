@@ -49,7 +49,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% endfor %}
                 double coords[{{ spatial_rank }}];
 {% for dim in range(spatial_rank) %}
-                const double grid_{{ dim }} = (double){{ grid }}[{{ n_var }}]{% for var in spatial_vars %}[{{ var }}]{% endfor %}[{{ spatial_rank - 1 - dim }}];
+                const double grid_{{ dim }} = (double){{ grid_at([n_var] + (spatial_vars | list) + [(spatial_rank - 1 - dim) | string]) }};
 {% if align_corners %}
                 coords[{{ dim }}] = (grid_{{ dim }} + 1.0) * (double)(input_spatial[{{ dim }}] - 1) / 2.0;
 {% else %}
@@ -92,7 +92,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 if (!in_bounds) {
                     {{ output }}[{{ n_var }}][{{ c_var }}]{% for var in spatial_vars %}[{{ var }}]{% endfor %} = ({{ c_type }})0;
                 } else {
-                    {{ output }}[{{ n_var }}][{{ c_var }}]{% for var in spatial_vars %}[{{ var }}]{% endfor %} = {{ input0 }}[{{ n_var }}][{{ c_var }}]{% for dim in range(spatial_rank) %}[idx{{ dim }}]{% endfor %};
+                    {{ output }}[{{ n_var }}][{{ c_var }}]{% for var in spatial_vars %}[{{ var }}]{% endfor %} = {{ input_at([n_var, c_var] + idx_vars) }};
                 }
 {% elif mode == "linear" %}
                 int base[{{ spatial_rank }}];
@@ -130,7 +130,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% endif %}
 {% endfor %}
                     if (in_bounds) {
-                        acc += weight * (double){{ input0 }}[{{ n_var }}][{{ c_var }}]{% for dim in range(spatial_rank) %}[idx{{ dim }}]{% endfor %};
+                        acc += weight * (double){{ input_at([n_var, c_var] + idx_vars) }};
                     }
                 }
 {% endfor %}
@@ -172,7 +172,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% endif %}
 {% endfor %}
                     if (in_bounds) {
-                        acc += weight * (double){{ input0 }}[{{ n_var }}][{{ c_var }}]{% for dim in range(spatial_rank) %}[idx{{ dim }}]{% endfor %};
+                        acc += weight * (double){{ input_at([n_var, c_var] + idx_vars) }};
                     }
                 }
 {% endfor %}

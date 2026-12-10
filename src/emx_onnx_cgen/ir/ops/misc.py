@@ -45,6 +45,32 @@ def _shape_product(shape: tuple[int, ...]) -> int:
     return product
 
 
+def _viewed_param(
+    emitter: Emitter,
+    op: RenderableOpBase,
+    field: str,
+    name: str,
+    c_type: str,
+    *,
+    with_dim_names: bool = True,
+) -> TensorParam:
+    """Input `field` of `op` as an array parameter, declared with the shape of
+    the tensor it is passed (the source, if `op` reads it through a view).
+
+    `with_dim_names=False` is for kernels that loop over the static dims only:
+    the declaration names no runtime dim (`CEmitterCompat.codegen_shape`)."""
+    tensor = getattr(op, field)
+    shape = emitter.ctx_shape(tensor)
+    suffix = (
+        emitter.param_array_suffix(shape, emitter.dim_names_for(tensor))
+        if with_dim_names
+        else emitter.param_array_suffix(CEmitterCompat.codegen_shape(shape))
+    )
+    return TensorParam(
+        name, c_type, suffix, False, view=input_views(emitter, op).get(field)
+    )
+
+
 def _cast_fn_for_float8(
     input_dtype: ScalarType,
     output_dtype: ScalarType,
@@ -2945,6 +2971,10 @@ class CenterCropPadOp(RenderableOpBase):
     input_shape: tuple[int, ...]
     output_shape: tuple[int, ...]
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        # The kernel reads no element of `shape_input`: the output shape is static.
+        return ("input0", "shape_input")
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -2967,25 +2997,21 @@ class CenterCropPadOp(RenderableOpBase):
             tuple(output_shape_raw), output_dim_names
         )
         out_loop_vars = CEmitterCompat.loop_vars(tuple(output_shape_raw))
-        input_suffix = emitter.param_array_suffix(
-            tuple(input_shape_raw), emitter.dim_names_for(self.input0)
+        input_param = _viewed_param(emitter, self, "input0", params["input0"], c_type)
+        shape_param = _viewed_param(
+            emitter,
+            self,
+            "shape_input",
+            params["shape_input"],
+            emitter.ctx_dtype(self.shape_input).c_type,
         )
         output_suffix = emitter.param_array_suffix(
             tuple(output_shape_raw), output_dim_names
         )
-        shape_input_dtype = emitter.ctx_dtype(self.shape_input)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
-                (
-                    params["shape_input"],
-                    shape_input_dtype.c_type,
-                    emitter.param_array_suffix(
-                        emitter.ctx_shape(self.shape_input),
-                        emitter.dim_names_for(self.shape_input),
-                    ),
-                    True,
-                ),
+                input_param.decl_spec(),
+                shape_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -3005,16 +3031,14 @@ class CenterCropPadOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
-                shape_input=params["shape_input"],
+                input_at=input_param.ref_at,
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
-                input_suffix=input_suffix,
-                output_suffix=output_suffix,
                 output_shape=output_shape,
                 input_shape=input_shape_raw,
                 out_loop_vars=out_loop_vars,
+                in_vars=[f"in_{axis}" for axis in range(rank)],
                 crop_starts=crop_starts,
                 pad_starts=pad_starts,
             )
@@ -3194,6 +3218,9 @@ class DepthToSpaceOp(RenderableOpBase):
     blocksize: int
     mode: str
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -3201,20 +3228,22 @@ class DepthToSpaceOp(RenderableOpBase):
         emitter.dim_args_str()
         output_dtype = emitter.op_output_dtype(self)
         c_type = output_dtype.c_type
-        input_shape = emitter.ctx_shape(self.input0)
         output_shape = emitter.ctx_shape(self.output)
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
-        input_dim_names = emitter.dim_names_for(self.input0)
+        input_param = _viewed_param(emitter, self, "input0", params["input0"], c_type)
+        input_shape = seen_shape(emitter.ctx_shape(self.input0), input_param.view)
+        input_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.input0), input_param.view
+        )
         output_dim_names = emitter.dim_names_for(self.output)
         output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
-        input_suffix = emitter.param_array_suffix(input_shape, input_dim_names)
         input_dims = CEmitterCompat.shape_dim_exprs(input_shape, input_dim_names)
         output_dims = CEmitterCompat.shape_dim_exprs(output_shape, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -3223,12 +3252,10 @@ class DepthToSpaceOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
+                input_at=input_param.ref_at,
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
-                input_suffix=input_suffix,
-                output_suffix=output_suffix,
                 batch=input_dims[0],
                 in_channels=input_dims[1],
                 out_channels=output_dims[1],
@@ -3251,6 +3278,9 @@ class SpaceToDepthOp(RenderableOpBase):
     blocksize: int
     mode: str
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -3258,20 +3288,22 @@ class SpaceToDepthOp(RenderableOpBase):
         emitter.dim_args_str()
         output_dtype = emitter.op_output_dtype(self)
         c_type = output_dtype.c_type
-        input_shape = emitter.ctx_shape(self.input0)
         output_shape = emitter.ctx_shape(self.output)
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
-        input_dim_names = emitter.dim_names_for(self.input0)
+        input_param = _viewed_param(emitter, self, "input0", params["input0"], c_type)
+        input_shape = seen_shape(emitter.ctx_shape(self.input0), input_param.view)
+        input_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.input0), input_param.view
+        )
         output_dim_names = emitter.dim_names_for(self.output)
         output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
-        input_suffix = emitter.param_array_suffix(input_shape, input_dim_names)
         input_dims = CEmitterCompat.shape_dim_exprs(input_shape, input_dim_names)
         output_dims = CEmitterCompat.shape_dim_exprs(output_shape, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -3280,12 +3312,10 @@ class SpaceToDepthOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
+                input_at=input_param.ref_at,
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
-                input_suffix=input_suffix,
-                output_suffix=output_suffix,
                 batch=input_dims[0],
                 in_channels=input_dims[1],
                 out_channels=output_dims[1],
@@ -3515,6 +3545,9 @@ class ResizeOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "roi_input", "scales_input", "sizes_input")
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -3531,69 +3564,41 @@ class ResizeOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        input_shape_raw = emitter.ctx_shape(self.input0)
+        params_by_field = {
+            field: _viewed_param(
+                emitter,
+                self,
+                field,
+                name_params[field],
+                c_type if field == "input0" else emitter.ctx_dtype(tensor).c_type,
+                with_dim_names=False,
+            )
+            for field, tensor in (
+                ("input0", self.input0),
+                ("roi_input", self.roi_input),
+                ("scales_input", self.scales_input),
+                ("sizes_input", self.sizes_input),
+            )
+            if tensor
+        }
+        input_shape_raw = seen_shape(
+            emitter.ctx_shape(self.input0), params_by_field["input0"].view
+        )
         output_shape_raw = emitter.ctx_shape(self.output)
-        input_suffix = emitter.param_array_suffix(input_shape_raw)
         output_suffix = emitter.param_array_suffix(output_shape_raw)
-        roi_suffix = None
-        scales_suffix = None
-        sizes_suffix = None
-        roi_c_type = None
-        scales_c_type = None
-        sizes_c_type = None
-        if self.roi_input:
-            roi_suffix = emitter.param_array_suffix(emitter.ctx_shape(self.roi_input))
-            roi_c_type = emitter.ctx_dtype(self.roi_input).c_type
-        if self.scales_input:
-            scales_suffix = emitter.param_array_suffix(
-                emitter.ctx_shape(self.scales_input)
-            )
-            scales_c_type = emitter.ctx_dtype(self.scales_input).c_type
-        if self.sizes_input:
-            sizes_suffix = emitter.param_array_suffix(
-                emitter.ctx_shape(self.sizes_input)
-            )
-            sizes_c_type = emitter.ctx_dtype(self.sizes_input).c_type
         params = emitter.build_param_decls(
             [
-                (name_params["input0"], c_type, input_suffix, True),
-                (
-                    (
-                        name_params["roi_input"],
-                        roi_c_type or "",
-                        roi_suffix or "",
-                        True,
-                    )
-                    if roi_c_type
-                    else (None, "", "", True)
-                ),
-                (
-                    (
-                        name_params["scales_input"],
-                        scales_c_type or "",
-                        scales_suffix or "",
-                        True,
-                    )
-                    if scales_c_type
-                    else (None, "", "", True)
-                ),
-                (
-                    (
-                        name_params["sizes_input"],
-                        sizes_c_type or "",
-                        sizes_suffix or "",
-                        True,
-                    )
-                    if sizes_c_type
-                    else (None, "", "", True)
-                ),
+                *(param.decl_spec() for param in params_by_field.values()),
                 (name_params["output"], c_type, output_suffix, False),
             ]
         )
         rank = len(input_shape_raw)
         scales_axis_map = None
         if self.scales_input:
-            scales_len = emitter.ctx_shape(self.scales_input)[0]
+            scales_len = seen_shape(
+                emitter.ctx_shape(self.scales_input),
+                params_by_field["scales_input"].view,
+            )[0]
             scales_axis_map = (
                 tuple(range(scales_len))
                 if scales_len == rank
@@ -3601,7 +3606,9 @@ class ResizeOp(RenderableOpBase):
             )
         sizes_axis_map = None
         if self.sizes_input:
-            sizes_len = emitter.ctx_shape(self.sizes_input)[0]
+            sizes_len = seen_shape(
+                emitter.ctx_shape(self.sizes_input), params_by_field["sizes_input"].view
+            )[0]
             sizes_axis_map = (
                 tuple(range(sizes_len))
                 if sizes_len == rank
@@ -3609,7 +3616,9 @@ class ResizeOp(RenderableOpBase):
             )
         roi_axis_map = None
         if self.roi_input:
-            roi_len = emitter.ctx_shape(self.roi_input)[0]
+            roi_len = seen_shape(
+                emitter.ctx_shape(self.roi_input), params_by_field["roi_input"].view
+            )[0]
             roi_axis_map = (
                 tuple(range(roi_len // 2))
                 if roi_len == 2 * rank
@@ -3621,25 +3630,21 @@ class ResizeOp(RenderableOpBase):
                 model_name=model.name,
                 op_name=op_name,
                 params=params,
-                input0=name_params["input0"],
                 output=name_params["output"],
                 c_type=c_type,
-                input_suffix=input_suffix,
-                output_suffix=output_suffix,
                 input_shape=input_shape_raw,
                 output_shape=output_shape_raw,
                 rank=len(input_shape_raw),
                 loop_vars=CEmitterCompat.loop_vars(output_shape_raw),
+                idx_vars=tuple(f"idx{dim}" for dim in range(len(input_shape_raw))),
                 scales=self.scales,
+                **{
+                    f"{field}_at": param.ref_at
+                    for field, param in params_by_field.items()
+                },
                 scales_input=name_params["scales_input"],
                 sizes_input=name_params["sizes_input"],
                 roi_input=name_params["roi_input"],
-                roi_suffix=roi_suffix,
-                scales_suffix=scales_suffix,
-                sizes_suffix=sizes_suffix,
-                roi_c_type=roi_c_type,
-                scales_c_type=scales_c_type,
-                sizes_c_type=sizes_c_type,
                 axes=self.axes,
                 scales_axis_map=scales_axis_map,
                 sizes_axis_map=sizes_axis_map,
@@ -3671,6 +3676,9 @@ class GridSampleOp(RenderableOpBase):
 
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "grid")
 
     def infer_types(self, ctx: OpContext) -> None:
         input_dtype = ctx.dtype(self.input0)
@@ -3731,21 +3739,26 @@ class GridSampleOp(RenderableOpBase):
         emitter.dim_args_str()
         output_dtype = emitter.op_output_dtype(self)
         c_type = output_dtype.c_type
-        input_shape = emitter.ctx_shape(self.input0)
-        grid_shape = emitter.ctx_shape(self.grid)
+        grid_dtype = emitter.ctx_dtype(self.grid)
+        input_param = _viewed_param(
+            emitter, self, "input0", self.input0, c_type, with_dim_names=False
+        )
+        grid_param = _viewed_param(
+            emitter, self, "grid", self.grid, grid_dtype.c_type, with_dim_names=False
+        )
+        input_shape = seen_shape(emitter.ctx_shape(self.input0), input_param.view)
         output_shape = emitter.ctx_shape(self.output)
         spatial_rank = len(input_shape) - 2
         input_spatial = input_shape[2:]
         output_spatial = output_shape[2:]
-        grid_dtype = emitter.ctx_dtype(self.grid)
-        input_suffix = emitter.param_array_suffix(input_shape)
-        grid_suffix = emitter.param_array_suffix(grid_shape)
         output_suffix = emitter.param_array_suffix(output_shape)
-        params = [
-            f"const {c_type} {self.input0}{input_suffix}",
-            f"const {grid_dtype.c_type} {self.grid}{grid_suffix}",
-            f"{c_type} {self.output}{output_suffix}",
-        ]
+        params = emitter.build_param_decls(
+            [
+                input_param.decl_spec(),
+                grid_param.decl_spec(),
+                (self.output, c_type, output_suffix, False),
+            ]
+        )
         output_loop_vars = CEmitterCompat.loop_vars(output_shape)
         rendered = (
             state.templates["grid_sample"]
@@ -3753,21 +3766,16 @@ class GridSampleOp(RenderableOpBase):
                 model_name=model.name,
                 op_name=op_name,
                 params=params,
-                input0=self.input0,
-                grid=self.grid,
+                input_at=input_param.ref_at,
+                grid_at=grid_param.ref_at,
                 output=self.output,
                 c_type=c_type,
-                grid_c_type=grid_dtype.c_type,
-                input_suffix=input_suffix,
-                grid_suffix=grid_suffix,
-                output_suffix=output_suffix,
-                input_shape=input_shape,
-                grid_shape=grid_shape,
                 output_shape=output_shape,
                 spatial_rank=spatial_rank,
                 input_spatial=input_spatial,
                 output_spatial=output_spatial,
                 output_loop_vars=output_loop_vars,
+                idx_vars=[f"idx{dim}" for dim in range(spatial_rank)],
                 mode=self.mode,
                 padding_mode=self.padding_mode,
                 align_corners=self.align_corners,
@@ -3791,6 +3799,10 @@ class AffineGridOp(RenderableOpBase):
 
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        # The kernel reads no element of `size`: the grid shape is static.
+        return ("theta", "size")
 
     def infer_types(self, ctx: OpContext) -> None:
         theta_dtype = ctx.dtype(self.theta)
@@ -3845,33 +3857,33 @@ class AffineGridOp(RenderableOpBase):
         c_type = output_dtype.c_type
         acc_type = emitter.accumulation_dtype(output_dtype).c_type
         grid_shape = emitter.ctx_shape(self.grid)
-        theta_shape = emitter.ctx_shape(self.theta)
         spatial_rank = self.spatial_rank
-        n = theta_shape[0]
+        n = grid_shape[0]
         spatial_dims = grid_shape[1:-1]  # (H, W) for 2D, (D, H, W) for 3D
-        theta_suffix = emitter.param_array_suffix(theta_shape)
+        theta_param = _viewed_param(
+            emitter, self, "theta", self.theta, c_type, with_dim_names=False
+        )
+        size_param = _viewed_param(
+            emitter, self, "size", self.size, "int64_t", with_dim_names=False
+        )
         grid_suffix = emitter.param_array_suffix(grid_shape)
-        size_len = 2 + spatial_rank
-        params = [
-            f"const {c_type} {self.theta}{theta_suffix}",
-            f"const int64_t {self.size}[{size_len}]",
-            f"{c_type} {self.grid}{grid_suffix}",
-        ]
+        params = emitter.build_param_decls(
+            [
+                theta_param.decl_spec(),
+                size_param.decl_spec(),
+                (self.grid, c_type, grid_suffix, False),
+            ]
+        )
         rendered = (
             state.templates["affine_grid"]
             .render(
                 model_name=model.name,
                 op_name=op_name,
                 params=params,
-                theta=self.theta,
-                size=self.size,
+                theta_at=theta_param.ref_at,
                 grid=self.grid,
                 c_type=c_type,
                 acc_type=acc_type,
-                theta_shape=theta_shape,
-                grid_shape=grid_shape,
-                theta_suffix=theta_suffix,
-                grid_suffix=grid_suffix,
                 n=n,
                 spatial_dims=spatial_dims,
                 spatial_rank=spatial_rank,
@@ -9478,6 +9490,9 @@ class UnfoldTensorOp(RenderableOpBase):
     step: int
     dtype: ScalarType
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -9487,33 +9502,28 @@ class UnfoldTensorOp(RenderableOpBase):
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
-        in_shape = CEmitterCompat.codegen_shape(self.input_shape)
         out_shape = CEmitterCompat.codegen_shape(self.output_shape)
-        input_suffix = emitter.param_array_suffix(in_shape)
+        input_param = _viewed_param(
+            emitter, self, "input0", params["input0"], c_type, with_dim_names=False
+        )
         output_suffix = emitter.param_array_suffix(out_shape)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
         ndim_out = len(self.output_shape)
         ndim_in = len(self.input_shape)
         out_vars = [f"od{i}" for i in range(ndim_out)]
-        # Compute input subscript: dims 0..dim-1 → od[d],
-        # dim → od[dim]*step + od[ndim_in] (last out dim is window pos k),
-        # dims dim+1..ndim_in-1 → od[d]
-        in_subscript_parts = []
-        for d in range(ndim_in):
-            if d < self.dim:
-                in_subscript_parts.append(f"[{out_vars[d]}]")
-            elif d == self.dim:
-                in_subscript_parts.append(
-                    f"[{out_vars[self.dim]} * {self.step} + {out_vars[ndim_in]}]"
-                )
-            else:
-                in_subscript_parts.append(f"[{out_vars[d]}]")
-        in_subscript = "".join(in_subscript_parts)
+        # Input subscripts: axis `dim` reads window `od[dim]` at position
+        # `od[ndim_in]` (the last output axis), every other axis `od[d]`.
+        in_subscripts = [
+            f"{out_vars[d]} * {self.step} + {out_vars[ndim_in]}"
+            if d == self.dim
+            else out_vars[d]
+            for d in range(ndim_in)
+        ]
         out_subscript = "".join(f"[{v}]" for v in out_vars)
         rendered = (
             state.templates["unfold_tensor_op"]
@@ -9521,12 +9531,11 @@ class UnfoldTensorOp(RenderableOpBase):
                 op_name=op_name,
                 dim_args=dim_args,
                 params=param_decls,
-                input0=params["input0"],
+                input_ref=input_param.ref_at(in_subscripts),
                 output=params["output"],
                 out_shape=out_shape,
                 out_vars=out_vars,
                 ndim_out=ndim_out,
-                in_subscript=in_subscript,
                 out_subscript=out_subscript,
             )
             .rstrip()
@@ -9567,6 +9576,9 @@ class MaxpoolWithMaskOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "mask")
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -9580,19 +9592,20 @@ class MaxpoolWithMaskOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        input_shape = CEmitterCompat.codegen_shape(
-            (self.batch, self.channels, self.in_h, self.in_w)
-        )
         output_shape = CEmitterCompat.codegen_shape(
             (self.batch, self.channels, self.out_h, self.out_w)
         )
-        input_suffix = emitter.param_array_suffix(input_shape)
-        mask_suffix = emitter.param_array_suffix(input_shape)
+        input_param = _viewed_param(
+            emitter, self, "input0", params["input0"], c_type, with_dim_names=False
+        )
+        mask_param = _viewed_param(
+            emitter, self, "mask", params["mask"], "int32_t", with_dim_names=False
+        )
         output_suffix = emitter.param_array_suffix(output_shape)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
-                (params["mask"], "int32_t", mask_suffix, True),
+                input_param.decl_spec(),
+                mask_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -9603,8 +9616,8 @@ class MaxpoolWithMaskOp(RenderableOpBase):
                 op_name=op_name,
                 dim_args=dim_args,
                 params=param_decls,
-                input0=params["input0"],
-                mask=params["mask"],
+                input_at=input_param.ref_at,
+                mask_at=mask_param.ref_at,
                 output=params["output"],
                 c_type=c_type,
                 min_literal=min_literal,
