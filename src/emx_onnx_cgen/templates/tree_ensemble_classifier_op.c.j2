@@ -74,7 +74,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 }
 
                 const {{ input_c_type }} feature_value =
-                    {{ input0 }}[b][node_feature_ids[node_index]];
+                    {{ feature_value }};
                 const {{ input_c_type }} threshold = node_values[node_index];
                 int take_true = 0;
                 if (mode == 0) {

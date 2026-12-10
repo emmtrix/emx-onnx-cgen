@@ -5,15 +5,16 @@ for (idx_t {{ prefix_loop_vars[loop.index0] }} = 0; {{ prefix_loop_vars[loop.ind
 {% for dim in indices_shape %}
 for (idx_t {{ indices_loop_vars[loop.index0] }} = 0; {{ indices_loop_vars[loop.index0] }} < {{ dim }}; ++{{ indices_loop_vars[loop.index0] }}) {
 {% endfor %}
-idx_t feature_index = {{ indices }}{% for var in indices_loop_vars %}[{{ var }}]{% endfor %};
+idx_t feature_index = {{ index_expr }};
 if (feature_index < 0) {
     feature_index += {{ last_axis_dim }};
 }
+{# ONNX flattens the indices into the last output axis. #}
 idx_t flat_index = 0;
 {% for var, stride in index_components %}
 flat_index += {{ var }} * {{ stride }};
 {% endfor %}
-{{ output }}{% for var in prefix_loop_vars %}[{{ var }}]{% endfor %}[flat_index] = {{ data }}{% for var in prefix_loop_vars %}[{{ var }}]{% endfor %}[feature_index];
+{{ output }}{% for var in prefix_loop_vars %}[{{ var }}]{% endfor %}[flat_index] = {{ data_expr }};
 {% for _ in indices_shape %}
 }
 {% endfor %}

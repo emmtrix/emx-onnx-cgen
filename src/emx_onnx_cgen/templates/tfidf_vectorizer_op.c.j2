@@ -28,7 +28,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 for (idx_t start = 0; start < max_start; ++start) {
                     int match = 1;
                     for (idx_t pos = 0; pos < gram_len; ++pos) {
-                        const int64_t token = (int64_t){{ input0 }}{{ batch_index }}[start + pos * stride];
+                        const int64_t token = (int64_t){{ token }};
                         if (token != pool[pool_offset + pos]) {
                             match = 0;
                             break;

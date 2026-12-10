@@ -78,9 +78,9 @@ static inline float ref_scalar_f32_pow(float a, float b) {
  *   epsilon: 1.0000000116860974e-07
  *   norm_coefficient: 0.0010000000474974513
  */
-EMX_NODE_FN void node0_adam(const float rate[restrict 1], const int64_t timestep[restrict 1], const float input0[restrict 2], const float grad0[restrict 2], const float vel0[restrict 2], const float acc0[restrict 2], float output0[restrict 2], float vel_output0[restrict 2], float acc_output0[restrict 2]) {
-    const float r = rate[0];
-    const int64_t t = timestep[0];
+EMX_NODE_FN void node0_adam(const float rate, const int64_t timestep, const float input0[restrict 2], const float grad0[restrict 2], const float vel0[restrict 2], const float acc0[restrict 2], float output0[restrict 2], float vel_output0[restrict 2], float acc_output0[restrict 2]) {
+    const float r = rate;
+    const int64_t t = timestep;
     const float one_minus_alpha = 1.0f - 0.949999988f;
     const float one_minus_beta = 1.0f - 0.100000001f;
     const float one_minus_norm_post = 1.0f - 0.0f;
@@ -110,5 +110,5 @@ void model_unload(void) {
 }
 
 void model(const float R[restrict 1], const int64_t T[restrict 1], const float X[restrict 2], const float G[restrict 2], const float V[restrict 2], const float H[restrict 2], float X_new[restrict 2], float V_new[restrict 2], float H_new[restrict 2]) {
-    node0_adam(R, T, X, G, V, H, X_new, V_new, H_new);
+    node0_adam(R[0], T[0], X, G, V, H, X_new, V_new, H_new);
 }

@@ -7,7 +7,7 @@
                     break;
                 }
                 const int32_t mode = node_modes[node_id];
-                const {{ input_c_type }} feature_value = {{ input0 }}[b][node_feature_ids[node_id]];
+                const {{ input_c_type }} feature_value = {{ feature_value }};
                 const {{ input_c_type }} threshold = node_splits[node_id];
                 int take_true = 0;
                 if (mode == 0) {

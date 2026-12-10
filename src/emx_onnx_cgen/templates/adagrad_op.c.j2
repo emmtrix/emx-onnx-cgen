@@ -1,5 +1,5 @@
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
-    const {{ c_type }} r = {{ rate }}[0] / ({{ one_literal }} + ({{ c_type }}){{ timestep }}[0] * {{ decay_factor_literal }});
+    const {{ c_type }} r = {{ rate }} / ({{ one_literal }} + ({{ c_type }}){{ timestep }} * {{ decay_factor_literal }});
 {% for tensor in tensors %}
 {% for dim in tensor.shape %}
     for (idx_t {{ tensor.loop_vars[loop.index0] }} = 0; {{ tensor.loop_vars[loop.index0] }} < {{ dim }}; ++{{ tensor.loop_vars[loop.index0] }}) {

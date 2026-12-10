@@ -1,3 +1,4 @@
+{% import "axis_loops.c.j2" as axis_loops %}
 static uint32_t {{ op_name }}_hash(const uint8_t *key, uint32_t len, uint32_t seed) {
     const uint32_t c1 = 0xcc9e2d51u;
     const uint32_t c2 = 0x1b873593u;
@@ -25,28 +26,17 @@ static uint32_t {{ op_name }}_hash(const uint8_t *key, uint32_t len, uint32_t se
 }
 
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
+{% call axis_loops.loops(loop_nest.loop_vars, loop_nest.loop_sizes) %}
 {% if is_string %}
-    const char (*input_flat)[EMX_STRING_MAX_LEN] =
-        (const char (*)[EMX_STRING_MAX_LEN]){{ input_param }};
-    {{ output_c_type }} *output_flat = ({{ output_c_type }} *){{ output_param }};
-    for (idx_t i = 0; i < {{ elem_count }}; ++i) {
-        uint32_t h = {{ op_name }}_hash(
-            (const uint8_t *)input_flat[i], (uint32_t)strlen(input_flat[i]), {{ seed }}u);
-        output_flat[i] = ({{ output_c_type }})h;
-    }
+const char *key = {{ input_expr }};
+const uint32_t h = {{ op_name }}_hash((const uint8_t *)key, (uint32_t)strlen(key), {{ seed }}u);
+{% elif cast_to_int32 %}
+const int32_t key = (int32_t){{ input_expr }};
+const uint32_t h = {{ op_name }}_hash((const uint8_t *)&key, (uint32_t)sizeof(int32_t), {{ seed }}u);
 {% else %}
-    const {{ input_c_type }} *input_flat = (const {{ input_c_type }} *){{ input_param }};
-    {{ output_c_type }} *output_flat = ({{ output_c_type }} *){{ output_param }};
-    for (idx_t i = 0; i < {{ elem_count }}; ++i) {
-{% if cast_to_int32 %}
-        int32_t cast_val = (int32_t)input_flat[i];
-        uint32_t h = {{ op_name }}_hash(
-            (const uint8_t *)&cast_val, (uint32_t)sizeof(int32_t), {{ seed }}u);
-{% else %}
-        uint32_t h = {{ op_name }}_hash(
-            (const uint8_t *)&input_flat[i], (uint32_t)sizeof({{ input_c_type }}), {{ seed }}u);
+const {{ input_c_type }} key = {{ input_expr }};
+const uint32_t h = {{ op_name }}_hash((const uint8_t *)&key, (uint32_t)sizeof({{ input_c_type }}), {{ seed }}u);
 {% endif %}
-        output_flat[i] = ({{ output_c_type }})h;
-    }
-{% endif %}
+{{ output_expr }} = ({{ output_c_type }})h;
+{% endcall %}
 }

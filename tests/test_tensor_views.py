@@ -2307,6 +2307,260 @@ _VIEW_CASES = {
         [_const("crop_size", np.array([3, 4], dtype=np.int32))],
         {"": 13, MS_DOMAIN: 1},
     ),
+    # mlrest
+    # The optimizers read `t` as several tensors; x is positive
+    # (_FIXED_INPUTS), since the accumulators go into a square root.
+    "adam": (
+        [
+            helper.make_node(
+                "Adam",
+                ["rate", "step", "t", "g", "v", "t"],
+                ["x_new", "v_new", "h_new"],
+                domain="ai.onnx.preview.training",
+                alpha=0.9,
+                beta=0.8,
+                norm_coefficient=0.1,
+                norm_coefficient_post=0.05,
+            )
+        ],
+        [
+            _info("x", FLOAT, [2, 3, 4]),
+            _info("g", FLOAT, [4, 3, 2]),
+            _info("v", FLOAT, [4, 3, 2]),
+        ],
+        [_info(name, FLOAT, [4, 3, 2]) for name in ("x_new", "v_new", "h_new")],
+        [
+            _const("rate", np.array(0.1, dtype=np.float32)),
+            _const("step", np.array(3, dtype=np.int64)),
+        ],
+        {"": 13, "ai.onnx.preview.training": 1},
+    ),
+    "adagrad": (
+        [
+            helper.make_node(
+                "Adagrad",
+                ["rate", "step", "a", "t", "t"],
+                ["a_new", "h_new"],
+                domain="ai.onnx.preview.training",
+                decay_factor=0.1,
+                norm_coefficient=0.01,
+            )
+        ],
+        [_info("x", FLOAT, [2, 3, 4]), _info("a", FLOAT, [4, 3, 2])],
+        [_info(name, FLOAT, [4, 3, 2]) for name in ("a_new", "h_new")],
+        [
+            _const("rate", np.array(0.1, dtype=np.float32)),
+            _const("step", np.array(3, dtype=np.int64)),
+        ],
+        {"": 13, "ai.onnx.preview.training": 1},
+    ),
+    "momentum": (
+        [
+            helper.make_node(
+                "Momentum",
+                ["rate", "step", "t", "g", "t"],
+                ["x_new", "v_new"],
+                domain="ai.onnx.preview.training",
+                alpha=0.9,
+                beta=0.1,
+                mode="nesterov",
+                norm_coefficient=0.01,
+            )
+        ],
+        [_info("x", FLOAT, [2, 3, 4]), _info("g", FLOAT, [4, 3, 2])],
+        [_info(name, FLOAT, [4, 3, 2]) for name in ("x_new", "v_new")],
+        [
+            _const("rate", np.array(0.1, dtype=np.float32)),
+            _const("step", np.array(3, dtype=np.int64)),
+        ],
+        {"": 13, "ai.onnx.preview.training": 1},
+    ),
+    # Three rows of four features; the splits test features 2 and 3.
+    "tree_ensemble_classifier": (
+        [
+            helper.make_node(
+                "TreeEnsembleClassifier",
+                ["t"],
+                ["label", "probabilities"],
+                domain="ai.onnx.ml",
+                classlabels_int64s=[10, 20, 30],
+                nodes_treeids=[0, 0, 0, 0, 0],
+                nodes_nodeids=[0, 1, 2, 3, 4],
+                nodes_featureids=[2, 0, 3, 0, 0],
+                nodes_modes=["BRANCH_LEQ", "LEAF", "BRANCH_GT", "LEAF", "LEAF"],
+                nodes_values=[0.0, 0.0, 0.25, 0.0, 0.0],
+                nodes_truenodeids=[1, 0, 3, 0, 0],
+                nodes_falsenodeids=[2, 0, 4, 0, 0],
+                class_treeids=[0, 0, 0],
+                class_nodeids=[1, 3, 4],
+                class_ids=[0, 1, 2],
+                class_weights=[1.0, 2.0, 3.0],
+            )
+        ],
+        [_info("x", FLOAT, [4, 3])],
+        [_info("label", INT64, [3]), _info("probabilities", FLOAT, [3, 3])],
+        [],
+        {"": 13, "ai.onnx.ml": 3},
+    ),
+    "tree_ensemble": (
+        [
+            helper.make_node(
+                "TreeEnsemble",
+                ["t"],
+                ["y"],
+                domain="ai.onnx.ml",
+                aggregate_function=1,
+                post_transform=0,
+                n_targets=2,
+                tree_roots=[0],
+                nodes_featureids=[2, 3],
+                nodes_modes=numpy_helper.from_array(
+                    np.array([0, 3], dtype=np.uint8), "nodes_modes"
+                ),
+                nodes_splits=numpy_helper.from_array(
+                    np.array([0.0, 0.25], dtype=np.float32), "nodes_splits"
+                ),
+                nodes_truenodeids=[0, 1],
+                nodes_trueleafs=[1, 1],
+                nodes_falsenodeids=[1, 2],
+                nodes_falseleafs=[0, 1],
+                leaf_targetids=[0, 1, 0],
+                leaf_weights=numpy_helper.from_array(
+                    np.array([1.5, 2.5, -3.5], dtype=np.float32), "leaf_weights"
+                ),
+            )
+        ],
+        [_info("x", FLOAT, [4, 3])],
+        [_info("y", FLOAT, [3, 2])],
+        [],
+        {"": 13, "ai.onnx.ml": 5},
+    ),
+    "label_encoder": (
+        [
+            helper.make_node(
+                "LabelEncoder",
+                ["t"],
+                ["y"],
+                domain="ai.onnx.ml",
+                keys_int64s=[0, 1, 2, 3],
+                values_floats=[0.5, 1.5, 2.5, 3.5],
+                default_float=-1.0,
+            )
+        ],
+        [_info("x", INT64, [2, 3])],
+        [_info("y", FLOAT, [3, 2])],
+        [],
+        {"": 13, "ai.onnx.ml": 2},
+    ),
+    "array_feature_extractor": (
+        [
+            helper.make_node(
+                "ArrayFeatureExtractor", ["t", "indices"], ["y"], domain="ai.onnx.ml"
+            )
+        ],
+        [_info("x", FLOAT, [4, 3])],
+        [_info("y", FLOAT, [3, 2])],
+        [_const("indices", np.array([3, 1], dtype=np.int64))],
+        {"": 13, "ai.onnx.ml": 1},
+    ),
+    "array_feature_extractor_indices": (
+        [
+            helper.make_node(
+                "ArrayFeatureExtractor", ["data", "t"], ["y"], domain="ai.onnx.ml"
+            )
+        ],
+        [_info("x", INT64, [3, 2])],
+        [_info("y", FLOAT, [2, 6])],
+        [_const("data", _ramp((2, 4), np.float32))],
+        {"": 13, "ai.onnx.ml": 1},
+    ),
+    "tfidf_vectorizer": (
+        [
+            helper.make_node(
+                "TfIdfVectorizer",
+                ["t"],
+                ["y"],
+                mode="TFIDF",
+                min_gram_length=1,
+                max_gram_length=2,
+                max_skip_count=1,
+                ngram_counts=[0, 3],
+                ngram_indexes=[0, 1, 2, 3, 4],
+                pool_int64s=[1, 2, 3, 1, 2, 2, 3],
+                weights=[0.5, 1.0, 1.5, 2.0, 2.5],
+            )
+        ],
+        [_info("x", INT64, [6, 2])],
+        [_info("y", FLOAT, [2, 5])],
+        [],
+        {"": 13},
+    ),
+    "eye_like": (
+        [
+            helper.make_node("EyeLike", ["t"], ["e"], k=1),
+            helper.make_node("Relu", ["t"], ["y"]),
+        ],
+        [_info("x", FLOAT, [2, 3])],
+        [_info("e", FLOAT, [3, 2]), _info("y", FLOAT, [3, 2])],
+        [],
+        {"": 13},
+    ),
+    "murmur_hash3": (
+        [
+            helper.make_node(
+                "MurmurHash3", ["t"], ["y"], domain=MS_DOMAIN, seed=7, positive=0
+            )
+        ],
+        [_info("x", TensorProto.INT32, [2, 3])],
+        [_info("y", TensorProto.INT32, [3, 2])],
+        [],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    "sample_op": (
+        [helper.make_node("SampleOp", ["t"], ["y"], domain=MS_DOMAIN)],
+        [_info("x", FLOAT, [2, 3])],
+        [_info("y", FLOAT, [3, 2])],
+        [],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # Words of five characters 1..5 (_FIXED_INPUTS): the kernel does not treat
+    # character 0 as padding the way ORT does.
+    "word_conv_embedding": (
+        [
+            helper.make_node(
+                "WordConvEmbedding", ["t", "w", "b", "c"], ["y"], domain=MS_DOMAIN
+            )
+        ],
+        [_info("x", TensorProto.INT32, [5, 2])],
+        [_info("y", FLOAT, [2, 3])],
+        [
+            _const("w", _ramp((3, 1, 2, 4), np.float32)),
+            _const("b", np.array([0.1, -0.2, 0.3], dtype=np.float32)),
+            _const("c", _ramp((6, 4), np.float32)),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # The token inputs are vectors: `t` is a rank-1 Transpose.
+    "bifurcation_detector": (
+        [
+            helper.make_node(
+                "BifurcationDetector",
+                ["t", "cur", "prev", "pred"],
+                ["tokens", "suffix"],
+                domain=MS_DOMAIN,
+                min_ngram_size=1,
+                max_ngram_size=3,
+            )
+        ],
+        [_info("x", INT64, [6])],
+        [_info("tokens", INT64, [5]), _info("suffix", INT64, [])],
+        [
+            _const("cur", np.array([1, 2], dtype=np.int64)),
+            _const("prev", np.array(1, dtype=np.int64)),
+            _const("pred", np.array([4, 5, 8, 3, 3, 3], dtype=np.int64)),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
 }
 
 # Inputs that cannot be drawn at random: the output shape depends on them.
@@ -2395,6 +2649,20 @@ _FIXED_INPUTS = {
         ),
         "box_src": np.array([1, 0], dtype=np.int32),
     },
+    # mlrest
+    "adam": {"x": 1 + _ramp((2, 3, 4), np.float32) ** 2},
+    "adagrad": {"x": 1 + _ramp((2, 3, 4), np.float32) ** 2},
+    "label_encoder": {"x": np.array([[0, 3, 7], [2, 1, 3]], dtype=np.int64)},
+    "array_feature_extractor_indices": {
+        "x": np.array([[3, 0], [1, 2], [0, 3]], dtype=np.int64)
+    },
+    "tfidf_vectorizer": {
+        "x": np.array([[1, 2], [2, 3], [3, 1], [1, 2], [2, 2], [3, 1]], dtype=np.int64)
+    },
+    "word_conv_embedding": {
+        "x": np.array([[1, 5], [2, 4], [3, 3], [4, 2], [5, 1]], dtype=np.int32)
+    },
+    "bifurcation_detector": {"x": np.array([7, 4, 5, 1, 8, 2], dtype=np.int64)},
 }
 
 
@@ -2818,3 +3086,81 @@ def test_block_rearrangement_reads_a_view_with_a_dynamic_batch(
     generated = Compiler(CompilerOptions()).compile(model)
     assert not _has_transpose_kernel(generated)
     verify_for_dims(model, tmp_path, [{"N": 1}, {"N": 3}])
+
+
+def test_random_ops_read_a_view() -> None:
+    # verify cannot compare random outputs: Bernoulli reads the probabilities
+    # through the view, RandomUniformLike reads only the shape it gives.
+    model = _model(
+        [
+            helper.make_node("Transpose", ["x"], ["t"], perm=[1, 0]),
+            helper.make_node("Bernoulli", ["t"], ["b"], seed=1.0),
+            helper.make_node("RandomUniformLike", ["t"], ["r"], seed=2.0),
+        ],
+        [helper.make_tensor_value_info("x", FLOAT, [2, 3])],
+        [
+            helper.make_tensor_value_info("b", FLOAT, [3, 2]),
+            helper.make_tensor_value_info("r", FLOAT, [3, 2]),
+        ],
+        opset=15,
+    )
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert not _has_transpose_kernel(generated)
+    assert "(double)input0[i1][i0]" in generated
+    assert "float output[restrict 3][2]" in generated
+
+
+@pytest.mark.parametrize("op_type", ["Momentum", "LabelEncoder"])
+def test_ml_kernel_reads_a_view_with_a_dynamic_dim(
+    op_type: str, tmp_path: Path
+) -> None:
+    # x[4][N] is read as t[N][4]: the loops run to N on axis 0 of the view.
+    if op_type == "Momentum":
+        node = helper.make_node(
+            op_type,
+            ["rate", "step", "t", "g", "t"],
+            ["y", "v_new"],
+            domain="ai.onnx.preview.training",
+            alpha=0.9,
+            beta=0.1,
+            mode="standard",
+            norm_coefficient=0.01,
+        )
+        inputs = [
+            helper.make_tensor_value_info("x", FLOAT, [4, "N"]),
+            helper.make_tensor_value_info("g", FLOAT, ["N", 4]),
+        ]
+        outputs = [helper.make_tensor_value_info("v_new", FLOAT, ["N", 4])]
+        initializers = [
+            _const("rate", np.array(0.1, dtype=np.float32)),
+            _const("step", np.array(3, dtype=np.int64)),
+        ]
+        opsets = {"": 13, "ai.onnx.preview.training": 1}
+    else:
+        node = helper.make_node(
+            op_type,
+            ["t"],
+            ["y"],
+            domain="ai.onnx.ml",
+            keys_int64s=[0, 1],
+            values_floats=[0.5, 1.5],
+        )
+        inputs = [helper.make_tensor_value_info("x", INT64, [4, "N"])]
+        outputs = []
+        initializers = []
+        opsets = {"": 13, "ai.onnx.ml": 2}
+    graph = helper.make_graph(
+        [helper.make_node("Transpose", ["x"], ["t"], perm=[1, 0]), node],
+        "views",
+        inputs,
+        [helper.make_tensor_value_info("y", FLOAT, ["N", 4]), *outputs],
+        initializer=initializers,
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[helper.make_operatorsetid(d, v) for d, v in opsets.items()],
+    )
+    model.ir_version = 10
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert not _has_transpose_kernel(generated)
+    verify_for_dims(model, tmp_path, [{"N": 1}, {"N": 5}])
