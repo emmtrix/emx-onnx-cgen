@@ -402,6 +402,15 @@ RUNTIME_SCHEMAS: dict[tuple[str, str], RuntimeSchema] = {
     (_MICROSOFT, "SkipSimplifiedLayerNormalization"): RuntimeSchema(
         4, {"epsilon": 1e-12}
     ),
+    (_MICROSOFT, "MultiHeadAttention"): RuntimeSchema(
+        10,
+        {
+            "mask_filter_value": None,
+            "num_heads": None,
+            "scale": None,
+            "unidirectional": 0,
+        },
+    ),
     # The quantized ops (sound_quantized.py).
     (_MICROSOFT, "DequantizeLinear"): RuntimeSchema(3, {"axis": None}),
     (_MICROSOFT, "DynamicQuantizeMatMul"): RuntimeSchema(5, {}),

@@ -17,8 +17,10 @@ import numpy as np
 from .boxes import Box, NodeContext
 from .sound import (
     Result,
+    _heads,
     _interval_matmul,
     _magnitude,
+    _merge_heads,
     _product,
     _rule,
     _square,
@@ -291,6 +293,101 @@ def _magnitude_box(box: Box) -> Box:
     """The bound of both ``v`` and ``-v`` for ``v`` within the box."""
     largest = _magnitude(box).high
     return Box(-largest, largest)
+
+
+# -- MultiHeadAttention ----------------------------------------------------------
+
+# Inputs that can mask every key of a query row: key_padding_mask and
+# attention_bias (an additive -inf).
+_MULTI_HEAD_MASKS = (4, 5)
+
+
+# scale changes the weights only, unidirectional and mask_filter_value the
+# keys a query attends to.
+@_rule(
+    "MultiHeadAttention",
+    domain=_MICROSOFT,
+    attributes=("mask_filter_value", "num_heads", "scale", "unidirectional"),
+)
+def _multi_head_attention(ctx: NodeContext) -> Result:
+    """The weights are a convex combination: each output element lies within
+    the values of its batch and column over the past and the new keys (over
+    all batches with cache_indirection, which takes past rows from other
+    beams), and 0 where a mask can drop every key of a row. The present key
+    and value are the past followed by the new rows."""
+    heads = int(ctx.attribute("num_heads", 0))  # type: ignore[call-overload]
+    q_shape = ctx.static_shape(0)
+    if heads <= 0 or q_shape is None or len(q_shape) != 3:
+        return None
+    hidden = q_shape[2]
+    keys = _multi_head_cache(ctx, 1, heads, hidden)
+    values = _multi_head_cache(ctx, 2, heads, hidden)
+    if ctx.name(8):
+        # Buffer sharing: the present holds rows beyond the valid ones.
+        return [_multi_head_output(ctx, values, q_shape[1]), None, None]
+    return [_multi_head_output(ctx, values, q_shape[1]), keys, values]
+
+
+def _multi_head_output(ctx: NodeContext, values: Box | None, length: int) -> Box | None:
+    if values is None:
+        return None
+    axes = (0, 2) if ctx.name(9) else (2,)
+    low = values.low.min(axis=axes, keepdims=True)
+    high = values.high.max(axis=axes, keepdims=True)
+    if any(ctx.name(index) for index in _MULTI_HEAD_MASKS):
+        low, high = np.minimum(low, 0.0), np.maximum(high, 0.0)
+    batch, heads, _, size = values.low.shape
+    shape = (batch, heads, length, size)
+    low, high = np.broadcast_to(low, shape), np.broadcast_to(high, shape)
+    return Box(_merge_heads(low), _merge_heads(high))
+
+
+def _multi_head_cache(
+    ctx: NodeContext, part: int, heads: int, hidden: int
+) -> Box | None:
+    """The keys (``part`` 1) or values (2) as (batch, heads, length, size):
+    the past (input ``part + 5``) followed by the new rows (input ``part``)
+    with their part of the bias. Packed inputs are not covered."""
+    new = _multi_head_new_rows(ctx, part, heads)
+    if new is None:
+        return None
+    if ctx.name(3):
+        bias = ctx.full(3)
+        if bias is None or bias.low.ndim != 1:
+            return None
+        start = part * hidden
+        bias_low, bias_high = bias.low[start:], bias.high[start:]
+        if part == 1:
+            bias_low, bias_high = bias_low[:hidden], bias_high[:hidden]
+        size = new.low.shape[3]
+        if bias_low.size != heads * size:
+            return None
+        bias_low = bias_low.reshape(1, heads, 1, size)
+        bias_high = bias_high.reshape(1, heads, 1, size)
+        shape = ctx.static_shape(part) if ctx.name(part) else None
+        if shape is None or len(shape) != 3:
+            # Given per head: the bias may not be added.
+            bias_low = np.minimum(bias_low, 0.0)
+            bias_high = np.maximum(bias_high, 0.0)
+        new = Box(new.low + bias_low, new.high + bias_high)
+    if not ctx.name(part + 5):
+        return new
+    past = ctx.full(part + 5)
+    if past is None or past.low.ndim != 4 or past.low.shape[3] != new.low.shape[3]:
+        return None
+    return Box(
+        np.concatenate([past.low, new.low], axis=2),
+        np.concatenate([past.high, new.high], axis=2),
+    )
+
+
+def _multi_head_new_rows(ctx: NodeContext, part: int, heads: int) -> Box | None:
+    box = ctx.full(part) if ctx.name(part) else None
+    if box is None:
+        return None
+    if box.low.ndim == 3:
+        return _heads(box, heads)
+    return box if box.low.ndim == 4 else None
 
 
 # -- MatMulNBits -----------------------------------------------------------------
