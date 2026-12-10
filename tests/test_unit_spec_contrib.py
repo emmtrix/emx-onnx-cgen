@@ -665,3 +665,21 @@ def test_fused_matmul_of_vectors_ignores_the_transposes() -> None:
     }
     # Midpoint-radius form: exact only where one factor is a constant.
     assert checked_bounds([node], ranges)["y"] == (-3.75, 6.0)
+
+
+def test_embed_layer_normalization_counts_the_ones_of_the_mask() -> None:
+    inputs = ["ids", "segments", "word", "position", "segment", "gamma", "beta"]
+    node = helper.make_node(
+        "EmbedLayerNormalization",
+        [*inputs, "mask"],
+        ["y", "mask_index"],
+        domain=_MICROSOFT,
+    )
+    ranges = {
+        "ids": ((2, 5), np.int32, 0, 9),
+        "segments": ((2, 5), np.int32, 0, 1),
+        "mask": ((2, 5), np.int32, 2, 3),
+    }
+    types = {"mask_index": np.int32}
+    bounds = checked_bounds([node], ranges, _embedding_tables(), types=types)
+    assert bounds["mask_index"] == (0.0, 0.0)

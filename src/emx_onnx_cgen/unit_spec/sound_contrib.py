@@ -281,7 +281,12 @@ def _group_query_attention(ctx: NodeContext) -> Result:
             return None
         present_key, _ = cache.present(ctx, key, 3, 12)
         present_value, values = cache.present(ctx, value, 4, 13)
-        output = None if values is None else _union(values, _ZERO)
+        # The new rows may enter the attention before their quantization.
+        output = (
+            None
+            if values is None or value is None
+            else _union(_union(values, _hull_box(value)), _ZERO)
+        )
         return [output, present_key, present_value]
     present_key = _present(ctx, key, 3)
     present_value = _present(ctx, value, 4)
@@ -670,7 +675,6 @@ def _matmul_integer16(ctx: NodeContext) -> Result:
     return _interval_matmul(a, b)
 
 
-# transBatchA and transBatchB move the batch axes, which is not handled.
 @_rule(
     "FusedMatMul",
     domain=_MICROSOFT,
@@ -788,7 +792,6 @@ def _nhwc_max_pool(ctx: NodeContext) -> Result:
 # -- EmbedLayerNormalization ------------------------------------------------------
 
 
-# mask_index_type (other than its default) changes the mask_index output.
 # mask_index_type only types the mask index for shape inference.
 @_rule(
     "EmbedLayerNormalization",
@@ -797,8 +800,8 @@ def _nhwc_max_pool(ctx: NodeContext) -> Result:
 )
 def _embed_layer_normalization(ctx: NodeContext) -> Result:
     """LayerNormalization of the sum of the word, position and segment
-    embeddings; mask_index counts the elements of the mask that are not
-    0, the embedding sum is the sum."""
+    embeddings; mask_index counts the elements of the mask that are
+    1 (``mask_count``), the embedding sum is the sum."""
     embedding = embedding_sum(
         ctx,
         word=ctx.full(2),
@@ -877,8 +880,8 @@ def _rows(ctx: NodeContext, table: Box, ids: int, shape: tuple[int, ...]) -> Box
 
 
 def mask_count(ctx: NodeContext, mask: int) -> Box | None:
-    """Per batch, the number of elements of the mask that are not 0 (0
-    without a mask)."""
+    """Per batch, the number of elements of the mask that are 1 (ONNX
+    Runtime ignores other values; 0 without a mask)."""
     shape = ctx.static_shape(0)
     if shape is None or len(shape) != 2:
         return None
@@ -888,8 +891,8 @@ def mask_count(ctx: NodeContext, mask: int) -> Box | None:
     box = ctx.full(mask)
     if box is None or box.low.shape != tuple(shape):
         return None
-    certain = (box.low > 0) | (box.high < 0)
-    possible = ~((box.low == 0) & (box.high == 0))
+    certain = (box.low == 1) & (box.high == 1)
+    possible = (box.low <= 1) & (box.high >= 1)
     return Box(
         certain.sum(axis=-1, dtype=np.float64), possible.sum(axis=-1, dtype=np.float64)
     )

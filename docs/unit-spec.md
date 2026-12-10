@@ -468,7 +468,7 @@ The ops of ONNX Runtime exports have rules of their own
   ExpandDims the hull; Trilu as the onnx op;
 - EmbedLayerNormalization: LayerNormalization of the sum of the selected
   rows of the word, position and segment tables; the mask index counts
-  the mask values, the embedding sum is the sum itself.
+  the ones of the mask, the embedding sum is the sum itself.
 
 The quantized ops of ONNX Runtime have their rules in
 `unit_spec/sound_quantized.py`. They need constant scales, positive
