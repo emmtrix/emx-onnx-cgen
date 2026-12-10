@@ -230,9 +230,9 @@ Supported operators: 266 / 266
 | com.microsoft.ConvTransposeWithDynamicPads | ✅ |  |  |  |
 | com.microsoft.CropAndResize | ✅ |  |  |  |
 | com.microsoft.DecoderMaskedMultiHeadAttention | ✅ |  |  |  |
-| com.microsoft.DequantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  |  |
+| com.microsoft.DequantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  | interval |
 | com.microsoft.DynamicQuantizeLSTM | ✅ |  |  |  |
-| com.microsoft.DynamicQuantizeMatMul | ✅ |  |  |  |
+| com.microsoft.DynamicQuantizeMatMul | ✅ |  |  | interval |
 | com.microsoft.DynamicTimeWarping | ✅ |  |  |  |
 | com.microsoft.EmbedLayerNormalization | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | com.microsoft.ExpandDims | ✅ |  |  |  |
@@ -246,7 +246,7 @@ Supported operators: 266 / 266
 | com.microsoft.LinearAttention | ✅ |  |  |  |
 | com.microsoft.MatMulBnb4 | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | com.microsoft.MatMulInteger16 | ✅ |  |  |  |
-| com.microsoft.MatMulIntegerToFloat | ✅ |  |  |  |
+| com.microsoft.MatMulIntegerToFloat | ✅ |  |  | interval |
 | com.microsoft.MatMulNBits | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | com.microsoft.MaxpoolWithMask | ✅ |  |  |  |
 | com.microsoft.MoE | ✅ |  |  |  |
@@ -256,18 +256,18 @@ Supported operators: 266 / 266
 | com.microsoft.NhwcMaxPool | ✅ |  |  |  |
 | com.microsoft.QAttention | ✅ |  |  |  |
 | com.microsoft.QEmbedLayerNormalization | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
-| com.microsoft.QGemm | ✅ |  |  |  |
-| com.microsoft.QLinearAdd | ✅ |  |  |  |
-| com.microsoft.QLinearAveragePool | ✅ |  |  |  |
-| com.microsoft.QLinearConcat | ✅ |  |  |  |
-| com.microsoft.QLinearGlobalAveragePool | ✅ |  |  |  |
-| com.microsoft.QLinearLeakyRelu | ✅ |  |  |  |
-| com.microsoft.QLinearMul | ✅ |  |  |  |
-| com.microsoft.QLinearSigmoid | ✅ |  |  |  |
-| com.microsoft.QLinearSoftmax | ✅ | [Notes](docs/operator-notes.md#softmax-and-logsoftmax) | `--replicate-ort-bugs` |  |
-| com.microsoft.QLinearWhere | ✅ |  |  |  |
+| com.microsoft.QGemm | ✅ |  |  | interval |
+| com.microsoft.QLinearAdd | ✅ |  |  | interval |
+| com.microsoft.QLinearAveragePool | ✅ |  |  | interval |
+| com.microsoft.QLinearConcat | ✅ |  |  | interval |
+| com.microsoft.QLinearGlobalAveragePool | ✅ |  |  | interval |
+| com.microsoft.QLinearLeakyRelu | ✅ |  |  | interval |
+| com.microsoft.QLinearMul | ✅ |  |  | interval |
+| com.microsoft.QLinearSigmoid | ✅ |  |  | interval |
+| com.microsoft.QLinearSoftmax | ✅ | [Notes](docs/operator-notes.md#softmax-and-logsoftmax) | `--replicate-ort-bugs` | interval |
+| com.microsoft.QLinearWhere | ✅ |  |  | interval |
 | com.microsoft.QMoE | ✅ |  |  |  |
-| com.microsoft.QuantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  |  |
+| com.microsoft.QuantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  | interval |
 | com.microsoft.RotaryEmbedding | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) |  | interval |
 | com.microsoft.SampleOp | ✅ |  |  |  |
 | com.microsoft.SkipLayerNormalization | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |

@@ -31,8 +31,9 @@ only the generic requirement.
 Each step is one PR and usable on its own:
 
 1. Range rules for more ops, added by need: more contrib ops
-   (MultiHeadAttention, the quantized ones such as QLinearAdd, QLinearMul,
-   QGemm, a quantized KV cache of GroupQueryAttention, …), the
+   (MultiHeadAttention, QAttention, QLinearConv and QLinearReduceMean of
+   `com.microsoft`, GatherBlockQuantized, a quantized KV cache of
+   GroupQueryAttention, …), the
    default-domain ops without a rule (Resize with cubic interpolation,
    the subgraphs of If and Loop, the recurrent ops LSTM, GRU and RNN, …),
    zonotope rules for
