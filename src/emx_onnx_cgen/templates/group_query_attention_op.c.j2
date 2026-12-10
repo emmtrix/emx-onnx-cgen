@@ -49,9 +49,10 @@
             }
 {% endif %}
 {%- endmacro %}
-{#- Per-channel scales are packed like key/value: [kv_head * head_size + d]. -#}
+{#- Per-channel scales are packed like key/value: [kv_head * head_size + d];
+    a per-tensor scale is a scalar or has one element. -#}
 {% macro scale_at(scale, kv_head, d) -%}
-{{ scale }}[{{ kv_head ~ ' * ' ~ p.head_size ~ ' + ' ~ d if p.k_scale_size > 1 else '0' }}]
+{{ scale([kv_head ~ ' * ' ~ p.head_size ~ ' + ' ~ d if p.k_scale_size > 1 else '0']) }}
 {%- endmacro %}
 {% macro store(present, row, scale, head) %}
 {% if p.quant_bits == 0 %}
@@ -130,8 +131,8 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     vrow_[d_] = {{ acc_cast }}{{ at.value(["b_", "i_", "h_ * " ~ p.v_head_size ~ " + d_"]) }};
                 }
 {{ rotate("krow_", token_pos("i_", "past_len_ + (int)i_")) }}
-{{ store(n.present_key, "krow_", n.k_scale, p.head_size) }}
-{{ store(n.present_value, "vrow_", n.v_scale, p.v_head_size) }}
+{{ store(n.present_key, "krow_", at.k_scale, p.head_size) }}
+{{ store(n.present_value, "vrow_", at.v_scale, p.v_head_size) }}
             }
         }
         for (idx_t qi_ = 0; qi_ < {{ q_len }}; ++qi_) {
@@ -152,10 +153,10 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 {{ acc_type }} scores_[{{ present_len }}];
                 {{ acc_type }} max_score_ = {{ acc_min }};
                 for (int ki_ = first_; ki_ <= pos_; ++ki_) {
-{{ load(n.present_key, "kd_", "kv_head_", "ki_", n.k_scale, p.head_size) }}
+{{ load(n.present_key, "kd_", "kv_head_", "ki_", at.k_scale, p.head_size) }}
                     {{ acc_type }} score_ = {{ acc_zero }};
                     for (idx_t d_ = 0; d_ < {{ p.head_size }}; ++d_) {
-                        score_ += qrow_[d_] * {{ element(n.present_key, "kd_", n.k_scale) }};
+                        score_ += qrow_[d_] * {{ element(n.present_key, "kd_", at.k_scale) }};
                     }
                     score_ *= scale_;
 {% if p.softcap > 0 %}
@@ -182,9 +183,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     acc_[d_] = {{ acc_zero }};
                 }
                 for (int ki_ = first_; ki_ <= pos_; ++ki_) {
-{{ load(n.present_value, "vd_", "kv_head_", "ki_", n.v_scale, p.v_head_size) }}
+{{ load(n.present_value, "vd_", "kv_head_", "ki_", at.v_scale, p.v_head_size) }}
                     for (idx_t d_ = 0; d_ < {{ p.v_head_size }}; ++d_) {
-                        acc_[d_] += scores_[ki_] * {{ element(n.present_value, "vd_", n.v_scale) }};
+                        acc_[d_] += scores_[ki_] * {{ element(n.present_value, "vd_", at.v_scale) }};
                     }
                 }
                 for (idx_t d_ = 0; d_ < {{ p.v_head_size }}; ++d_) {
