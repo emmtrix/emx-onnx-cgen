@@ -3915,6 +3915,10 @@ class ShapeOp(RenderableOpBase):
     start: int | None
     end: int | None
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        # Reads no element, only the shape the view gives.
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -3924,16 +3928,19 @@ class ShapeOp(RenderableOpBase):
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
-        input_shape = emitter.ctx_shape(self.input0)
+        view = input_views(emitter, self).get("input0")
+        input_param = emitter.tensor_param(
+            self, self.input0, params["input0"], is_output=False, view=view
+        )
+        input_shape = seen_shape(emitter.ctx_shape(self.input0), view)
         output_shape = emitter.ctx_shape(self.output)
         input_dtype = emitter.ctx_dtype(self.input0)
         output_dtype = emitter.ctx_dtype(self.output)
-        input_dim_names = emitter.dim_names_for(self.input0)
-        input_suffix = emitter.param_array_suffix(input_shape, input_dim_names)
+        input_dim_names = seen_dim_names(emitter.dim_names_for(self.input0), view)
         output_suffix = emitter.param_array_suffix(output_shape)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], input_dtype.c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], output_dtype.c_type, output_suffix, False),
             ]
         )
@@ -3957,7 +3964,6 @@ class ShapeOp(RenderableOpBase):
                 params=param_decls,
                 input_c_type=input_dtype.c_type,
                 c_type=output_dtype.c_type,
-                input_suffix=input_suffix,
                 output_suffix=output_suffix,
                 values=[
                     (
@@ -3988,11 +3994,17 @@ class SizeOp(RenderableOpBase):
         output_shape = emitter.ctx_shape(self.output)
         input_dtype = emitter.ctx_dtype(self.input0)
         output_dtype = emitter.ctx_dtype(self.output)
-        input_suffix = emitter.param_array_suffix(input_shape)
+        input_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=input_views(emitter, self).get("input0"),
+        )
         output_suffix = emitter.param_array_suffix(output_shape)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], input_dtype.c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], output_dtype.c_type, output_suffix, False),
             ]
         )
@@ -4006,7 +4018,6 @@ class SizeOp(RenderableOpBase):
                 params=param_decls,
                 input_c_type=input_dtype.c_type,
                 c_type=output_dtype.c_type,
-                input_suffix=input_suffix,
                 output_suffix=output_suffix,
                 value=emitter.format_literal(
                     output_dtype, CEmitterCompat.element_count(input_shape)
@@ -4020,6 +4031,10 @@ class SizeOp(RenderableOpBase):
     __io_outputs__ = ("output",)
     input0: str
     output: str
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        # Reads no element, only the shape the view gives.
+        return ("input0",)
 
 
 @dataclass(frozen=True)

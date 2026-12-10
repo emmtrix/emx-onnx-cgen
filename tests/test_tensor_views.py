@@ -25,11 +25,14 @@ def _model(
     inputs: list[onnx.ValueInfoProto],
     outputs: list[onnx.ValueInfoProto],
     initializers: tuple[onnx.TensorProto, ...] = (),
+    opset: int = 13,
 ) -> onnx.ModelProto:
     graph = helper.make_graph(
         nodes, "views", inputs, outputs, initializer=list(initializers)
     )
-    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 13)])
+    model = helper.make_model(
+        graph, opset_imports=[helper.make_operatorsetid("", opset)]
+    )
     model.ir_version = 8
     onnx.checker.check_model(model)
     return onnx.shape_inference.infer_shapes(model)
@@ -387,6 +390,35 @@ def test_windowed_contrib_kernel_reads_a_view_with_a_dynamic_batch(
     generated = Compiler(CompilerOptions()).compile(model)
     assert not _has_transpose_kernel(generated)
     verify_for_dims(model, tmp_path, [{"B": 1}, {"B": 3}])
+
+
+@pytest.mark.parametrize("start", [None, 1])
+def test_shape_of_a_view_gives_the_dims_the_view_sees(
+    start: int | None, tmp_path: Path
+) -> None:
+    # Shape(Transpose(x)) of x[N][3] is [3, N]; the Transpose folds away, since
+    # Shape reads no element. Add keeps x alive as a second reader.
+    attrs = {} if start is None else {"start": start}
+    model = _model(
+        [
+            helper.make_node("Transpose", ["x"], ["t"], perm=[1, 0]),
+            helper.make_node("Shape", ["t"], ["s"], **attrs),
+            helper.make_node("Add", ["t", "y"], ["z"]),
+        ],
+        [
+            helper.make_tensor_value_info("x", FLOAT, ["N", 3]),
+            helper.make_tensor_value_info("y", FLOAT, [3, "N"]),
+        ],
+        [
+            helper.make_tensor_value_info("s", INT64, [2 if start is None else 1]),
+            helper.make_tensor_value_info("z", FLOAT, [3, "N"]),
+        ],
+        opset=15,
+    )
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert not _has_transpose_kernel(generated)
+    assert "_shape(" in generated
+    verify_for_dims(model, tmp_path, [{"N": 1}, {"N": 5}])
 
 
 def test_transpose_of_a_state_input_stays() -> None:
@@ -1221,6 +1253,27 @@ _VIEW_CASES = {
             _const("pads", np.array([1, 1, 1, 1], dtype=np.int64)),
         ],
         {"": 13, MS_DOMAIN: 1},
+    ),
+    # Relu keeps the transposed tensor alive next to the ops that read no element.
+    "size": (
+        [
+            helper.make_node("Size", ["t"], ["s"]),
+            helper.make_node("Relu", ["t"], ["y"]),
+        ],
+        [_info("x", FLOAT, [4, 3, 2])],
+        [_info("s", INT64, []), _info("y", FLOAT, [2, 3, 4])],
+        [],
+        {"": 13},
+    ),
+    "shape": (
+        [
+            helper.make_node("Shape", ["t"], ["s"], start=1),
+            helper.make_node("Relu", ["t"], ["y"]),
+        ],
+        [_info("x", FLOAT, [4, 3, 2])],
+        [_info("s", INT64, [2]), _info("y", FLOAT, [2, 3, 4])],
+        [],
+        {"": 15},
     ),
     # `axes`, `starts` and `ends` are graph inputs: the kernels for runtime
     # parameters (values in _FIXED_INPUTS).

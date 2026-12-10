@@ -27,8 +27,34 @@ Each step is one PR or a series of PRs, one per group of ops:
    opt-out for the exceptions (inputs that ONNX reads flat, such as the input
    of Reshape or Compress/Unique without `axis`; sequences and strings;
    arrays passed on to another function or library; state buffers). Groups
-   left:
-   - `Shape` (reads no element).
+   left (a survey of the ops without `view_input_fields`):
+   - normalizations: `LayerNormalization`, `SkipLayerNormalization`,
+     `RMSNormalization`, `GroupNormalization`, `InstanceNormalization`,
+     `BatchNormalization`, `MeanVarianceNormalization`, `LRN`,
+     `EmbedLayerNormalization`, `QEmbedLayerNormalization`;
+   - attention: `Attention`, `MultiHeadAttention`, the contrib `Attention`,
+     `GroupQueryAttention` (not its KV-cache state),
+     `DecoderMaskedMultiHeadAttention`, `QAttention`, `LinearAttention`,
+     `RotaryEmbedding`;
+   - recurrent: `RNN`, `GRU`, `LSTM`, `AttnLSTM`, `DynamicQuantizeLSTM`;
+   - scans, sorting and masks: `CumSum`, `CumProd`, `TopK`, `Trilu`,
+     `ReverseSequence`, `NonZero`, `OneHot`, `NGramRepeatBlock`;
+   - resampling and rearranging: `Resize`, `GridSample`, `AffineGrid`,
+     `RoiAlign`, `CropAndResize`, `CenterCropPad`, `DepthToSpace`,
+     `SpaceToDepth`, `MaxUnpool`, `MaxpoolWithMask`, `UnfoldTensor`;
+   - the other contrib MatMul kernels: `MatMulIntegerToFloat`,
+     `DynamicQuantizeMatMul`, `GatherBlockQuantized`, `SparseToDenseMatMul`,
+     `MoE`, `QMoE`, `BiasGelu`, `FastGelu`;
+   - the rest: `Scatter`, `TensorScatter`, `Det`, `Inverse`, `CDist`, `DFT`,
+     `STFT`, the losses, `Dropout`, `ImageScaler`, the optimizers (`Adagrad`,
+     `Adam`, `Momentum`), the ML ops (`TreeEnsemble*`, `LabelEncoder`,
+     `ArrayFeatureExtractor`), `MurmurHash3`, `DynamicTimeWarping`,
+     `BifurcationDetector`, `WordConvEmbedding`, `Bernoulli`, and the ops
+     that read only the shape (`EyeLike`, `RandomUniformLike`).
+   The exceptions keep reading directly: `Reshape`, `Compress`, `Unique`
+   without `axis`, `Identity` and `Transpose` (step 2 and the fold itself),
+   the sequence, optional, string and control-flow ops, `ImageDecoder`,
+   `ConstantOfShape`, `Range` and the generators without a tensor input.
    Legacy kernels with flat pointers are converted to one subscript per axis
    in the same step.
 2. **More ops that produce a view**, one PR per group, each with tests
