@@ -67,6 +67,35 @@ def _resolve_matmul_nbits_spec(
     )
 
 
+def _has_block_axis(
+    input_name: str,
+    shape: tuple[int, ...],
+    n: int,
+    columns: int,
+    n_blocks_per_col: int,
+) -> bool:
+    """Whether the per-block input `input_name` is indexed `[n][column]`
+    (shape `(N, columns)`) rather than `[n]` (shape `(N,)`, one block per column).
+
+    The import gives 1-D initializers of `N * columns` elements the 2-D shape
+    (`contrib_layouts`); a 1-D graph input over several blocks stays unsupported.
+    """
+    if shape == (n, columns):
+        return True
+    if shape == (n,) and n_blocks_per_col == 1:
+        return False
+    if shape == (n * columns,):
+        raise UnsupportedOpError(
+            f"MatMulNBits {input_name} of shape {shape} holds {n_blocks_per_col} "
+            f"blocks per column flattened; only an initializer used by this node "
+            f"alone is reshaped to ({n}, {columns}). Hint: give {input_name} the "
+            f"shape ({n}, {columns})."
+        )
+    raise ShapeInferenceError(
+        f"MatMulNBits {input_name} must have shape ({n}, {columns}), got {shape}"
+    )
+
+
 def _int_attr(node: Node, name: str) -> int:
     if name not in node.attrs:
         raise UnsupportedOpError(f"MatMulNBits requires attribute '{name}'")
@@ -142,7 +171,9 @@ def lower_matmul_nbits(graph: Graph, node: Node) -> MatMulNBitsOp:
     b_dtype = _value_dtype(graph, node.inputs[1], node)
     scales_dtype = _value_dtype(graph, node.inputs[2], node)
     scales_shape = _value_shape(graph, node.inputs[2], node)
-    scales_has_block_axis = len(scales_shape) >= 2
+    scales_has_block_axis = _has_block_axis(
+        "scales", scales_shape, n, spec.n_blocks_per_col, spec.n_blocks_per_col
+    )
 
     if not input0_dtype.is_float:
         raise UnsupportedOpError(
@@ -172,7 +203,6 @@ def lower_matmul_nbits(graph: Graph, node: Node) -> MatMulNBitsOp:
     if zero_points is not None:
         zero_points_dtype = _value_dtype(graph, zero_points, node)
         zp_shape = _value_shape(graph, zero_points, node)
-        zero_points_has_block_axis = len(zp_shape) >= 2
         if zero_points_dtype in {ScalarType.U8, ScalarType.I8}:
             zero_points_packed = True
         elif not zero_points_dtype.is_float:
@@ -180,6 +210,14 @@ def lower_matmul_nbits(graph: Graph, node: Node) -> MatMulNBitsOp:
                 f"MatMulNBits zero_points must be uint8 or float, "
                 f"got {zero_points_dtype.onnx_name}"
             )
+        zp_columns = (
+            math.ceil(spec.n_blocks_per_col * bits / 8)
+            if zero_points_packed
+            else spec.n_blocks_per_col
+        )
+        zero_points_has_block_axis = _has_block_axis(
+            "zero_points", zp_shape, n, zp_columns, spec.n_blocks_per_col
+        )
 
     bias_dtype: ScalarType | None = None
     if bias is not None:
