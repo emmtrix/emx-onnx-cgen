@@ -3232,10 +3232,6 @@ def test_transpose_folds_into_kernel(case: str, tmp_path: Path) -> None:
     assert result.result is not None and result.result.startswith("OK")
 
 
-# Models that also fail without views once an Expand feeds the kernel.
-_BROADCAST_FAILS_WITHOUT_VIEWS = frozenset({"conv", "gru", "qlinear_average_pool"})
-
-
 def _broadcast_cases() -> list[str]:
     """View cases whose kernel reads the graph input `x` only through `t`, in an
     opset with Expand."""
@@ -3245,7 +3241,6 @@ def _broadcast_cases() -> list[str]:
             inputs[0].name == "x"
             and 8 <= opsets[""] <= onnx.defs.onnx_opset_version()
             and case not in _FIXED_INPUTS
-            and case not in _BROADCAST_FAILS_WITHOUT_VIEWS
             and not any("x" in node.input for node in nodes)
         ):
             cases.append(case)
@@ -3292,6 +3287,10 @@ def test_expand_folds_into_kernel(case: str, tmp_path: Path) -> None:
     assert "(Expand folded into this node)" in generated
     onnx.save(model, tmp_path / "model.onnx")
     args = ["--runtime", "onnxruntime"] if case in _ORT_REFERENCE_CASES else []
+    # A broadcast input repeats values, so more outputs cancel to near zero
+    # (Conv over equal channels, GRU); there the generated code and the float32
+    # reference both round about as far from the exact value, a few ULP of 1.
+    args += ["--atol-eps", "4"]
     result = cli.run_cli_command(
         ["verify", *args, "--model-base-dir", str(tmp_path), "model.onnx"]
     )
