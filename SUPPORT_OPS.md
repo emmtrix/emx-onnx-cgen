@@ -100,7 +100,7 @@ Supported operators: 266 / 266
 | IsNaN | ✅ |  |  | interval |
 | LRN | ✅ |  |  | interval |
 | LSTM | ✅ | [Notes](docs/operator-notes.md#recurrent-networks-lstm-gru-rnn) |  | interval |
-| LayerNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
+| LayerNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval, zonotope |
 | LeakyRelu | ✅ |  |  | interval, zonotope |
 | Less | ✅ |  |  | interval |
 | LessOrEqual | ✅ |  |  | interval |

@@ -850,16 +850,18 @@ def test_attention_output_needs_only_the_values() -> None:
 
 
 def test_zonotopes_narrow_attention() -> None:
-    """The scores as a product of two zonotopes, their Softmax and its
-    product with V: sound, and narrower than by interval propagation."""
+    """The scores as a product of two zonotopes and their Softmax: sound,
+    and narrower than by interval propagation. Their product with V is a
+    convex combination of V, which the interval rule bounds already."""
     model, constants, types = _more_ops_model()
     box = (0.0, 0.5)
     both = _model_bounds(model, constants, box, types=types)
     interval = _model_bounds(model, constants, box, types=types, zonotopes=False)
     _sampled_bounds_hold(model, constants, both, box)
-    for name in ("scores", "weights", "log_weights", "mixed"):
+    for name in ("scores", "weights", "log_weights"):
         width = both[name][1] - both[name][0]
         assert width < interval[name][1] - interval[name][0], name
+    assert both["mixed"] == interval["mixed"]
 
 
 def test_zonotope_bounds_are_within_the_interval_bounds() -> None:
