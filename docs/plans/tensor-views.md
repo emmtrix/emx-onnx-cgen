@@ -24,17 +24,13 @@ or a state.
    Conv): the op that computes its input writes into the interior of the
    padded buffer, and the Pad kernel only writes the border. Folding a Pad on
    the read side instead would bring back the bounds checks that explicit
-   padding removes. An elementwise op whose input is a temporary that is not
-   read after it can write its output into the input's variable (in place,
-   for the inputs that `OpBase.in_place_input_fields` accepts): that saves no
-   copy but the memory of the output, which a pool cannot share with the
-   input because both are alive while the op runs. This needs buffer planning
-   to place the parts in the output's buffer and is a design of its own; the
-   growing state of `docs/state-aliasing.md` is a special case of it.
-   It stays opt-in: several kernels then write one variable, and a tool that
-   reorders or parallelizes them (TESSY, source-level optimizers) has to prove
-   that their writes are disjoint or, in place, that the overwrite follows the
-   last read, where with `single-write` the data flow shows it.
+   padding removes. This needs buffer planning to place the parts in the
+   output's buffer and is a design of its own; the growing state of
+   `docs/state-aliasing.md` is a special case of it. So far `multi-write`
+   only lets an op write its output in place of an input
+   (`docs/tensor-views.md`); writes into views of an output extend it.
+   A tool that reorders or parallelizes the kernels (TESSY, source-level
+   optimizers) then has to prove that their writes are disjoint.
 
 ## Deferred
 
@@ -57,6 +53,10 @@ or a state.
   reads a view.
 - Does any downstream tool (TESSY, source-level optimizers) mind a parameter
   that is read in a different axis order than it is declared?
+- Should the unit specification say of a node function whose call passes
+  one variable for an input and the output (`multi-write`, state aliasing)
+  that it must stay correct when the two arrays are one, so that its unit
+  tests cover the in-place call? Today they pass separate arrays.
 
 ## References
 

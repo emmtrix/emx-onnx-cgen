@@ -460,6 +460,9 @@ class LoweredModel:
     op_context: OpContext
     # Input/output pairs sharing one persistent buffer (see state_aliasing).
     state_bindings: tuple[StateBinding, ...] = ()
+    # Temporaries `(output, input)` where an op writes `output` into the
+    # variable of `input` (--tensor-views multi-write, see in_place).
+    in_place: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass
@@ -1320,6 +1323,10 @@ class CEmitter:
                 )
                 for binding in model.state_bindings
             ),
+            in_place=tuple(
+                (name_map.get(output, output), name_map.get(source, source))
+                for output, source in model.in_place
+            ),
         )
         return sanitized, name_map
 
@@ -1881,7 +1888,7 @@ class CEmitter:
         # After propagation: the wrapper decides heap vs static from these names.
         heap_temp_include = {
             "#include <stdlib.h>"
-            for temp in temp_buffers.values()
+            for temp in dict.fromkeys(temp_buffers.values())
             if self._temp_buffer_uses_heap(
                 temp,
                 tensor_dim_names.get(temp.name),
@@ -1889,19 +1896,17 @@ class CEmitter:
         }
         if self._state_on_heap(model) or self._heap_weights(model):
             heap_temp_include.add("#include <stdlib.h>")
-        pool_align_define = self._pool_align_defines(
-            temp_buffers.values(), tensor_dim_names
-        )
-        call_args = self._call_arg_lists(
-            model, resolved_ops, tuple(temp_buffers.values()), dim_order
-        )
+        # A temporary written in place shares the buffer of another one.
+        unique_temps = tuple(dict.fromkeys(temp_buffers.values()))
+        pool_align_define = self._pool_align_defines(unique_temps, tensor_dim_names)
+        call_args = self._call_arg_lists(model, resolved_ops, unique_temps, dim_order)
         operator_fns, call_names, call_comments = self._emit_operator_functions(
             model, resolved_ops, call_args
         )
         wrapper_fn, pool_plan, temp_memory = self._emit_model_wrapper(
             model,
             resolved_ops,
-            tuple(temp_buffers.values()),
+            unique_temps,
             call_args=call_args,
             call_names=call_names,
             call_comments=call_comments,
@@ -2287,7 +2292,7 @@ class CEmitter:
         # After propagation: the wrapper decides heap vs static from these names.
         heap_temp_include = {
             "#include <stdlib.h>"
-            for temp in temp_buffers.values()
+            for temp in dict.fromkeys(temp_buffers.values())
             if self._temp_buffer_uses_heap(
                 temp,
                 tensor_dim_names.get(temp.name),
@@ -2295,19 +2300,17 @@ class CEmitter:
         }
         if self._state_on_heap(model) or self._heap_weights(model):
             heap_temp_include.add("#include <stdlib.h>")
-        pool_align_define = self._pool_align_defines(
-            temp_buffers.values(), tensor_dim_names
-        )
-        call_args = self._call_arg_lists(
-            model, resolved_ops, tuple(temp_buffers.values()), dim_order
-        )
+        # A temporary written in place shares the buffer of another one.
+        unique_temps = tuple(dict.fromkeys(temp_buffers.values()))
+        pool_align_define = self._pool_align_defines(unique_temps, tensor_dim_names)
+        call_args = self._call_arg_lists(model, resolved_ops, unique_temps, dim_order)
         operator_fns, call_names, call_comments = self._emit_operator_functions(
             model, resolved_ops, call_args
         )
         wrapper_fn, pool_plan, temp_memory = self._emit_model_wrapper(
             model,
             resolved_ops,
-            tuple(temp_buffers.values()),
+            unique_temps,
             call_args=call_args,
             call_names=call_names,
             call_comments=call_comments,
@@ -4001,11 +4004,12 @@ class CEmitter:
                     return candidate
                 index += 1
 
+        shared = dict(model.in_place)
         intermediates = [
             (name, shape, dtype)
             for op in model.ops
             for name, shape, dtype in self._op_outputs(op)
-            if name not in output_names
+            if name not in output_names and name not in shared
         ]
         if not intermediates:
             return {}
@@ -4027,24 +4031,28 @@ class CEmitter:
         }
         if len(intermediates) == 1:
             name, shape, dtype = intermediates[0]
-            temp_name = allocate_temp_name(f"tmp0_{name}")
-            return {
+            buffers = {
                 name: TempBuffer(
-                    name=temp_name,
+                    name=allocate_temp_name(f"tmp0_{name}"),
                     shape=shape,
                     dtype=dtype,
                     is_sequence=name in sequence_output_names,
                 )
             }
-        return {
-            name: TempBuffer(
-                name=allocate_temp_name(f"tmp{index}_{name}"),
-                shape=shape,
-                dtype=dtype,
-                is_sequence=name in sequence_output_names,
-            )
-            for index, (name, shape, dtype) in enumerate(intermediates)
-        }
+        else:
+            buffers = {
+                name: TempBuffer(
+                    name=allocate_temp_name(f"tmp{index}_{name}"),
+                    shape=shape,
+                    dtype=dtype,
+                    is_sequence=name in sequence_output_names,
+                )
+                for index, (name, shape, dtype) in enumerate(intermediates)
+            }
+        # In op order, so the input of an in-place op already has its buffer.
+        for output, source in model.in_place:
+            buffers[output] = buffers[source]
+        return buffers
 
     @staticmethod
     def _resolve_op(op: OpBase, temp_map: dict[str, str]) -> OpBase:

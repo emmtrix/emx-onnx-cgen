@@ -62,6 +62,46 @@ Temporaries in a pool are separate variables too (pointers to their offsets).
 The one exception is a state that a kernel updates in place
 (`docs/state-aliasing.md`).
 
+### `multi-write`: writing into the variable of an input
+
+`--tensor-views multi-write` folds like `single-write` and lets an op write
+its output into the temporary of an input that no later op reads
+(`in_place.py`):
+
+```c
+float tmp0_r[2][3];
+node0_relu(x, tmp0_r);
+node1_add(tmp0_r, b, tmp0_r);
+node2_neg(tmp0_r, tmp0_r);
+node3_mul(tmp0_r, x, y);
+```
+
+(`y = -(relu(x) + b) * x`: `a = r + b` goes into the variable of `r`, and so
+does `n = -a`.)
+
+That saves the memory of the output: a pool cannot place the two in one
+buffer, because both are alive while the op runs. An input qualifies if
+
+- the op declares its field in-place safe (`OpBase.in_place_input_fields`:
+  each element is read before the output element of the same index is
+  written; for elementwise ops the inputs that are not broadcast and not read
+  through a view) and reads the input through no other field,
+- the input and the output are temporaries (no graph input, graph output,
+  weight or state) with the same dtype, shape and named dims,
+- no later op and no subgraph reads the input.
+
+The ops keep their tensor names; `LoweredModel.in_place` lists the pairs, and
+the emitter gives both tensors one variable. So the binding manifest and the
+unit specification still name the tensors of each parameter, and a parameter
+that the call passes twice loses its `restrict` (as for state aliasing). The
+kernels do not change: each node function still reads its input and writes
+its output parameter, and its unit tests pass separate arrays; only the call
+passes one variable twice.
+
+This is opt-in because the variable then has several writers: a tool that
+reorders or parallelizes the kernels has to prove that an overwrite follows
+the last read, where with `single-write` the data flow shows it.
+
 The pass visits the ops from the last to the first, so a chain folds from its
 end: `MatMul(Unsqueeze(Transpose(x)))` first reads the Transpose output
 through the Unsqueeze view, then `x` through the composed view. A view that
