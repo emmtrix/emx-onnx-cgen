@@ -1055,6 +1055,7 @@ class QLinearConcatOp(RenderableOpBase):
 @dataclass(frozen=True)
 class CompressOp(RenderableOpBase):
     __io_inputs__ = ("data", "condition")
+    __reads_views__ = False  # ONNX reads the input flat without axis
     __io_outputs__ = ("output",)
     data: str
     condition: str
@@ -2193,6 +2194,7 @@ class TensorScatterOp(RenderableOpBase):
 @dataclass(frozen=True)
 class TransposeOp(RenderableOpBase):
     __io_inputs__ = ("input0",)
+    __reads_views__ = False  # the fold composes Transposes itself
     __io_outputs__ = ("output",)
     input0: str
     output: str
@@ -2264,6 +2266,7 @@ class TransposeOp(RenderableOpBase):
 @dataclass(frozen=True)
 class ReshapeOp(RenderableOpBase):
     __io_inputs__ = ("input0",)
+    __reads_views__ = False  # ONNX reads its input flat
     __io_outputs__ = ("output",)
     input0: str
     output: str
@@ -3924,6 +3927,7 @@ class AffineGridOp(RenderableOpBase):
 @dataclass(frozen=True)
 class ConstantOfShapeOp(RenderableOpBase):
     __io_inputs__ = ("input0",)
+    __reads_views__ = False  # generator: reads only the shape values
     __io_outputs__ = ("output",)
     input0: str
     output: str
@@ -4110,6 +4114,7 @@ class SizeOp(RenderableOpBase):
 @dataclass(frozen=True)
 class OptionalHasElementOp(RenderableOpBase):
     __io_inputs__ = ("input0",)
+    __reads_views__ = False  # optional or sequence storage
     __io_outputs__ = ("output",)
     input0: str
     output: str
@@ -4253,6 +4258,7 @@ class OptionalHasElementAbsentOp(RenderableOpBase):
 @dataclass(frozen=True)
 class OptionalGetElementOp(RenderableOpBase):
     __io_inputs__ = ("input0",)
+    __reads_views__ = False  # optional or sequence storage
     __io_outputs__ = ("output",)
     input0: str
     output: str
@@ -4425,6 +4431,7 @@ class NonZeroOp(RenderableOpBase):
 @dataclass(frozen=True)
 class UniqueOp(RenderableOpBase):
     __io_inputs__ = ("input0",)
+    __reads_views__ = False  # ONNX reads the input flat without axis
     __io_outputs__ = ("y", "indices", "inverse_indices", "counts")
     input0: str
     y: str
@@ -5262,6 +5269,7 @@ class STFTOp(RenderableOpBase):
 @dataclass(frozen=True)
 class LoopRangeOp(RenderableOpBase):
     __io_inputs__ = ("trip_count", "cond", "start", "delta")
+    __reads_views__ = False  # control flow
     __io_outputs__ = ("final", "output")
     trip_count: str
     cond: str
@@ -5361,6 +5369,7 @@ class LoopRangeOp(RenderableOpBase):
 @dataclass(frozen=True)
 class LoopSequenceInsertOp(RenderableOpBase):
     __io_inputs__ = ("trip_count", "cond", "input_sequence")
+    __reads_views__ = False  # control flow
     __io_outputs__ = ("output_sequence",)
     trip_count: str
     cond: str
@@ -5528,6 +5537,7 @@ class LoopSequenceInsertOp(RenderableOpBase):
 @dataclass(frozen=True)
 class LoopSequenceMapOp(RenderableOpBase):
     __io_inputs__ = ("trip_count", "cond")
+    __reads_views__ = False  # control flow
     __io_outputs__ = ("output_sequences",)
     __io_remap_extra__ = (
         "input_sequences",
@@ -5814,6 +5824,7 @@ class LoopSequenceMapOp(RenderableOpBase):
 class RangeOp(RenderableOpBase):
     __scalar_rank0__ = True
     __io_inputs__ = ("start", "limit", "delta")
+    __reads_views__ = False  # generator: reads only scalar limits
     __io_outputs__ = ("output",)
     start: str
     limit: str
@@ -6058,6 +6069,7 @@ class DFTOp(RenderableOpBase):
 @dataclass(frozen=True)
 class HammingWindowOp(RenderableOpBase):
     __io_inputs__ = ("size",)
+    __reads_views__ = False  # generator: reads only the window size
     __io_outputs__ = ("output",)
     size: str
     output: str
@@ -6132,6 +6144,7 @@ class HammingWindowOp(RenderableOpBase):
 @dataclass(frozen=True)
 class BlackmanWindowOp(RenderableOpBase):
     __io_inputs__ = ("size",)
+    __reads_views__ = False  # generator: reads only the window size
     __io_outputs__ = ("output",)
     size: str
     output: str
@@ -6207,6 +6220,7 @@ class BlackmanWindowOp(RenderableOpBase):
 @dataclass(frozen=True)
 class HannWindowOp(RenderableOpBase):
     __io_inputs__ = ("size",)
+    __reads_views__ = False  # generator: reads only the window size
     __io_outputs__ = ("output",)
     size: str
     output: str
@@ -6287,6 +6301,7 @@ class MelWeightMatrixOp(RenderableOpBase):
         "lower_edge_hertz",
         "upper_edge_hertz",
     )
+    __reads_views__ = False  # generator: reads only scalar parameters
     __io_outputs__ = ("output",)
     num_mel_bins: str
     dft_length: str
@@ -6709,6 +6724,7 @@ class StringConcatOp(RenderableOpBase):
 @dataclass(frozen=True)
 class StringNormalizerOp(RenderableOpBase):
     __io_inputs__ = ("input0",)
+    __reads_views__ = False  # string kernel with its own storage
     __io_outputs__ = ("output",)
     input0: str
     output: str
@@ -6888,6 +6904,7 @@ class LabelEncoderOp(RenderableOpBase):
 @dataclass(frozen=True)
 class StringSplitOp(RenderableOpBase):
     __io_inputs__ = ("input0",)
+    __reads_views__ = False  # string kernel with its own storage
     __io_outputs__ = ("output_y", "output_z")
     input0: str
     output_y: str
@@ -7029,6 +7046,7 @@ def _compile_regex_fullmatch_codegen(pattern: str, *, prefix: str) -> tuple[str,
 @dataclass(frozen=True)
 class RegexFullMatchOp(RenderableOpBase):
     __io_inputs__ = ("input0",)
+    __reads_views__ = False  # hands each string to the regex helper
     __io_outputs__ = ("output",)
     input0: str
     output: str
@@ -7099,6 +7117,7 @@ def _tokenizer_has_regex_meta(s: str) -> bool:
 @dataclass(frozen=True)
 class TokenizerOp(RenderableOpBase):
     __io_inputs__ = ("input0",)
+    __reads_views__ = False  # string kernel with its own storage
     __io_outputs__ = ("output",)
     input0: str
     output: str
@@ -7573,6 +7592,7 @@ def _without(values: tuple, index: int) -> tuple:
 @dataclass(frozen=True)
 class SplitToSequenceOp(RenderableOpBase):
     __io_inputs__ = ("input0", "split")
+    __reads_views__ = False  # sequence storage
     __io_outputs__ = ("output_sequence",)
     input0: str
     split: str | None
@@ -7845,6 +7865,7 @@ class ReverseSequenceOp(RenderableOpBase):
 @dataclass(frozen=True)
 class ConcatFromSequenceOp(RenderableOpBase):
     __io_inputs__ = ("input_sequence",)
+    __reads_views__ = False  # sequence storage
     __io_outputs__ = ("output",)
     input_sequence: str
     output: str
@@ -7932,6 +7953,7 @@ class ConcatFromSequenceOp(RenderableOpBase):
 @dataclass(frozen=True)
 class SequenceAtOp(RenderableOpBase):
     __io_inputs__ = ("input_sequence", "position")
+    __reads_views__ = False  # sequence storage
     __io_outputs__ = ("output",)
     input_sequence: str
     position: str
@@ -8015,6 +8037,7 @@ class SequenceAtOp(RenderableOpBase):
 @dataclass(frozen=True)
 class SequenceLengthOp(RenderableOpBase):
     __io_inputs__ = ("input_sequence",)
+    __reads_views__ = False  # sequence storage
     __io_outputs__ = ("output",)
     input_sequence: str
     output: str
@@ -8081,6 +8104,7 @@ class SequenceLengthOp(RenderableOpBase):
 @dataclass(frozen=True)
 class SequenceIdentityOp(RenderableOpBase):
     __io_inputs__ = ("input_sequence",)
+    __reads_views__ = False  # sequence storage
     __io_outputs__ = ("output_sequence",)
     __io_remap_extra__ = ("input_present", "output_present")
     input_sequence: str
@@ -8231,6 +8255,7 @@ class SequenceIdentityOp(RenderableOpBase):
 @dataclass(frozen=True)
 class SequenceInsertOp(RenderableOpBase):
     __io_inputs__ = ("input_sequence", "tensor", "position")
+    __reads_views__ = False  # sequence storage
     __io_outputs__ = ("output_sequence",)
     input_sequence: str
     tensor: str
@@ -8402,6 +8427,7 @@ class SequenceInsertOp(RenderableOpBase):
 @dataclass(frozen=True)
 class IfOptionalSequenceConstOp(RenderableOpBase):
     __io_inputs__ = ("cond",)
+    __reads_views__ = False  # optional or sequence storage
     __io_outputs__ = ("output_sequence", "output_present")
     cond: str
     output_sequence: str
@@ -8565,6 +8591,7 @@ class IfOptionalSequenceConstOp(RenderableOpBase):
 @dataclass(frozen=True)
 class SequenceEraseOp(RenderableOpBase):
     __io_inputs__ = ("input_sequence", "position")
+    __reads_views__ = False  # sequence storage
     __io_outputs__ = ("output_sequence",)
     input_sequence: str
     position: str | None
@@ -8716,6 +8743,7 @@ class SequenceEraseOp(RenderableOpBase):
 @dataclass(frozen=True)
 class SequenceConstructOp(RenderableOpBase):
     __io_inputs__ = ("inputs",)
+    __reads_views__ = False  # sequence storage
     __io_outputs__ = ("output_sequence",)
     inputs: tuple[str, ...]
     output_sequence: str
@@ -9981,6 +10009,7 @@ class WordConvEmbeddingOp(RenderableOpBase):
 @dataclass(frozen=True)
 class ImageDecoderOp(RenderableOpBase):
     __io_inputs__ = ("input0",)
+    __reads_views__ = False  # hands the encoded bytes to a decoder library
     __io_outputs__ = ("output",)
     input0: str
     output: str

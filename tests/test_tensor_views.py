@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
+import pkgutil
 import shutil
 import subprocess
 import tempfile
@@ -17,9 +19,16 @@ from onnx import TensorProto, helper, numpy_helper
 from dynamic_dim_verify import verify_for_dims
 from emx_onnx_cgen import cli
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
+import emx_onnx_cgen.ir.ops as ops_package
+from emx_onnx_cgen.ir.op_base import OpBase
 from emx_onnx_cgen.ir.ops import TransposeOp
 from emx_onnx_cgen.ir.state import StatePair
-from emx_onnx_cgen.ir.tensor_view import INPUT_VIEWS_KEY, TensorView, ViewAxis
+from emx_onnx_cgen.ir.tensor_view import (
+    INPUT_VIEWS_KEY,
+    TensorView,
+    ViewAxis,
+    input_views,
+)
 from emx_onnx_cgen.testbench import decode_testbench_array
 
 FLOAT = TensorProto.FLOAT
@@ -2994,6 +3003,58 @@ _VIEW_CASES = {
         ],
         {"": 13, MS_DOMAIN: 1},
     ),
+    # Kernels whose views other tests covered before the cases above.
+    "matmul": (
+        [helper.make_node("MatMul", ["t", "w"], ["y"])],
+        [_info("x", FLOAT, [4, 3, 2])],
+        [_info("y", FLOAT, [2, 3, 5])],
+        [_const("w", _ramp((4, 5), np.float32))],
+        {"": 13},
+    ),
+    "matmul_integer": (
+        [helper.make_node("MatMulInteger", ["t", "w", "a_zp"], ["y"])],
+        [_info("x", TensorProto.UINT8, [4, 3])],
+        [_info("y", TensorProto.INT32, [3, 2])],
+        [
+            _const("w", np.arange(8, dtype=np.uint8).reshape(4, 2)),
+            _const("a_zp", np.array(2, dtype=np.uint8)),
+        ],
+        {"": 13},
+    ),
+    "where": (
+        [helper.make_node("Where", ["c", "t", "z"], ["y"])],
+        [_info("x", FLOAT, [3, 2]), _info("c", TensorProto.BOOL, [2, 1])],
+        [_info("y", FLOAT, [2, 3])],
+        [_const("z", _ramp((3,), np.float32))],
+        {"": 13},
+    ),
+    "pow": (
+        [helper.make_node("Pow", ["t", "e"], ["y"])],
+        [_info("x", FLOAT, [3, 2])],
+        [_info("y", FLOAT, [2, 3])],
+        [_const("e", np.array([2.0, 1.0, 3.0], dtype=np.float32))],
+        {"": 13},
+    ),
+    "qlinear_where": (
+        [
+            helper.make_node(
+                "QLinearWhere",
+                ["c", "t", "x_scale", "x_zero_point", "z", "z_scale"]
+                + ["z_zero_point", "y_scale", "y_zero_point"],
+                ["y"],
+                domain=MS_DOMAIN,
+            )
+        ],
+        [_info("x", TensorProto.UINT8, [3, 2]), _info("c", TensorProto.BOOL, [2, 3])],
+        [_info("y", TensorProto.UINT8, [2, 3])],
+        [
+            _const("z", np.array([10, 20, 30], dtype=np.uint8)),
+            *_scales("x", 0.5, 3, np.uint8),
+            *_scales("z", 0.25, 1, np.uint8),
+            *_scales("y", 0.75, 2, np.uint8),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
 }
 
 # Inputs that cannot be drawn at random: the output shape depends on them.
@@ -3107,8 +3168,8 @@ _FIXED_INPUTS = {
 _ORT_REFERENCE_CASES = frozenset({"softmax_legacy", "max_pool_with_indices", "lrn"})
 
 
-@pytest.mark.parametrize("case", sorted(_VIEW_CASES))
-def test_transpose_folds_into_kernel(case: str, tmp_path: Path) -> None:
+def _view_case_model(case: str) -> onnx.ModelProto:
+    """The model of `case`: `x` transposed with reversed axes into `t`."""
     nodes, inputs, outputs, initializers, opsets = _VIEW_CASES[case]
     perm = list(range(len(inputs[0].type.tensor_type.shape.dim)))[::-1]
     graph = helper.make_graph(
@@ -3130,9 +3191,16 @@ def test_transpose_folds_into_kernel(case: str, tmp_path: Path) -> None:
         ],
     )
     model.ir_version = 10
-    if opsets[""] > onnx.defs.onnx_opset_version():
-        pytest.skip(f"needs ONNX opset {opsets['']}")
-    model = onnx.shape_inference.infer_shapes(model)
+    return model
+
+
+@pytest.mark.parametrize("case", sorted(_VIEW_CASES))
+def test_transpose_folds_into_kernel(case: str, tmp_path: Path) -> None:
+    inputs = _VIEW_CASES[case][1]
+    opset = _VIEW_CASES[case][4][""]
+    if opset > onnx.defs.onnx_opset_version():
+        pytest.skip(f"needs ONNX opset {opset}")
+    model = onnx.shape_inference.infer_shapes(_view_case_model(case))
     generated = Compiler(CompilerOptions()).compile(model)
     assert not _has_transpose_kernel(generated)
     onnx.save(model, tmp_path / "model.onnx")
@@ -3692,3 +3760,56 @@ def test_group_query_attention_reads_a_past_view_with_a_dynamic_length(
     generated = Compiler(CompilerOptions()).compile(model)
     assert not _has_transpose_kernel(generated)
     verify_for_dims(model, tmp_path, [{"past": 0, "total": 1}, {"past": 5, "total": 6}])
+
+
+# Kernels whose view is tested outside _VIEW_CASES because verify cannot
+# compare them (random outputs, a reference that disagrees), and classes that no
+# lowering creates.
+_VIEWS_TESTED_ELSEWHERE = {
+    "BernoulliOp": "test_random_ops_read_a_view",
+    "RandomUniformLikeOp": "test_random_ops_read_a_view",
+    "QMoEOp": "test_qmoe_reads_every_input_through_a_view",
+    "SparseToDenseMatMulOp": "test_sparse_to_dense_matmul_reads_b_through_a_view",
+    "VariadicOp": "no lowering creates it",
+}
+
+
+def _op_classes() -> set[type[OpBase]]:
+    for module in pkgutil.iter_modules(ops_package.__path__):
+        importlib.import_module(f"{ops_package.__name__}.{module.name}")
+    classes: set[type[OpBase]] = set()
+    pending = [OpBase]
+    while pending:
+        for subclass in pending.pop().__subclasses__():
+            classes.add(subclass)
+            pending.append(subclass)
+    return classes
+
+
+def test_every_kernel_that_reads_views_has_a_view_case() -> None:
+    # Kernels read their inputs through views unless they opt out
+    # (`OpBase.__reads_views__`); a case shows that the kernel really does.
+    covered: set[str] = set()
+    for case, (_, _, _, _, opsets) in _VIEW_CASES.items():
+        if opsets[""] > onnx.defs.onnx_opset_version():
+            continue
+        model = onnx.shape_inference.infer_shapes(_view_case_model(case))
+        lowered = Compiler(CompilerOptions()).lower(model).lowered
+        covered.update(
+            type(op).__name__
+            for op in lowered.ops
+            if input_views(lowered.op_context, op)
+        )
+    reading = {
+        cls.__name__
+        for cls in _op_classes()
+        if cls.__reads_views__ and not cls.__subclasses__() and _io_inputs(cls)
+    }
+    assert reading - covered - set(_VIEWS_TESTED_ELSEWHERE) == set()
+
+
+def _io_inputs(cls: type[OpBase]) -> tuple[str, ...]:
+    for base in cls.__mro__:
+        if "__io_inputs__" in base.__dict__:
+            return base.__dict__["__io_inputs__"] or ()
+    return ()
