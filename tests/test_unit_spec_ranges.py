@@ -18,12 +18,15 @@ from shared.scalar_functions import onnx_scalar_functions
 from emx_onnx_cgen.codegen.binding import function_bodies
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
 from emx_onnx_cgen.ir.helper_calls import (
+    Constant,
     InputElement,
+    Magnitude,
     MinusMaximum,
     SumOfExpMinusMaximum,
+    SumOfTerms,
 )
 from emx_onnx_cgen.unit_spec.onnx_spec import build_onnx_spec
-from emx_onnx_cgen.unit_spec.ranges import sound_range, union_range
+from emx_onnx_cgen.unit_spec.ranges import derived_range, sound_range, union_range
 from emx_onnx_cgen.unit_spec import zonotope
 from emx_onnx_cgen.unit_spec.sound import sound_bounds
 
@@ -72,6 +75,17 @@ def test_union_of_ranges_with_many_decimals() -> None:
     exact = sound_range(0.1234567890123456, 0.1234567890123456, integer=False)
     wide = sound_range(0.0, 2.0, integer=False)
     assert union_range([exact, wide]).text == "[0.0..2.0]"
+
+
+def test_derived_single_values_are_exact() -> None:
+    third = float(np.float32(1) / np.float32(3))
+    assert (
+        derived_range(third, third, 1).text
+        == "[0.3333333432674408..0.3333333432674408]"
+    )
+    # The union of single values steps as finely as it needs to.
+    union = union_range([derived_range(third, third, 1), derived_range(3.0, 3.0, 1)])
+    assert union.text == "[0.3..3.0]"
 
 
 # -- ranges in the spec --------------------------------------------------------
@@ -124,6 +138,22 @@ def test_helper_argument_bounds() -> None:
     assert InputElement((0, 1)).bound([x, None]) is None
     assert InputElement((1,)).bound([x]) is None
     assert MinusMaximum().bound([None]) is None
+    assert Constant(0.5).bound([None]) == (0.5, 0.5)
+    assert Magnitude().bound([x]) == (0.0, 3.0)
+    assert Magnitude().bound([(-4.0, -1.0)]) == (1.0, 4.0)
+    limit = float(np.finfo(np.float32).max)
+    assert SumOfTerms(4, "x", limit).bound([x]) == (-8.0, 12.0)
+    assert SumOfTerms(2, "power", limit, power=2.0).bound([x]) == (0.0, 18.0)
+    assert SumOfTerms(2, "power", limit, power=2.0).bound([(1.0, 3.0)]) == (2.0, 18.0)
+    # Fewer terms at the border of a pooling window: from 0.
+    assert SumOfTerms(2, "power", limit, power=2.0, every_term=False).bound(
+        [(1.0, 3.0)]
+    ) == (0.0, 18.0)
+    assert SumOfTerms(3, "exp", limit).bound([(0.0, 1.0)]) == (3.0, 3 * math.e)
+    # exp overflows the type the kernel adds in: the argument is inf.
+    assert SumOfTerms(3, "exp", limit).bound([(0.0, 100.0)]) is None
+    assert SumOfTerms(3, "exp", limit).bound([(0.0, 1000.0)]) is None
+    assert SumOfTerms(None, "x", limit).bound([x]) is None
 
 
 def _op_model(op_type: str, inputs: int, **attributes) -> onnx.ModelProto:
@@ -212,6 +242,80 @@ def test_softmax_helper_calls_match_the_kernel(op_type: str) -> None:
         assert declared["ref_scalar_f32_log"] == (SumOfExpMinusMaximum(3),)
     else:
         assert "ref_scalar_f32_log" not in declared
+
+
+def _reduce_model(op_type: str, **attributes) -> onnx.ModelProto:
+    axes = numpy_helper.from_array(np.array([1], np.int64), "axes")
+    model = _model(
+        [helper.make_node(op_type, ["x", "axes"], ["y"], name="r", **attributes)],
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 3])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [2, 1])],
+        [axes],
+        opset=18,
+    )
+    _meta(model.graph.input[0], range="[-1.0..2.0]")
+    return model
+
+
+@pytest.mark.parametrize(
+    ("op_type", "calls", "ranges"),
+    [
+        ("ReduceL1", {"abs": r"input0\[i0\]\[r0\]"}, {"ABS-A": "[-1.0..2.0]"}),
+        ("ReduceL2", {"sqrt": "acc"}, {"SQRT-A": "[0.0..12.0]"}),
+        ("ReduceLogSum", {"log": "acc"}, {"LOG-A": "[-3.0..6.0]"}),
+        (
+            "ReduceLogSumExp",
+            {"exp": r"input0\[i0\]\[r0\]", "log": "acc"},
+            {"EXP-A": "[-1.0..2.0]", "LOG-A": "[1.1..22.2]"},
+        ),
+        ("ReduceSum", {}, {}),
+        ("ReduceMax", {}, {}),
+    ],
+)
+def test_reduction_helper_calls_match_the_kernel(op_type, calls, ranges) -> None:
+    model = _reduce_model(op_type, keepdims=1)
+    body, function = _node_function(model)
+    found = dict(re.findall(r"ref_scalar_f32_(\w+)\(([^;]*?)\)[;)]", body))
+    assert set(found) == set(calls)
+    for name, argument in calls.items():
+        assert re.fullmatch(argument, found[name]), (name, found[name])
+    declared = {item.helper for item in function.helper_arguments}
+    assert declared == {f"ref_scalar_f32_{name}" for name in calls}
+    _, _, spec = _unit_spec(model, "r")
+    needs = _needs(spec)
+    for key, expected in ranges.items():
+        assert needs[f"IF-R-REF_F32_{key}"]["constraint"].startswith(
+            f"Range: {expected}"
+        )
+
+
+def test_lp_pool_helper_calls_match_the_kernel() -> None:
+    model = _model(
+        [helper.make_node("LpPool", ["x"], ["y"], name="p", kernel_shape=[2], p=3)],
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 1, 4])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 1, 3])],
+        opset=18,
+    )
+    _meta(model.graph.input[0], range="[-1.0..2.0]")
+    body, function = _node_function(model)
+    assert re.search(
+        r"ref_scalar_f32_pow\(ref_scalar_f32_abs\(value\), \(float\)3\.0\)", body
+    )
+    assert re.search(
+        r"= ref_scalar_f32_pow\(acc, \(float\)1\.0 / \(float\)3\.0\);", body
+    )
+    assert re.search(r"acc \+= ref_scalar_f32_pow", body)
+    declared = [(item.helper, item.arguments) for item in function.helper_arguments]
+    assert [name for name, _ in declared] == [
+        "ref_scalar_f32_abs",
+        "ref_scalar_f32_pow",
+        "ref_scalar_f32_pow",
+    ]
+    _, _, spec = _unit_spec(model, "p")
+    needs = _needs(spec)
+    # |x|^3 up to 8, two terms per window: up to 16; the exponents 3 and 1/3.
+    assert needs["IF-P-REF_F32_POW-A"]["constraint"] == "Range: [0.0..16.0]"
+    assert needs["IF-P-REF_F32_POW-B"]["constraint"] == "Range: [0.3..3.0]"
 
 
 def test_helper_without_a_rule_for_one_caller_has_no_range() -> None:

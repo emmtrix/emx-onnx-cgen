@@ -589,8 +589,10 @@ When adding support for a new operator:
    ONNX file for the operator (`tests/golden/operators/manifest.json`) and writes
    `tests/golden/operators/<operator>.c`.
 8. **Unit spec (optional):** a requirement template in
-   `src/emx_onnx_cgen/unit_spec/op_templates.py` gives the op's ONNX
-   semantics for the concrete shapes in `--spec-out` (`docs/unit-spec.md`);
+   `src/emx_onnx_cgen/unit_spec/op_templates.py` (Conv and pooling in
+   `pooling_templates.py`, the reductions in `reduction_templates.py`)
+   gives the op's ONNX semantics for the concrete shapes in `--spec-out`
+   (`docs/unit-spec.md`);
    write it from the ONNX spec, not from the kernel. Every rule of the
    spec (template, interval, zonotope and class rule) declares the
    attributes it handles at its registration, and the op's schema version

@@ -10,6 +10,7 @@ from typing import Callable
 import pytest
 
 from emx_onnx_cgen.unit_spec.sound import supported_ops as sound_supported_ops
+from emx_onnx_cgen.unit_spec.templates import template_ops
 from emx_onnx_cgen.unit_spec.zonotope import supported_ops as zonotope_supported_ops
 from test_official_onnx_files import (
     BACKEND_TEST_DATA_ROOT,
@@ -427,18 +428,25 @@ def _render_supported_ops_markdown(
             "(`--spec-out`) bounds the values the operator computes from the "
             "specified ranges of the graph inputs (`interval`: an interval per "
             "element, `zonotope`: an affine form of the inputs per element); see "
-            "[`docs/unit-spec.md`](docs/unit-spec.md#value-ranges)."
+            "[`docs/unit-spec.md`](docs/unit-spec.md#value-ranges). The "
+            "`Requirement template` column marks the operators whose "
+            "requirement in the unit specification states their ONNX semantics "
+            "for the concrete shapes and attributes; the others get the generic "
+            "requirement (see "
+            "[`docs/unit-spec.md`](docs/unit-spec.md#output-needs))."
         ),
         "",
         f"Supported operators: {len(supported_ops)} / {len(sorted_ops)}",
         "",
-        "| Operator | Supported | Notes | Relevant CLI options | Range analysis |",
-        "| --- | --- | --- | --- | --- |",
+        "| Operator | Supported | Notes | Relevant CLI options | Range analysis "
+        "| Requirement template |",
+        "| --- | --- | --- | --- | --- | --- |",
     ]
     analyses = {
         "interval": set(sound_supported_ops()),
         "zonotope": set(zonotope_supported_ops()),
     }
+    templates = set(template_ops())
     for op in sorted_ops:
         marker = "✅" if op in supported_ops else "❌"
         op_metadata = metadata.get(op, {})
@@ -448,7 +456,10 @@ def _render_supported_ops_markdown(
             f"`{option}`" for option in op_metadata.get("cli_options", [])
         )
         analysis = ", ".join(name for name, ops in analyses.items() if op in ops)
-        lines.append(f"| {op} | {marker} | {notes} | {cli_options} | {analysis} |")
+        template = "✅" if op in templates else ""
+        lines.append(
+            f"| {op} | {marker} | {notes} | {cli_options} | {analysis} | {template} |"
+        )
     lines.append("")
     return "\n".join(lines)
 

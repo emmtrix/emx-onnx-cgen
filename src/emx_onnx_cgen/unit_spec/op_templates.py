@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .templates import (
+    last_index,
     RequirementText,
     TemplateInput,
     bounds_text,
@@ -122,7 +123,7 @@ def gemm(data: TemplateInput) -> RequirementText | None:
     k_extent = a.shape[0] if trans_a else a.shape[1]
     a_term = subscript(a.ref, ["k", "i"] if trans_a else ["i", "k"])
     b_term = subscript(b.ref, ["j", "k"] if trans_b else ["k", "j"])
-    product = f"sum(k = 0 .. {_last(k_extent)}) {a_term} * {b_term}"
+    product = f"sum(k = 0 .. {last_index(k_extent)}) {a_term} * {b_term}"
     if alpha != 1:
         product = f"{number(alpha)} * {product}"
     formula = f"{subscript(y.ref, ['i', 'j'])} = {product}"
@@ -178,7 +179,7 @@ def matmul(data: TemplateInput) -> RequirementText | None:
     b_term = subscript(b.ref, [*b_batch, "k", "j"] if len(b.shape) >= 2 else ["k"])
     formula = (
         f"{subscript(y.ref, out_vars)} = "
-        f"sum(k = 0 .. {_last(k_extent)}) {a_term} * {b_term}"
+        f"sum(k = 0 .. {last_index(k_extent)}) {a_term} * {b_term}"
     )
     paragraphs = [every_element(y, formula, out_vars), shapes_paragraph((a, b, y))]
     if batch_rank and (
@@ -215,7 +216,7 @@ def softmax(data: TemplateInput) -> RequirementText | None:
     reduced = [axis] if opset >= 13 else list(range(axis, rank))
     variables = index_vars(rank)
     summed = [f"m{a}" if a in reduced else var for a, var in enumerate(variables)]
-    sum_vars = ", ".join(f"m{a} = 0 .. {_last(y.shape[a])}" for a in reduced)
+    sum_vars = ", ".join(f"m{a} = 0 .. {last_index(y.shape[a])}" for a in reduced)
     total = f"sum({sum_vars}) exp({subscript(x.ref, summed)})"
     element = subscript(x.ref, variables)
     if data.node.op_type == "Softmax":
@@ -247,10 +248,6 @@ def softmax(data: TemplateInput) -> RequirementText | None:
         precondition=f"every element of {x.ref} finite",
         postcondition=postcondition,
     )
-
-
-def _last(extent: int | str) -> str:
-    return str(extent - 1) if isinstance(extent, int) else f"{extent} - 1"
 
 
 def _axes_text(axes: list[int]) -> str:

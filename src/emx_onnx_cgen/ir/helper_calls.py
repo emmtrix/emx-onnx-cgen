@@ -8,6 +8,7 @@ ranges of the node's inputs. Inputs are numbered as in the node.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Protocol, Sequence
 
@@ -69,6 +70,67 @@ class SumOfExpMinusMaximum:
 
 
 @dataclass(frozen=True)
+class Constant:
+    """A value the kernel passes for every call (an exponent)."""
+
+    value: float
+
+    def bound(self, inputs: Sequence[Bound | None]) -> Bound | None:
+        return self.value, self.value
+
+
+@dataclass(frozen=True)
+class Magnitude:
+    """``|x|`` for x an element of ``input``."""
+
+    input: int = 0
+
+    def bound(self, inputs: Sequence[Bound | None]) -> Bound | None:
+        x = _input(inputs, self.input)
+        return None if x is None else _magnitude(x)
+
+
+@dataclass(frozen=True)
+class SumOfTerms:
+    """A sum of ``count`` terms ``f(x)`` over elements x of ``input``, with
+    ``f`` one of ``x``, ``|x|^power`` and ``exp(x)``. With ``every_term``
+    False the sum may have fewer terms (a pooling window at the border), so
+    its lower bound is 0 for terms that are not negative. None if a term or
+    the sum exceeds ``limit``, the largest finite value of the type the
+    kernel adds in: the argument is then inf."""
+
+    count: int | None
+    term: str  # "x", "power" or "exp"
+    limit: float
+    power: float = 1.0
+    every_term: bool = True
+    input: int = 0
+
+    def bound(self, inputs: Sequence[Bound | None]) -> Bound | None:
+        x = _input(inputs, self.input)
+        if x is None or self.count is None or self.count < 1:
+            return None
+        try:
+            if self.term == "exp":
+                low, high = math.exp(x[0]), math.exp(x[1])
+            elif self.term == "power":
+                small, large = _magnitude(x)
+                low, high = small**self.power, large**self.power
+            else:
+                low, high = x
+        except OverflowError:
+            return None
+        if self.every_term:
+            low, high = self.count * low, self.count * high
+        else:
+            assert low >= 0, "a sum of fewer terms needs non-negative terms"
+            low, high = 0.0, self.count * high
+        if max(abs(low), abs(high)) > self.limit:
+            return None
+        return low, high
+
+
+@dataclass(frozen=True)
 class HelperCall:
     """The arguments a kernel passes to the helper of ``function``."""
 
@@ -83,3 +145,10 @@ class HelperCall:
 
 def _input(inputs: Sequence[Bound | None], index: int) -> Bound | None:
     return inputs[index] if 0 <= index < len(inputs) else None
+
+
+def _magnitude(x: Bound) -> Bound:
+    low, high = x
+    if low <= 0 <= high:
+        return 0.0, max(-low, high)
+    return min(abs(low), abs(high)), max(abs(low), abs(high))

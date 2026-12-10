@@ -187,6 +187,42 @@ def _padded_conv_model() -> onnx.ModelProto:
     )
 
 
+def _cnn_model() -> onnx.ModelProto:
+    """Conv, pooling and a reduction: requirement templates with windows,
+    padding and reduced axes, and the derived ranges of the reduction's
+    helpers."""
+    x = helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 1, 6, 6])
+    y = helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 2])
+    _meta(x, range="[-1.0..1.0]")
+    return _model(
+        [
+            helper.make_node(
+                "Conv", ["x", "w", "b"], ["c"], name="conv", auto_pad="SAME_UPPER"
+            ),
+            helper.make_node(
+                "AveragePool",
+                ["c"],
+                ["p"],
+                name="pool",
+                kernel_shape=[2, 2],
+                strides=[2, 2],
+            ),
+            helper.make_node(
+                "ReduceLogSumExp", ["p", "axes"], ["y"], name="lse", keepdims=0
+            ),
+        ],
+        [x],
+        [y],
+        [
+            _array("w", (2, 1, 3, 3), 7),
+            _array("b", (2,), 8),
+            numpy_helper.from_array(np.array([2, 3], np.int64), "axes"),
+        ],
+        name="cnn",
+        opset=18,
+    )
+
+
 def _unit_spec(
     model: onnx.ModelProto, name: str, **options: object
 ) -> tuple[str, BindingManifest, UnitSpec]:
@@ -203,6 +239,7 @@ _CASES = {
     "shared": (_shared_model, {}),
     "dims": (_dim_model, {"dim_param_upper_bounds": {"N": 4}}),
     "branches": (_if_model, {}),
+    "cnn": (_cnn_model, {}),
     "conv_explicit_padding": (_padded_conv_model, {"explicit_padding": "all"}),
     "weight_file": (
         _shared_model,

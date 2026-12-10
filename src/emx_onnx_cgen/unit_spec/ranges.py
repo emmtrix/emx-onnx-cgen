@@ -100,7 +100,11 @@ def sound_range(
 
 
 def derived_range(low: float, high: float, decimals: int) -> ValueRange:
-    """A range computed from other ranges, rounded outward."""
+    """A range computed from other ranges, rounded outward; a single value
+    (a constant argument) exactly."""
+    if low == high:
+        text = _decimal_text(Decimal(repr(float(low))).normalize())
+        return ValueRange(f"[{text}..{text}]", float(low), float(high), "derived")
     return outward_range(
         Decimal(repr(float(low))), Decimal(repr(float(high))), decimals, "derived"
     )
@@ -144,8 +148,8 @@ def union_range(ranges: Sequence[ValueRange]) -> ValueRange:
         return ValueRange(f"[{int(low)}..{int(high)}]", low, high, source)
     # The step of the spans; a single exact value (e.g. 0.1234567) does not
     # make the union finer.
-    spans = [item for item in ranges if item.low != item.high] or list(ranges)
-    decimals = max(decimal_places(item.text) for item in spans)
+    spans = [item for item in ranges if item.low != item.high]
+    decimals = max((decimal_places(item.text) for item in spans), default=0)
     return outward_range(low, high, decimals, source)
 
 

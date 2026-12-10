@@ -12,10 +12,13 @@ from shared.scalar_types import ScalarType
 from ...errors import CodegenError, ShapeInferenceError, UnsupportedOpError
 from ..axis_loops import AxisLoopNest, ElementLoopNest
 from ..helper_calls import (
+    Constant,
     HelperCall,
     InputElement,
+    Magnitude,
     MinusMaximum,
     SumOfExpMinusMaximum,
+    SumOfTerms,
 )
 from ..op_base import (
     CEmitterCompat,
@@ -6263,6 +6266,43 @@ class LpPoolOp(RenderableOpBase):
 
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
         return ("input0",)
+
+    def helper_calls(self, emitter: Emitter) -> tuple[HelperCall, ...]:
+        """lp_pool_op.c.j2: acc sums pow(abs(x), p) over the window positions
+        inside the input, the output is pow(acc, 1 / p)."""
+        window = 1
+        for extent in self.kernel_shape:
+            window *= extent
+        dtype = self.dtype
+        limit = float(np.finfo(dtype.np_dtype).max)
+        # The kernel casts p and computes 1 / p in the element type.
+        typed = dtype.np_dtype.type
+        p, inverse = float(typed(self.p)), float(typed(1.0) / typed(self.p))
+        return (
+            HelperCall(
+                ScalarFunction.ABS,
+                dtype,
+                (InputElement((0,)),),
+                "input 0 of {op_type}",
+            ),
+            HelperCall(
+                ScalarFunction.POW,
+                dtype,
+                (Magnitude(), Constant(p)),
+                "|x| for x of input 0 of {op_type}, and the attribute p",
+            ),
+            HelperCall(
+                ScalarFunction.POW,
+                dtype,
+                (
+                    SumOfTerms(window, "power", limit, power=self.p, every_term=False),
+                    Constant(inverse),
+                ),
+                "the sum of |x|^p over the window positions inside input 0 "
+                "of {op_type} (at most "
+                f"{window}), and 1 / p",
+            ),
+        )
 
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
