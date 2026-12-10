@@ -680,7 +680,7 @@ def test_kernel_parameter_does_not_shadow_a_dim_parameter() -> None:
         if line.startswith("EMX_NODE_FN void") and "groupqueryattention" in line
     )
     assert "int total_sequence_length," in signature
-    assert "const int32_t total_sequence_length_1[restrict 1]" in signature
+    assert "const int32_t total_sequence_length_1," in signature
     assert "present_key[restrict 1][2][total_sequence_length][8]" in signature
 
 

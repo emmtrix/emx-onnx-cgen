@@ -13,32 +13,32 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     {% if has_past %}
                     if (ki < {{ past_seq }}) {
                         for (int d = 0; d < {{ qk_head_size }}; ++d) {
-                            {{ acc_type }} q_val = {{ acc_cast }}{{ query }}[b][qi][h * {{ qk_head_size }} + d]{% if has_bias %} + {{ acc_cast }}{{ bias }}[h * {{ qk_head_size }} + d]{% endif %};
-                            score += q_val * {{ acc_cast }}{{ past_key }}[b][h][ki][d];
+                            {{ acc_type }} q_val = {{ acc_cast }}{{ query_at(["b", "qi", "h * " ~ qk_head_size ~ " + d"]) }}{% if has_bias %} + {{ acc_cast }}{{ bias }}[h * {{ qk_head_size }} + d]{% endif %};
+                            score += q_val * {{ acc_cast }}{{ past_key_at(["b", "h", "ki", "d"]) }};
                         }
                     } else {
                         int k_idx = ki - {{ past_seq }};
                         for (int d = 0; d < {{ qk_head_size }}; ++d) {
-                            {{ acc_type }} q_val = {{ acc_cast }}{{ query }}[b][qi][h * {{ qk_head_size }} + d]{% if has_bias %} + {{ acc_cast }}{{ bias }}[h * {{ qk_head_size }} + d]{% endif %};
-                            {{ acc_type }} k_val = {{ acc_cast }}{{ key }}[b][k_idx][h * {{ qk_head_size }} + d]{% if has_bias %} + {{ acc_cast }}{{ bias }}[{{ q_hidden_size }} + h * {{ qk_head_size }} + d]{% endif %};
+                            {{ acc_type }} q_val = {{ acc_cast }}{{ query_at(["b", "qi", "h * " ~ qk_head_size ~ " + d"]) }}{% if has_bias %} + {{ acc_cast }}{{ bias }}[h * {{ qk_head_size }} + d]{% endif %};
+                            {{ acc_type }} k_val = {{ acc_cast }}{{ key_at(["b", "k_idx", "h * " ~ qk_head_size ~ " + d"]) }}{% if has_bias %} + {{ acc_cast }}{{ bias }}[{{ q_hidden_size }} + h * {{ qk_head_size }} + d]{% endif %};
                             score += q_val * k_val;
                         }
                     }
                     {% elif kv_3d %}
                     for (int d = 0; d < {{ qk_head_size }}; ++d) {
-                        {{ acc_type }} q_val = {{ acc_cast }}{{ query }}[b][qi][h * {{ qk_head_size }} + d]{% if has_bias %} + {{ acc_cast }}{{ bias }}[h * {{ qk_head_size }} + d]{% endif %};
-                        {{ acc_type }} k_val = {{ acc_cast }}{{ key }}[b][ki][h * {{ qk_head_size }} + d]{% if has_bias %} + {{ acc_cast }}{{ bias }}[{{ q_hidden_size }} + h * {{ qk_head_size }} + d]{% endif %};
+                        {{ acc_type }} q_val = {{ acc_cast }}{{ query_at(["b", "qi", "h * " ~ qk_head_size ~ " + d"]) }}{% if has_bias %} + {{ acc_cast }}{{ bias }}[h * {{ qk_head_size }} + d]{% endif %};
+                        {{ acc_type }} k_val = {{ acc_cast }}{{ key_at(["b", "ki", "h * " ~ qk_head_size ~ " + d"]) }}{% if has_bias %} + {{ acc_cast }}{{ bias }}[{{ q_hidden_size }} + h * {{ qk_head_size }} + d]{% endif %};
                         score += q_val * k_val;
                     }
                     {% else %}
                     for (int d = 0; d < {{ qk_head_size }}; ++d) {
-                        {{ acc_type }} q_val = {{ acc_cast }}{{ query }}[b][qi][h * {{ qk_head_size }} + d]{% if has_bias %} + {{ acc_cast }}{{ bias }}[h * {{ qk_head_size }} + d]{% endif %};
-                        score += q_val * {{ acc_cast }}{{ key }}[b][h][ki][d];
+                        {{ acc_type }} q_val = {{ acc_cast }}{{ query_at(["b", "qi", "h * " ~ qk_head_size ~ " + d"]) }}{% if has_bias %} + {{ acc_cast }}{{ bias }}[h * {{ qk_head_size }} + d]{% endif %};
+                        score += q_val * {{ acc_cast }}{{ key_at(["b", "h", "ki", "d"]) }};
                     }
                     {% endif %}
                     score *= scale;
                     {% if has_key_padding_mask %}
-                    if (ki >= {{ past_seq }} && {{ key_padding_mask }}[b][ki - {{ past_seq }}] == 0) {
+                    if (ki >= {{ past_seq }} && {{ key_padding_mask_at(["b", "ki - " ~ past_seq]) }} == 0) {
                         score += mask_filter_value;
                     }
                     {% endif %}
@@ -49,7 +49,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     }
                     {% endif %}
                     {% if has_attention_bias %}
-                    score += {{ acc_cast }}{{ attention_bias }}[b][h][qi][ki];
+                    score += {{ acc_cast }}{{ attention_bias_at(["b", "h", "qi", "ki"]) }};
                     {% endif %}
                     scores[ki] = score;
                     max_score = {{ scalar_fn(SF.MAXIMUM, acc_dtype) }}(max_score, score);
@@ -70,19 +70,19 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                         {{ acc_type }} weight_val = scores[ki] * inv_sum;
                         {% if has_past %}
                         if (ki < {{ past_seq }}) {
-                            acc += weight_val * {{ acc_cast }}{{ past_value }}[b][h][ki][vd];
+                            acc += weight_val * {{ acc_cast }}{{ past_value_at(["b", "h", "ki", "vd"]) }};
                         } else {
                             int v_idx = ki - {{ past_seq }};
-                            {{ acc_type }} v_val = {{ acc_cast }}{{ value }}[b][v_idx][h * {{ v_head_size }} + vd]{% if has_bias %} + {{ acc_cast }}{{ bias }}[{{ q_hidden_size }} + {{ k_hidden_size }} + h * {{ v_head_size }} + vd]{% endif %};
+                            {{ acc_type }} v_val = {{ acc_cast }}{{ value_at(["b", "v_idx", "h * " ~ v_head_size ~ " + vd"]) }}{% if has_bias %} + {{ acc_cast }}{{ bias }}[{{ q_hidden_size }} + {{ k_hidden_size }} + h * {{ v_head_size }} + vd]{% endif %};
                             acc += weight_val * v_val;
                         }
                         {% elif kv_3d %}
                         {
-                            {{ acc_type }} v_val = {{ acc_cast }}{{ value }}[b][ki][h * {{ v_head_size }} + vd]{% if has_bias %} + {{ acc_cast }}{{ bias }}[{{ q_hidden_size }} + {{ k_hidden_size }} + h * {{ v_head_size }} + vd]{% endif %};
+                            {{ acc_type }} v_val = {{ acc_cast }}{{ value_at(["b", "ki", "h * " ~ v_head_size ~ " + vd"]) }}{% if has_bias %} + {{ acc_cast }}{{ bias }}[{{ q_hidden_size }} + {{ k_hidden_size }} + h * {{ v_head_size }} + vd]{% endif %};
                             acc += weight_val * v_val;
                         }
                         {% else %}
-                        acc += weight_val * {{ acc_cast }}{{ value }}[b][h][ki][vd];
+                        acc += weight_val * {{ acc_cast }}{{ value_at(["b", "h", "ki", "vd"]) }};
                         {% endif %}
                     }
                     {{ output }}[b][qi][h * {{ v_head_size }} + vd] = {{ out_cast }}acc;
@@ -98,36 +98,36 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 if (ki < {{ past_seq }}) {
                     {% if has_present_key %}
                     for (int d = 0; d < {{ qk_head_size }}; ++d) {
-                        {{ present_key }}[b][h][ki][d] = {{ past_key }}[b][h][ki][d];
+                        {{ present_key }}[b][h][ki][d] = {{ past_key_at(["b", "h", "ki", "d"]) }};
                     }
                     {% endif %}
                     {% if has_present_value %}
                     for (int d = 0; d < {{ v_head_size }}; ++d) {
-                        {{ present_value }}[b][h][ki][d] = {{ past_value }}[b][h][ki][d];
+                        {{ present_value }}[b][h][ki][d] = {{ past_value_at(["b", "h", "ki", "d"]) }};
                     }
                     {% endif %}
                 } else {
                     int s_idx = ki - {{ past_seq }};
                     {% if has_present_key %}
                     for (int d = 0; d < {{ qk_head_size }}; ++d) {
-                        {{ present_key }}[b][h][ki][d] = {{ key }}[b][s_idx][h * {{ qk_head_size }} + d]{% if has_bias %} + {{ bias }}[{{ q_hidden_size }} + h * {{ qk_head_size }} + d]{% endif %};
+                        {{ present_key }}[b][h][ki][d] = {{ key_at(["b", "s_idx", "h * " ~ qk_head_size ~ " + d"]) }}{% if has_bias %} + {{ bias }}[{{ q_hidden_size }} + h * {{ qk_head_size }} + d]{% endif %};
                     }
                     {% endif %}
                     {% if has_present_value %}
                     for (int d = 0; d < {{ v_head_size }}; ++d) {
-                        {{ present_value }}[b][h][ki][d] = {{ value }}[b][s_idx][h * {{ v_head_size }} + d]{% if has_bias %} + {{ bias }}[{{ q_hidden_size }} + {{ k_hidden_size }} + h * {{ v_head_size }} + d]{% endif %};
+                        {{ present_value }}[b][h][ki][d] = {{ value_at(["b", "s_idx", "h * " ~ v_head_size ~ " + d"]) }}{% if has_bias %} + {{ bias }}[{{ q_hidden_size }} + {{ k_hidden_size }} + h * {{ v_head_size }} + d]{% endif %};
                     }
                     {% endif %}
                 }
                 {% else %}
                 {% if has_present_key %}
                 for (int d = 0; d < {{ qk_head_size }}; ++d) {
-                    {{ present_key }}[b][h][ki][d] = {{ key }}[b][ki][h * {{ qk_head_size }} + d]{% if has_bias %} + {{ bias }}[{{ q_hidden_size }} + h * {{ qk_head_size }} + d]{% endif %};
+                    {{ present_key }}[b][h][ki][d] = {{ key_at(["b", "ki", "h * " ~ qk_head_size ~ " + d"]) }}{% if has_bias %} + {{ bias }}[{{ q_hidden_size }} + h * {{ qk_head_size }} + d]{% endif %};
                 }
                 {% endif %}
                 {% if has_present_value %}
                 for (int d = 0; d < {{ v_head_size }}; ++d) {
-                    {{ present_value }}[b][h][ki][d] = {{ value }}[b][ki][h * {{ v_head_size }} + d]{% if has_bias %} + {{ bias }}[{{ q_hidden_size }} + {{ k_hidden_size }} + h * {{ v_head_size }} + d]{% endif %};
+                    {{ present_value }}[b][h][ki][d] = {{ value_at(["b", "ki", "h * " ~ v_head_size ~ " + d"]) }}{% if has_bias %} + {{ bias }}[{{ q_hidden_size }} + {{ k_hidden_size }} + h * {{ v_head_size }} + d]{% endif %};
                 }
                 {% endif %}
                 {% endif %}

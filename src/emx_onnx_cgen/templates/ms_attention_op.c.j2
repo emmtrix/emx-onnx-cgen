@@ -10,7 +10,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 for (int d = 0; d < {{ qk_head_size }}; ++d) {
                     {{ acc_type }} q_val = {{ acc_zero_literal }};
                     for (int j = 0; j < {{ input_hidden_size }}; ++j) {
-                        q_val += {{ acc_cast }}{{ input0 }}[b][qi][j] * {{ acc_cast }}{{ weight }}[j][h * {{ qk_head_size }} + d];
+                        q_val += {{ acc_cast }}{{ input0_at(["b", "qi", "j"]) }} * {{ acc_cast }}{{ weight_at(["j", "h * " ~ qk_head_size ~ " + d"]) }};
                     }
                     q[d] = q_val + {{ acc_cast }}{{ bias }}[h * {{ qk_head_size }} + d];
                 }
@@ -21,14 +21,14 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     {% if past %}
                     if (ki < {{ past_seq }}) {
                         for (int d = 0; d < {{ qk_head_size }}; ++d) {
-                            score += q[d] * {{ acc_cast }}{{ past }}[0][b][h][ki][d];
+                            score += q[d] * {{ acc_cast }}{{ past_at(["0", "b", "h", "ki", "d"]) }};
                         }
                     } else {
                         int k_idx = ki - {{ past_seq }};
                         for (int d = 0; d < {{ qk_head_size }}; ++d) {
                             {{ acc_type }} k_val = {{ acc_zero_literal }};
                             for (int j = 0; j < {{ input_hidden_size }}; ++j) {
-                                k_val += {{ acc_cast }}{{ input0 }}[b][k_idx][j] * {{ acc_cast }}{{ weight }}[j][{{ q_hidden_size }} + h * {{ qk_head_size }} + d];
+                                k_val += {{ acc_cast }}{{ input0_at(["b", "k_idx", "j"]) }} * {{ acc_cast }}{{ weight_at(["j", q_hidden_size ~ " + h * " ~ qk_head_size ~ " + d"]) }};
                             }
                             k_val += {{ acc_cast }}{{ bias }}[{{ q_hidden_size }} + h * {{ qk_head_size }} + d];
                             score += q[d] * k_val;
@@ -38,7 +38,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     for (int d = 0; d < {{ qk_head_size }}; ++d) {
                         {{ acc_type }} k_val = {{ acc_zero_literal }};
                         for (int j = 0; j < {{ input_hidden_size }}; ++j) {
-                            k_val += {{ acc_cast }}{{ input0 }}[b][ki][j] * {{ acc_cast }}{{ weight }}[j][{{ q_hidden_size }} + h * {{ qk_head_size }} + d];
+                            k_val += {{ acc_cast }}{{ input0_at(["b", "ki", "j"]) }} * {{ acc_cast }}{{ weight_at(["j", q_hidden_size ~ " + h * " ~ qk_head_size ~ " + d"]) }};
                         }
                         k_val += {{ acc_cast }}{{ bias }}[{{ q_hidden_size }} + h * {{ qk_head_size }} + d];
                         score += q[d] * k_val;
@@ -46,26 +46,26 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     {% endif %}
                     score *= scale;
                     {% if mask_type == 1 %}
-                    if (ki >= {{ mask_index }}[b]) {
+                    if (ki >= {{ mask_index_at(["b"]) }}) {
                         score += mask_filter_value;
                     }
                     {% elif mask_type == 2 %}
                     {
-                        int mask_end = {{ mask_index }}[b];
-                        int mask_start = {{ mask_index }}[{{ batch }} + b];
+                        int mask_end = {{ mask_index_at(["b"]) }};
+                        int mask_start = {{ mask_index_at([batch ~ " + b"]) }};
                         if (ki < mask_start || ki >= mask_end) {
                             score += mask_filter_value;
                         }
                     }
                     {% elif mask_type == 3 %}
                     if (ki < {{ mask_shape[1] }}) {
-                        if ({{ mask_index }}[b][ki] == 0) {
+                        if ({{ mask_index_at(["b", "ki"]) }} == 0) {
                             score += mask_filter_value;
                         }
                     }
                     {% elif mask_type == 4 %}
                     if (ki < {{ mask_shape[2] }}) {
-                        if ({{ mask_index }}[b][qi][ki] == 0) {
+                        if ({{ mask_index_at(["b", "qi", "ki"]) }} == 0) {
                             score += mask_filter_value;
                         }
                     }
@@ -76,7 +76,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     }
                     {% endif %}
                     {% if extra_add_qk %}
-                    score += {{ acc_cast }}{{ extra_add_qk }}[b][h][qi][ki];
+                    score += {{ acc_cast }}{{ extra_add_qk_at(["b", "h", "qi", "ki"]) }};
                     {% endif %}
                     scores[ki] = score;
                     max_score = {{ scalar_fn(SF.MAXIMUM, acc_dtype) }}(max_score, score);
@@ -97,12 +97,12 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                         {{ acc_type }} weight_val = scores[ki] * inv_sum;
                         {% if past %}
                         if (ki < {{ past_seq }}) {
-                            acc += weight_val * {{ acc_cast }}{{ past }}[1][b][h][ki][vd];
+                            acc += weight_val * {{ acc_cast }}{{ past_at(["1", "b", "h", "ki", "vd"]) }};
                         } else {
                             int v_idx = ki - {{ past_seq }};
                             {{ acc_type }} v_val = {{ acc_zero_literal }};
                             for (int j = 0; j < {{ input_hidden_size }}; ++j) {
-                                v_val += {{ acc_cast }}{{ input0 }}[b][v_idx][j] * {{ acc_cast }}{{ weight }}[j][{{ q_hidden_size }} + {{ k_hidden_size }} + h * {{ v_head_size }} + vd];
+                                v_val += {{ acc_cast }}{{ input0_at(["b", "v_idx", "j"]) }} * {{ acc_cast }}{{ weight_at(["j", q_hidden_size ~ " + " ~ k_hidden_size ~ " + h * " ~ v_head_size ~ " + vd"]) }};
                             }
                             v_val += {{ acc_cast }}{{ bias }}[{{ q_hidden_size }} + {{ k_hidden_size }} + h * {{ v_head_size }} + vd];
                             acc += weight_val * v_val;
@@ -111,7 +111,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                         {
                             {{ acc_type }} v_val = {{ acc_zero_literal }};
                             for (int j = 0; j < {{ input_hidden_size }}; ++j) {
-                                v_val += {{ acc_cast }}{{ input0 }}[b][ki][j] * {{ acc_cast }}{{ weight }}[j][{{ q_hidden_size }} + {{ k_hidden_size }} + h * {{ v_head_size }} + vd];
+                                v_val += {{ acc_cast }}{{ input0_at(["b", "ki", "j"]) }} * {{ acc_cast }}{{ weight_at(["j", q_hidden_size ~ " + " ~ k_hidden_size ~ " + h * " ~ v_head_size ~ " + vd"]) }};
                             }
                             v_val += {{ acc_cast }}{{ bias }}[{{ q_hidden_size }} + {{ k_hidden_size }} + h * {{ v_head_size }} + vd];
                             acc += weight_val * v_val;
@@ -130,17 +130,17 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 {% if past %}
                 if (ki < {{ past_seq }}) {
                     for (int d = 0; d < {{ qk_head_size }}; ++d) {
-                        {{ present }}[0][b][h][ki][d] = {{ past }}[0][b][h][ki][d];
+                        {{ present }}[0][b][h][ki][d] = {{ past_at(["0", "b", "h", "ki", "d"]) }};
                     }
                     for (int d = 0; d < {{ v_head_size }}; ++d) {
-                        {{ present }}[1][b][h][ki][d] = {{ past }}[1][b][h][ki][d];
+                        {{ present }}[1][b][h][ki][d] = {{ past_at(["1", "b", "h", "ki", "d"]) }};
                     }
                 } else {
                     int s_idx = ki - {{ past_seq }};
                     for (int d = 0; d < {{ qk_head_size }}; ++d) {
                         {{ acc_type }} k_val = {{ acc_zero_literal }};
                         for (int j = 0; j < {{ input_hidden_size }}; ++j) {
-                            k_val += {{ acc_cast }}{{ input0 }}[b][s_idx][j] * {{ acc_cast }}{{ weight }}[j][{{ q_hidden_size }} + h * {{ qk_head_size }} + d];
+                            k_val += {{ acc_cast }}{{ input0_at(["b", "s_idx", "j"]) }} * {{ acc_cast }}{{ weight_at(["j", q_hidden_size ~ " + h * " ~ qk_head_size ~ " + d"]) }};
                         }
                         k_val += {{ acc_cast }}{{ bias }}[{{ q_hidden_size }} + h * {{ qk_head_size }} + d];
                         {{ present }}[0][b][h][ki][d] = {{ out_cast }}k_val;
@@ -148,7 +148,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     for (int d = 0; d < {{ v_head_size }}; ++d) {
                         {{ acc_type }} v_val = {{ acc_zero_literal }};
                         for (int j = 0; j < {{ input_hidden_size }}; ++j) {
-                            v_val += {{ acc_cast }}{{ input0 }}[b][s_idx][j] * {{ acc_cast }}{{ weight }}[j][{{ q_hidden_size }} + {{ k_hidden_size }} + h * {{ v_head_size }} + d];
+                            v_val += {{ acc_cast }}{{ input0_at(["b", "s_idx", "j"]) }} * {{ acc_cast }}{{ weight_at(["j", q_hidden_size ~ " + " ~ k_hidden_size ~ " + h * " ~ v_head_size ~ " + d"]) }};
                         }
                         v_val += {{ acc_cast }}{{ bias }}[{{ q_hidden_size }} + {{ k_hidden_size }} + h * {{ v_head_size }} + d];
                         {{ present }}[1][b][h][ki][d] = {{ out_cast }}v_val;
@@ -158,7 +158,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 for (int d = 0; d < {{ qk_head_size }}; ++d) {
                     {{ acc_type }} k_val = {{ acc_zero_literal }};
                     for (int j = 0; j < {{ input_hidden_size }}; ++j) {
-                        k_val += {{ acc_cast }}{{ input0 }}[b][ki][j] * {{ acc_cast }}{{ weight }}[j][{{ q_hidden_size }} + h * {{ qk_head_size }} + d];
+                        k_val += {{ acc_cast }}{{ input0_at(["b", "ki", "j"]) }} * {{ acc_cast }}{{ weight_at(["j", q_hidden_size ~ " + h * " ~ qk_head_size ~ " + d"]) }};
                     }
                     k_val += {{ acc_cast }}{{ bias }}[{{ q_hidden_size }} + h * {{ qk_head_size }} + d];
                     {{ present }}[0][b][h][ki][d] = {{ out_cast }}k_val;
@@ -166,7 +166,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 for (int d = 0; d < {{ v_head_size }}; ++d) {
                     {{ acc_type }} v_val = {{ acc_zero_literal }};
                     for (int j = 0; j < {{ input_hidden_size }}; ++j) {
-                        v_val += {{ acc_cast }}{{ input0 }}[b][ki][j] * {{ acc_cast }}{{ weight }}[j][{{ q_hidden_size }} + {{ k_hidden_size }} + h * {{ v_head_size }} + d];
+                        v_val += {{ acc_cast }}{{ input0_at(["b", "ki", "j"]) }} * {{ acc_cast }}{{ weight_at(["j", q_hidden_size ~ " + " ~ k_hidden_size ~ " + h * " ~ v_head_size ~ " + d"]) }};
                     }
                     v_val += {{ acc_cast }}{{ bias }}[{{ q_hidden_size }} + {{ k_hidden_size }} + h * {{ v_head_size }} + d];
                     {{ present }}[1][b][h][ki][d] = {{ out_cast }}v_val;
