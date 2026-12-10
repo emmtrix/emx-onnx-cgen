@@ -1819,6 +1819,14 @@ class ScatterOp(RenderableOpBase):
         # The output starts as a copy of data, then the updates overwrite it.
         return False
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("data", "indices", "updates")
+
+    def index_input_bounds(self, ctx: OpContext) -> dict[str, int]:
+        # The kernel wraps negative indices but does not check the upper bound.
+        axis_dim = ctx.shape(self.data)[self.axis]
+        return {self.indices: axis_dim} if axis_dim > 0 else {}
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -1834,29 +1842,37 @@ class ScatterOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
+        views = input_views(emitter, self)
+        data_param, indices_param, updates_param = (
+            TensorParam(
+                params[field],
+                param_c_type,
+                emitter.param_array_suffix(emitter.ctx_shape(tensor)),
+                False,
+                view=views.get(field),
+            )
+            for field, tensor, param_c_type in (
+                ("data", self.data, c_type),
+                ("indices", self.indices, emitter.ctx_dtype(self.indices).c_type),
+                ("updates", self.updates, c_type),
+            )
+        )
         output_shape_raw = emitter.ctx_shape(self.output)
-        updates_shape_raw = emitter.ctx_shape(self.updates)
+        updates_shape_raw = seen_shape(
+            emitter.ctx_shape(self.updates), updates_param.view
+        )
         output_shape = CEmitterCompat.codegen_shape(output_shape_raw)
         updates_shape = CEmitterCompat.codegen_shape(updates_shape_raw)
         loop_vars = CEmitterCompat.loop_vars(output_shape_raw)
         output_indices = list(loop_vars)
         output_indices[self.axis] = "scatter_index"
-        data_shape = emitter.ctx_shape(self.data)
-        indices_shape = emitter.ctx_shape(self.indices)
-        data_suffix = emitter.param_array_suffix(data_shape)
-        indices_suffix = emitter.param_array_suffix(indices_shape)
-        updates_suffix = emitter.param_array_suffix(updates_shape_raw)
+        data_shape = seen_shape(emitter.ctx_shape(self.data), data_param.view)
         output_suffix = emitter.param_array_suffix(output_shape_raw)
         param_decls = emitter.build_param_decls(
             [
-                (params["data"], c_type, data_suffix, True),
-                (
-                    params["indices"],
-                    emitter.ctx_dtype(self.indices).c_type,
-                    indices_suffix,
-                    True,
-                ),
-                (params["updates"], c_type, updates_suffix, True),
+                data_param.decl_spec(),
+                indices_param.decl_spec(),
+                updates_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -1865,9 +1881,9 @@ class ScatterOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                data=params["data"],
-                indices=params["indices"],
-                updates=params["updates"],
+                data_ref=data_param.ref_at(loop_vars),
+                indices_ref=indices_param.ref_at(loop_vars),
+                updates_ref=updates_param.ref_at(loop_vars),
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
@@ -1904,9 +1920,15 @@ class TensorScatterOp(RenderableOpBase):
         # Only the scattered rows change, so updating the cache in place
         # yields the same result as copy-then-scatter. ``update`` is read
         # while rows are written and therefore never qualifies.
-        if output_name != self.output:
+        if output_name != self.output or "past_cache" in input_views(ctx, self):
             return ()
         return ("past_cache",)
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        # In place, past_cache is the output buffer: it cannot read a view.
+        if self.in_place:
+            return ("update", "write_indices")
+        return ("past_cache", "update", "write_indices")
 
     def index_input_bounds(self, ctx: OpContext) -> dict[str, int]:
         if self.write_indices is None:
@@ -2004,20 +2026,18 @@ class TensorScatterOp(RenderableOpBase):
         if self.in_place:
             param_pairs = param_pairs[1:]
         params = emitter.shared_param_map(param_pairs)
+        views = input_views(emitter, self)
         output_dim_names = emitter.dim_names_for(self.output)
-        update_dim_names = emitter.dim_names_for(self.update)
-        past_dim_names = emitter.dim_names_for(self.past_cache)
-        write_indices_dim_names = (
-            emitter.dim_names_for(self.write_indices) if self.write_indices else None
+        update_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.update), views.get("update")
         )
         output_shape_tuple = emitter.ctx_shape(self.output)
-        update_shape_tuple = emitter.ctx_shape(self.update)
-        past_shape_tuple = emitter.ctx_shape(self.past_cache)
         output_shape = CEmitterCompat.shape_dim_exprs(
             output_shape_tuple, output_dim_names
         )
         update_shape = CEmitterCompat.shape_dim_exprs(
-            update_shape_tuple, update_dim_names
+            seen_shape(emitter.ctx_shape(self.update), views.get("update")),
+            update_dim_names,
         )
         prefix_shape = output_shape[: self.axis]
         prefix_loop_vars = (
@@ -2046,30 +2066,35 @@ class TensorScatterOp(RenderableOpBase):
             sequence_loop_var,
             *tail_loop_vars,
         )
-        update_index_expr = f"{params['update']}" + "".join(
-            f"[{var}]" for var in update_index_vars
+
+        def input_param(field: str, tensor: str) -> TensorParam:
+            return TensorParam(
+                params[field],
+                emitter.ctx_dtype(tensor).c_type,
+                emitter.param_array_suffix(
+                    emitter.ctx_shape(tensor), emitter.dim_names_for(tensor)
+                ),
+                False,
+                view=views.get(field),
+            )
+
+        # In place, past_cache is the output buffer and no parameter of its own.
+        past_param = (
+            None if self.in_place else input_param("past_cache", self.past_cache)
         )
-        past_suffix = emitter.param_array_suffix(past_shape_tuple, past_dim_names)
-        update_suffix = emitter.param_array_suffix(update_shape_tuple, update_dim_names)
+        update_param = input_param("update", self.update)
+        write_indices_param = (
+            input_param("write_indices", self.write_indices)
+            if self.write_indices is not None
+            else None
+        )
+        batch_index_var = prefix_loop_vars[0] if prefix_loop_vars else "0"
         output_suffix = emitter.param_array_suffix(output_shape_tuple, output_dim_names)
         param_decls = [
-            (params.get("past_cache"), c_type, past_suffix, True),
-            (params["update"], c_type, update_suffix, True),
+            param.decl_spec()
+            for param in (past_param, update_param, write_indices_param)
+            if param is not None
         ]
-        if self.write_indices is not None:
-            write_indices_shape = emitter.ctx_shape(self.write_indices)
-            write_indices_dtype = emitter.ctx_dtype(self.write_indices)
-            write_indices_suffix = emitter.param_array_suffix(
-                write_indices_shape, write_indices_dim_names
-            )
-            param_decls.append(
-                (
-                    params["write_indices"],
-                    write_indices_dtype.c_type,
-                    write_indices_suffix,
-                    True,
-                )
-            )
         param_decls.append((params["output"], c_type, output_suffix, False))
         param_decls_rendered = emitter.build_param_decls(param_decls)
         rendered = (
@@ -2077,11 +2102,16 @@ class TensorScatterOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                past_cache=params.get("past_cache"),
+                past_cache_ref=(
+                    past_param.ref_at(output_loop_vars)
+                    if past_param is not None
+                    else None
+                ),
                 in_place=self.in_place,
-                update=params["update"],
-                write_indices=(
-                    params.get("write_indices") if self.write_indices else None
+                write_index_ref=(
+                    write_indices_param.ref_at((batch_index_var,))
+                    if write_indices_param is not None
+                    else None
                 ),
                 output=params["output"],
                 params=param_decls_rendered,
@@ -2095,10 +2125,9 @@ class TensorScatterOp(RenderableOpBase):
                 tail_shape=tail_shape,
                 tail_loop_vars=tail_loop_vars,
                 output_index_expr=output_index_expr,
-                update_index_expr=update_index_expr,
+                update_index_expr=update_param.ref_at(update_index_vars),
                 max_sequence_length=output_shape[self.axis],
                 write_indices_present=self.write_indices is not None,
-                batch_index_var=prefix_loop_vars[0] if prefix_loop_vars else "0",
                 write_index_var=write_index_var,
                 cache_index_var=cache_index_var,
                 circular=self.mode == "circular",
@@ -2591,6 +2620,7 @@ class RandomUniformLikeOp(RenderableOpBase):
 
 @dataclass(frozen=True)
 class DropoutOp(RenderableOpBase):
+    __scalar_rank0__ = True
     __io_inputs__ = ("input0", "ratio", "training_mode")
     __io_outputs__ = ("output", "mask")
     input0: str
@@ -2605,6 +2635,9 @@ class DropoutOp(RenderableOpBase):
             return {"#include <stdbool.h>"}
         return set()
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "ratio", "training_mode")
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -2612,41 +2645,7 @@ class DropoutOp(RenderableOpBase):
         dim_args = emitter.dim_args_str()
         output_shape = emitter.ctx_shape(self.output)
         output_dim_names = emitter.dim_names_for(self.output)
-        loop_vars = CEmitterCompat.loop_vars(output_shape)
-        shape = CEmitterCompat.shape_dim_exprs(output_shape, output_dim_names)
-        input_dtype = emitter.ctx_dtype(self.input0)
         output_dtype = emitter.ctx_dtype(self.output)
-        output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
-        input_suffix = emitter.param_array_suffix(
-            output_shape, emitter.dim_names_for(self.input0), dtype=input_dtype
-        )
-        ratio_shape = emitter.ctx_shape(self.ratio) if self.ratio is not None else ()
-        training_shape = (
-            emitter.ctx_shape(self.training_mode)
-            if self.training_mode is not None
-            else ()
-        )
-        ratio_suffix = (
-            emitter.param_array_suffix(ratio_shape, emitter.dim_names_for(self.ratio))
-            if self.ratio is not None
-            else ""
-        )
-        training_suffix = (
-            emitter.param_array_suffix(
-                training_shape,
-                emitter.dim_names_for(self.training_mode),
-                dtype=ScalarType.BOOL,
-            )
-            if self.training_mode is not None
-            else ""
-        )
-        mask_suffix = (
-            emitter.param_array_suffix(
-                output_shape, emitter.dim_names_for(self.mask), dtype=ScalarType.BOOL
-            )
-            if self.mask is not None
-            else ""
-        )
         params = emitter.shared_param_map(
             [
                 ("input0", self.input0),
@@ -2656,42 +2655,61 @@ class DropoutOp(RenderableOpBase):
                 ("mask", self.mask),
             ]
         )
-        param_decl_specs = [
-            (params["input0"], input_dtype.c_type, input_suffix, True),
-        ]
-        if self.ratio is not None:
-            ratio_dtype = emitter.ctx_dtype(self.ratio)
-            param_decl_specs.append(
-                (params["ratio"], ratio_dtype.c_type, ratio_suffix, True)
+        views = input_views(emitter, self)
+        input_params = {
+            field: emitter.tensor_param(
+                self, tensor, params[field], is_output=False, view=views.get(field)
             )
-        if self.training_mode is not None:
-            param_decl_specs.append(
-                (params["training_mode"], "bool", training_suffix, True)
+            for field, tensor in (
+                ("input0", self.input0),
+                ("ratio", self.ratio),
+                ("training_mode", self.training_mode),
             )
-        param_decl_specs.append(
-            (params["output"], output_dtype.c_type, output_suffix, False)
+            if tensor is not None
+        }
+        output_param = emitter.tensor_param(
+            self, self.output, params["output"], is_output=True
         )
-        if self.mask is not None:
-            param_decl_specs.append((params["mask"], "bool", mask_suffix, False))
-        param_decls = emitter.build_param_decls(param_decl_specs)
+        mask_param = (
+            emitter.tensor_param(self, self.mask, params["mask"], is_output=True)
+            if self.mask is not None
+            else None
+        )
+        param_decls = emitter.build_param_decls(
+            [
+                *(param.decl_spec() for param in input_params.values()),
+                output_param.decl_spec(),
+                *((mask_param.decl_spec(),) if mask_param is not None else ()),
+            ]
+        )
+        shape = CEmitterCompat.shape_dim_exprs(output_shape, output_dim_names)
+        loop_vars = CEmitterCompat.loop_vars(output_shape)
+        output_subscripts = loop_vars if output_shape else ()
+        index_expr = "".join(f"[{var}]" for var in output_subscripts)
+
+        def scalar_ref(field: str) -> str | None:
+            # ratio and training_mode are scalars or of shape [1].
+            param = input_params.get(field)
+            if param is None:
+                return None
+            rank = len(emitter.ctx_shape(getattr(self, field)))
+            return param.ref_at(("0",) * rank)
+
         rendered = (
             state.templates["dropout"]
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
-                ratio=params.get("ratio"),
-                training_mode=params.get("training_mode"),
-                output=params["output"],
-                mask=params.get("mask"),
+                input_ref=input_params["input0"].ref_at(output_subscripts),
+                ratio_ref=scalar_ref("ratio"),
+                training_mode_ref=scalar_ref("training_mode"),
+                output_ref=output_param.ref(index_expr),
+                mask_ref=mask_param.ref(index_expr) if mask_param else None,
                 params=param_decls,
                 dim_args=dim_args,
                 shape=shape,
                 loop_vars=loop_vars,
                 c_type=output_dtype.c_type,
-                ratio_index_expr="[0]" if self.ratio is not None else "",
-                training_index_expr="[0]" if self.training_mode is not None else "",
-                index_expr="".join(f"[{var}]" for var in loop_vars),
                 seed=self.seed if self.seed is not None else 0,
             )
             .rstrip()
@@ -5016,6 +5034,7 @@ class CumProdOp(CumulativeOpBase):
 
 @dataclass(frozen=True)
 class STFTOp(RenderableOpBase):
+    __scalar_rank0__ = True
     __io_inputs__ = ("signal", "frame_step", "window", "frame_length_input")
     __io_outputs__ = ("output",)
     signal: str
@@ -5030,13 +5049,17 @@ class STFTOp(RenderableOpBase):
     frame_length_literal: int
     use_runtime_frame_length: bool
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("signal", "frame_step", "window", "frame_length_input")
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
         dim_args = emitter.dim_args_str()
         emitter.op_output_dtype(self)
-        signal_shape = emitter.ctx_shape(self.signal)
+        views = input_views(emitter, self)
+        signal_shape = seen_shape(emitter.ctx_shape(self.signal), views.get("signal"))
         output_shape = emitter.ctx_shape(self.output)
         stft_dtype = emitter.ctx_dtype(self.output)
         if stft_dtype != emitter.ctx_dtype(self.signal):
@@ -5074,7 +5097,40 @@ class STFTOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        signal_dim_names = emitter.dim_names_for(self.signal)
+        signal_param = emitter.tensor_param(
+            self,
+            self.signal,
+            params["signal"],
+            is_output=False,
+            view=views.get("signal"),
+        )
+        window_param = (
+            emitter.tensor_param(
+                self,
+                self.window,
+                params["window"],
+                is_output=False,
+                view=views.get("window"),
+            )
+            if self.window is not None
+            else None
+        )
+        frame_step_param = emitter.tensor_param(
+            self, self.frame_step, params["frame_step"], is_output=False
+        )
+        frame_length_param = (
+            emitter.tensor_param(
+                self,
+                self.frame_length_input,
+                params["frame_length_input"],
+                is_output=False,
+            )
+            if self.frame_length_input is not None
+            else None
+        )
+        signal_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.signal), signal_param.view
+        )
         output_dim_names = emitter.dim_names_for(self.output)
         signal_shape_expr = CEmitterCompat.shape_dim_exprs(
             signal_shape, signal_dim_names
@@ -5083,42 +5139,34 @@ class STFTOp(RenderableOpBase):
             output_shape, output_dim_names
         )
 
-        signal_suffix = emitter.param_array_suffix(
-            signal_shape,
-            signal_dim_names,
-            dtype=stft_dtype,
-        )
         output_suffix = emitter.param_array_suffix(
             output_shape,
             output_dim_names,
             dtype=stft_dtype,
         )
-        window_suffix = None
         if self.window is not None:
-            window_shape = emitter.ctx_shape(self.window)
-            window_suffix = emitter.param_array_suffix(
-                window_shape,
-                dtype=stft_dtype,
-            )
             if emitter.ctx_dtype(self.window) != stft_dtype:
                 raise CodegenError("STFT window dtype must match signal dtype")
 
-        scalar_suffix = emitter.param_array_suffix(())
+        def scalar_ref(param: TensorParam | None, tensor: str | None) -> str | None:
+            # frame_step and frame_length are scalars or of shape [1].
+            if param is None or tensor is None:
+                return None
+            return param.ref_at(("0",) * len(emitter.ctx_shape(tensor)))
+
         param_decls = emitter.build_param_decls(
             [
-                (params["signal"], stft_dtype.c_type, signal_suffix, True),
+                signal_param.decl_spec(),
+                frame_step_param.decl_spec(),
                 (
-                    params["frame_step"],
-                    frame_step_dtype.c_type,
-                    scalar_suffix,
-                    True,
+                    window_param.decl_spec()
+                    if window_param is not None
+                    else (None, "", "", True)
                 ),
-                (params["window"], stft_dtype.c_type, window_suffix or "", True),
                 (
-                    params["frame_length_input"],
-                    frame_length_c_type,
-                    scalar_suffix,
-                    True,
+                    frame_length_param.decl_spec()
+                    if frame_length_param is not None
+                    else (None, "", "", True)
                 ),
                 (params["output"], stft_dtype.c_type, output_suffix, False),
             ]
@@ -5130,17 +5178,14 @@ class STFTOp(RenderableOpBase):
                 model_name=model.name,
                 op_name=op_name,
                 params=param_decls,
-                signal=params["signal"],
-                frame_step=params["frame_step"],
-                window=params["window"],
-                frame_length_input=params["frame_length_input"],
+                signal_at=signal_param.ref_at,
+                frame_step_ref=scalar_ref(frame_step_param, self.frame_step),
+                window_at=window_param.ref_at if window_param is not None else None,
+                frame_length_ref=scalar_ref(
+                    frame_length_param, self.frame_length_input
+                ),
                 output=params["output"],
                 c_type=stft_dtype.c_type,
-                signal_suffix=signal_suffix,
-                frame_step_suffix=scalar_suffix,
-                window_suffix=window_suffix,
-                frame_length_suffix=scalar_suffix,
-                output_suffix=output_suffix,
                 frame_step_c_type=frame_step_dtype.c_type,
                 frame_length_c_type=frame_length_c_type,
                 batch_expr=str(signal_shape_expr[0]),
@@ -5803,6 +5848,7 @@ def _signal_index(signal_rank: int, axis: int, axis_var: str) -> str:
 
 @dataclass(frozen=True)
 class DFTOp(RenderableOpBase):
+    __scalar_rank0__ = True
     __io_inputs__ = ("input0", "axis_input")
     __io_outputs__ = ("output",)
     input0: str
@@ -5817,13 +5863,17 @@ class DFTOp(RenderableOpBase):
     input_is_complex: bool
     fft_mode: str = "stockham_auto"
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "axis_input")
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
         dim_args = emitter.dim_args_str()
         emitter.op_output_dtype(self)
-        input_shape = emitter.ctx_shape(self.input0)
+        views = input_views(emitter, self)
+        input_shape = seen_shape(emitter.ctx_shape(self.input0), views.get("input0"))
         output_shape = emitter.ctx_shape(self.output)
         dft_dtype = emitter.ctx_dtype(self.output)
         if dft_dtype != emitter.ctx_dtype(self.input0):
@@ -5839,24 +5889,40 @@ class DFTOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        input_dim_names = emitter.dim_names_for(self.input0)
+        input_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=views.get("input0"),
+        )
+        input_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.input0), input_param.view
+        )
         output_dim_names = emitter.dim_names_for(self.output)
         input_shape_expr = CEmitterCompat.shape_dim_exprs(input_shape, input_dim_names)
         output_shape_expr = CEmitterCompat.shape_dim_exprs(
             output_shape, output_dim_names
         )
-        axis_c_type = "int64_t"
-        if self.axis_input is not None:
-            axis_dtype = emitter.ctx_dtype(self.axis_input)
-            if axis_dtype not in {ScalarType.I32, ScalarType.I64}:
-                raise CodegenError("DFT axis input must be int32 or int64")
-            axis_c_type = axis_dtype.c_type
-
-        input_suffix = emitter.param_array_suffix(
-            input_shape,
-            input_dim_names,
-            dtype=dft_dtype,
+        if self.axis_input is not None and emitter.ctx_dtype(self.axis_input) not in {
+            ScalarType.I32,
+            ScalarType.I64,
+        }:
+            raise CodegenError("DFT axis input must be int32 or int64")
+        axis_param = (
+            emitter.tensor_param(
+                self, self.axis_input, params["axis_input"], is_output=False
+            )
+            if self.axis_input is not None
+            else None
         )
+        # The axis input is a scalar or of shape [1].
+        axis_ref = (
+            axis_param.ref_at(("0",) * len(emitter.ctx_shape(self.axis_input)))
+            if axis_param is not None and self.axis_input is not None
+            else None
+        )
+
         output_suffix = emitter.param_array_suffix(
             output_shape,
             output_dim_names,
@@ -5864,12 +5930,11 @@ class DFTOp(RenderableOpBase):
         )
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], dft_dtype.c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (
-                    params["axis_input"],
-                    axis_c_type,
-                    emitter.param_array_suffix(()),
-                    True,
+                    axis_param.decl_spec()
+                    if axis_param is not None
+                    else (None, "", "", True)
                 ),
                 (params["output"], dft_dtype.c_type, output_suffix, False),
             ]
@@ -5889,12 +5954,16 @@ class DFTOp(RenderableOpBase):
                 dtype=dft_dtype,
             )
             batch_axes = tuple(dim for dim in range(signal_rank) if dim != axis)
+            input_subscripts = tuple(
+                "n" if dim == axis else f"i{dim}" for dim in range(signal_rank)
+            )
             axis_variants.append(
                 {
                     "axis": axis,
                     "loop_vars": tuple(f"i{dim}" for dim in batch_axes),
                     "loop_sizes": tuple(input_shape_expr[dim] for dim in batch_axes),
-                    "input_index": _signal_index(signal_rank, axis, "n"),
+                    "input_re": input_param.ref_at((*input_subscripts, "0")),
+                    "input_im": input_param.ref_at((*input_subscripts, "1")),
                     "output_index": _signal_index(signal_rank, axis, "k"),
                     "input_axis_expr": str(input_shape_expr[axis]),
                     "output_axis_expr": str(output_shape_expr[axis]),
@@ -5924,12 +5993,9 @@ class DFTOp(RenderableOpBase):
                 model_name=model.name,
                 op_name=op_name,
                 params=param_decls,
-                input0=params["input0"],
-                axis_input=params["axis_input"],
-                axis_c_type=axis_c_type,
+                axis_ref=axis_ref,
                 output=params["output"],
                 c_type=dft_dtype.c_type,
-                input_suffix=input_suffix,
                 output_suffix=output_suffix,
                 rank=rank,
                 axis_variants=axis_variants,
@@ -8964,6 +9030,9 @@ class ImageScalerOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -8975,11 +9044,17 @@ class ImageScalerOp(RenderableOpBase):
         )
         shape = CEmitterCompat.codegen_shape(self.shape)
         loop_vars = CEmitterCompat.loop_vars(shape)
-        input_suffix = emitter.param_array_suffix(shape)
+        input_param = TensorParam(
+            params["input0"],
+            c_type,
+            emitter.param_array_suffix(emitter.ctx_shape(self.input0)),
+            False,
+            view=input_views(emitter, self).get("input0"),
+        )
         output_suffix = emitter.param_array_suffix(shape)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -8991,7 +9066,7 @@ class ImageScalerOp(RenderableOpBase):
                 op_name=op_name,
                 dim_args=dim_args,
                 params=param_decls,
-                input0=params["input0"],
+                input_ref=input_param.ref_at(loop_vars),
                 output=params["output"],
                 c_type=c_type,
                 channels=self.channels,

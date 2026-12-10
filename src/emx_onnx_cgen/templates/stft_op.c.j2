@@ -4,10 +4,10 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     const idx_t signal_length = (idx_t)({{ signal_length_expr }});
     const idx_t frame_count = (idx_t)({{ output_frames_expr }});
     const idx_t output_bins = (idx_t)({{ output_bins_expr }});
-    const idx_t frame_step_value = (idx_t){{ frame_step }}[0];
+    const idx_t frame_step_value = (idx_t){{ frame_step_ref }};
     idx_t runtime_frame_length = (idx_t)({{ frame_length_literal }});
 {% if use_runtime_frame_length %}
-    runtime_frame_length = (idx_t){{ frame_length_input }}[0];
+    runtime_frame_length = (idx_t){{ frame_length_ref }};
 {% endif %}
     if (frame_step_value <= 0 || runtime_frame_length <= 0) {
         for (idx_t batch = 0; batch < batch_count; ++batch) {
@@ -48,14 +48,14 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 if (signal_index < 0 || signal_index >= signal_length) {
                     continue;
                 }
-                {{ c_type }} value_re = {{ signal }}[batch][signal_index][0];
+                {{ c_type }} value_re = {{ signal_at(["batch", "signal_index", "0"]) }};
 {% if input_components == 2 %}
-                {{ c_type }} value_im = {{ signal }}[batch][signal_index][1];
+                {{ c_type }} value_im = {{ signal_at(["batch", "signal_index", "1"]) }};
 {% else %}
                 {{ c_type }} value_im = {{ zero_literal }};
 {% endif %}
 {% if use_window %}
-                const {{ c_type }} window_value = {{ window }}[n];
+                const {{ c_type }} window_value = {{ window_at(["n"]) }};
                 value_re = value_re * window_value;
                 value_im = value_im * window_value;
 {% endif %}

@@ -1995,6 +1995,152 @@ _VIEW_CASES = {
         [_const("b_src", np.array([0.5, -1.0, 0.25, 2.0], dtype=np.float32))],
         {"": 13, MS_DOMAIN: 1},
     ),
+    # numrest
+    # Indices and updates are read through views too (indices in _FIXED_INPUTS,
+    # without duplicates per row).
+    "scatter": (
+        [
+            helper.make_node("Transpose", ["i_src"], ["i"], perm=[1, 0]),
+            helper.make_node("Transpose", ["u_src"], ["u"], perm=[1, 0]),
+            helper.make_node("Scatter", ["t", "i", "u"], ["y"], axis=1),
+        ],
+        [
+            _info("x", FLOAT, [3, 4]),
+            _info("i_src", INT64, [2, 4]),
+            _info("u_src", FLOAT, [2, 4]),
+        ],
+        [_info("y", FLOAT, [4, 3])],
+        [],
+        {"": 10},
+    ),
+    # The cache [batch 2, sequence 5, 4] and the update [2, 3, 4] are views.
+    "tensor_scatter": (
+        [
+            helper.make_node("Transpose", ["u_src"], ["u"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["w_src"], ["w"], perm=[0]),
+            helper.make_node("TensorScatter", ["t", "u", "w"], ["y"]),
+        ],
+        [
+            _info("x", FLOAT, [4, 5, 2]),
+            _info("u_src", FLOAT, [4, 3, 2]),
+            _info("w_src", INT64, [2]),
+        ],
+        [_info("y", FLOAT, [2, 5, 4])],
+        [],
+        {"": 24},
+    ),
+    # The scalars are read through (identity) views too.
+    "dropout": (
+        [
+            helper.make_node("Transpose", ["r_src"], ["r"]),
+            helper.make_node("Transpose", ["m_src"], ["m"]),
+            helper.make_node("Dropout", ["t", "r", "m"], ["y", "mask"]),
+        ],
+        [_info("x", FLOAT, [2, 3])],
+        [_info("y", FLOAT, [3, 2]), _info("mask", TensorProto.BOOL, [3, 2])],
+        [
+            _const("r_src", np.array(0.25, dtype=np.float32)),
+            _const("m_src", np.array(False)),
+        ],
+        {"": 13},
+    ),
+    "image_scaler": (
+        [helper.make_node("ImageScaler", ["t"], ["y"], scale=2.0, bias=[1.0, -0.5])],
+        [_info("x", FLOAT, [4, 3, 2, 1])],
+        [_info("y", FLOAT, [1, 2, 3, 4])],
+        [],
+        {"": 7},
+    ),
+    # A batch of 2 real signals of length 16; the other inputs are read through
+    # (identity) views too.
+    "stft": (
+        [
+            helper.make_node("Transpose", ["s_src"], ["s"]),
+            helper.make_node("Transpose", ["w_src"], ["w"], perm=[0]),
+            helper.make_node("Transpose", ["n_src"], ["n"]),
+            helper.make_node("STFT", ["t", "s", "w", "n"], ["y"]),
+        ],
+        [_info("x", FLOAT, [1, 16, 2])],
+        [_info("y", FLOAT, [2, 3, 5, 2])],
+        [
+            _const("s_src", np.array(4, dtype=np.int64)),
+            _const("w_src", np.hanning(8).astype(np.float32)),
+            _const("n_src", np.array(8, dtype=np.int64)),
+        ],
+        {"": 17},
+    ),
+    # 3 complex signals of length 5; the axis is a graph input (_FIXED_INPUTS).
+    "dft_runtime_axis": (
+        [
+            helper.make_node("Transpose", ["axis"], ["a"]),
+            helper.make_node("DFT", ["t", "", "a"], ["y"]),
+        ],
+        [_info("x", FLOAT, [2, 5, 3]), _info("axis", INT64, [])],
+        [_info("y", FLOAT, [3, 5, 2])],
+        [],
+        {"": 20},
+    ),
+    "det": (
+        [helper.make_node("Det", ["t"], ["y"])],
+        [_info("x", FLOAT, [3, 3, 2])],
+        [_info("y", FLOAT, [2])],
+        [],
+        {"": 11},
+    ),
+    "inverse": (
+        [helper.make_node("Inverse", ["t"], ["y"], domain=MS_DOMAIN)],
+        [_info("x", FLOAT, [3, 3, 2])],
+        [_info("y", FLOAT, [2, 3, 3])],
+        [],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    "cdist": (
+        [
+            helper.make_node("Transpose", ["b_src"], ["b"], perm=[1, 0]),
+            helper.make_node(
+                "CDist", ["t", "b"], ["y"], domain=MS_DOMAIN, metric="euclidean"
+            ),
+        ],
+        [_info("x", FLOAT, [3, 4]), _info("b_src", FLOAT, [3, 2])],
+        [_info("y", FLOAT, [4, 2])],
+        [],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # The cost matrix is fixed (_FIXED_INPUTS): the path length is its shape.
+    "dynamic_time_warping": (
+        [helper.make_node("DynamicTimeWarping", ["t"], ["y"], domain=MS_DOMAIN)],
+        [_info("x", FLOAT, [5, 4])],
+        [_info("y", TensorProto.INT32, [2, 6])],
+        [],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # Scores [N 2, C 4, d1 3] and targets [2, 3] are views.
+    "negative_log_likelihood_loss": (
+        [
+            helper.make_node("Transpose", ["c_src"], ["c"], perm=[1, 0]),
+            helper.make_node("Transpose", ["w_src"], ["w"], perm=[0]),
+            helper.make_node(
+                "NegativeLogLikelihoodLoss", ["t", "c", "w"], ["y"], reduction="none"
+            ),
+        ],
+        [_info("x", FLOAT, [3, 4, 2]), _info("c_src", INT64, [3, 2])],
+        [_info("y", FLOAT, [2, 3])],
+        [_const("w_src", np.array([0.5, 1.0, 2.0, -1.0], dtype=np.float32))],
+        {"": 13},
+    ),
+    "softmax_cross_entropy_loss": (
+        [
+            helper.make_node("Transpose", ["c_src"], ["c"], perm=[1, 0]),
+            helper.make_node("Transpose", ["w_src"], ["w"], perm=[0]),
+            helper.make_node(
+                "SoftmaxCrossEntropyLoss", ["t", "c", "w"], ["y", "log_prob"]
+            ),
+        ],
+        [_info("x", FLOAT, [3, 4, 2]), _info("c_src", INT64, [3, 2])],
+        [_info("y", FLOAT, []), _info("log_prob", FLOAT, [2, 4, 3])],
+        [_const("w_src", np.array([0.5, 1.0, 2.0, -1.0], dtype=np.float32))],
+        {"": 13},
+    ),
 }
 
 # Inputs that cannot be drawn at random: the output shape depends on them.
@@ -2032,6 +2178,11 @@ _FIXED_INPUTS = {
             [[0.9, 0.75, 0.6, 0.95, 0.5, 0.3], [0.1, 0.8, 0.7, 0.2, 0.65, 0.4]],
             dtype=np.float32,
         ).T[:, :, None],
+    },
+    "scatter": {"i_src": np.array([[2, 1, 0, 2], [0, 2, 1, 1]], dtype=np.int64)},
+    "dft_runtime_axis": {"axis": np.array(1, dtype=np.int64)},
+    "dynamic_time_warping": {
+        "x": (np.arange(20) * 7 % 11).astype(np.float32).reshape(5, 4)
     },
 }
 
@@ -2384,6 +2535,49 @@ def test_contrib_kernel_reads_a_view_with_a_dynamic_dim(
             helper.make_operatorsetid("", 13),
             helper.make_operatorsetid(MS_DOMAIN, 1),
         ],
+    )
+    model.ir_version = 10
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert not _has_transpose_kernel(generated)
+    verify_for_dims(model, tmp_path, [{"N": 1}, {"N": 5}])
+
+
+@pytest.mark.parametrize("op_type", ["NegativeLogLikelihoodLoss", "TensorScatter"])
+def test_kernel_reads_a_view_with_a_dynamic_batch(op_type: str, tmp_path: Path) -> None:
+    # The dynamic batch is the last axis of the sources and the first of the
+    # views (x[3][4][N] is read as t[N][4][3]), so the loop bounds must take
+    # the dim names of the views.
+    if op_type == "NegativeLogLikelihoodLoss":
+        node = helper.make_node(op_type, ["t", "c"], ["y"], reduction="none")
+        inputs = [
+            helper.make_tensor_value_info("x", FLOAT, [3, 4, "N"]),
+            helper.make_tensor_value_info("c_src", INT64, [3, "N"]),
+        ]
+        output = helper.make_tensor_value_info("y", FLOAT, ["N", 3])
+        transposes = [helper.make_node("Transpose", ["c_src"], ["c"], perm=[1, 0])]
+        opset = 13
+    else:
+        node = helper.make_node(op_type, ["t", "v", "w"], ["y"])
+        inputs = [
+            helper.make_tensor_value_info("x", FLOAT, [3, 5, "N"]),
+            helper.make_tensor_value_info("u", FLOAT, [3, 2, "N"]),
+            helper.make_tensor_value_info("w", INT64, ["N"]),
+        ]
+        output = helper.make_tensor_value_info("y", FLOAT, ["N", 5, 3])
+        transposes = [helper.make_node("Transpose", ["u"], ["v"], perm=[2, 1, 0])]
+        opset = 24
+    graph = helper.make_graph(
+        [
+            helper.make_node("Transpose", ["x"], ["t"], perm=[2, 1, 0]),
+            *transposes,
+            node,
+        ],
+        "views",
+        inputs,
+        [output],
+    )
+    model = helper.make_model(
+        graph, opset_imports=[helper.make_operatorsetid("", opset)]
     )
     model.ir_version = 10
     generated = Compiler(CompilerOptions()).compile(model)

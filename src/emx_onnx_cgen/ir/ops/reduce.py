@@ -67,6 +67,7 @@ class ReduceOp(ReduceOpBase):
 
 @dataclass(frozen=True)
 class DetOp(ReduceOpBase):
+    __scalar_rank0__ = True
     input0: str
     output: str
 
@@ -82,13 +83,16 @@ class DetOp(ReduceOpBase):
             raise CodegenError(f"Det expects square matrices, got shape {input_shape}")
         ctx.set_shape(self.output, input_shape[:-2])
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
         dim_args = emitter.dim_args_str()
-        input_shape_raw = emitter.ctx_shape(self.input0)
-        output_shape_raw = emitter.ctx_shape(self.output)
+        view = input_views(emitter, self).get("input0")
+        input_shape_raw = seen_shape(emitter.ctx_shape(self.input0), view)
         input_dtype = emitter.ctx_dtype(self.input0)
         output_dtype = emitter.ctx_dtype(self.output)
         if input_dtype != output_dtype:
@@ -99,21 +103,29 @@ class DetOp(ReduceOpBase):
         if matrix_dim < 0:
             raise CodegenError("Det requires a static matrix dimension")
         batch_shape = input_shape_raw[:-2]
-        batch_shape_codegen = CEmitterCompat.codegen_shape(batch_shape)
-        batch_loop_vars = CEmitterCompat.loop_vars(batch_shape_codegen)
-        input_batch_index_expr = (
-            "".join(f"[{var}]" for var in batch_loop_vars) if batch_shape else ""
+        batch_shape_codegen = (
+            CEmitterCompat.codegen_shape(batch_shape) if batch_shape else ()
         )
-        batch_index_expr = "".join(f"[{var}]" for var in batch_loop_vars)
+        batch_loop_vars = (
+            CEmitterCompat.loop_vars(batch_shape_codegen) if batch_shape else ()
+        )
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
-        input_suffix = emitter.param_array_suffix(input_shape_raw)
-        output_suffix = emitter.param_array_suffix(output_shape_raw)
+        input_param = TensorParam(
+            params["input0"],
+            input_dtype.c_type,
+            emitter.param_array_suffix(emitter.ctx_shape(self.input0)),
+            False,
+            view=view,
+        )
+        output_param = emitter.tensor_param(
+            self, self.output, params["output"], is_output=True
+        )
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], input_dtype.c_type, input_suffix, True),
-                (params["output"], output_dtype.c_type, output_suffix, False),
+                input_param.decl_spec(),
+                output_param.decl_spec(),
             ]
         )
         rendered = (
@@ -123,14 +135,12 @@ class DetOp(ReduceOpBase):
                 op_name=op_name,
                 params=param_decls,
                 dim_args=dim_args,
-                input0=params["input0"],
-                output=params["output"],
                 c_type=input_dtype.c_type,
                 matrix_dim=matrix_dim,
                 batch_shape=batch_shape_codegen,
                 batch_loop_vars=batch_loop_vars,
-                input_batch_index_expr=input_batch_index_expr,
-                batch_index_expr=batch_index_expr,
+                input_ref=input_param.ref_at((*batch_loop_vars, "r0", "c0")),
+                output_ref=output_param.ref_at(batch_loop_vars),
             )
             .rstrip()
         )
@@ -158,12 +168,16 @@ class InverseOp(ReduceOpBase):
             )
         ctx.set_shape(self.output, input_shape)
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
         dim_args = emitter.dim_args_str()
-        input_shape_raw = emitter.ctx_shape(self.input0)
+        view = input_views(emitter, self).get("input0")
+        input_shape_raw = seen_shape(emitter.ctx_shape(self.input0), view)
         output_shape_raw = emitter.ctx_shape(self.output)
         input_dtype = emitter.ctx_dtype(self.input0)
         output_dtype = emitter.ctx_dtype(self.output)
@@ -177,9 +191,6 @@ class InverseOp(ReduceOpBase):
         batch_shape = input_shape_raw[:-2]
         batch_shape_codegen = CEmitterCompat.codegen_shape(batch_shape)
         batch_loop_vars = CEmitterCompat.loop_vars(batch_shape_codegen)
-        input_batch_index_expr = (
-            "".join(f"[{var}]" for var in batch_loop_vars) if batch_shape else ""
-        )
         batch_index_expr = (
             "".join(f"[{var}]" for var in batch_loop_vars) if batch_shape else ""
         )
@@ -192,11 +203,17 @@ class InverseOp(ReduceOpBase):
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
-        input_suffix = emitter.param_array_suffix(input_shape_raw)
+        input_param = TensorParam(
+            params["input0"],
+            input_dtype.c_type,
+            emitter.param_array_suffix(emitter.ctx_shape(self.input0)),
+            False,
+            view=view,
+        )
         output_suffix = emitter.param_array_suffix(output_shape_raw)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], input_dtype.c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], output_dtype.c_type, output_suffix, False),
             ]
         )
@@ -207,14 +224,15 @@ class InverseOp(ReduceOpBase):
                 op_name=op_name,
                 params=param_decls,
                 dim_args=dim_args,
-                input0=params["input0"],
                 output=params["output"],
                 c_type=input_dtype.c_type,
                 compute_type=compute_type,
                 matrix_dim=matrix_dim,
                 batch_shape=batch_shape_codegen,
                 batch_loop_vars=batch_loop_vars,
-                input_batch_index_expr=input_batch_index_expr,
+                input_ref=input_param.ref_at(
+                    (*(batch_loop_vars if batch_shape else ()), "r0", "c0")
+                ),
                 batch_index_expr=batch_index_expr,
             )
             .rstrip()
@@ -248,13 +266,17 @@ class CDistOp(ReduceOpBase):
         shape_b = ctx.shape(self.input_b)  # [N, K]
         ctx.set_shape(self.output, (shape_a[0], shape_b[0]))  # [M, N]
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input_a", "input_b")
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
         dim_args = emitter.dim_args_str()
-        shape_a = emitter.ctx_shape(self.input_a)  # [M, K]
-        shape_b = emitter.ctx_shape(self.input_b)  # [N, K]
+        views = input_views(emitter, self)
+        shape_a = seen_shape(emitter.ctx_shape(self.input_a), views.get("input_a"))
+        shape_b = seen_shape(emitter.ctx_shape(self.input_b), views.get("input_b"))
         output_shape = emitter.ctx_shape(self.output)  # [M, N]
         dtype_a = emitter.ctx_dtype(self.input_a)
         dtype_b = emitter.ctx_dtype(self.input_b)
@@ -272,13 +294,24 @@ class CDistOp(ReduceOpBase):
                 ("output", self.output),
             ]
         )
-        suffix_a = emitter.param_array_suffix(shape_a)
-        suffix_b = emitter.param_array_suffix(shape_b)
+        param_a, param_b = (
+            TensorParam(
+                params[field],
+                dtype.c_type,
+                emitter.param_array_suffix(emitter.ctx_shape(tensor)),
+                False,
+                view=views.get(field),
+            )
+            for field, tensor, dtype in (
+                ("input_a", self.input_a, dtype_a),
+                ("input_b", self.input_b, dtype_b),
+            )
+        )
         suffix_out = emitter.param_array_suffix(output_shape)
         param_decls = emitter.build_param_decls(
             [
-                (params["input_a"], dtype_a.c_type, suffix_a, True),
-                (params["input_b"], dtype_b.c_type, suffix_b, True),
+                param_a.decl_spec(),
+                param_b.decl_spec(),
                 (params["output"], output_dtype.c_type, suffix_out, False),
             ]
         )
@@ -289,8 +322,8 @@ class CDistOp(ReduceOpBase):
                 op_name=op_name,
                 params=param_decls,
                 dim_args=dim_args,
-                input_a=params["input_a"],
-                input_b=params["input_b"],
+                input_a_ref=param_a.ref_at(("i0", "k0")),
+                input_b_ref=param_b.ref_at(("j0", "k0")),
                 output=params["output"],
                 c_type=dtype_a.c_type,
                 compute_type=compute_type,
@@ -324,23 +357,31 @@ class DynamicTimeWarpingOp(ReduceOpBase):
     def infer_shapes(self, ctx: OpContext) -> None:
         ctx.set_shape(self.output, (2, self.path_len))
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
         dim_args = emitter.dim_args_str()
-        input_shape = emitter.ctx_shape(self.input0)
         output_shape = emitter.ctx_shape(self.output)
         input_dtype = emitter.ctx_dtype(self.input0)
         output_dtype = emitter.ctx_dtype(self.output)
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
-        input_suffix = emitter.param_array_suffix(input_shape)
+        input_param = TensorParam(
+            params["input0"],
+            input_dtype.c_type,
+            emitter.param_array_suffix(emitter.ctx_shape(self.input0)),
+            False,
+            view=input_views(emitter, self).get("input0"),
+        )
         output_suffix = emitter.param_array_suffix(output_shape)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], input_dtype.c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], output_dtype.c_type, output_suffix, False),
             ]
         )
@@ -350,7 +391,7 @@ class DynamicTimeWarpingOp(ReduceOpBase):
                 op_name=op_name,
                 dim_args=dim_args,
                 params=param_decls,
-                input=params["input0"],
+                input_at=input_param.ref_at,
                 output=params["output"],
                 cost_type=input_dtype.c_type,
                 M=self.rows,

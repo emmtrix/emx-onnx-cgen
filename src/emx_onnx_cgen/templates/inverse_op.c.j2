@@ -5,7 +5,7 @@ for (idx_t {{ batch_loop_vars[loop.index0] }} = 0; {{ batch_loop_vars[loop.index
 {{ compute_type }} aug[{{ matrix_dim }}][{{ matrix_dim * 2 }}];
 for (idx_t r0 = 0; r0 < {{ matrix_dim }}; ++r0) {
     for (idx_t c0 = 0; c0 < {{ matrix_dim }}; ++c0) {
-        aug[r0][c0] = ({{ compute_type }}){{ input0 }}{{ input_batch_index_expr }}[r0][c0];
+        aug[r0][c0] = ({{ compute_type }}){{ input_ref }};
         aug[r0][c0 + {{ matrix_dim }}] = (r0 == c0) ? ({{ compute_type }})1 : ({{ compute_type }})0;
     }
 }
