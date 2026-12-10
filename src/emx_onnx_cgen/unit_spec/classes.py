@@ -352,7 +352,7 @@ def _register_helper(
         _HELPER_RULES[(name, position)] = tuple(boundaries)
 
 
-for _type in ("f32", "f64"):
+for _type in ("f32", "f64", "f16", "bf16", "i8", "i16", "i32", "i64"):
     _register_helper(
         [f"ref_scalar_{_type}_relu"],
         0,
@@ -363,6 +363,7 @@ for _type in ("f32", "f64"):
         0,
         [starts_upper(Decimal(0), "abs negates below 0")],
     )
+for _type in ("f32", "f64", "f16", "bf16"):
     _register_helper([f"ref_scalar_{_type}_log"], 0, _log_limits("log"))
     _register_helper([f"ref_scalar_{_type}_sqrt"], 0, _sqrt_limits("sqrt"))
 for _type, _elem_type in (("f32", "float"), ("f64", "double")):

@@ -210,13 +210,13 @@ ref_scalar_f32_exp
    :id: IF-CNN-REF_F32_EXP-A
    :function: ref_scalar_f32_exp
    :element: a
-   :constraint: Range: [-4.6..2.0]
+   :constraint: Range: [-6.6..0.0]
    :range_source: derived
    :source_model: cnn.onnx
    :links: REQ-CNN-REF_F32_EXP-001
    :tags: generated, emx-onnx-cgen
 
-   Range: derived from what the callers pass (node2_lse passes an element of input 0 of ReduceLogSumExp).
+   Range: derived from what the callers pass (node2_lse passes x - max(x), x an element of input 0 of ReduceLogSumExp and max(x) the maximum over the reduced elements).
 
 ref_scalar_f32_log
 ------------------
@@ -236,13 +236,51 @@ ref_scalar_f32_log
    :id: IF-CNN-REF_F32_LOG-A
    :function: ref_scalar_f32_log
    :element: a
-   :constraint: Range: [0.0..66.6]; Classes: [0.0..0.0], [0.1..66.6]
+   :constraint: Range: [1.0..9.0]
    :range_source: derived
    :source_model: cnn.onnx
    :links: REQ-CNN-REF_F32_LOG-001
    :tags: generated, emx-onnx-cgen
 
-   Range: derived from what the callers pass (node2_lse passes the sum of exp(x) over the reduced elements x of input 0 of ReduceLogSumExp). Classes: split where the behavior changes: log returns -inf at 0.
+   Range: derived from what the callers pass (node2_lse passes the sum of exp(x - max(x)) over the reduced elements x of input 0 of ReduceLogSumExp).
+
+ref_scalar_f32_maximum
+----------------------
+
+.. req:: Scalar helper ref_scalar_f32_maximum
+   :id: REQ-CNN-REF_F32_MAXIMUM-001
+   :function: ref_scalar_f32_maximum
+   :semantics_source: helper
+   :source_model: cnn.onnx
+   :tags: generated, emx-onnx-cgen
+
+   ref_scalar_f32_maximum(a, b) shall return fmaxf(a, b) as C99 <math.h> defines it for float, including its special values (the larger argument; if one argument is NaN, the other).
+
+   Called by node2_lse.
+
+.. spec:: ref_scalar_f32_maximum: a value domain
+   :id: IF-CNN-REF_F32_MAXIMUM-A
+   :function: ref_scalar_f32_maximum
+   :element: a
+   :constraint: Range: [-4.6..2.0]
+   :range_source: derived
+   :source_model: cnn.onnx
+   :links: REQ-CNN-REF_F32_MAXIMUM-001
+   :tags: generated, emx-onnx-cgen
+
+   Range: derived from what the callers pass (node2_lse passes the running maximum and an element of input 0 of ReduceLogSumExp).
+
+.. spec:: ref_scalar_f32_maximum: b value domain
+   :id: IF-CNN-REF_F32_MAXIMUM-B
+   :function: ref_scalar_f32_maximum
+   :element: b
+   :constraint: Range: [-4.6..2.0]
+   :range_source: derived
+   :source_model: cnn.onnx
+   :links: REQ-CNN-REF_F32_MAXIMUM-001
+   :tags: generated, emx-onnx-cgen
+
+   Range: derived from what the callers pass (node2_lse passes the running maximum and an element of input 0 of ReduceLogSumExp).
 
 cnn_load
 --------

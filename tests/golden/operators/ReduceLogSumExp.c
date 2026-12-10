@@ -74,6 +74,10 @@ static inline float ref_scalar_f32_sqrt(float a) {
     return sqrtf(a);
 }
 
+static inline float ref_scalar_f32_maximum(float a, float b) {
+    return fmaxf(a, b);
+}
+
 /*
  * Node 0:
  * OpType: ReduceLogSumExp
@@ -86,11 +90,16 @@ static inline float ref_scalar_f32_sqrt(float a) {
 EMX_NODE_FN void node0_reducelogsumexp(const float input0[restrict 2][1][4], float output[restrict 2][1][4]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i2 = 0; i2 < 4; ++i2) {
+            float max_value = -INFINITY;
+            for (idx_t r0 = 0; r0 < 0; ++r0) {
+                max_value = ref_scalar_f32_maximum(max_value, input0[i0][r0][i2]);
+            }
+            max_value = isinf(max_value) ? 0.0f : max_value;
             float acc = 0.0f;
             for (idx_t r0 = 0; r0 < 0; ++r0) {
-                acc += ref_scalar_f32_exp(input0[i0][r0][i2]);
+                acc += ref_scalar_f32_exp(input0[i0][r0][i2] - max_value);
             }
-            output[i0][0][i2] = ref_scalar_f32_log(acc);
+            output[i0][0][i2] = ref_scalar_f32_log(acc) + max_value;
         }
     }
 }

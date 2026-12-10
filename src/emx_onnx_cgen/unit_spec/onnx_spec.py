@@ -356,24 +356,60 @@ def _attributes(
 def _constant_values(
     model: onnx.ModelProto, overridable: set[str]
 ) -> dict[str, tuple[np.ndarray, TensorKind]]:
-    """Initializers and the tensors computed from constants only.
+    """Initializers and the tensors computed from constants only, in the
+    main graph and in its subgraphs.
 
     The computed ones (e.g. a Transpose or DequantizeLinear of a weight) are
     evaluated with ``onnx.reference``, not with emx's constant folding, one
     node at a time: a node the reference cannot run leaves only its own
     outputs and the tensors computed from them without a range.
     """
-    graph = model.graph
     values: dict[str, tuple[np.ndarray, TensorKind]] = {}
+    failures: list[str] = []
+    _graph_constants(model, model.graph, overridable, values, failures)
+    if failures:
+        _LOGGER.warning(
+            "unit spec: onnx.reference cannot evaluate %d constant node(s), "
+            "their outputs get no range (first: %s)",
+            len(failures),
+            failures[0],
+        )
+    return values
+
+
+def _graph_constants(
+    model: onnx.ModelProto,
+    graph: onnx.GraphProto,
+    overridable: set[str],
+    values: dict[str, tuple[np.ndarray, TensorKind]],
+    failures: list[str],
+) -> None:
+    """Adds the constants of ``graph`` and its subgraphs to ``values``.
+
+    A subgraph sees the constants of its enclosing graphs. Sibling
+    subgraphs (the branches of an If) may use one name; the first keeps it,
+    as in ``_subgraph_value_infos``.
+    """
     for init in graph.initializer:
         if init.name in overridable:
             continue
-        values[init.name] = (numpy_helper.to_array(init), "initializer")
-    failures: list[str] = []
+        values.setdefault(init.name, (numpy_helper.to_array(init), "initializer"))
     for node in graph.node:
-        if not node.output or node.op_type in _NONDETERMINISTIC_OPS:
-            continue
-        if any(attr.type in _SUBGRAPH_ATTRS for attr in node.attribute):
+        subgraphs = [
+            subgraph
+            for attr in node.attribute
+            if attr.type in _SUBGRAPH_ATTRS
+            for subgraph in (
+                [attr.g] if attr.type == onnx.AttributeProto.GRAPH else attr.graphs
+            )
+        ]
+        outer = dict(values) if subgraphs else values
+        for subgraph in subgraphs:
+            scope = dict(outer)
+            _graph_constants(model, subgraph, set(), scope, failures)
+            for name, value in scope.items():
+                values.setdefault(name, value)
+        if not node.output or node.op_type in _NONDETERMINISTIC_OPS or subgraphs:
             continue
         if not all(not name or name in values for name in node.input):
             continue
@@ -385,14 +421,6 @@ def _constant_values(
         for name, result in zip(node.output, results):
             if name and isinstance(result, np.ndarray):
                 values[name] = (result, "constant")
-    if failures:
-        _LOGGER.warning(
-            "unit spec: onnx.reference cannot evaluate %d constant node(s), "
-            "their outputs get no range (first: %s)",
-            len(failures),
-            failures[0],
-        )
-    return values
 
 
 def _evaluate_node(

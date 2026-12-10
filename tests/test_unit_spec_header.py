@@ -9,6 +9,7 @@ from pathlib import Path
 
 import onnx
 import pytest
+from onnx import TensorProto
 
 from emx_onnx_cgen import cli
 from emx_onnx_cgen.binding_manifest import FunctionBinding, ParamBinding
@@ -175,16 +176,25 @@ def test_size_macros_keep_dim_expressions_together() -> None:
     ]
 
 
-def test_own_element_types_are_rejected() -> None:
-    model = _mlp_model()
-    compiler = Compiler(CompilerOptions(model_name="mlp"))
-    c_code, _, binding = compiler.compile_with_weight_data_and_binding(model)
-    c_code = c_code.replace(
-        "const float features[", "const emx_float8e4m3fn_t features["
+def _float8_model() -> onnx.ModelProto:
+    """A Cast to float8e4m3fn, so the graph output has an own C type."""
+    graph = onnx.helper.make_graph(
+        [onnx.helper.make_node("Cast", ["x"], ["y"], to=TensorProto.FLOAT8E4M3FN)],
+        "cast",
+        [onnx.helper.make_tensor_value_info("x", TensorProto.FLOAT, [2])],
+        [onnx.helper.make_tensor_value_info("y", TensorProto.FLOAT8E4M3FN, [2])],
     )
-    options = HeaderOptions(file_name="mlp.h", c_file_name="mlp.c", model_name="mlp")
-    with pytest.raises(UnitSpecError, match="emx_float8e4m3fn_t"):
-        build_api_header(c_code, binding, model, options)
+    return onnx.helper.make_model(
+        graph, opset_imports=[onnx.helper.make_opsetid("", 21)]
+    )
+
+
+def test_header_declares_own_element_types(tmp_path: Path) -> None:
+    c_code, header = _compile(_float8_model(), "mlp")
+    assert "typedef uint8_t emx_float8e4m3fn_t;" in header
+    assert "#ifndef EMX_FLOAT8E4M3FN_T_DEFINED" in header
+    result = _compile_c(tmp_path, c_code, header)
+    assert result.returncode == 0, result.stderr
 
 
 def test_cli_writes_header_and_includes_it(tmp_path: Path) -> None:
@@ -213,20 +223,41 @@ def test_cli_writes_header_and_includes_it(tmp_path: Path) -> None:
     assert "REQ-MLP-API-001" in text
 
 
-def test_cli_rejects_header_with_data_file(tmp_path: Path) -> None:
+def test_cli_writes_header_and_spec_with_data_file(tmp_path: Path) -> None:
     model_path = tmp_path / "mlp.onnx"
     onnx.save(_mlp_model(), model_path)
-    assert (
-        cli.main(
-            [
-                "compile",
-                str(model_path),
-                str(tmp_path / "mlp.c"),
-                "--header-out",
-                str(tmp_path / "mlp.h"),
-                "--emit-data-file",
-            ]
+    outputs = {}
+    for name, extra in (("plain", []), ("data", ["--emit-data-file"])):
+        out = tmp_path / name
+        assert (
+            cli.main(
+                [
+                    "compile",
+                    str(model_path),
+                    str(out / "mlp.c"),
+                    "--header-out",
+                    str(out / "mlp.h"),
+                    "--spec-out",
+                    str(out / "spec"),
+                    *extra,
+                ]
+            )
+            == 0
         )
-        != 0
-    )
-    assert not (tmp_path / "mlp.h").exists()
+        outputs[name] = out
+    assert (outputs["data"] / "mlp_data.c").exists()
+    for file_name in ("mlp.h", "spec.json", "spec.rst"):
+        assert (outputs["data"] / file_name).read_text(encoding="utf-8") == (
+            outputs["plain"] / file_name
+        ).read_text(encoding="utf-8")
+    compiler = _c_compiler()
+    if compiler is None:
+        pytest.skip("no C compiler")
+    for source in ("mlp.c", "mlp_data.c"):
+        result = subprocess.run(
+            [compiler, "-std=c99", "-c", source],
+            cwd=outputs["data"],
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stderr
