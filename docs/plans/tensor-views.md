@@ -28,10 +28,6 @@ Each step is one PR or a series of PRs, one per group of ops:
    of Reshape or Compress/Unique without `axis`; sequences and strings;
    arrays passed on to another function or library; state buffers). Groups
    left (a survey of the ops without `view_input_fields`):
-   - normalizations: `LayerNormalization`, `SkipLayerNormalization`,
-     `RMSNormalization`, `GroupNormalization`, `InstanceNormalization`,
-     `BatchNormalization`, `MeanVarianceNormalization`, `LRN`,
-     `EmbedLayerNormalization`, `QEmbedLayerNormalization`;
    - attention: `Attention`, `MultiHeadAttention`, the contrib `Attention`,
      `GroupQueryAttention` (not its KV-cache state),
      `DecoderMaskedMultiHeadAttention`, `QAttention`, `LinearAttention`,

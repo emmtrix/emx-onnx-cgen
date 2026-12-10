@@ -6,7 +6,7 @@ for (idx_t {{ prefix_loop_vars[loop.index0] }} = 0; {{ prefix_loop_vars[loop.ind
 {% for dim in norm_shape %}
     for (idx_t {{ norm_loop_vars[loop.index0] }} = 0; {{ norm_loop_vars[loop.index0] }} < {{ dim }}; ++{{ norm_loop_vars[loop.index0] }}) {
 {% endfor %}
-        {{ acc_type }} value = {{ acc_cast }}{{ input0 }}{% for var in prefix_loop_vars %}[{{ var }}]{% endfor %}{% for var in norm_loop_vars %}[{{ var }}]{% endfor %};
+        {{ acc_type }} value = {{ acc_cast }}{{ input_at(all_loop_vars) }};
         sum += value * value;
 {% for _ in norm_shape %}
     }
@@ -16,8 +16,8 @@ for (idx_t {{ prefix_loop_vars[loop.index0] }} = 0; {{ prefix_loop_vars[loop.ind
 {% for dim in norm_shape %}
     for (idx_t {{ norm_loop_vars[loop.index0] }} = 0; {{ norm_loop_vars[loop.index0] }} < {{ dim }}; ++{{ norm_loop_vars[loop.index0] }}) {
 {% endfor %}
-        {{ acc_type }} value = {{ acc_cast }}{{ input0 }}{% for var in prefix_loop_vars %}[{{ var }}]{% endfor %}{% for var in norm_loop_vars %}[{{ var }}]{% endfor %} / denom;
-        value = value * {{ acc_cast }}{{ scale }}{% for var in scale_index_vars %}[{{ var }}]{% endfor %};
+        {{ acc_type }} value = {{ acc_cast }}{{ input_at(all_loop_vars) }} / denom;
+        value = value * {{ acc_cast }}{{ scale_at(scale_index_vars) }};
         {{ output }}{% for var in prefix_loop_vars %}[{{ var }}]{% endfor %}{% for var in norm_loop_vars %}[{{ var }}]{% endfor %} = value;
 {% for _ in norm_shape %}
     }
