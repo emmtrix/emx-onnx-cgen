@@ -499,10 +499,15 @@ _MONOTONICITY: Dict[ScalarFunction, tuple[int, ...]] = {
             ScalarFunction.ATAN,
             ScalarFunction.SINH,
             ScalarFunction.ASINH,
+            ScalarFunction.ASIN,
+            ScalarFunction.ATANH,
+            ScalarFunction.ACOSH,
+            ScalarFunction.SIGN,
         ),
         (1,),
     ),
     ScalarFunction.NEG: (-1,),
+    ScalarFunction.ACOS: (-1,),
     **dict.fromkeys(
         (
             ScalarFunction.ADD,

@@ -16,9 +16,11 @@ midpoint-radius form; Softmax and LogSoftmax are exact per element too.
 Pow, Sin, Cos, LayerNormalization and Attention have rules of their own;
 the quantized MatMul and Conv ops dequantize, multiply in midpoint-radius
 form and quantize again.
-The ops of ONNX Runtime exports have their rules in ``sound_contrib.py``,
-comparisons, logic and the ops that build masks and indices in
-``sound_logic.py``.
+Other rules have modules of their own: the ops of ONNX Runtime exports
+(``sound_contrib.py``), comparisons, logic and the ops that build masks
+and indices (``sound_logic.py``), the activations that are not monotone
+(``sound_activations.py``) and InstanceNormalization and
+GroupNormalization (``sound_normalization.py``).
 
 A tensor whose shape is unknown keeps one interval for all elements (a box
 of rank 0), as long as the ops keep their values within it.
@@ -285,6 +287,10 @@ _NON_NEGATIVE_ATTRIBUTES = {
     "LeakyRelu": ("alpha", 0.01),
     "Elu": ("alpha", 1.0),
     "HardSigmoid": ("alpha", 0.2),
+    # alpha 0 divides by zero: no finite bound.
+    "Celu": ("alpha", 1.0),
+    # Steps up from 0 to alpha at alpha.
+    "ThresholdedRelu": ("alpha", 1.0),
 }
 # Increasing in input 0 for a constant positive scale (input 1) and a
 # constant zero point; QuantizeLinear rounds and saturates, both monotone.
@@ -333,6 +339,7 @@ _WITHIN_HULL = frozenset(
     *_NON_NEGATIVE_ATTRIBUTES,
     *_POSITIVE_SCALE,
     "Selu",
+    "Shrink",
     "Dropout",
     attributes=EVERY_ATTRIBUTE,
 )
@@ -350,6 +357,11 @@ def _monotone(ctx: NodeContext) -> Result:
         float(ctx.attribute("alpha", 1.0)) < 0  # type: ignore[arg-type]
         or float(ctx.attribute("gamma", 1.0)) < 0  # type: ignore[arg-type]
     ):
+        return None
+    if op_type == "Shrink" and float(ctx.attribute("bias", 0.0)) > float(  # type: ignore[arg-type]
+        ctx.attribute("lambd", 0.5)  # type: ignore[arg-type]
+    ):
+        # The steps at -lambd and lambd go down for a bias above lambd.
         return None
     if op_type == "Dropout":
         return _dropout(ctx)
@@ -430,6 +442,9 @@ _ELEMENTWISE = frozenset(
         "Elu",
         "HardSigmoid",
         "Selu",
+        "Celu",
+        "ThresholdedRelu",
+        "Shrink",
     }
 )
 
@@ -1072,4 +1087,9 @@ def _merge_heads(values: np.ndarray) -> np.ndarray:
 
 
 # The rules of the other modules register themselves.
-from . import sound_contrib, sound_logic  # noqa: E402, F401
+from . import (  # noqa: E402, F401
+    sound_activations,
+    sound_contrib,
+    sound_logic,
+    sound_normalization,
+)

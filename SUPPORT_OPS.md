@@ -12,18 +12,18 @@ Supported operators: 266 / 266
 | Operator | Supported | Notes | Relevant CLI options | Range analysis |
 | --- | --- | --- | --- | --- |
 | Abs | ✅ |  |  | interval |
-| Acos | ✅ |  |  |  |
-| Acosh | ✅ |  |  |  |
+| Acos | ✅ |  |  | interval |
+| Acosh | ✅ |  |  | interval |
 | Add | ✅ |  |  | interval, zonotope |
 | Affine | ✅ |  |  |  |
 | AffineGrid | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | And | ✅ |  |  | interval |
 | ArgMax | ✅ |  |  | interval |
 | ArgMin | ✅ |  |  | interval |
-| Asin | ✅ |  |  |  |
+| Asin | ✅ |  |  | interval |
 | Asinh | ✅ |  |  | interval, zonotope |
 | Atan | ✅ |  |  | interval, zonotope |
-| Atanh | ✅ |  |  |  |
+| Atanh | ✅ |  |  | interval |
 | Attention | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | AveragePool | ✅ |  |  | interval, zonotope |
 | BatchNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) |  | interval, zonotope |
@@ -39,7 +39,7 @@ Supported operators: 266 / 266
 | CastLike | ✅ |  |  | interval |
 | CausalConvWithState | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | Ceil | ✅ |  |  | interval |
-| Celu | ✅ |  |  |  |
+| Celu | ✅ |  |  | interval |
 | CenterCropPad | ✅ |  |  |  |
 | Clip | ✅ |  |  | interval, zonotope |
 | Col2Im | ✅ | [Notes](docs/operator-notes.md#reconstruction-col2im-maxunpool) |  |  |
@@ -52,7 +52,7 @@ Supported operators: 266 / 266
 | ConvInteger | ✅ |  |  | interval |
 | ConvTranspose | ✅ | [Notes](docs/operator-notes.md#convolution-family-conv-convtranspose-deformconv) |  |  |
 | Cos | ✅ |  |  | interval |
-| Cosh | ✅ |  |  |  |
+| Cosh | ✅ |  |  | interval |
 | Crop | ✅ |  |  |  |
 | CumProd | ✅ |  |  |  |
 | CumSum | ✅ |  |  | interval |
@@ -85,17 +85,17 @@ Supported operators: 266 / 266
 | Greater | ✅ |  |  | interval |
 | GreaterOrEqual | ✅ |  |  | interval |
 | GridSample | ✅ | [Notes](docs/operator-notes.md#spatial-sampling-resize-gridsample-roialign) |  |  |
-| GroupNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) |  |  |
+| GroupNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) |  | interval |
 | HammingWindow | ✅ |  |  |  |
 | HannWindow | ✅ |  |  |  |
 | HardSigmoid | ✅ |  |  | interval |
-| HardSwish | ✅ |  |  |  |
+| HardSwish | ✅ |  |  | interval |
 | Hardmax | ✅ |  |  |  |
 | Identity | ✅ |  |  | interval, zonotope |
 | If | ✅ |  |  |  |
 | ImageDecoder | ✅ | [Notes](docs/operator-notes.md#image-decoding-imagedecoder) | `--image-decoder-libs` |  |
 | ImageScaler | ✅ |  |  |  |
-| InstanceNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) |  |  |
+| InstanceNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) |  | interval |
 | IsInf | ✅ |  |  |  |
 | IsNaN | ✅ |  |  |  |
 | LRN | ✅ |  |  |  |
@@ -119,7 +119,7 @@ Supported operators: 266 / 266
 | MeanVarianceNormalization | ✅ |  |  |  |
 | MelWeightMatrix | ✅ | [Notes](docs/operator-notes.md#mel-frequency-filter-banks-melweightmatrix) |  |  |
 | Min | ✅ |  |  | interval, zonotope |
-| Mish | ✅ |  |  |  |
+| Mish | ✅ |  |  | interval |
 | Mod | ✅ |  |  | interval |
 | Mul | ✅ |  |  | interval, zonotope |
 | Neg | ✅ |  |  | interval, zonotope |
@@ -131,7 +131,7 @@ Supported operators: 266 / 266
 | OptionalGetElement | ✅ |  |  |  |
 | OptionalHasElement | ✅ |  |  |  |
 | Or | ✅ |  |  | interval |
-| PRelu | ✅ |  |  |  |
+| PRelu | ✅ |  |  | interval |
 | Pad | ✅ |  |  | interval, zonotope |
 | Pow | ✅ |  |  | interval, zonotope |
 | QLinearConv | ✅ |  |  | interval |
@@ -175,9 +175,9 @@ Supported operators: 266 / 266
 | SequenceLength | ✅ |  | `--sequence-element-shape` |  |
 | SequenceMap | ✅ |  | `--sequence-element-shape` |  |
 | Shape | ✅ |  |  | interval |
-| Shrink | ✅ |  |  |  |
+| Shrink | ✅ |  |  | interval |
 | Sigmoid | ✅ |  |  | interval, zonotope |
-| Sign | ✅ |  |  |  |
+| Sign | ✅ |  |  | interval |
 | Sin | ✅ |  |  | interval |
 | Sinh | ✅ |  |  | interval, zonotope |
 | Size | ✅ |  |  | interval |
@@ -197,12 +197,12 @@ Supported operators: 266 / 266
 | Sub | ✅ |  |  | interval, zonotope |
 | Sum | ✅ |  |  | interval, zonotope |
 | SwiGLU | ✅ |  |  |  |
-| Swish | ✅ |  |  |  |
-| Tan | ✅ |  |  |  |
+| Swish | ✅ |  |  | interval |
+| Tan | ✅ |  |  | interval |
 | Tanh | ✅ |  |  | interval, zonotope |
 | TensorScatter | ✅ |  |  |  |
 | TfIdfVectorizer | ✅ | [Notes](docs/operator-notes.md#text-processing-tfidfvectorizer-labelencoder) |  |  |
-| ThresholdedRelu | ✅ |  |  |  |
+| ThresholdedRelu | ✅ |  |  | interval |
 | Tile | ✅ |  |  | interval, zonotope |
 | TopK | ✅ | [Notes](docs/operator-notes.md#selection-and-filtering-topk-nonmaxsuppression) |  |  |
 | Transpose | ✅ |  |  | interval, zonotope |
