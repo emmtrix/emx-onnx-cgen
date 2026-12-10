@@ -157,7 +157,12 @@ def build_onnx_spec(model: onnx.ModelProto, *, zonotopes: bool = True) -> OnnxSp
     for name, info in value_infos.items():
         if name not in tensors:
             tensors[name] = _value_tensor(info, "intermediate", producers.get(name))
-    _add_sound_ranges(model, tensors, constants, opsets, zonotopes)
+    # The tensors of subgraphs, which the lowering inlines or unrolls.
+    for name, info in _subgraph_value_infos(graph).items():
+        if name not in tensors:
+            tensors[name] = _value_tensor(info, "intermediate", producers.get(name))
+    # The inferred model: its subgraphs have the value infos of their tensors.
+    _add_sound_ranges(inferred, tensors, constants, opsets, zonotopes)
     return OnnxSpec(
         graph_name=model.graph.name,
         doc=model.doc_string or model.graph.doc_string,
@@ -218,6 +223,25 @@ def _value_infos(graph: onnx.GraphProto) -> dict[str, onnx.ValueInfoProto]:
     infos = {info.name: info for info in graph.value_info}
     for info in (*graph.input, *graph.output):
         infos[info.name] = info
+    return infos
+
+
+def _subgraph_value_infos(graph: onnx.GraphProto) -> dict[str, onnx.ValueInfoProto]:
+    """The inputs, outputs and value infos of the subgraphs of the nodes of
+    ``graph``, nested ones included; the first of two sibling subgraphs
+    that use one name."""
+    infos: dict[str, onnx.ValueInfoProto] = {}
+    for node in graph.node:
+        for attr in node.attribute:
+            if attr.type not in _SUBGRAPH_ATTRS:
+                continue
+            graphs = [attr.g] if attr.type == onnx.AttributeProto.GRAPH else attr.graphs
+            for subgraph in graphs:
+                for name, info in {
+                    **_value_infos(subgraph),
+                    **_subgraph_value_infos(subgraph),
+                }.items():
+                    infos.setdefault(name, info)
     return infos
 
 

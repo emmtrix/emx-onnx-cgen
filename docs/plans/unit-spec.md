@@ -28,24 +28,23 @@ only the generic requirement.
 
 ## Steps
 
-Each step is one PR and usable on its own; 5 remain. Ops that are not
+Each step is one PR and usable on its own; 4 remain. Ops that are not
 listed (strings, sequences, random numbers, training, tokenizers and hashes,
 ImageDecoder, MoE, DFT and STFT, Det and Inverse, the loss functions, and
 QLinearConv and QLinearReduceMean of `com.microsoft`, which emx does not
 lower yet) get a rule only when a model needs one, as a new step.
 
-1. Range rules for the subgraphs of If, Loop and Scan.
-2. Zonotope rules for LayerNormalization and Attention, and for a MatMul
+1. Zonotope rules for LayerNormalization and Attention, and for a MatMul
    behind Softmax, that the weights add up to 1 (the decomposed attention
    stays at the interval bound of `weights @ V`).
-3. Requirement templates for Conv, pooling and the reductions, with the
+2. Requirement templates for Conv, pooling and the reductions, with the
    derivation rules for the helper arguments of pooling and the reductions
    once their kernels are checked, and the coverage of the templates in
    `SUPPORT_OPS.md` from the template registry.
-4. Requirement templates for Reshape, Transpose, Concat and the
+3. Requirement templates for Reshape, Transpose, Concat and the
    quantization ops, the class rules for the saturation of Sigmoid and Tanh
    and the domain limits of Log and Sqrt, and the helper arguments of Clip.
-5. Smaller gaps: `--spec-out` and `--header-out` with `--emit-data-file`,
+4. Smaller gaps: `--spec-out` and `--header-out` with `--emit-data-file`,
    and the hashes of external data files in `source_model`; graph inputs
    and outputs of the float8/float4 types in the header (the C file
    declares the types itself); the definitions of the scalar helpers of the

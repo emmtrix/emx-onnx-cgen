@@ -407,6 +407,25 @@ early, and a reverse direction starts late. Every step then takes the
 hull of the input over time. `Y` and the last states are the union of
 the states after any number of steps and 0.
 
+If, Loop and Scan (`unit_spec/sound_control.py`) run their subgraphs on
+boxes, with the boxes of the enclosing graphs in scope:
+- If joins the outputs of the branches that the interval of its condition
+  allows. Unless the condition is a constant it runs both branches: the
+  lowered code computes both and selects, so the tensors of both get
+  bounds.
+- Scan runs its body once per slice, as the lowering unrolls it, with the
+  states of the iteration before; a scan output stacks the outputs of the
+  iterations. Scan 8 (with `sequence_lens` and a batch axis) has no rule.
+- Loop runs its body while the trip count and the condition allow another
+  iteration. Its states are the join of those after every number of
+  iterations at which it may stop, a scan output the join of the outputs
+  of all iterations (one interval along the iteration axis). A Loop that
+  may run more than 1024 iterations has no bound.
+
+The tensors of the subgraphs get the join of their boxes over all runs
+(over both branches, and over all iterations), and the spec lists them with
+their ranges; a loop whose rule gives up bounds none of them.
+
 Comparisons, logic and the ops that build masks and indices have rules in
 `unit_spec/sound_logic.py`. A bool tensor gets `[0..1]` per element, or
 `[1..1]` and `[0..0]` where its value is the same for every input:

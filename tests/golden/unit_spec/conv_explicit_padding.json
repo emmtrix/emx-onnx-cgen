@@ -104,7 +104,7 @@
         "IF-CONV_EXPLICIT_PADDING-NODE1-INPUT0": {
           "class_names": null,
           "constraint": null,
-          "content": "Intermediate tensor x_padded.\nNo range: no node of the main ONNX graph computes it (emx-onnx-cgen created it, or a subgraph computes it), so interval propagation does not reach it.",
+          "content": "Intermediate tensor x_padded.\nNo range: no ONNX node computes it (emx-onnx-cgen created or renamed it), so interval propagation does not reach it.",
           "element": "input0",
           "function": "node1_conv",
           "id": "IF-CONV_EXPLICIT_PADDING-NODE1-INPUT0",
