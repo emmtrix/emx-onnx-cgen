@@ -19,8 +19,8 @@ form and quantize again.
 Other rules have modules of their own: the ops of ONNX Runtime exports
 (``sound_contrib.py``), comparisons, logic and the ops that build masks
 and indices (``sound_logic.py``), the activations that are not monotone
-(``sound_activations.py``) and InstanceNormalization and
-GroupNormalization (``sound_normalization.py``).
+(``sound_activations.py``), the normalizations over groups of elements
+(``sound_normalization.py``) and the resampling ops (``sound_spatial.py``).
 
 A tensor whose shape is unknown keeps one interval for all elements (a box
 of rank 0), as long as the ops keep their values within it.
@@ -692,14 +692,19 @@ def _conv(ctx: NodeContext) -> Result:
 
 
 def _conv_box(
-    ctx: NodeContext, x: Box, weights: np.ndarray, bias: np.ndarray | None
+    ctx: NodeContext,
+    x: Box,
+    weights: np.ndarray,
+    bias: np.ndarray | None,
+    op_type: str = "Conv",
 ) -> Box | None:
-    """A Conv with the attributes of the node (also ConvInteger and
-    QLinearConv, which share them), in midpoint-radius form."""
+    """A Conv (or ConvTranspose) with the attributes of the node (also
+    ConvInteger and QLinearConv, which share them), in midpoint-radius
+    form."""
     if x.low.ndim < 3:
         return None
     inputs = ["x", "w", "b"] if bias is not None else ["x", "w"]
-    node = helper.make_node("Conv", inputs, ["y"])
+    node = helper.make_node(op_type, inputs, ["y"])
     node.attribute.extend(ctx.node.attribute)
     evaluator = node_evaluator(replace(ctx, node=node))
     mid, rad = x.mid_rad()
@@ -1092,4 +1097,5 @@ from . import (  # noqa: E402, F401
     sound_contrib,
     sound_logic,
     sound_normalization,
+    sound_spatial,
 )

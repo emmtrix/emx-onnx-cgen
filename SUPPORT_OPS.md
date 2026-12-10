@@ -50,7 +50,7 @@ Supported operators: 266 / 266
 | ConstantOfShape | ✅ |  |  | interval |
 | Conv | ✅ | [Notes](docs/operator-notes.md#convolution-family-conv-convtranspose-deformconv) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval, zonotope |
 | ConvInteger | ✅ |  |  | interval |
-| ConvTranspose | ✅ | [Notes](docs/operator-notes.md#convolution-family-conv-convtranspose-deformconv) |  |  |
+| ConvTranspose | ✅ | [Notes](docs/operator-notes.md#convolution-family-conv-convtranspose-deformconv) |  | interval |
 | Cos | ✅ |  |  | interval |
 | Cosh | ✅ |  |  | interval |
 | Crop | ✅ |  |  |  |
@@ -108,8 +108,8 @@ Supported operators: 266 / 266
 | Log | ✅ |  |  | interval, zonotope |
 | LogSoftmax | ✅ | [Notes](docs/operator-notes.md#softmax-and-logsoftmax) |  | interval, zonotope |
 | Loop | ✅ | [Notes](docs/operator-notes.md#control-flow-loop-scan) |  |  |
-| LpNormalization | ✅ |  |  |  |
-| LpPool | ✅ |  |  |  |
+| LpNormalization | ✅ |  |  | interval |
+| LpPool | ✅ |  |  | interval |
 | MatMul | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval, zonotope |
 | MatMulInteger | ✅ |  |  | interval |
 | Max | ✅ |  |  | interval, zonotope |
@@ -155,7 +155,7 @@ Supported operators: 266 / 266
 | RegexFullMatch | ✅ |  |  |  |
 | Relu | ✅ |  |  | interval, zonotope |
 | Reshape | ✅ |  |  | interval, zonotope |
-| Resize | ✅ | [Notes](docs/operator-notes.md#spatial-sampling-resize-gridsample-roialign) |  |  |
+| Resize | ✅ | [Notes](docs/operator-notes.md#spatial-sampling-resize-gridsample-roialign) |  | interval |
 | ReverseSequence | ✅ |  |  |  |
 | RoiAlign | ✅ | [Notes](docs/operator-notes.md#spatial-sampling-resize-gridsample-roialign) |  |  |
 | RotaryEmbedding | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) |  | interval |
@@ -209,7 +209,7 @@ Supported operators: 266 / 266
 | Trilu | ✅ |  |  | interval |
 | Unique | ✅ | [Notes](docs/operator-notes.md#dynamic-output-operators-unique-nonzero-compress) |  |  |
 | Unsqueeze | ✅ |  |  | interval, zonotope |
-| Upsample | ✅ |  |  |  |
+| Upsample | ✅ |  |  | interval |
 | Where | ✅ |  |  | interval, zonotope |
 | Xor | ✅ |  |  | interval |
 | ai.onnx.ml.ArrayFeatureExtractor | ✅ |  |  |  |
