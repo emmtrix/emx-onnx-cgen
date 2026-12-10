@@ -7940,7 +7940,14 @@ class EmbedLayerNormOp(RenderableOpBase):
             "segment_ids": (ids_c_type, (self.batch, self.seq)),
             "word_embedding": (c_type, (self.vocab_size, self.hidden_size)),
             "position_embedding": (c_type, (self.max_pos, self.hidden_size)),
-            "segment_embedding": (c_type, (2, self.hidden_size)),
+            "segment_embedding": (
+                c_type,
+                (
+                    emitter.ctx_shape(self.segment_embedding)
+                    if self.segment_embedding is not None
+                    else ()
+                ),
+            ),
             "mask": (mask_c_type, (self.batch, self.seq)),
             "position_ids": (ids_c_type, (self.pos_ids_batch, self.seq)),
         }
@@ -8176,7 +8183,14 @@ class QEmbedLayerNormOp(RenderableOpBase):
             "segment_ids": (ids_c_type, (self.batch, self.seq)),
             "word_embedding_data": (data_c_type, (self.vocab_size, self.hidden_size)),
             "position_embedding_data": (data_c_type, (self.max_pos, self.hidden_size)),
-            "segment_embedding_data": (data_c_type, (2, self.hidden_size)),
+            "segment_embedding_data": (
+                data_c_type,
+                (
+                    emitter.ctx_shape(self.segment_embedding_data)
+                    if self.segment_embedding_data is not None
+                    else ()
+                ),
+            ),
             "mask": (mask_c_type, (self.batch, self.seq)),
         }
         viewed_params = {

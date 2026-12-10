@@ -1388,7 +1388,8 @@ _VIEW_CASES = {
         ],
         {"": 13, MS_DOMAIN: 1},
     ),
-    # input_ids [batch=3, seq=2] and segment_ids are both transposed.
+    # input_ids [batch=3, seq=2] and segment_ids are both transposed; the
+    # segment table has three rows.
     "embed_layer_normalization": (
         [
             helper.make_node("Transpose", ["g_src"], ["g"], perm=[1, 0]),
@@ -1407,7 +1408,9 @@ _VIEW_CASES = {
         [
             _const("word", _ramp((6, 4), np.float32)),
             _const("pos", _ramp((3, 4), np.float32)[::-1].copy()),
-            _const("seg", np.array([[0.5] * 4, [-0.5] * 4], dtype=np.float32)),
+            _const(
+                "seg", np.array([[0.5] * 4, [-0.5] * 4, [0.25] * 4], dtype=np.float32)
+            ),
             _const("gamma", np.array([0.5, 1.0, 2.0, -1.0], dtype=np.float32)),
             _const("beta", np.array([0.25, -0.5, 1.0, 0.0], dtype=np.float32)),
         ],
@@ -1452,7 +1455,7 @@ _VIEW_CASES = {
         [
             _const("word", (np.arange(24) * 7 % 256).astype(np.uint8).reshape(6, 4)),
             _const("pos", (np.arange(12) * 13 % 256).astype(np.uint8).reshape(3, 4)),
-            _const("seg", np.array([[100] * 4, [200] * 4], dtype=np.uint8)),
+            _const("seg", np.array([[100] * 4, [200] * 4, [50] * 4], dtype=np.uint8)),
             _const("gamma", np.array([130, 140, 150, 160], dtype=np.uint8)),
             _const("beta", np.array([120, 128, 136, 144], dtype=np.uint8)),
             *_scales("word", 0.02, 128, np.uint8),
@@ -1514,7 +1517,7 @@ _VIEW_CASES = {
 # the ops index with them; the embedding ids need values in range.
 _EMBED_IDS = {
     "x": np.array([[0, 5, 2], [3, 1, 4]], dtype=np.int32),
-    "g_src": np.array([[0, 1, 1], [1, 0, 0]], dtype=np.int32),
+    "g_src": np.array([[0, 1, 2], [2, 0, 1]], dtype=np.int32),
 }
 _FIXED_INPUTS = {
     "reduce_runtime_axes": {"axes": np.array([0, 2], dtype=np.int64)},
