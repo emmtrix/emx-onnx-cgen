@@ -403,7 +403,7 @@ def _graph_constants(
                 [attr.g] if attr.type == onnx.AttributeProto.GRAPH else attr.graphs
             )
         ]
-        outer = dict(values)
+        outer = dict(values) if subgraphs else values
         for subgraph in subgraphs:
             scope = dict(outer)
             _graph_constants(model, subgraph, set(), scope, failures)

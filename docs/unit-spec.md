@@ -337,7 +337,8 @@ the header declares those it uses, with the guard macro of the C file
   running maximum, `x - max(x)` and the sum of the exponentials to
   `maximum`, `exp` and `log` (ReduceLogSumExp); the running value starts at
   the first reduced element, at -inf (the smallest integer) only if the
-  reduction is empty or its axes are a runtime input. MaxPool passes the
+  reduction is empty or its axes or their extents are known only at
+  runtime. MaxPool passes the
   running maximum and an element to `maximum`; it starts at the first
   window position inside the input, at -inf only with the Indices output;
   LpPool passes an element to `abs`, `|x|` and p to `pow`, and the sum of

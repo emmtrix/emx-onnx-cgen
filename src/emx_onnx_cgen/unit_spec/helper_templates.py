@@ -139,6 +139,14 @@ def _float_text(
             larger = "larger" if _LIBM_BINARY[function] == "fmax" else "smaller"
             text += f" (the {larger} argument; if one argument is NaN, the other)"
         return text + "." + rounding
+    if function in ("max_or_nan", "min_or_nan") and len(params) == 2:
+        first, second = params
+        larger = "larger" if function == "max_or_nan" else "smaller"
+        return (
+            f"{name}({args}) shall return NaN if {first} or {second} is NaN; "
+            f"otherwise the {larger} of {first} and {second}, and {first} if "
+            "they compare equal (as -0.0 and +0.0 do)."
+        )
     if function in _OPERATORS and len(params) == 2:
         # A result of +, -, * or / computed in a type with more than twice
         # the precision and then rounded equals the operation in c_type.
@@ -178,8 +186,8 @@ def _int_text(
     if len(params) == 2:
         first, second = params
         call = f"{name}({first}, {second})"
-        if function in ("maximum", "minimum"):
-            larger = "larger" if function == "maximum" else "smaller"
+        if function in ("maximum", "minimum", "max_or_nan", "min_or_nan"):
+            larger = "larger" if function in ("maximum", "max_or_nan") else "smaller"
             return f"{call} shall return the {larger} of {first} and {second}."
         if function not in ("add", "sub", "mul"):
             return None

@@ -176,6 +176,9 @@ def test_registry_rejects_a_second_template() -> None:
         ("ref_scalar_f64_maximum", ("a", "b"), "return fmax(a, b)", True),
         ("ref_scalar_f32_mul", ("a", "b"), "return a * b, the IEEE 754", True),
         ("ref_scalar_f32_sigmoid", ("a",), "1 / (1 + expf(-a))", True),
+        ("ref_scalar_f32_max_or_nan", ("a", "b"), "NaN if a or b is NaN", True),
+        ("ref_scalar_f16_min_or_nan", ("a", "b"), "the smaller of a and b", True),
+        ("ref_scalar_u8_max_or_nan", ("a", "b"), "the larger of a and b", True),
         ("ref_scalar_bool_relu", ("a",), "has no definition", False),
         ("ref_scalar_f32_gelu", ("a",), "has no definition", False),
         ("ref_scalar_f16_exp", ("a",), "rounds the result to _Float16", True),
@@ -207,6 +210,8 @@ def _wrap(value: int, bits: int, signed: bool) -> int:
 _INTEGER_DEFINITIONS = {
     "maximum": (2, lambda a, b, bits, signed: max(a, b)),
     "minimum": (2, lambda a, b, bits, signed: min(a, b)),
+    "max_or_nan": (2, lambda a, b, bits, signed: max(a, b)),
+    "min_or_nan": (2, lambda a, b, bits, signed: min(a, b)),
     "add": (2, lambda a, b, bits, signed: _wrap(a + b, bits, signed)),
     "sub": (2, lambda a, b, bits, signed: _wrap(a - b, bits, signed)),
     "mul": (2, lambda a, b, bits, signed: _wrap(a * b, bits, signed)),
