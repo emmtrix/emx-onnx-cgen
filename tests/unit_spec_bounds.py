@@ -93,12 +93,10 @@ def checked_bounds(
         | {name: _TYPE_NAMES[types.get(name, np.float32)] for name in outputs},
         opset,
     )
-    if run is not None:
-        pass
-    elif reference:
+    if run is None and reference:
         evaluator = ReferenceEvaluator(model)
         run = lambda feeds: evaluator.run(outputs, feeds)  # noqa: E731
-    else:
+    elif run is None:
         import onnxruntime as ort
 
         session = ort.InferenceSession(

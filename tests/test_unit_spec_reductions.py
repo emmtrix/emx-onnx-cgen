@@ -176,3 +176,13 @@ def test_reduce_prod_of_an_unknown_shape_has_no_bound() -> None:
     types = {"x": "float", "y": "float"}
     bounds = sound_bounds(graph, {"x": (-2.0, 3.0)}, {}, {}, types, 18)
     assert "y" not in bounds
+
+
+def test_mean_variance_normalization_in_float16_has_no_bound() -> None:
+    """Its epsilon 1e-9 rounds to 0: a constant input gives 0 / 0."""
+    node = helper.make_node("MeanVarianceNormalization", ["x"], ["y"], axes=[1])
+    graph = helper.make_graph([node], "g", [], [])
+    shapes = {"x": (2, 3), "y": (2, 3)}
+    types = {"x": "float16", "y": "float16"}
+    bounds = sound_bounds(graph, {"x": (-2.0, 3.0)}, {}, shapes, types, 13)
+    assert "y" not in bounds

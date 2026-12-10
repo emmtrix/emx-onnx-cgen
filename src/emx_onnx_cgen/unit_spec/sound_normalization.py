@@ -138,7 +138,8 @@ def _mean_variance_normalization(ctx: NodeContext) -> Result:
     square root to NaN) for nearly constant inputs; emx subtracts the mean
     first."""
     x = ctx.full(0)
-    if x is None:
+    # 1e-9 rounds to 0 in float16 and bfloat16: a constant input gives 0 / 0.
+    if x is None or ctx.output_type() not in ("float", "double"):
         return None
     shape = x.low.shape
     rank = len(shape)
