@@ -58,8 +58,9 @@ read side, so every variable of the generated code is still written by one
 kernel, the one that computes its tensor. A tool that reorders or
 parallelizes the kernels sees their dependencies in the data flow, without
 proving that the writes of several kernels to one variable are disjoint.
-(Memory planning may still let variables with disjoint lifetimes share
-memory, and a state may be updated in place; `docs/state-aliasing.md`.)
+Temporaries in a pool are separate variables too (pointers to their offsets).
+The one exception is a state that a kernel updates in place
+(`docs/state-aliasing.md`).
 
 The pass visits the ops from the last to the first, so a chain folds from its
 end: `MatMul(Unsqueeze(Transpose(x)))` first reads the Transpose output
