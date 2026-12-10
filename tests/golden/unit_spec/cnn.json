@@ -19,6 +19,7 @@
             "REQ-CNN-API-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -50,6 +51,7 @@
             "REQ-CNN-LOAD-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -81,6 +83,7 @@
             "REQ-CNN-NODE0-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -112,6 +115,7 @@
             "REQ-CNN-NODE0-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -143,6 +147,7 @@
             "REQ-CNN-NODE0-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -174,6 +179,7 @@
             "REQ-CNN-NODE1-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -205,6 +211,7 @@
             "REQ-CNN-NODE2-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -236,6 +243,7 @@
             "REQ-CNN-REF_F32_EXP-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -267,6 +275,7 @@
             "REQ-CNN-REF_F32_LOG-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -296,6 +305,7 @@
           "id": "REQ-CNN-API-001",
           "links": [],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -325,6 +335,7 @@
           "id": "REQ-CNN-LOAD-001",
           "links": [],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -354,6 +365,7 @@
           "id": "REQ-CNN-NODE0-001",
           "links": [],
           "onnx_attributes": "{\"auto_pad\": \"SAME_UPPER\", \"group\": 1}",
+          "onnx_folded_inputs": null,
           "onnx_inputs": "input0, weights, bias",
           "onnx_node": "conv",
           "onnx_op": "Conv",
@@ -383,6 +395,7 @@
           "id": "REQ-CNN-NODE1-001",
           "links": [],
           "onnx_attributes": "{\"auto_pad\": \"NOTSET\", \"ceil_mode\": 0, \"count_include_pad\": 0, \"kernel_shape\": [2, 2], \"strides\": [2, 2]}",
+          "onnx_folded_inputs": null,
           "onnx_inputs": "input0",
           "onnx_node": "pool",
           "onnx_op": "AveragePool",
@@ -412,6 +425,7 @@
           "id": "REQ-CNN-NODE2-001",
           "links": [],
           "onnx_attributes": "{\"keepdims\": 0, \"noop_with_empty_axes\": 0}",
+          "onnx_folded_inputs": null,
           "onnx_inputs": "input0, -",
           "onnx_node": "lse",
           "onnx_op": "ReduceLogSumExp",
@@ -441,6 +455,7 @@
           "id": "REQ-CNN-REF_F32_EXP-001",
           "links": [],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -470,6 +485,7 @@
           "id": "REQ-CNN-REF_F32_LOG-001",
           "links": [],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -499,6 +515,7 @@
           "id": "REQ-CNN-UNLOAD-001",
           "links": [],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -581,6 +598,15 @@
             "type": "array"
           },
           "onnx_attributes": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_folded_inputs": {
             "default": null,
             "description": "Added by needs_fields config",
             "field_type": "extra",

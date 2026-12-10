@@ -1163,9 +1163,9 @@ def _build_parser() -> argparse.ArgumentParser:
             default=DEFAULT_TENSOR_VIEWS,
             help=(
                 "Whether kernels read the source of an op that only moves data "
-                "through a view instead of a copy: on (a Transpose whose readers "
-                "all accept a view is dropped) or off (every such op copies) "
-                "(default: %(default)s)"
+                "through a view instead of a copy: single-write (such an op whose "
+                "readers all accept a view is dropped; every variable keeps one "
+                "writer) or off (every such op copies) (default: %(default)s)"
             ),
         )
 
