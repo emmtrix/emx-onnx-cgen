@@ -8,6 +8,7 @@ tensor, so it cannot make a wrong kernel pass.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, replace
 from decimal import Decimal
@@ -15,6 +16,7 @@ from typing import Sequence
 
 from ..binding_manifest import (
     BindingManifest,
+    FoldedNode,
     FunctionBinding,
     NodeCall,
     ParamBinding,
@@ -175,11 +177,37 @@ class SpecBuilder:
                             f"{call.origin!r}, which has no such {param.role}."
                             + _BUG_HINT
                         )
+                    if param.folded:
+                        self._check_folded(where, param, names[param.index])
                 if not any(param.role == "output" for param in call.params):
                     raise UnitSpecError(
                         f"Unit spec: {where} has no parameter for an output of "
                         f"ONNX node {call.origin!r}." + _BUG_HINT
                     )
+
+    def _check_folded(self, where: str, param: ParamBinding, target: str) -> None:
+        """The folded nodes of ``param`` must chain from a tensor of the model
+        to ``target``, the node input it stands for."""
+        expected: str | None = None
+        for step in param.folded:
+            node = self._spec.nodes.get(step.origin)
+            if (
+                node is None
+                or step.input_index >= len(node.inputs)
+                or step.output_index >= len(node.outputs)
+                or (expected is not None and node.inputs[step.input_index] != expected)
+            ):
+                raise UnitSpecError(
+                    f"Unit spec: {where} reads parameter {param.name} through "
+                    f"ONNX node {step.origin!r}, which does not compute "
+                    f"{target!r} from the tensor before it." + _BUG_HINT
+                )
+            expected = node.outputs[step.output_index]
+        if expected != target:
+            raise UnitSpecError(
+                f"Unit spec: {where} reads parameter {param.name} through ONNX "
+                f"nodes that compute {expected!r}, not {target!r}." + _BUG_HINT
+            )
 
     # -- model function ------------------------------------------------------
 
@@ -317,12 +345,19 @@ class SpecBuilder:
             text.extend(template.paragraphs)
         carried = [
             f"{param.name} = {rst_escape(self._call_tensor(named, param)[0])} "
-            f"({param.role} {param.index})"
+            f"({param.role} {param.index}"
+            + (" through folded nodes" if param.folded else "")
+            + ")"
             for param in named.params
             if param.carries == "tensor"
         ]
         if carried:
             text.append("Parameters: " + ", ".join(carried) + ".")
+        text.extend(
+            self._folded_text(function.name, node, param)
+            for param in named.params
+            if param.folded
+        )
         unbound = [
             f"input {index} ({rst_escape(name)})"
             for index, name in enumerate(node.inputs)
@@ -350,12 +385,37 @@ class SpecBuilder:
                 onnx_attributes=node.attributes_json(),
                 onnx_inputs=", ".join(onnx_inputs),
                 onnx_outputs=", ".join(onnx_outputs),
+                onnx_folded_inputs=_folded_json(named.params),
                 semantics_source="onnx",
                 precondition=template.precondition if template else None,
                 postcondition=template.postcondition if template else None,
             ),
             tags=TAGS if template is not None else (*TAGS, GENERIC_TAG),
         )
+
+    def _folded_text(self, function: str, node: OnnxNode, param: ParamBinding) -> str:
+        assert param.index is not None
+        source = self._folded_source(param)
+        nodes = ", ".join(self._folded_node_text(step) for step in param.folded)
+        if len(param.folded) == 1:
+            how = f"as the ONNX node {nodes} does"
+        else:
+            how = f"as the ONNX nodes {nodes} do in this order"
+        return (
+            f"Input {param.index} ({rst_escape(node.inputs[param.index])}) is no "
+            f"parameter: {param.name} carries {rst_escape(source)}, and {function} "
+            f"computes the input from it {how}, with the attributes and other "
+            "inputs of the model."
+        )
+
+    def _folded_node_text(self, step: FoldedNode) -> str:
+        node = self._spec.nodes[step.origin]
+        return f"{node.op_type} {rst_escape(node.path)}"
+
+    def _folded_source(self, param: ParamBinding) -> str:
+        """The ONNX tensor that a parameter read through folded nodes carries."""
+        first = param.folded[0]
+        return self._spec.nodes[first.origin].inputs[first.input_index]
 
     def _template_text(
         self, function: str, call: NodeCall, node: OnnxNode
@@ -393,6 +453,9 @@ class SpecBuilder:
             ),
             None,
         )
+        if param is not None and param.folded:
+            # The parameter holds the tensor the input is computed from.
+            param = None
         tensor = self._spec.tensor(name) if name else None
         shape: tuple[int | str, ...] | None = None
         if tensor is not None and tensor.shape is not None:
@@ -913,7 +976,9 @@ class SpecBuilder:
     ) -> tuple[str, OnnxTensor | None, OnnxNode | None]:
         """The ONNX tensor a call passes for ``param``, and the reading node."""
         node = self._origin_node(call)
-        if node is not None and param.index is not None:
+        if node is not None and param.folded:
+            name = self._folded_source(param)
+        elif node is not None and param.index is not None:
             names = node.inputs if param.role == "input" else node.outputs
             name = names[param.index]
         else:
@@ -1005,6 +1070,17 @@ def _units(tensor: OnnxTensor | None, reader: OnnxNode | None) -> str | None:
 
 def _op_name(domain: str, op_type: str) -> str:
     return op_type if domain in ("", "ai.onnx") else f"{domain}.{op_type}"
+
+
+def _folded_json(params: Sequence[ParamBinding]) -> str | None:
+    """``{"<input index>": [<node paths>]}`` of the inputs read through
+    folded nodes."""
+    folded = {
+        str(param.index): [step.origin for step in param.folded]
+        for param in params
+        if param.folded
+    }
+    return json.dumps(folded, sort_keys=True) if folded else None
 
 
 def _names(params: Sequence[ParamBinding]) -> str:

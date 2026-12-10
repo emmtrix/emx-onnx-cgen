@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import dataclasses
 import json
 import re
 from pathlib import Path
@@ -128,6 +129,30 @@ def _shared_model() -> onnx.ModelProto:
     return model
 
 
+def _folded_model() -> onnx.ModelProto:
+    """Transpose and Unsqueeze, and an Identity, folded into the Add and the
+    Relu that read them (docs/tensor-views.md)."""
+    x = helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 3])
+    y = helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 3, 2])
+    z = helper.make_tensor_value_info("z", TensorProto.FLOAT, [1, 3, 2])
+    model = _model(
+        [
+            helper.make_node("Transpose", ["x"], ["t"], perm=[1, 0], name="tr"),
+            helper.make_node("Unsqueeze", ["t", "axes"], ["u"], name="unsq"),
+            helper.make_node("Add", ["u", "y"], ["a"], name="add"),
+            helper.make_node("Identity", ["a"], ["i"], name="id"),
+            helper.make_node("Relu", ["i"], ["z"], name="relu"),
+        ],
+        [x, y],
+        [z],
+        [numpy_helper.from_array(np.array([0], dtype=np.int64), "axes")],
+        name="folded",
+    )
+    _meta(model.graph.input[0], range="[-2.0..2.0]")
+    _meta(model.graph.input[1], range="[-1.0..1.0]")
+    return model
+
+
 def _dim_model() -> onnx.ModelProto:
     """A batch dimension that stays dynamic (--input-dim N<=4)."""
     x = helper.make_tensor_value_info("x", TensorProto.FLOAT, ["N", 3])
@@ -204,6 +229,7 @@ _CASES = {
     "dims": (_dim_model, {"dim_param_upper_bounds": {"N": 4}}),
     "branches": (_if_model, {}),
     "conv_explicit_padding": (_padded_conv_model, {"explicit_padding": "all"}),
+    "folded": (_folded_model, {}),
     "weight_file": (
         _shared_model,
         {"large_weight_threshold": 1, "weight_storage": "malloc"},
@@ -370,6 +396,68 @@ def test_mismatching_binding_is_an_error() -> None:
     )
     with pytest.raises(UnitSpecError, match="which is a Softmax"):
         build_unit_spec(_mlp_model(), tampered, SpecOptions(model_name="mlp"))
+
+
+def _node_req(spec: UnitSpec, onnx_node: str):
+    return next(
+        need
+        for need in spec.content.needs
+        if need.kind == "req" and need.fields.get("onnx_node") == onnx_node
+    )
+
+
+def test_folded_consumer_keeps_its_onnx_node() -> None:
+    _, binding, spec = _unit_spec(_folded_model(), "folded")
+    calls = {
+        call.origin: call
+        for function in binding.by_kind("node")
+        for call in function.calls
+    }
+    assert set(calls) == {"add", "relu"}
+    (viewed,) = [param for param in calls["add"].params if param.folded]
+    assert (viewed.role, viewed.index, viewed.tensor) == ("input", 0, "x")
+    assert [step.origin for step in viewed.folded] == ["tr", "unsq"]
+    add = _node_req(spec, "add")
+    assert add.fields["semantics_source"] == "onnx"
+    assert add.fields["onnx_folded_inputs"] == '{"0": ["tr", "unsq"]}'
+    # The formula names the ONNX input, not the parameter that holds x.
+    assert '"u"[i0, i1, i2] + input1[i0, i1, i2]' in add.content
+    assert "Transpose tr, Unsqueeze unsq" in add.content
+    domain = next(
+        need
+        for need in spec.content.needs
+        if need.kind == "spec" and need.id.endswith("-NODE0-INPUT0")
+    )
+    assert domain.fields["onnx_tensor"] == "x"
+    assert domain.fields["constraint"].startswith("Range: [-2.0..2.0]")
+
+
+def test_identity_folded_consumer_binds_its_input() -> None:
+    _, _, spec = _unit_spec(_folded_model(), "folded")
+    relu = _node_req(spec, "relu")
+    assert relu.fields["onnx_inputs"] == "input0"
+    assert relu.fields["onnx_folded_inputs"] == '{"0": ["id"]}'
+    assert "No parameter for" not in relu.content
+
+
+def test_folded_nodes_that_do_not_reach_the_input_are_an_error() -> None:
+    _, binding, _ = _unit_spec(_folded_model(), "folded")
+    functions = []
+    for function in binding.functions:
+        calls = tuple(
+            dataclasses.replace(
+                call,
+                params=tuple(
+                    dataclasses.replace(param, folded=param.folded[:1])
+                    for param in call.params
+                ),
+            )
+            for call in function.calls
+        )
+        functions.append(dataclasses.replace(function, calls=calls))
+    tampered = dataclasses.replace(binding, functions=tuple(functions))
+    with pytest.raises(UnitSpecError, match="that compute 't', not 'u'"):
+        build_unit_spec(_folded_model(), tampered, SpecOptions(model_name="folded"))
 
 
 def test_spec_id_prefix_option_wins() -> None:

@@ -153,14 +153,17 @@ axis its inner loop runs over; the compiler does not weigh that.
   AveragePool) declare only the variables that they use (`mentions`).
 - Node function sharing needs no change: functions are shared by their
   rendered text, so consumers with different views get different functions.
-- A consumer that takes a view computes the folded op as well, so it no longer
-  implements its ONNX node alone. Its node info loses the origin, as a rewrite
-  that changes what a node computes does (`clear_node_path`), and the unit
-  specification (`--spec-out`) does not describe it as that ONNX node. Its
-  kernel comment says which tensor it reads in place of the folded output
-  (`Reads t as x with the axes permuted [1, 0] (Transpose folded into this
-  node)`, `Reads s[i0][i1] = x[1 + i0][2 * i1] (Slice folded into this
-  node)`). A consumer that only reads another name keeps its origin.
+- A consumer that takes a view computes the folded op as well. Its node info
+  keeps the origin and records per input the tensor the kernel reads and the
+  ONNX nodes that compute the input from it (`NodeInfo.folded_inputs`); the
+  unit specification (`--spec-out`) states the input in terms of the
+  parameter (`docs/unit-spec.md`, "Origin of lowered nodes"). If a folded op
+  has no ONNX node (the import created it), the consumer loses its origin, as
+  a rewrite that changes what a node computes does (`clear_node_path`),
+  unless the op only renames (Identity). Its kernel comment says which tensor
+  it reads in place of the folded output (`Reads t as x with the axes
+  permuted [1, 0] (Transpose folded into this node)`, `Reads s[i0][i1] =
+  x[1 + i0][2 * i1] (Slice folded into this node)`).
 - Local and segmented verification are not affected: they expose every node
   output as a graph output, and an op whose output is a graph output stays.
 

@@ -1,0 +1,727 @@
+{
+  "current_version": "1.0",
+  "project": "folded",
+  "versions": {
+    "1.0": {
+      "creator": {
+        "program": "emx-onnx-cgen",
+        "version": "<version>"
+      },
+      "needs": {
+        "IF-FOLDED-API-X": {
+          "class_names": null,
+          "constraint": "Range: [-2.0..2.0]",
+          "content": "Graph input x.\nRange: specified by the model owner (ONNX metadata).",
+          "element": "x",
+          "function": "folded",
+          "id": "IF-FOLDED-API-X",
+          "links": [
+            "REQ-FOLDED-API-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_folded_inputs": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "x",
+          "postcondition": null,
+          "precondition": null,
+          "range_source": "specified",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "folded.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "folded: x value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-FOLDED-API-Y": {
+          "class_names": null,
+          "constraint": "Range: [-1.0..1.0]",
+          "content": "Graph input y.\nRange: specified by the model owner (ONNX metadata).",
+          "element": "y",
+          "function": "folded",
+          "id": "IF-FOLDED-API-Y",
+          "links": [
+            "REQ-FOLDED-API-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_folded_inputs": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "y",
+          "postcondition": null,
+          "precondition": null,
+          "range_source": "specified",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "folded.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "folded: y value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-FOLDED-LOAD-PATH": {
+          "class_names": null,
+          "constraint": null,
+          "content": "Path of the weight file; unused, the model has no weight file.",
+          "element": "path",
+          "function": "folded_load",
+          "id": "IF-FOLDED-LOAD-PATH",
+          "links": [
+            "REQ-FOLDED-LOAD-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_folded_inputs": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "precondition": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "folded.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "folded_load: path value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-FOLDED-NODE0-INPUT0": {
+          "class_names": null,
+          "constraint": "Range: [-2.0..2.0]",
+          "content": "Graph input x.\nRange: specified by the model owner (ONNX metadata).",
+          "element": "input0",
+          "function": "node0_add",
+          "id": "IF-FOLDED-NODE0-INPUT0",
+          "links": [
+            "REQ-FOLDED-NODE0-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_folded_inputs": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "x",
+          "postcondition": null,
+          "precondition": null,
+          "range_source": "specified",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "folded.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node0_add: input0 value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-FOLDED-NODE0-INPUT1": {
+          "class_names": null,
+          "constraint": "Range: [-1.0..1.0]",
+          "content": "Graph input y.\nRange: specified by the model owner (ONNX metadata).",
+          "element": "input1",
+          "function": "node0_add",
+          "id": "IF-FOLDED-NODE0-INPUT1",
+          "links": [
+            "REQ-FOLDED-NODE0-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_folded_inputs": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "y",
+          "postcondition": null,
+          "precondition": null,
+          "range_source": "specified",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "folded.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node0_add: input1 value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-FOLDED-NODE1-INPUT0": {
+          "class_names": null,
+          "constraint": "Range: [-3.0..3.0]; Classes: [-3.0..-0.1], [0.0..3.0] Units: activation",
+          "content": "Intermediate tensor a, computed by node add.\nRange: bound for all graph inputs within their specified ranges, by interval and zonotope propagation through the model, rounded outward.\nClasses: split where the behavior changes: Relu outputs 0 below 0.",
+          "element": "input0",
+          "function": "node1_relu",
+          "id": "IF-FOLDED-NODE1-INPUT0",
+          "links": [
+            "REQ-FOLDED-NODE1-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_folded_inputs": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": "a",
+          "postcondition": null,
+          "precondition": null,
+          "range_source": "sound",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "folded.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "node1_relu: input0 value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-FOLDED-REF_F32_ADD-A": {
+          "class_names": null,
+          "constraint": "Range: [-2.0..2.0]",
+          "content": "Range: derived from what the callers pass (node0_add passes input 0 and input 1 of Add).",
+          "element": "a",
+          "function": "ref_scalar_f32_add",
+          "id": "IF-FOLDED-REF_F32_ADD-A",
+          "links": [
+            "REQ-FOLDED-REF_F32_ADD-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_folded_inputs": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "precondition": null,
+          "range_source": "derived",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "folded.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "ref_scalar_f32_add: a value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-FOLDED-REF_F32_ADD-B": {
+          "class_names": null,
+          "constraint": "Range: [-1.0..1.0]",
+          "content": "Range: derived from what the callers pass (node0_add passes input 0 and input 1 of Add).",
+          "element": "b",
+          "function": "ref_scalar_f32_add",
+          "id": "IF-FOLDED-REF_F32_ADD-B",
+          "links": [
+            "REQ-FOLDED-REF_F32_ADD-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_folded_inputs": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "precondition": null,
+          "range_source": "derived",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "folded.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "ref_scalar_f32_add: b value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-FOLDED-REF_F32_RELU-A": {
+          "class_names": null,
+          "constraint": "Range: [-3.0..3.0]; Classes: [-3.0..-0.1], [0.0..3.0]",
+          "content": "Range: derived from what the callers pass (node1_relu passes input 0 of Relu). Classes: split where the behavior changes: relu returns 0 below 0.",
+          "element": "a",
+          "function": "ref_scalar_f32_relu",
+          "id": "IF-FOLDED-REF_F32_RELU-A",
+          "links": [
+            "REQ-FOLDED-REF_F32_RELU-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_folded_inputs": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "precondition": null,
+          "range_source": "derived",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "folded.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "ref_scalar_f32_relu: a value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "REQ-FOLDED-API-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "folded shall compute the outputs z of the ONNX graph folded (opsets ai.onnx 17) from the inputs x, y, as the ONNX operator definitions specify. It calls the node functions node0_add, node1_relu in this order.\n\nGenerated code: folded does not allocate memory.",
+          "element": null,
+          "function": "folded",
+          "id": "REQ-FOLDED-API-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_folded_inputs": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "precondition": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "onnx",
+          "source_model": "folded.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Model inference",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-FOLDED-LOAD-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "folded_load shall return 1 (true) for every path, including NULL, and have no other effect: all weights are compiled into the translation unit.",
+          "element": null,
+          "function": "folded_load",
+          "id": "REQ-FOLDED-LOAD-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_folded_inputs": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": "return value == 1",
+          "precondition": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "emx",
+          "source_model": "folded.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Load the model",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-FOLDED-NODE0-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "node0_add shall compute the ONNX operator Add-17 as node add of the model does, with the attributes in onnx_attributes.\n\nFor every element of output (shape [1, 3, 2]), that is for 0 <= i0 < 1 and 0 <= i1 < 3 and 0 <= i2 < 2: ``output[i0, i1, i2] = \"u\"[i0, i1, i2] + input1[i0, i1, i2]``.\n\nShapes: \"u\" [1, 3, 2] (float), input1 [1, 3, 2] (float), output [1, 3, 2] (float).\n\nThe operator ``+`` is the IEEE 754 operation in the element type (round to nearest even).\n\nParameters: input0 = x (input 0 through folded nodes), input1 = y (input 1), output = a (output 0).\n\nInput 0 (u) is no parameter: input0 carries x, and node0_add computes the input from it as the ONNX nodes Transpose tr, Unsqueeze unsq do in this order, with the attributes and other inputs of the model.\n\nGenerated code: node0_add writes every output element once and does not read it; does not allocate memory.",
+          "element": null,
+          "function": "node0_add",
+          "id": "REQ-FOLDED-NODE0-001",
+          "links": [],
+          "onnx_attributes": "{}",
+          "onnx_folded_inputs": "{\"0\": [\"tr\", \"unsq\"]}",
+          "onnx_inputs": "input0, input1",
+          "onnx_node": "add",
+          "onnx_op": "Add",
+          "onnx_outputs": "output",
+          "onnx_tensor": null,
+          "postcondition": null,
+          "precondition": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "onnx",
+          "source_model": "folded.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Add add",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-FOLDED-NODE1-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "node1_relu shall compute the ONNX operator Relu-17 as node relu of the model does, with the attributes in onnx_attributes.\n\nFor every element of output (shape [1, 3, 2]), that is for 0 <= i0 < 1 and 0 <= i1 < 3 and 0 <= i2 < 2: ``output[i0, i1, i2] = max(0, \"i\"[i0, i1, i2])``.\n\nShapes: \"i\" [1, 3, 2] (float), output [1, 3, 2] (float).\n\nParameters: input0 = a (input 0 through folded nodes), output = z (output 0).\n\nInput 0 (i) is no parameter: input0 carries a, and node1_relu computes the input from it as the ONNX node Identity id does, with the attributes and other inputs of the model.\n\nGenerated code: node1_relu writes every output element once and does not read it; does not allocate memory.",
+          "element": null,
+          "function": "node1_relu",
+          "id": "REQ-FOLDED-NODE1-001",
+          "links": [],
+          "onnx_attributes": "{}",
+          "onnx_folded_inputs": "{\"0\": [\"id\"]}",
+          "onnx_inputs": "input0",
+          "onnx_node": "relu",
+          "onnx_op": "Relu",
+          "onnx_outputs": "output",
+          "onnx_tensor": null,
+          "postcondition": "every element of output >= 0 or NaN",
+          "precondition": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "onnx",
+          "source_model": "folded.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Relu relu",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-FOLDED-REF_F32_ADD-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "ref_scalar_f32_add(a, b) shall return a + b, the IEEE 754 operation in float (round to nearest even).\n\nCalled by node0_add.",
+          "element": null,
+          "function": "ref_scalar_f32_add",
+          "id": "REQ-FOLDED-REF_F32_ADD-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_folded_inputs": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "precondition": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "helper",
+          "source_model": "folded.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Scalar helper ref_scalar_f32_add",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-FOLDED-REF_F32_RELU-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "ref_scalar_f32_relu(a) shall return 0 if a < 0, else a (NaN and -0.0 are returned unchanged).\n\nCalled by node1_relu.",
+          "element": null,
+          "function": "ref_scalar_f32_relu",
+          "id": "REQ-FOLDED-REF_F32_RELU-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_folded_inputs": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "precondition": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "helper",
+          "source_model": "folded.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Scalar helper ref_scalar_f32_relu",
+          "type": "req",
+          "type_name": "Requirement"
+        },
+        "REQ-FOLDED-UNLOAD-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "folded_unload shall have no effect: folded_load allocates nothing.",
+          "element": null,
+          "function": "folded_unload",
+          "id": "REQ-FOLDED-UNLOAD-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_folded_inputs": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "precondition": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "emx",
+          "source_model": "folded.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Unload the model",
+          "type": "req",
+          "type_name": "Requirement"
+        }
+      },
+      "needs_amount": 16,
+      "needs_schema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "class_names": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "constraint": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "content": {
+            "default": "",
+            "description": "The main content of the need.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "element": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "function": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "ID of the data.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "links": {
+            "default": [],
+            "description": "Link field",
+            "field_type": "links",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "onnx_attributes": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_folded_inputs": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_inputs": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_node": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_op": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_outputs": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_tensor": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "postcondition": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "precondition": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "range_source": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "satisfies": {
+            "default": [],
+            "description": "Link field",
+            "field_type": "links",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "semantics_source": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_model": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "default": null,
+            "description": "Status of the need.",
+            "field_type": "core",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "default": [],
+            "description": "List of tags.",
+            "field_type": "core",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "Title of the need.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "type": {
+            "default": "",
+            "description": "Type of the need.",
+            "field_type": "core",
+            "type": "string"
+          },
+          "type_name": {
+            "default": "",
+            "description": "Name of the type.",
+            "field_type": "core",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    }
+  }
+}

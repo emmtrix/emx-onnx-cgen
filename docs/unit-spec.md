@@ -114,6 +114,22 @@ Nodes the import or lowering creates have no path. So has a node whose
 semantics a rewrite changes in place (a Conv whose padding moved into a
 Pad). Their requirement comes from the lowering, with
 `semantics_source: lowering`, so it is visible that it is not independent.
+
+A kernel that reads an input through ops folded into it
+(`docs/tensor-views.md`, e.g. an Add that reads `x` where its ONNX node
+reads `Transpose(x)`) keeps the path of its node. The binding states, for
+the parameter, the tensor it carries (`x`) and the ONNX nodes, by path,
+that compute the node input from it (`ParamBinding.folded`). The
+requirement names that input by its quoted ONNX name and says how it
+follows from the parameter (`Input 0 (t) is no parameter: input0 carries
+x, and node0_add computes the input from it as the ONNX node Transpose tr
+does`), with the field `onnx_folded_inputs`; the parameter gets the range
+of `x`. The semantics of the folded nodes come from the model, as those of
+the node: a binding that names the wrong nodes makes the test tool compute
+the input from the wrong nodes, so it cannot make a wrong kernel pass
+either. The builder checks that the nodes lead from one to the next and to
+the input. If a folded op has no path (the import created it), the kernel
+loses the path of its node, unless the op only renames (Identity).
 The stamps are removed after the import, so the header checksum (the hash of
 the prepared model when no checksum is given) is unchanged.
 
@@ -152,7 +168,9 @@ can be compared by node.
 JSON): `function`, `element` (the parameter of a `spec`), `constraint`,
 `onnx_node`, `onnx_op`, `onnx_attributes` (JSON object), `onnx_inputs` and
 `onnx_outputs` (the C parameters in ONNX order, `-` for an input that is
-no parameter because the code uses its constant value), `onnx_tensor`,
+no parameter because the code uses its constant value),
+`onnx_folded_inputs` (JSON object: per input index read through folded
+nodes, their paths from the parameter to the input), `onnx_tensor`,
 `semantics_source` (`onnx`; `lowering` for a node without ONNX origin;
 `emx` for `_load`/`_unload`, which ONNX does not define; `helper` for the
 scalar helpers), `source_model` (`<file> sha256:<hash>` of the ONNX file),

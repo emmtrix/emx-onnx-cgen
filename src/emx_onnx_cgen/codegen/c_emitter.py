@@ -35,7 +35,7 @@ import sympy
 from onnx import GraphProto
 
 from ..dim_params import expression_symbols, parse_dim_param
-from ..binding_manifest import BindingManifest, HelperArguments
+from ..binding_manifest import BindingManifest, FoldedNode, HelperArguments
 from ..errors import CodegenError, CompilerError
 from .binding import (
     BindingFacts,
@@ -374,6 +374,32 @@ class NodeInfo:
     origin: str | None = None
     # Lines for the kernel comment on how the node differs from its ONNX node.
     notes: tuple[str, ...] = ()
+    # The inputs that the kernel reads from another tensor, through ops that
+    # were folded into it (view_folding.py).
+    folded_inputs: tuple[FoldedInput, ...] = ()
+
+    def read_inputs(self) -> tuple[str, ...]:
+        """The tensor the kernel reads for each input."""
+        sources = {item.index: item.source for item in self.folded_inputs}
+        return tuple(sources.get(index, name) for index, name in enumerate(self.inputs))
+
+    def folded_nodes(self, index: int) -> tuple[FoldedNode, ...]:
+        """The ONNX nodes that compute input ``index`` from the tensor the
+        kernel reads for it."""
+        for item in self.folded_inputs:
+            if item.index == index:
+                return item.nodes
+        return ()
+
+
+@dataclass(frozen=True)
+class FoldedInput:
+    """Input ``index`` of a node, which its kernel computes from ``source``
+    with the ONNX nodes ``nodes`` (first to last) as it reads it."""
+
+    index: int
+    source: str
+    nodes: tuple[FoldedNode, ...]
 
 
 @dataclass(frozen=True)
@@ -2098,13 +2124,18 @@ class CEmitter:
                     op_type=info.op_type,
                     name=info.name,
                     origin=info.origin,
-                    inputs=info.inputs,
+                    inputs=info.read_inputs(),
                     outputs=info.outputs,
                     arg_tensors=arg_tensor_names(args, reverse_name_map),
                     accumulation_types=self._op_accumulation_types[index],
                     accumulation_order=op.accumulation_order(),
                     writes_outputs_once=op.writes_outputs_once(),
                     helper_arguments=self._op_helper_arguments[index],
+                    folded={
+                        item.index: item.nodes
+                        for item in info.folded_inputs
+                        if item.nodes
+                    },
                 )
             )
         return BindingFacts(

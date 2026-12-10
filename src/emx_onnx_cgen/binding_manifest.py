@@ -23,6 +23,17 @@ TensorRole = Literal["input", "output"]
 
 
 @dataclass(frozen=True)
+class FoldedNode:
+    """An ONNX node that a kernel computes while it reads an input
+    (docs/tensor-views.md): it reads input ``input_index`` of the node and
+    passes on output ``output_index``."""
+
+    origin: str
+    input_index: int
+    output_index: int
+
+
+@dataclass(frozen=True)
 class ParamBinding:
     name: str
     # The declaration without name and array dims, e.g. ``const float``.
@@ -36,6 +47,10 @@ class ParamBinding:
     role: TensorRole | None = None
     index: int | None = None
     tensor: str | None = None
+    # role == "input" of a node function: the ONNX nodes, first to last,
+    # that compute the input from ``tensor``. The function reads ``tensor``
+    # in place of the input and computes them as it reads it.
+    folded: tuple[FoldedNode, ...] = ()
     # carries == "dim": the dim parameter.
     dim: str | None = None
 

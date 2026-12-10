@@ -19,6 +19,7 @@
             "REQ-BRANCHES-API-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -50,6 +51,7 @@
             "REQ-BRANCHES-API-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -81,6 +83,7 @@
             "REQ-BRANCHES-LOAD-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -112,6 +115,7 @@
             "REQ-BRANCHES-NODE0-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -143,6 +147,7 @@
             "REQ-BRANCHES-NODE0-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -174,6 +179,7 @@
             "REQ-BRANCHES-NODE1-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -205,6 +211,7 @@
             "REQ-BRANCHES-NODE2-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -236,6 +243,7 @@
             "REQ-BRANCHES-NODE2-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -267,6 +275,7 @@
             "REQ-BRANCHES-NODE2-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -298,6 +307,7 @@
             "REQ-BRANCHES-REF_F32_ADD-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -329,6 +339,7 @@
             "REQ-BRANCHES-REF_F32_ADD-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -360,6 +371,7 @@
             "REQ-BRANCHES-REF_F32_NEG-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -389,6 +401,7 @@
           "id": "REQ-BRANCHES-API-001",
           "links": [],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -418,6 +431,7 @@
           "id": "REQ-BRANCHES-LOAD-001",
           "links": [],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -447,6 +461,7 @@
           "id": "REQ-BRANCHES-NODE0-001",
           "links": [],
           "onnx_attributes": "{}",
+          "onnx_folded_inputs": null,
           "onnx_inputs": "input0, input1",
           "onnx_node": "choose/then_branch/double",
           "onnx_op": "Add",
@@ -476,6 +491,7 @@
           "id": "REQ-BRANCHES-NODE1-001",
           "links": [],
           "onnx_attributes": "{}",
+          "onnx_folded_inputs": null,
           "onnx_inputs": "input0",
           "onnx_node": "choose/else_branch/Neg#0",
           "onnx_op": "Neg",
@@ -505,6 +521,7 @@
           "id": "REQ-BRANCHES-NODE2-001",
           "links": [],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": "Where",
@@ -535,6 +552,7 @@
           "id": "REQ-BRANCHES-REF_F32_ADD-001",
           "links": [],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -564,6 +582,7 @@
           "id": "REQ-BRANCHES-REF_F32_NEG-001",
           "links": [],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -593,6 +612,7 @@
           "id": "REQ-BRANCHES-UNLOAD-001",
           "links": [],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -675,6 +695,15 @@
             "type": "array"
           },
           "onnx_attributes": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_folded_inputs": {
             "default": null,
             "description": "Added by needs_fields config",
             "field_type": "extra",

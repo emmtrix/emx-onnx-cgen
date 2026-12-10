@@ -22,13 +22,7 @@ Each step is one PR or a series of PRs, one per group of ops:
 1. **Slice with runtime starts.** A start known only at runtime (`Slice`
    with a runtime `starts` input) needs a subscript with a runtime term; it is
    an extension of `ViewAxis`.
-2. **Unit specification of a folded consumer.** It has no origin today, so
-   `--spec-out` describes it as a node emx created, without the ONNX
-   semantics and without a binding for the viewed parameter. Instead, the
-   binding manifest could record the view of a parameter (source tensor and
-   subscripts), the consumer keep its origin, and the spec state how the
-   parameter relates to the ONNX input.
-3. **Views on the write side.** `Concat` copies its parts into one buffer;
+2. **Views on the write side.** `Concat` copies its parts into one buffer;
    if the ops that compute the parts write into views of the output instead
    (offsets along the concat axis), the copy disappears. This needs buffer
    planning to place the parts in the output's buffer and is a design of its
