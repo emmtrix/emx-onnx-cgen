@@ -2730,6 +2730,8 @@ class TriluOp(RenderableOpBase):
     k_value: int
     k_input: str | None
 
+    __scalar_rank0__ = True
+
     def extra_model_dtypes(self, ctx: OpContext) -> set["ScalarType"]:
         if self.k_input is not None:
             return {ctx.dtype(self.k_input)}
@@ -2749,7 +2751,6 @@ class TriluOp(RenderableOpBase):
         output_dtype = emitter.op_output_dtype(self)
         c_type = output_dtype.c_type
         zero_literal = output_dtype.zero_literal
-        input_shape = emitter.ctx_shape(self.input0)
         output_shape = emitter.ctx_shape(self.output)
         emitter.ctx_dtype(self.input0)
         param_specs = [("input0", self.input0), ("output", self.output)]
@@ -2759,27 +2760,30 @@ class TriluOp(RenderableOpBase):
         output_dim_names = emitter.dim_names_for(self.output)
         shape = CEmitterCompat.shape_dim_exprs(output_shape, output_dim_names)
         output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
-        input_suffix = emitter.param_array_suffix(
-            input_shape, emitter.dim_names_for(self.input0)
+        views = input_views(emitter, self)
+        input_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=views.get("input0"),
         )
-        k_suffix = ""
-        if self.k_input is not None:
-            k_suffix = emitter.param_array_suffix(
-                emitter.ctx_shape(self.k_input), emitter.dim_names_for(self.k_input)
-            )
         param_decls = [
-            (params["input0"], c_type, input_suffix, True),
+            input_param.decl_spec(),
             (params["output"], c_type, output_suffix, False),
         ]
+        k_ref = None
         if self.k_input is not None:
-            param_decls.append(
-                (
-                    params["k_input"],
-                    emitter.ctx_dtype(self.k_input).c_type,
-                    k_suffix,
-                    True,
-                )
+            k_param = emitter.tensor_param(
+                self,
+                self.k_input,
+                params["k_input"],
+                is_output=False,
+                view=views.get("k_input"),
             )
+            param_decls.append(k_param.decl_spec())
+            k_ref = k_param.ref_at(["0"] * len(emitter.ctx_shape(self.k_input)))
+        batch_loops = _matrix_batch_loops(shape)
         rendered = (
             state.templates["trilu"]
             .render(
@@ -2787,7 +2791,7 @@ class TriluOp(RenderableOpBase):
                 op_name=op_name,
                 input0=params["input0"],
                 output=params["output"],
-                k_input=params.get("k_input"),
+                k_ref=k_ref,
                 params=emitter.build_param_decls(param_decls),
                 c_type=c_type,
                 k_c_type=(
@@ -2795,9 +2799,11 @@ class TriluOp(RenderableOpBase):
                     if self.k_input is not None
                     else ScalarType.I64.c_type
                 ),
-                input_suffix=input_suffix,
                 output_suffix=output_suffix,
-                **_matrix_batch_loops(shape),
+                input_ref=input_param.ref_at(
+                    [*batch_loops["batch_vars"], "row", "col"]
+                ),
+                **batch_loops,
                 k_value=_trilu_offset(self.k_value, shape[-2], shape[-1]),
                 upper=self.upper,
                 zero_literal=zero_literal,
@@ -4276,22 +4282,29 @@ class NonZeroOp(RenderableOpBase):
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
-        input_dim_names = emitter.dim_names_for(self.input0)
+        input_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=input_views(emitter, self).get("input0"),
+        )
+        input_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.input0), input_param.view
+        )
         output_dim_names = emitter.dim_names_for(self.output)
-        input_shape_raw = emitter.ctx_shape(self.input0)
+        input_shape_raw = seen_shape(emitter.ctx_shape(self.input0), input_param.view)
         output_shape_raw = emitter.ctx_shape(self.output)
         input_dtype = emitter.ctx_dtype(self.input0)
         input_shape = CEmitterCompat.shape_dim_exprs(input_shape_raw, input_dim_names)
         loop_vars = CEmitterCompat.loop_vars(input_shape_raw)
-        input_suffix = emitter.param_array_suffix(input_shape_raw, input_dim_names)
         output_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], input_dtype.c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
-        input_expr = f"{params['input0']}" + "".join(f"[{var}]" for var in loop_vars)
         rendered = (
             state.templates["nonzero"]
             .render(
@@ -4302,11 +4315,10 @@ class NonZeroOp(RenderableOpBase):
                 params=param_decls,
                 input_c_type=input_dtype.c_type,
                 output_c_type=c_type,
-                input_suffix=input_suffix,
                 output_suffix=output_suffix,
                 input_shape=input_shape,
                 loop_vars=loop_vars,
-                input_expr=input_expr,
+                input_expr=input_param.ref_at(loop_vars),
                 zero_literal=input_dtype.zero_literal,
             )
             .rstrip()
@@ -4612,6 +4624,8 @@ class NonMaxSuppressionOp(RenderableOpBase):
     output: str
     center_point_box: int
 
+    __scalar_rank0__ = True
+
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <limits.h>"}
 
@@ -4725,118 +4739,43 @@ class NonMaxSuppressionOp(RenderableOpBase):
         op_name = emitter.op_function_name(model, ctx.op_index)
         dim_args = emitter.dim_args_str()
         output_dtype = emitter.op_output_dtype(self)
-        boxes_shape = emitter.ctx_shape(self.boxes)
-        scores_shape = emitter.ctx_shape(self.scores)
         output_shape = emitter.ctx_shape(self.output)
         boxes_dtype = emitter.ctx_dtype(self.boxes)
         output_dtype = emitter.ctx_dtype(self.output)
-        max_output_shape = (
-            emitter.ctx_shape(self.max_output_boxes_per_class)
-            if self.max_output_boxes_per_class is not None
-            else None
+        fields = (
+            ("boxes", self.boxes),
+            ("scores", self.scores),
+            ("max_output_boxes_per_class", self.max_output_boxes_per_class),
+            ("iou_threshold", self.iou_threshold),
+            ("score_threshold", self.score_threshold),
         )
-        max_output_dtype = (
-            emitter.ctx_dtype(self.max_output_boxes_per_class)
-            if self.max_output_boxes_per_class is not None
-            else None
-        )
-        iou_threshold_shape = (
-            emitter.ctx_shape(self.iou_threshold)
-            if self.iou_threshold is not None
-            else None
-        )
-        iou_threshold_dtype = (
-            emitter.ctx_dtype(self.iou_threshold)
-            if self.iou_threshold is not None
-            else None
-        )
-        score_threshold_shape = (
-            emitter.ctx_shape(self.score_threshold)
-            if self.score_threshold is not None
-            else None
-        )
-        score_threshold_dtype = (
-            emitter.ctx_dtype(self.score_threshold)
-            if self.score_threshold is not None
-            else None
-        )
-
-        params = emitter.shared_param_map(
-            [
-                ("boxes", self.boxes),
-                ("scores", self.scores),
-                ("max_output_boxes_per_class", self.max_output_boxes_per_class),
-                ("iou_threshold", self.iou_threshold),
-                ("score_threshold", self.score_threshold),
-                ("output", self.output),
-            ]
-        )
-        boxes_suffix = emitter.param_array_suffix(
-            boxes_shape, emitter.dim_names_for(self.boxes)
-        )
-        scores_suffix = emitter.param_array_suffix(
-            scores_shape, emitter.dim_names_for(self.scores)
-        )
+        params = emitter.shared_param_map([*fields, ("output", self.output)])
+        views = input_views(emitter, self)
+        inputs = {
+            field: emitter.tensor_param(
+                self, tensor, params[field], is_output=False, view=views.get(field)
+            )
+            for field, tensor in fields
+            if tensor is not None
+        }
+        # The optional scalars hold one element, whatever their shape.
+        scalar_refs = {
+            field: inputs[field].ref_at(["0"] * len(emitter.ctx_shape(tensor)))
+            for field, tensor in fields[2:]
+            if tensor is not None
+        }
+        boxes_shape = seen_shape(emitter.ctx_shape(self.boxes), inputs["boxes"].view)
+        scores_shape = seen_shape(emitter.ctx_shape(self.scores), inputs["scores"].view)
         output_suffix = emitter.param_array_suffix(
             output_shape, emitter.dim_names_for(self.output)
         )
-        max_output_suffix = (
-            emitter.param_array_suffix(
-                max_output_shape,
-                emitter.dim_names_for(self.max_output_boxes_per_class or ""),
-            )
-            if max_output_shape is not None
-            else ""
-        )
-        iou_threshold_suffix = (
-            emitter.param_array_suffix(
-                iou_threshold_shape,
-                emitter.dim_names_for(self.iou_threshold or ""),
-            )
-            if iou_threshold_shape is not None
-            else ""
-        )
-        score_threshold_suffix = (
-            emitter.param_array_suffix(
-                score_threshold_shape,
-                emitter.dim_names_for(self.score_threshold or ""),
-            )
-            if score_threshold_shape is not None
-            else ""
-        )
         param_decls = emitter.build_param_decls(
             [
-                (params["boxes"], boxes_dtype.c_type, boxes_suffix, True),
-                (params["scores"], boxes_dtype.c_type, scores_suffix, True),
-                (
-                    (
-                        params["max_output_boxes_per_class"],
-                        max_output_dtype.c_type if max_output_dtype else "",
-                        max_output_suffix,
-                        True,
-                    )
-                    if params["max_output_boxes_per_class"]
+                *(
+                    inputs[field].decl_spec()
+                    if field in inputs
                     else (None, "", "", True)
-                ),
-                (
-                    (
-                        params["iou_threshold"],
-                        iou_threshold_dtype.c_type if iou_threshold_dtype else "",
-                        iou_threshold_suffix,
-                        True,
-                    )
-                    if params["iou_threshold"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (
-                        params["score_threshold"],
-                        (score_threshold_dtype.c_type if score_threshold_dtype else ""),
-                        score_threshold_suffix,
-                        True,
-                    )
-                    if params["score_threshold"]
-                    else (None, "", "", True)
+                    for field, _ in fields
                 ),
                 (params["output"], output_dtype.c_type, output_suffix, False),
             ]
@@ -4846,11 +4785,13 @@ class NonMaxSuppressionOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                boxes=params["boxes"],
-                scores=params["scores"],
-                max_output_boxes_per_class=params["max_output_boxes_per_class"],
-                iou_threshold=params["iou_threshold"],
-                score_threshold=params["score_threshold"],
+                boxes_at=inputs["boxes"].ref_at,
+                scores_at=inputs["scores"].ref_at,
+                max_output_boxes_per_class=scalar_refs.get(
+                    "max_output_boxes_per_class"
+                ),
+                iou_threshold=scalar_refs.get("iou_threshold"),
+                score_threshold=scalar_refs.get("score_threshold"),
                 output=params["output"],
                 params=param_decls,
                 input_c_type=boxes_dtype.c_type,
@@ -4957,6 +4898,7 @@ class CumulativeOpBase(RenderableOpBase):
 
     # Subclasses set `__identity__` (the start value of the running reduction) and
     # `__accumulate_op__` (its C compound assignment)
+    __scalar_rank0__ = True
 
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
@@ -4965,7 +4907,6 @@ class CumulativeOpBase(RenderableOpBase):
         dim_args = emitter.dim_args_str()
         output_dtype = emitter.op_output_dtype(self)
         c_type = output_dtype.c_type
-        input_shape = emitter.ctx_shape(self.input0)
         params = emitter.unique_param_map(
             [
                 ("input0", self.input0),
@@ -4973,13 +4914,31 @@ class CumulativeOpBase(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        input_dim_names = emitter.dim_names_for(self.input0)
-        output_dim_names = emitter.dim_names_for(self.output)
-        axis_c_type = (
-            emitter.ctx_dtype(self.axis_input).c_type
-            if self.axis_input is not None
-            else "int64_t"
+        views = input_views(emitter, self)
+        input_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=views.get("input0"),
         )
+        axis_param = (
+            emitter.tensor_param(
+                self,
+                self.axis_input,
+                params["axis_input"],
+                is_output=False,
+                view=views.get("axis_input"),
+            )
+            if self.axis_input is not None
+            else None
+        )
+        input_shape = seen_shape(emitter.ctx_shape(self.input0), input_param.view)
+        input_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.input0), input_param.view
+        )
+        output_dim_names = emitter.dim_names_for(self.output)
+        loop_vars = CEmitterCompat.loop_vars(input_shape)
         rendered = (
             state.templates["cumulative"]
             .render(
@@ -4987,19 +4946,25 @@ class CumulativeOpBase(RenderableOpBase):
                 op_name=op_name,
                 input0=params["input0"],
                 axis_input=params["axis_input"],
-                axis_c_type=axis_c_type,
-                axis_suffix=emitter.param_array_suffix(()),
+                axis_c_type=axis_param.c_type if axis_param else "int64_t",
+                axis_suffix=axis_param.suffix if axis_param else "",
+                axis_ref=(
+                    axis_param.ref_at(["0"] * len(emitter.ctx_shape(self.axis_input)))
+                    if axis_param
+                    else ""
+                ),
                 axis_literal=self.axis,
                 output=params["output"],
                 c_type=c_type,
                 identity=self.__identity__,
                 accumulate_op=self.__accumulate_op__,
-                input_suffix=emitter.param_array_suffix(input_shape, input_dim_names),
+                input_suffix=input_param.suffix,
                 output_suffix=emitter.param_array_suffix(input_shape, output_dim_names),
                 input_shape=CEmitterCompat.shape_dim_exprs(
                     input_shape, input_dim_names
                 ),
-                loop_vars=CEmitterCompat.loop_vars(input_shape),
+                input_ref=input_param.ref_at(loop_vars),
+                loop_vars=loop_vars,
                 rank=len(input_shape),
                 exclusive=self.exclusive,
                 reverse=self.reverse,
@@ -6304,6 +6269,8 @@ class OneHotOp(RenderableOpBase):
     output: str
     axis: int
 
+    __scalar_rank0__ = True
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -6320,40 +6287,29 @@ class OneHotOp(RenderableOpBase):
             ]
         )
         output_dim_names = emitter.dim_names_for(self.output)
-        indices_dim_names = emitter.dim_names_for(self.indices)
-        values_dim_names = emitter.dim_names_for(self.values)
         output_shape_raw = emitter.ctx_shape(self.output)
-        indices_shape_raw = emitter.ctx_shape(self.indices)
-        values_shape_raw = emitter.ctx_shape(self.values)
-        depth_dtype = emitter.ctx_dtype(self.depth)
         output_shape = CEmitterCompat.codegen_shape(output_shape_raw)
         loop_vars = CEmitterCompat.loop_vars(output_shape)
         indices_indices = tuple(
             var for idx, var in enumerate(loop_vars) if idx != self.axis
         )
-        if not indices_indices:
-            indices_indices = ("0",)
         output_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
-        indices_suffix = emitter.param_array_suffix(
-            indices_shape_raw, indices_dim_names
+        views = input_views(emitter, self)
+        indices_param, depth_param, values_param = (
+            emitter.tensor_param(
+                self, tensor, params[field], is_output=False, view=views.get(field)
+            )
+            for field, tensor in (
+                ("indices", self.indices),
+                ("depth", self.depth),
+                ("values", self.values),
+            )
         )
-        values_suffix = emitter.param_array_suffix(values_shape_raw, values_dim_names)
-        depth_suffix = emitter.param_array_suffix(())
         param_decls = emitter.build_param_decls(
             [
-                (
-                    params["indices"],
-                    emitter.ctx_dtype(self.indices).c_type,
-                    indices_suffix,
-                    True,
-                ),
-                (
-                    params["depth"],
-                    depth_dtype.c_type,
-                    depth_suffix,
-                    True,
-                ),
-                (params["values"], c_type, values_suffix, True),
+                indices_param.decl_spec(),
+                depth_param.decl_spec(),
+                values_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -6367,13 +6323,12 @@ class OneHotOp(RenderableOpBase):
                 values=params["values"],
                 output=params["output"],
                 params=param_decls,
-                indices_suffix=indices_suffix,
-                depth_suffix=depth_suffix,
-                values_suffix=values_suffix,
                 output_suffix=output_suffix,
                 output_shape=output_shape,
                 loop_vars=loop_vars,
-                indices_indices=indices_indices,
+                indices_ref=indices_param.ref_at(indices_indices),
+                off_value_ref=values_param.ref_at(["0"]),
+                on_value_ref=values_param.ref_at(["1"]),
                 axis_index=loop_vars[self.axis],
                 depth_dim=output_shape_raw[self.axis],
                 indices_c_type=emitter.ctx_dtype(self.indices).c_type,
@@ -7668,7 +7623,8 @@ class ReverseSequenceOp(RenderableOpBase):
         dim_args = emitter.dim_args_str()
         output_dtype = emitter.op_output_dtype(self)
         c_type = output_dtype.c_type
-        input_shape = emitter.ctx_shape(self.input0)
+        output_shape = emitter.ctx_shape(self.output)
+        output_dim_names = emitter.dim_names_for(self.output)
         params = emitter.shared_param_map(
             [
                 ("input0", self.input0),
@@ -7677,27 +7633,32 @@ class ReverseSequenceOp(RenderableOpBase):
             ]
         )
         seq_dtype = emitter.ctx_dtype(self.sequence_lens)
-        input_suffix = emitter.param_array_suffix(
-            input_shape, emitter.dim_names_for(self.input0)
+        views = input_views(emitter, self)
+        input_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=views.get("input0"),
         )
-        output_suffix = emitter.param_array_suffix(
-            input_shape, emitter.dim_names_for(self.output)
+        sequence_lens_param = emitter.tensor_param(
+            self,
+            self.sequence_lens,
+            params["sequence_lens"],
+            is_output=False,
+            view=views.get("sequence_lens"),
         )
-        sequence_lens_suffix = emitter.param_array_suffix(
-            (input_shape[self.batch_axis],)
-        )
+        output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
-                (
-                    params["sequence_lens"],
-                    seq_dtype.c_type,
-                    sequence_lens_suffix,
-                    True,
-                ),
+                input_param.decl_spec(),
+                sequence_lens_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
+        loop_vars = CEmitterCompat.loop_vars(output_shape)
+        source_vars = list(loop_vars)
+        source_vars[self.time_axis] = "source_time"
         rendered = (
             state.templates["reverse_sequence"]
             .render(
@@ -7707,9 +7668,16 @@ class ReverseSequenceOp(RenderableOpBase):
                 input0=params["input0"],
                 sequence_lens=params["sequence_lens"],
                 output=params["output"],
-                loop_vars=CEmitterCompat.loop_vars(input_shape),
+                loop_vars=loop_vars,
                 dims=CEmitterCompat.shape_dim_exprs(
-                    input_shape, emitter.dim_names_for(self.input0)
+                    output_shape,
+                    seen_dim_names(
+                        emitter.dim_names_for(self.input0), input_param.view
+                    ),
+                ),
+                input_ref=input_param.ref_at(source_vars),
+                sequence_len_ref=sequence_lens_param.ref_at(
+                    [loop_vars[self.batch_axis]]
                 ),
                 batch_axis=self.batch_axis,
                 time_axis=self.time_axis,
@@ -9302,10 +9270,7 @@ class NGramRepeatBlockOp(RenderableOpBase):
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
         dim_args = emitter.dim_args_str()
-        input_ids_shape = emitter.ctx_shape(self.input_ids)
-        scores_shape = emitter.ctx_shape(self.scores)
         output_shape = emitter.ctx_shape(self.output)
-        input_ids_dtype = emitter.ctx_dtype(self.input_ids)
         scores_dtype = emitter.ctx_dtype(self.scores)
         params = emitter.shared_param_map(
             [
@@ -9314,13 +9279,21 @@ class NGramRepeatBlockOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        input_ids_suffix = emitter.param_array_suffix(input_ids_shape)
-        scores_suffix = emitter.param_array_suffix(scores_shape)
+        views = input_views(emitter, self)
+        input_ids_param, scores_param = (
+            emitter.tensor_param(
+                self, tensor, params[field], is_output=False, view=views.get(field)
+            )
+            for field, tensor in (
+                ("input_ids", self.input_ids),
+                ("scores", self.scores),
+            )
+        )
         output_suffix = emitter.param_array_suffix(output_shape)
         param_decls = emitter.build_param_decls(
             [
-                (params["input_ids"], input_ids_dtype.c_type, input_ids_suffix, True),
-                (params["scores"], scores_dtype.c_type, scores_suffix, True),
+                input_ids_param.decl_spec(),
+                scores_param.decl_spec(),
                 (params["output"], scores_dtype.c_type, output_suffix, False),
             ]
         )
@@ -9330,8 +9303,8 @@ class NGramRepeatBlockOp(RenderableOpBase):
                 op_name=op_name,
                 dim_args=dim_args,
                 params=param_decls,
-                input_ids=params["input_ids"],
-                scores=params["scores"],
+                input_ids_at=input_ids_param.ref_at,
+                scores_at=scores_param.ref_at,
                 output=params["output"],
                 batch_size=self.batch_size,
                 seq_len=self.seq_len,

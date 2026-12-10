@@ -76,20 +76,17 @@ static inline float ref_scalar_f32_maximum(float a, float b) {
  * Attrs: n/a
  */
 static inline int node0_nonmaxsuppression_suppress_by_iou(
-    const float boxes[][4],
-    idx_t box_index1,
-    idx_t box_index2,
+    float box1_0,
+    float box1_1,
+    float box1_2,
+    float box1_3,
+    float box2_0,
+    float box2_1,
+    float box2_2,
+    float box2_3,
     int center_point_box,
     float iou_threshold
 ) {
-    float box1_0 = (float)boxes[box_index1][0];
-    float box1_1 = (float)boxes[box_index1][1];
-    float box1_2 = (float)boxes[box_index1][2];
-    float box1_3 = (float)boxes[box_index1][3];
-    float box2_0 = (float)boxes[box_index2][0];
-    float box2_1 = (float)boxes[box_index2][1];
-    float box2_2 = (float)boxes[box_index2][2];
-    float box2_3 = (float)boxes[box_index2][3];
     float x1_min;
     float x1_max;
     float x2_min;
@@ -222,9 +219,14 @@ EMX_NODE_FN void node0_nonmaxsuppression(const float boxes[restrict 1][1][4], co
                 int selected = 1;
                 for (idx_t selected_idx = 0; selected_idx < selected_count; ++selected_idx) {
                     if (node0_nonmaxsuppression_suppress_by_iou(
-                        boxes[batch_index],
-                        candidate_index,
-                        selected_indices[selected_idx],
+                        (float)boxes[batch_index][candidate_index][0],
+                        (float)boxes[batch_index][candidate_index][1],
+                        (float)boxes[batch_index][candidate_index][2],
+                        (float)boxes[batch_index][candidate_index][3],
+                        (float)boxes[batch_index][selected_indices[selected_idx]][0],
+                        (float)boxes[batch_index][selected_indices[selected_idx]][1],
+                        (float)boxes[batch_index][selected_indices[selected_idx]][2],
+                        (float)boxes[batch_index][selected_indices[selected_idx]][3],
                         0,
                         iou_threshold_value)) {
                         selected = 0;

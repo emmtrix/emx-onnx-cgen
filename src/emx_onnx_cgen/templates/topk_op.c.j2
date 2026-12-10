@@ -9,7 +9,7 @@ for (idx_t {{ outer_loop_vars[loop.index0] }} = 0; {{ outer_loop_vars[loop.index
 {{ input_c_type }} best_values[{{ k }}];
 {{ output_indices_c_type }} best_indices[{{ k }}];
 for (idx_t {{ reduce_var }} = 0; {{ reduce_var }} < {{ k }}; ++{{ reduce_var }}) {
-    best_values[{{ reduce_var }}] = {{ input0 }}{{ input_index_expr }};
+    best_values[{{ reduce_var }}] = {{ input_ref }};
     best_indices[{{ reduce_var }}] = ({{ output_indices_c_type }}){{ reduce_var }};
 }
 for (idx_t i = 1; i < {{ k }}; ++i) {
@@ -26,7 +26,7 @@ for (idx_t i = 1; i < {{ k }}; ++i) {
     }
 }
 for (idx_t {{ reduce_var }} = {{ k }}; {{ reduce_var }} < {{ axis_dim }}; ++{{ reduce_var }}) {
-    {{ input_c_type }} candidate = {{ input0 }}{{ input_index_expr }};
+    {{ input_c_type }} candidate = {{ input_ref }};
     {{ output_indices_c_type }} candidate_index = ({{ output_indices_c_type }}){{ reduce_var }};
     if ({{ op_name }}_better(candidate, candidate_index, best_values[{{ k - 1 }}], best_indices[{{ k - 1 }}])) {
         idx_t pos = {{ k - 1 }};

@@ -1,12 +1,12 @@
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     (void){{ depth }};
-    const {{ c_type }} off_value = {{ values }}[0];
-    const {{ c_type }} on_value = {{ values }}[1];
+    const {{ c_type }} off_value = {{ off_value_ref }};
+    const {{ c_type }} on_value = {{ on_value_ref }};
     const int64_t depth_value = (int64_t){{ depth_dim }};
 {% for dim in output_shape %}
     for (idx_t {{ loop_vars[loop.index0] }} = 0; {{ loop_vars[loop.index0] }} < {{ dim }}; ++{{ loop_vars[loop.index0] }}) {
 {% endfor %}
-    int64_t index_value = (int64_t){{ indices }}{% for idx in indices_indices %}[{{ idx }}]{% endfor %};
+    int64_t index_value = (int64_t){{ indices_ref }};
     int64_t adjusted = index_value;
     if (index_value < 0) {
         adjusted = index_value + depth_value;

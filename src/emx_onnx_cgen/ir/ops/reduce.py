@@ -515,7 +515,8 @@ class TopKOp(ReduceOpBase):
         op_name = emitter.op_function_name(model, ctx.op_index)
         dim_args = emitter.dim_args_str()
         emitter.op_output_dtype(self)
-        input_shape = emitter.ctx_shape(self.input0)
+        view = input_views(emitter, self).get("input0")
+        input_shape = seen_shape(emitter.ctx_shape(self.input0), view)
         output_shape_raw = emitter.ctx_shape(self.output_values)
         input_dtype = emitter.ctx_dtype(self.input0)
         output_values_dtype = emitter.ctx_dtype(self.output_values)
@@ -545,18 +546,19 @@ class TopKOp(ReduceOpBase):
                 input_indices.append(outer_loop_vars[outer_index])
                 output_indices.append(outer_loop_vars[outer_index])
                 outer_index += 1
-        input_index_expr = "".join(f"[{var}]" for var in input_indices)
         output_index_expr = "".join(f"[{var}]" for var in output_indices)
         compare_expr = (
             "(a > b) || ((a == b) && (ai < bi))"
             if self.largest
             else "(a < b) || ((a == b) && (ai < bi))"
         )
-        input_suffix = emitter.param_array_suffix(input_shape)
+        input_param = emitter.tensor_param(
+            self, self.input0, params["input0"], is_output=False, view=view
+        )
         output_suffix = emitter.param_array_suffix(output_shape_raw)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], input_dtype.c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (
                     params["output_values"],
                     output_values_dtype.c_type,
@@ -583,7 +585,6 @@ class TopKOp(ReduceOpBase):
                 input_c_type=input_dtype.c_type,
                 output_values_c_type=output_values_dtype.c_type,
                 output_indices_c_type=output_indices_dtype.c_type,
-                input_suffix=input_suffix,
                 output_suffix=output_suffix,
                 output_shape=output_shape,
                 outer_shape=outer_shape,
@@ -592,7 +593,7 @@ class TopKOp(ReduceOpBase):
                 k_var=k_var,
                 axis_dim=input_shape[self.axis],
                 k=self.k,
-                input_index_expr=input_index_expr,
+                input_ref=input_param.ref_at(input_indices),
                 output_index_expr=output_index_expr,
                 compare_expr=compare_expr,
                 dim_args=dim_args,
