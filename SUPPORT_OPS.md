@@ -16,7 +16,7 @@ Supported operators: 266 / 266
 | Acosh | ✅ |  |  | interval |
 | Add | ✅ |  |  | interval, zonotope |
 | Affine | ✅ |  |  | interval |
-| AffineGrid | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
+| AffineGrid | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | And | ✅ |  |  | interval |
 | ArgMax | ✅ |  |  | interval |
 | ArgMin | ✅ |  |  | interval |
@@ -42,7 +42,7 @@ Supported operators: 266 / 266
 | Celu | ✅ |  |  | interval |
 | CenterCropPad | ✅ |  |  | interval |
 | Clip | ✅ |  |  | interval, zonotope |
-| Col2Im | ✅ | [Notes](docs/operator-notes.md#reconstruction-col2im-maxunpool) |  |  |
+| Col2Im | ✅ | [Notes](docs/operator-notes.md#reconstruction-col2im-maxunpool) |  | interval |
 | Compress | ✅ | [Notes](docs/operator-notes.md#dynamic-output-operators-unique-nonzero-compress) |  | interval |
 | Concat | ✅ |  |  | interval, zonotope |
 | ConcatFromSequence | ✅ |  | `--sequence-element-shape` |  |
@@ -57,7 +57,7 @@ Supported operators: 266 / 266
 | CumProd | ✅ |  |  | interval |
 | CumSum | ✅ |  |  | interval |
 | DFT | ✅ | [Notes](docs/operator-notes.md#fft-related-operators-dft-stft) |  |  |
-| DeformConv | ✅ | [Notes](docs/operator-notes.md#convolution-family-conv-convtranspose-deformconv) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
+| DeformConv | ✅ | [Notes](docs/operator-notes.md#convolution-family-conv-convtranspose-deformconv) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | DepthToSpace | ✅ |  |  | interval, zonotope |
 | DequantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  | interval |
 | Det | ✅ |  |  |  |
@@ -84,7 +84,7 @@ Supported operators: 266 / 266
 | GlobalMaxPool | ✅ |  |  | interval |
 | Greater | ✅ |  |  | interval |
 | GreaterOrEqual | ✅ |  |  | interval |
-| GridSample | ✅ | [Notes](docs/operator-notes.md#spatial-sampling-resize-gridsample-roialign) |  |  |
+| GridSample | ✅ | [Notes](docs/operator-notes.md#spatial-sampling-resize-gridsample-roialign) |  | interval |
 | GroupNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) |  | interval |
 | HammingWindow | ✅ |  |  |  |
 | HannWindow | ✅ |  |  |  |
@@ -92,7 +92,7 @@ Supported operators: 266 / 266
 | HardSwish | ✅ |  |  | interval |
 | Hardmax | ✅ |  |  | interval |
 | Identity | ✅ |  |  | interval, zonotope |
-| If | ✅ |  |  |  |
+| If | ✅ |  |  | interval |
 | ImageDecoder | ✅ | [Notes](docs/operator-notes.md#image-decoding-imagedecoder) | `--image-decoder-libs` |  |
 | ImageScaler | ✅ |  |  | interval |
 | InstanceNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) |  | interval |
@@ -100,14 +100,14 @@ Supported operators: 266 / 266
 | IsNaN | ✅ |  |  | interval |
 | LRN | ✅ |  |  | interval |
 | LSTM | ✅ | [Notes](docs/operator-notes.md#recurrent-networks-lstm-gru-rnn) |  | interval |
-| LayerNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
+| LayerNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval, zonotope |
 | LeakyRelu | ✅ |  |  | interval, zonotope |
 | Less | ✅ |  |  | interval |
 | LessOrEqual | ✅ |  |  | interval |
 | LinearAttention | ✅ |  |  |  |
 | Log | ✅ |  |  | interval, zonotope |
 | LogSoftmax | ✅ | [Notes](docs/operator-notes.md#softmax-and-logsoftmax) |  | interval, zonotope |
-| Loop | ✅ | [Notes](docs/operator-notes.md#control-flow-loop-scan) |  |  |
+| Loop | ✅ | [Notes](docs/operator-notes.md#control-flow-loop-scan) |  | interval |
 | LpNormalization | ✅ |  |  | interval |
 | LpPool | ✅ |  |  | interval |
 | MatMul | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval, zonotope |
@@ -157,12 +157,12 @@ Supported operators: 266 / 266
 | Reshape | ✅ |  |  | interval, zonotope |
 | Resize | ✅ | [Notes](docs/operator-notes.md#spatial-sampling-resize-gridsample-roialign) |  | interval |
 | ReverseSequence | ✅ |  |  | interval |
-| RoiAlign | ✅ | [Notes](docs/operator-notes.md#spatial-sampling-resize-gridsample-roialign) |  |  |
+| RoiAlign | ✅ | [Notes](docs/operator-notes.md#spatial-sampling-resize-gridsample-roialign) |  | interval |
 | RotaryEmbedding | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) |  | interval |
 | Round | ✅ |  |  | interval |
 | STFT | ✅ | [Notes](docs/operator-notes.md#fft-related-operators-dft-stft) |  |  |
 | Scale | ✅ |  |  | interval |
-| Scan | ✅ | [Notes](docs/operator-notes.md#control-flow-loop-scan) |  |  |
+| Scan | ✅ | [Notes](docs/operator-notes.md#control-flow-loop-scan) |  | interval |
 | Scatter | ✅ |  |  | interval |
 | ScatterElements | ✅ |  |  | interval |
 | ScatterND | ✅ |  |  | interval |
@@ -228,7 +228,7 @@ Supported operators: 266 / 266
 | com.microsoft.CDist | ✅ |  |  |  |
 | com.microsoft.CausalConvWithState | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
 | com.microsoft.ConvTransposeWithDynamicPads | ✅ |  |  |  |
-| com.microsoft.CropAndResize | ✅ |  |  |  |
+| com.microsoft.CropAndResize | ✅ |  |  | interval |
 | com.microsoft.DecoderMaskedMultiHeadAttention | ✅ |  |  |  |
 | com.microsoft.DequantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  | interval |
 | com.microsoft.DynamicQuantizeLSTM | ✅ |  |  |  |
@@ -240,7 +240,7 @@ Supported operators: 266 / 266
 | com.microsoft.FusedConv | ✅ | [Notes](docs/operator-notes.md#convolution-family-conv-convtranspose-deformconv) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | com.microsoft.FusedMatMul | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | com.microsoft.GatherBlockQuantized | ✅ |  |  | interval |
-| com.microsoft.GridSample | ✅ | [Notes](docs/operator-notes.md#spatial-sampling-resize-gridsample-roialign) |  |  |
+| com.microsoft.GridSample | ✅ | [Notes](docs/operator-notes.md#spatial-sampling-resize-gridsample-roialign) |  | interval |
 | com.microsoft.GroupQueryAttention | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | com.microsoft.Inverse | ✅ |  |  |  |
 | com.microsoft.LinearAttention | ✅ |  |  |  |

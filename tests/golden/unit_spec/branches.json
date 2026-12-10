@@ -228,7 +228,7 @@
         "IF-BRANCHES-NODE2-INPUT_X": {
           "class_names": null,
           "constraint": null,
-          "content": "Intermediate tensor choose_then_value_0_0.\nNo range: no node of the main ONNX graph computes it (emx-onnx-cgen created it, or a subgraph computes it), so interval propagation does not reach it.",
+          "content": "Intermediate tensor choose_then_value_0_0.\nNo range: no ONNX node computes it (emx-onnx-cgen created or renamed it), so interval propagation does not reach it.",
           "element": "input_x",
           "function": "node2_choose_select_0",
           "id": "IF-BRANCHES-NODE2-INPUT_X",
@@ -259,7 +259,7 @@
         "IF-BRANCHES-NODE2-INPUT_Y": {
           "class_names": null,
           "constraint": null,
-          "content": "Intermediate tensor choose_else_value_0_0.\nNo range: no node of the main ONNX graph computes it (emx-onnx-cgen created it, or a subgraph computes it), so interval propagation does not reach it.",
+          "content": "Intermediate tensor choose_else_value_0_0.\nNo range: no ONNX node computes it (emx-onnx-cgen created or renamed it), so interval propagation does not reach it.",
           "element": "input_y",
           "function": "node2_choose_select_0",
           "id": "IF-BRANCHES-NODE2-INPUT_Y",
@@ -441,7 +441,7 @@
         "REQ-BRANCHES-NODE0-001": {
           "class_names": null,
           "constraint": null,
-          "content": "node0_choose_then_double shall compute the ONNX operator Add-17 as node choose/then_branch/double of the model does, with the attributes in onnx_attributes.\n\nFor every element of output (shape [3]), that is for 0 <= i0 < 3: ``output[i0] = input0[i0] + input1[i0]``.\n\nShapes: input0 [3] (float), input1 [3] (float), output [3] (unknown type).\n\nThe operator ``+`` is the IEEE 754 operation in the element type (round to nearest even).\n\nParameters: input0 = x (input 0), input1 = x (input 1), output = t (output 0).\n\nGenerated code: node0_choose_then_double writes every output element once and does not read it; does not allocate memory.",
+          "content": "node0_choose_then_double shall compute the ONNX operator Add-17 as node choose/then_branch/double of the model does, with the attributes in onnx_attributes.\n\nFor every element of output (shape [3]), that is for 0 <= i0 < 3: ``output[i0] = input0[i0] + input1[i0]``.\n\nShapes: input0 [3] (float), input1 [3] (float), output [3] (float).\n\nThe operator ``+`` is the IEEE 754 operation in the element type (round to nearest even).\n\nParameters: input0 = x (input 0), input1 = x (input 1), output = t (output 0).\n\nGenerated code: node0_choose_then_double writes every output element once and does not read it; does not allocate memory.",
           "element": null,
           "function": "node0_choose_then_double",
           "id": "REQ-BRANCHES-NODE0-001",
@@ -470,7 +470,7 @@
         "REQ-BRANCHES-NODE1-001": {
           "class_names": null,
           "constraint": null,
-          "content": "node1_choose_else_node_0 shall compute the ONNX operator Neg-17 as node choose/else_branch/Neg#0 of the model does, with the attributes in onnx_attributes.\n\nParameters: input0 = x (input 0), output = e (output 0).\n\nGenerated code: node1_choose_else_node_0 writes every output element once and does not read it; does not allocate memory.",
+          "content": "node1_choose_else_node_0 shall compute the ONNX operator Neg-17 as node choose/else_branch/Neg#0 of the model does, with the attributes in onnx_attributes.\n\nFor every element of output (shape [3]), that is for 0 <= i0 < 3: ``output[i0] = -input0[i0]``.\n\nShapes: input0 [3] (float), output [3] (float).\n\nParameters: input0 = x (input 0), output = e (output 0).\n\nGenerated code: node1_choose_else_node_0 writes every output element once and does not read it; does not allocate memory.",
           "element": null,
           "function": "node1_choose_else_node_0",
           "id": "REQ-BRANCHES-NODE1-001",
@@ -490,8 +490,7 @@
           "status": null,
           "tags": [
             "generated",
-            "emx-onnx-cgen",
-            "generic-template"
+            "emx-onnx-cgen"
           ],
           "title": "Neg choose/else_branch/Neg#0",
           "type": "req",

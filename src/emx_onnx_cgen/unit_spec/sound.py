@@ -32,16 +32,18 @@ of rank 0), as long as the ops keep their values within it.
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Callable, Iterable, Mapping, Sequence
 
 import numpy as np
 import onnx
-from onnx import helper
+from onnx import helper, numpy_helper
 from shared.scalar_functions import onnx_scalar_functions
 
+from .attributes import elem_type_name
 from .coverage import EVERY_ATTRIBUTE, NodeAttributes, RuleRegistry
 from .boxes import FLOAT_MAX, FLOAT_TYPES, Bound, Box, NodeContext, node_evaluator
+from .normalized_bounds import normalized_bounds
 from .zonotope import Zonotope, ZonotopePropagation
 
 Result = Box | Sequence[Box | None] | None
@@ -111,12 +113,41 @@ def sound_bounds(
         box = _constant_box(values)
         if box is not None:
             boxes[name] = box
+    subgraphs = Subgraphs(elem_types, opset)
+    _propagate(graph, boxes, constants, shapes, elem_types, subgraphs, propagation)
+    bounds = {name: box.hull() for name, box in boxes.items()}
+    for name, box in subgraphs.bounds.items():
+        low, high = box.hull()
+        if name in bounds:
+            low, high = min(low, bounds[name][0]), max(high, bounds[name][1])
+        bounds[name] = (low, high)
+    return bounds
+
+
+def _propagate(
+    graph: onnx.GraphProto,
+    boxes: dict[str, Box],
+    constants: Mapping[str, np.ndarray],
+    shapes: Mapping[str, tuple[int | str | None, ...]],
+    elem_types: Mapping[str, str | None],
+    subgraphs: Subgraphs,
+    propagation: ZonotopePropagation | None = None,
+    outer_producers: Mapping[str, onnx.NodeProto] | None = None,
+) -> None:
+    """Adds the boxes of the outputs of the nodes of ``graph`` to ``boxes``."""
+    opset = subgraphs.opset
+    producers = dict(outer_producers or {})
+    producers.update(
+        (name, node) for node in graph.node for name in node.output if name
+    )
     for node in graph.node:
         if not node.output or all(name in boxes for name in node.output if name):
             if propagation is not None:
                 propagation.release(node)
             continue
-        context = NodeContext(node, boxes, constants, shapes, elem_types, opset)
+        context = NodeContext(
+            node, boxes, constants, shapes, elem_types, opset, subgraphs, producers
+        )
         with np.errstate(all="ignore"):
             rule = _RULES.lookup(
                 node.op_type, node.domain, opset, NodeAttributes(node), node.input
@@ -140,7 +171,7 @@ def sound_bounds(
                 )
             if box is None:
                 continue
-            box = _typed(box, elem_types.get(name))
+            box = _typed(_shaped(box, _static(shapes.get(name))), elem_types.get(name))
             if box is None:
                 continue
             boxes[name] = box
@@ -150,7 +181,166 @@ def sound_bounds(
                 )
         if propagation is not None:
             propagation.release(node)
-    return {name: box.hull() for name, box in boxes.items()}
+
+
+@dataclass(frozen=True)
+class SubgraphRun:
+    """The boxes after one run of a subgraph: those of the enclosing scopes
+    and those of the subgraph's own tensors (``local``)."""
+
+    boxes: Mapping[str, Box]
+    shapes: Mapping[str, tuple[int | str | None, ...]]
+    local: frozenset[str]
+    # The tensors of the subgraphs of its nodes that their rules recorded.
+    nested: Mapping[str, Box]
+
+    def full(self, name: str) -> Box | None:
+        """The box of ``name`` with one interval per element of its static
+        shape; one interval for all elements where the shape is unknown."""
+        box = self.boxes.get(name)
+        shape = _static(self.shapes.get(name))
+        if box is None or box.low.shape == shape:
+            return box
+        if shape is not None:
+            try:
+                return Box(
+                    np.broadcast_to(box.low, shape), np.broadcast_to(box.high, shape)
+                )
+            except ValueError:
+                return None
+        return Box.interval(*box.hull())
+
+    def tensors(self) -> dict[str, Box]:
+        """The boxes of the tensors of the subgraph, nested ones included."""
+        return {**self.nested, **{name: self.boxes[name] for name in self.local}}
+
+
+class Subgraphs:
+    """Runs the subgraphs of If, Loop and Scan on boxes, for their rules
+    (``sound_control.py``), and keeps the bounds of the subgraphs' tensors
+    that a rule confirms (``record``): a rule that gives up on a loop has
+    seen only some of its iterations. What the rules of a subgraph's nodes
+    record belongs to that run of the subgraph (``SubgraphRun.nested``), so
+    that it counts only where the enclosing rule records the run."""
+
+    def __init__(self, elem_types: Mapping[str, str | None], opset: int) -> None:
+        self.elem_types = elem_types
+        self.opset = opset
+        self.bounds: dict[str, Box] = {}
+        self._scopes: list[dict[str, Box]] = []
+
+    def run(
+        self,
+        graph: onnx.GraphProto,
+        ctx: NodeContext,
+        inputs: Mapping[str, tuple[Box, tuple[int, ...] | None]],
+        constants: Mapping[str, np.ndarray] | None = None,
+    ) -> SubgraphRun:
+        """``graph`` within the scope of ``ctx``'s node, its inputs bound by
+        ``inputs`` (a box and its shape each) or ``constants``."""
+        constants = constants or {}
+        boxes = dict(ctx.boxes)
+        values = dict(ctx.constants)
+        shapes, elem_types = _local_types(graph, ctx.shapes, ctx.elem_types)
+        for name, (box, shape) in inputs.items():
+            boxes[name] = box
+            shapes[name] = shape  # type: ignore[assignment]
+        local_values = [
+            (init.name, numpy_helper.to_array(init)) for init in graph.initializer
+        ]
+        local_values += _constant_nodes(graph)
+        for name, value in [*constants.items(), *local_values]:
+            values[name] = value
+            shapes[name] = tuple(value.shape)
+            box = _constant_box(value)
+            if box is not None:
+                boxes[name] = box
+        outer = set(ctx.boxes) - set(inputs) - set(constants)
+        self._scopes.append({})
+        try:
+            _propagate(
+                graph,
+                boxes,
+                values,
+                shapes,
+                elem_types,
+                self,
+                outer_producers=ctx.producers,
+            )
+        finally:
+            nested = self._scopes.pop()
+        local = frozenset(name for name in boxes if name not in outer)
+        return SubgraphRun(boxes, shapes, local, nested)
+
+    def record(self, bounds: Mapping[str, Box]) -> None:
+        target = self._scopes[-1] if self._scopes else self.bounds
+        for name, box in bounds.items():
+            known = target.get(name)
+            target[name] = box if known is None else join(known, box)
+
+
+def _local_types(
+    graph: onnx.GraphProto,
+    shapes: Mapping[str, tuple[int | str | None, ...]],
+    elem_types: Mapping[str, str | None],
+) -> tuple[dict, dict]:
+    """The shapes and types of the enclosing scopes, with those of the
+    tensors of ``graph`` from its own value infos: two sibling subgraphs
+    may give one name to tensors of different shapes."""
+    local_shapes, local_types = dict(shapes), dict(elem_types)
+    for node in graph.node:
+        for name in node.output:
+            local_shapes.pop(name, None)
+            local_types.pop(name, None)
+    for info in (*graph.input, *graph.output, *graph.value_info):
+        local_shapes.pop(info.name, None)
+        local_types.pop(info.name, None)
+        if not info.type.HasField("tensor_type"):
+            continue
+        tensor_type = info.type.tensor_type
+        if tensor_type.elem_type:
+            local_types[info.name] = elem_type_name(tensor_type.elem_type)
+        if tensor_type.HasField("shape"):
+            local_shapes[info.name] = tuple(
+                dim.dim_value if dim.HasField("dim_value") else None
+                for dim in tensor_type.shape.dim
+            )
+    return local_shapes, local_types
+
+
+_CONSTANT_ATTRIBUTES = {
+    "value_float": np.float32,
+    "value_floats": np.float32,
+    "value_int": np.int64,
+    "value_ints": np.int64,
+}
+
+
+def _constant_nodes(graph: onnx.GraphProto) -> list[tuple[str, np.ndarray]]:
+    """The numeric values of the Constant nodes of a subgraph (the main
+    graph's are among the constants of the model)."""
+    values = []
+    for node in graph.node:
+        if node.op_type != "Constant" or node.domain not in ("", "ai.onnx"):
+            continue
+        for attr in node.attribute:
+            if attr.name == "value" and attr.type == onnx.AttributeProto.TENSOR:
+                values.append((node.output[0], numpy_helper.to_array(attr.t)))
+            elif attr.name in _CONSTANT_ATTRIBUTES:
+                value = np.asarray(
+                    helper.get_attribute_value(attr), _CONSTANT_ATTRIBUTES[attr.name]
+                )
+                values.append((node.output[0], value))
+    return values
+
+
+def join(a: Box, b: Box) -> Box:
+    """The union of two boxes: per element where their shapes match, else
+    one interval."""
+    if a.low.shape == b.low.shape:
+        return Box(np.minimum(a.low, b.low), np.maximum(a.high, b.high))
+    (a_low, a_high), (b_low, b_high) = a.hull(), b.hull()
+    return Box.interval(min(a_low, b_low), max(a_high, b_high))
 
 
 def _apply(rule: Callable | None, context: NodeContext) -> list:
@@ -188,6 +378,17 @@ def _static(shape: tuple[int | str | None, ...] | None) -> tuple[int, ...] | Non
     return tuple(shape)  # type: ignore[arg-type]
 
 
+def _shaped(box: Box, shape: tuple[int, ...] | None) -> Box:
+    """``box`` in the shape of its tensor where it has its elements in
+    another shape: onnx.reference gives some rank-0 results as ``(1,)``.
+    Only axes of extent 1 may differ, so the elements keep their order."""
+    if shape is None or box.low.shape == shape or box.high.shape != box.low.shape:
+        return box
+    if [dim for dim in box.low.shape if dim != 1] != [dim for dim in shape if dim != 1]:
+        return box
+    return Box(box.low.reshape(shape), box.high.reshape(shape))
+
+
 def _constant_box(values: np.ndarray) -> Box | None:
     if values.dtype == np.bool_:
         values = values.view(np.uint8)  # 0 and 1, not copied
@@ -203,8 +404,9 @@ def _constant_box(values: np.ndarray) -> Box | None:
 def _typed(box: Box, elem_type: str | None) -> Box | None:
     """Finite, integral for an integer type, and within the limits of the
     type: integer arithmetic wraps around, and a float beyond its largest
-    value is infinite, so a bound beyond them does not hold."""
-    if not box.is_finite():
+    value is infinite, so a bound beyond them does not hold. An empty
+    tensor has no values to bound."""
+    if box.low.size == 0 or box.high.size == 0 or not box.is_finite():
         return None
     if elem_type is None or elem_type in FLOAT_TYPES:
         low, high = box.hull()
@@ -277,6 +479,8 @@ _MONOTONE: dict[str, Mapping[int, int] | None] = {
             "ReduceLogSum",
             "ReduceLogSumExp",
             "CumSum",
+            # Each output element is a sum of input elements.
+            "Col2Im",
             "MaxPool",
             "AveragePool",
             "GlobalMaxPool",
@@ -650,10 +854,28 @@ def _reaches(box: Box, phase: float) -> np.ndarray:
 
 @_rule("MatMul", attributes=())
 def _matmul(ctx: NodeContext) -> Result:
+    """The interval product; behind a Softmax over the last axis of ``a``,
+    a convex combination of the rows of ``b``."""
     a, b = ctx.full(0), ctx.full(1)
     if a is None or b is None or a.low.ndim == 0 or b.low.ndim == 0:
         return None
-    return _interval_matmul(a, b)
+    product = _interval_matmul(a, b)
+    if not ctx.rows_sum_to_one(0):
+        return product
+    return _intersection(product, _convex_combination(a, b, product.low.shape))
+
+
+def _convex_combination(a: Box, b: Box, shape: tuple[int, ...]) -> Box:
+    """``a @ b`` where the rows of ``a`` are weights that add up to 1: each
+    element within the hull of its column of ``b``."""
+    if b.low.ndim == 1:
+        low, high = b.low.min(), b.high.max()
+    else:
+        low = b.low.min(axis=-2, keepdims=True)
+        high = b.high.max(axis=-2, keepdims=True)
+        if a.low.ndim == 1:
+            low, high = low[..., 0, :], high[..., 0, :]
+    return Box(np.broadcast_to(low, shape), np.broadcast_to(high, shape))
 
 
 # broadcast (before opset 7): C broadcasts as numpy does, which the rule
@@ -969,12 +1191,8 @@ def layer_normalized(
     x: Box, axis: int, epsilon: float, scale: Box, bias: Box | None
 ) -> list[Box] | None:
     """The bounds of LayerNormalization of ``x`` over the axes from ``axis``
-    on: Y, Mean and InvStdDev.
-
-    Per element, ``d = x_i - mean`` from the box exactly; since the
-    variance is at least ``d**2 / (n - 1)``, the normalized value is at most
-    ``g(|d|) = |d| / sqrt(d**2 / (n - 1) + epsilon)`` in magnitude, with the
-    sign of d (and below sqrt(n - 1))."""
+    on: Y, Mean and InvStdDev; the normalized values by
+    ``normalized_bounds``."""
     rank = x.low.ndim
     if rank == 0 or not -rank <= axis < rank:
         return None
@@ -987,12 +1205,7 @@ def layer_normalized(
     low, high = x.low.reshape(rows), x.high.reshape(rows)
     sum_low = low.sum(axis=1, keepdims=True)
     sum_high = high.sum(axis=1, keepdims=True)
-    d_low, d_high = deviation_from_mean(low, high)
-    normalized = Box(
-        -_normalized_magnitude(np.maximum(-d_low, 0.0), count, epsilon),
-        _normalized_magnitude(np.maximum(d_high, 0.0), count, epsilon),
-    )
-    normalized = Box(normalized.low.reshape(shape), normalized.high.reshape(shape))
+    normalized = Box(*normalized_bounds(x.low, x.high, axis, epsilon))
     y = _product(normalized, scale)
     if bias is not None:
         y = Box(y.low + bias.low, y.high + bias.high)
@@ -1008,32 +1221,6 @@ def layer_normalized(
         np.full(stats_shape, 1.0 / np.sqrt(epsilon) if epsilon > 0 else np.inf),
     )
     return [y, mean, inverse]
-
-
-def deviation_from_mean(
-    low: np.ndarray, high: np.ndarray
-) -> tuple[np.ndarray, np.ndarray]:
-    """The exact bounds of ``x_i - mean`` per element of rows (the last
-    axis) with the bounds ``low`` and ``high``."""
-    count = low.shape[-1]
-    sum_low = low.sum(axis=-1, keepdims=True)
-    sum_high = high.sum(axis=-1, keepdims=True)
-    share = 1.0 - 1.0 / count
-    # x_i - mean = (1 - 1/n) x_i - (sum of the other elements) / n
-    return (
-        share * low - (sum_high - high) / count,
-        share * high - (sum_low - low) / count,
-    )
-
-
-def _normalized_magnitude(distance: np.ndarray, count: int, epsilon: float):
-    """The largest |x_i - mean| / sqrt(variance + epsilon) for a distance
-    from the mean of at most ``distance``."""
-    if count == 1:
-        return np.zeros_like(distance)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        value = distance / np.sqrt(distance**2 / (count - 1) + epsilon)
-    return np.where(distance > 0, np.minimum(value, np.sqrt(count - 1)), 0.0)
 
 
 # Inputs of Attention that can mask every key of a query row, whose output
@@ -1122,6 +1309,7 @@ def _merge_heads(values: np.ndarray) -> np.ndarray:
 from . import (  # noqa: E402, F401
     sound_activations,
     sound_contrib,
+    sound_control,
     sound_experimental,
     sound_logic,
     sound_normalization,

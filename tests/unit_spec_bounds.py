@@ -39,11 +39,14 @@ def checked_bounds(
     samples: int = 30,
     opset: int = 21,
     run: Callable[[dict[str, np.ndarray]], list[np.ndarray]] | None = None,
+    vertices: int = 0,
 ) -> dict[str, tuple[float, float]]:
     """The bounds of the outputs of ``nodes``, checked to hold for the
     outputs of ONNX Runtime (or of onnx.reference, or of ``run``) on the
-    bounds of the ranges and on random inputs within them. ``types`` gives
-    the type of each output (float by default)."""
+    bounds of the ranges, on random inputs within them and on ``vertices``
+    random corners of the ranges (each element at one of its bounds, where
+    ops with negative weights reach their extremes). ``types`` gives the
+    type of each output (float by default)."""
     constants = constants or {}
     types = types or {}
     outputs = [name for node in nodes for name in node.output if name]
@@ -120,6 +123,13 @@ def checked_bounds(
             for name, (shape, dtype, _, high) in ranges.items()
         },
     ] + [{name: sample(*spec) for name, spec in ranges.items()} for _ in range(samples)]
+
+    def corner(shape: tuple[int, ...], dtype: type, low: float, high: float):
+        return np.where(rng.random(shape) < 0.5, low, high).astype(dtype)
+
+    feeds_list += [
+        {name: corner(*spec) for name, spec in ranges.items()} for _ in range(vertices)
+    ]
     for feeds in feeds_list:
         for name, value in zip(outputs, run(feeds)):
             value = np.asarray(value, np.float64)

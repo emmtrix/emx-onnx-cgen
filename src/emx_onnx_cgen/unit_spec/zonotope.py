@@ -36,6 +36,7 @@ import onnx
 
 from .boxes import FLOAT_TYPES, Box, NodeContext, node_evaluator
 from .coverage import EVERY_ATTRIBUTE, NodeAttributes, RuleRegistry
+from .normalized_bounds import normalized_bounds
 
 # Generators (symbols x elements) of one tensor, about 32 MB in float64.
 MAX_GENERATOR_ENTRIES = 4_000_000
@@ -539,6 +540,65 @@ def _batch_normalization(zc: _ZContext) -> Result:
 
 # Float types in order of precision: a cast to one at least as wide is exact.
 _FLOAT_WIDTH = {"bfloat16": 0, "float16": 0, "float": 1, "double": 2}
+
+
+@_rule("LayerNormalization", attributes=("axis", "epsilon", "stash_type"))
+def _layer_normalization(zc: _ZContext) -> Result:
+    """``d = x - mean`` exactly; the variance, the mean of ``d * d``, gets
+    the square's relaxation (and at most a quarter of the squared range of
+    x, Popoviciu); ``1 / sqrt(variance + epsilon)``, decreasing and convex,
+    the band of its largest slope; Y is ``d`` times it, scaled and shifted
+    by the constant scale and bias. With a variance that can be close to 0
+    the band is wide: where the normalized values are not narrower in total
+    than their interval bound, the outputs keep their interval bounds, as a
+    wide zonotope would widen the bounds of the ops behind it."""
+    ctx = zc.ctx
+    x = zc.zonotope(0)
+    scale = ctx.constant(1)
+    bias = ctx.constant(2) if ctx.name(2) else np.zeros(())
+    if x is None or not x.center.size or scale is None or bias is None:
+        return None
+    rank = len(x.shape)
+    axis = int(ctx.attribute("axis", -1))  # type: ignore[call-overload]
+    if not -rank <= axis < rank:
+        return None
+    axes = tuple(range(axis % rank, rank))
+    epsilon = float(ctx.attribute("epsilon", 1e-5))  # type: ignore[arg-type]
+    mean = _mean(x, axes)
+    deviation = _add([(x, 1.0), (mean, -1.0)])
+    variance = _mean(_square(deviation, zc.symbols), axes)
+    low, high = zc.bounds(0, x)
+    low, high = np.broadcast_to(low, x.shape), np.broadcast_to(high, x.shape)
+    spread = high.max(axis=axes, keepdims=True) - low.min(axis=axes, keepdims=True)
+    v_box = variance.box()
+    v_low = np.maximum(v_box.low, 0.0) + epsilon
+    v_high = np.minimum(v_box.high, (spread / 2) ** 2) + epsilon
+    if not np.all(v_low > 0):
+        return None
+    inverse = _band(
+        variance.affine(1.0, epsilon),
+        v_low,
+        v_high,
+        lambda v: 1.0 / np.sqrt(v),
+        -0.5 * v_high**-1.5,
+        zc.symbols,
+    )
+    if inverse is None:
+        return None
+    normalized = _product(deviation, inverse, zc.symbols)
+    bound_low, bound_high = normalized_bounds(low, high, axes[0], epsilon)
+    if 2 * normalized.radius().sum() >= np.sum(bound_high - bound_low):
+        return None
+    scale, bias = np.asarray(scale, np.float64), np.asarray(bias, np.float64)
+    return [normalized.affine(scale, bias), mean, inverse]
+
+
+def _mean(z: Zonotope, axes: tuple[int, ...]) -> Zonotope:
+    return Zonotope(
+        z.center.mean(axis=axes, keepdims=True),
+        z.ids,
+        z.gens.mean(axis=tuple(axis + 1 for axis in axes), keepdims=True),
+    )
 
 
 # Only casts between float types that keep every value: the rounding and

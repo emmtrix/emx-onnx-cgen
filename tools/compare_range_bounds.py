@@ -9,7 +9,8 @@ of the input box). The graph inputs take their box from
 ``com.emmtrix.spec.range``.
 
 IBP is interval propagation per element, so it must equal ``interval`` up
-to float rounding, and ``spec`` is never wider; a bound inside the sampled
+to float rounding (except behind a Softmax, where the interval rule of
+MatMul uses that the weights add up to 1), and ``spec`` is never wider; a bound inside the sampled
 values is a bug. The width columns give each bound's width over the
 sampled width.
 

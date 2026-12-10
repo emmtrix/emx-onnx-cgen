@@ -15,13 +15,13 @@ from __future__ import annotations
 import numpy as np
 
 from .boxes import Box, NodeContext
+from .normalized_bounds import deviation_from_mean
 from .sound import (
     Result,
     _magnitude,
     _product,
     _rule,
     _square,
-    deviation_from_mean,
     layer_normalized,
 )
 

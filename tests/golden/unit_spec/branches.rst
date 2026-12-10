@@ -62,7 +62,7 @@ node0_choose_then_double
 
    For every element of output (shape [3]), that is for 0 <= i0 < 3: ``output[i0] = input0[i0] + input1[i0]``.
 
-   Shapes: input0 [3] (float), input1 [3] (float), output [3] (unknown type).
+   Shapes: input0 [3] (float), input1 [3] (float), output [3] (float).
 
    The operator ``+`` is the IEEE 754 operation in the element type (round to nearest even).
 
@@ -107,9 +107,13 @@ node1_choose_else_node_0
    :onnx_outputs: output
    :semantics_source: onnx
    :source_model: branches.onnx
-   :tags: generated, emx-onnx-cgen, generic-template
+   :tags: generated, emx-onnx-cgen
 
    node1_choose_else_node_0 shall compute the ONNX operator Neg-17 as node choose/else_branch/Neg#0 of the model does, with the attributes in onnx_attributes.
+
+   For every element of output (shape [3]), that is for 0 <= i0 < 3: ``output[i0] = -input0[i0]``.
+
+   Shapes: input0 [3] (float), output [3] (float).
 
    Parameters: input0 = x (input 0), output = e (output 0).
 
@@ -166,7 +170,7 @@ node2_choose_select_0
    :tags: generated, emx-onnx-cgen
 
    Intermediate tensor choose_then_value_0_0.
-   No range: no node of the main ONNX graph computes it (emx-onnx-cgen created it, or a subgraph computes it), so interval propagation does not reach it.
+   No range: no ONNX node computes it (emx-onnx-cgen created or renamed it), so interval propagation does not reach it.
 
 .. spec:: node2_choose_select_0: input_y value domain
    :id: IF-BRANCHES-NODE2-INPUT_Y
@@ -178,7 +182,7 @@ node2_choose_select_0
    :tags: generated, emx-onnx-cgen
 
    Intermediate tensor choose_else_value_0_0.
-   No range: no node of the main ONNX graph computes it (emx-onnx-cgen created it, or a subgraph computes it), so interval propagation does not reach it.
+   No range: no ONNX node computes it (emx-onnx-cgen created or renamed it), so interval propagation does not reach it.
 
 ref_scalar_f32_add
 ------------------
