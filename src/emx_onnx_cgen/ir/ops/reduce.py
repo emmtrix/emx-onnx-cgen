@@ -83,6 +83,9 @@ class DetOp(ReduceOpBase):
             raise CodegenError(f"Det expects square matrices, got shape {input_shape}")
         ctx.set_shape(self.output, input_shape[:-2])
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -164,6 +167,9 @@ class InverseOp(ReduceOpBase):
                 f"Inverse expects square matrices, got shape {input_shape}"
             )
         ctx.set_shape(self.output, input_shape)
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
 
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
@@ -260,6 +266,9 @@ class CDistOp(ReduceOpBase):
         shape_b = ctx.shape(self.input_b)  # [N, K]
         ctx.set_shape(self.output, (shape_a[0], shape_b[0]))  # [M, N]
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input_a", "input_b")
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -347,6 +356,9 @@ class DynamicTimeWarpingOp(ReduceOpBase):
 
     def infer_shapes(self, ctx: OpContext) -> None:
         ctx.set_shape(self.output, (2, self.path_len))
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
 
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()

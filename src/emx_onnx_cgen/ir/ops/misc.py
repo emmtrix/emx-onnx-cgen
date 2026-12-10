@@ -1815,6 +1815,14 @@ class ScatterOp(RenderableOpBase):
         # The output starts as a copy of data, then the updates overwrite it.
         return False
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("data", "indices", "updates")
+
+    def index_input_bounds(self, ctx: OpContext) -> dict[str, int]:
+        # The kernel wraps negative indices but does not check the upper bound.
+        axis_dim = ctx.shape(self.data)[self.axis]
+        return {self.indices: axis_dim} if axis_dim > 0 else {}
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -1908,9 +1916,15 @@ class TensorScatterOp(RenderableOpBase):
         # Only the scattered rows change, so updating the cache in place
         # yields the same result as copy-then-scatter. ``update`` is read
         # while rows are written and therefore never qualifies.
-        if output_name != self.output:
+        if output_name != self.output or "past_cache" in input_views(ctx, self):
             return ()
         return ("past_cache",)
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        # In place, past_cache is the output buffer: it cannot read a view.
+        if self.in_place:
+            return ("update", "write_indices")
+        return ("past_cache", "update", "write_indices")
 
     def index_input_bounds(self, ctx: OpContext) -> dict[str, int]:
         if self.write_indices is None:
@@ -2616,6 +2630,9 @@ class DropoutOp(RenderableOpBase):
         if self.training_mode is not None or self.mask is not None:
             return {"#include <stdbool.h>"}
         return set()
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "ratio", "training_mode")
 
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
@@ -5045,6 +5062,9 @@ class STFTOp(RenderableOpBase):
     frame_length_literal: int
     use_runtime_frame_length: bool
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("signal", "frame_step", "window", "frame_length_input")
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -5855,6 +5875,9 @@ class DFTOp(RenderableOpBase):
     onesided: bool
     input_is_complex: bool
     fft_mode: str = "stockham_auto"
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "axis_input")
 
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
@@ -9009,6 +9032,9 @@ class ImageScalerOp(RenderableOpBase):
 
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
 
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()

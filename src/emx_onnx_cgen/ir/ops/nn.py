@@ -6926,6 +6926,13 @@ class NegativeLogLikelihoodLossOp(RenderableOpBase):
     def extra_model_dtypes(self, ctx: OpContext) -> set["ScalarType"]:
         return {self.target_dtype}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "target", "weight")
+
+    def index_input_bounds(self, ctx: OpContext) -> dict[str, int]:
+        # The kernel reads the scores and weights of the target class unchecked.
+        return {self.target: self.c} if self.c > 0 else {}
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -7014,6 +7021,16 @@ class SoftmaxCrossEntropyLossOp(RenderableOpBase):
 
     def extra_model_dtypes(self, ctx: OpContext) -> set["ScalarType"]:
         return {self.target_dtype}
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "target", "weight")
+
+    def index_input_bounds(self, ctx: OpContext) -> dict[str, int]:
+        # The kernel reads the weight of the target class unchecked, and its
+        # score unless it computes every log probability.
+        if self.c <= 0 or (self.weight is None and self.log_prob is not None):
+            return {}
+        return {self.target: self.c}
 
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
