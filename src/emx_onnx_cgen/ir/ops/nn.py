@@ -125,6 +125,21 @@ def _view_suffix(
     return view.shape(source_shape), emitter.param_array_suffix(source_shape, dim_names)
 
 
+def _viewed_input(
+    emitter: Emitter,
+    op: RenderableOpBase,
+    field: str,
+    name: str,
+    c_type: str,
+    shape: tuple[int, ...],
+) -> TensorParam:
+    """Input `field` of `op` as a parameter: declared as `shape` (the shape the op
+    sees) or, if `op` reads it through a view, with the shape of its source."""
+    view = input_views(emitter, op).get(field)
+    _, suffix = _view_suffix(emitter, getattr(op, field), shape, view)
+    return TensorParam(name, c_type, suffix, False, view=view)
+
+
 def _matmul_output_vars(
     loop_nest: ElementLoopNest,
     batch_rank: int,
@@ -4305,6 +4320,9 @@ class ConvOp(ConvLikeOpBase):
     group: int
     dtype: ScalarType
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "weights")
+
     @property
     def out_h(self) -> int:
         if self.spatial_rank < 1:
@@ -4341,7 +4359,9 @@ class ConvOp(ConvLikeOpBase):
             *self.kernel_shape,
         )
         output_shape = (self.batch, self.out_channels, *self.out_spatial)
-        input_dim_names = emitter.dim_names_for(self.input0)
+        input_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.input0), input_views(emitter, self).get("input0")
+        )
         output_dim_names = emitter.dim_names_for(self.output)
         input_shape_expr = CEmitterCompat.shape_dim_exprs(input_shape, input_dim_names)
         output_shape_expr = CEmitterCompat.shape_dim_exprs(
@@ -4353,14 +4373,18 @@ class ConvOp(ConvLikeOpBase):
         pad_begin = self.pads[: self.spatial_rank]
         group_in_channels = self.in_channels // self.group
         group_out_channels = self.out_channels // self.group
-        input_suffix = emitter.param_array_suffix(input_shape, input_dim_names)
-        weight_suffix = emitter.param_array_suffix(weight_shape)
+        input_param = _viewed_input(
+            emitter, self, "input0", params["input0"], c_type, input_shape
+        )
+        weight_param = _viewed_input(
+            emitter, self, "weights", params["weights"], c_type, weight_shape
+        )
         bias_suffix = emitter.param_array_suffix((self.out_channels,))
         output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
-                (params["weights"], c_type, weight_suffix, True),
+                input_param.decl_spec(),
+                weight_param.decl_spec(),
                 (
                     (params["bias"], c_type, bias_suffix, True)
                     if params["bias"]
@@ -4382,11 +4406,12 @@ class ConvOp(ConvLikeOpBase):
                     self.strides,
                     self.dilations,
                     self.pads[: self.spatial_rank],
+                    input_views(emitter, self).get("input0"),
                 ),
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
-                weights=params["weights"],
+                input_ref=input_param.ref_at(("n", "ic_global", *in_indices)),
+                weight_ref=weight_param.ref_at(("oc_global", "ic", *kernel_indices)),
                 bias=params["bias"],
                 output=params["output"],
                 params=param_decls,
@@ -4394,8 +4419,6 @@ class ConvOp(ConvLikeOpBase):
                 acc_type=acc_type,
                 acc_zero_literal=acc_zero_literal,
                 zero_literal=zero_literal,
-                input_suffix=input_suffix,
-                weight_suffix=weight_suffix,
                 bias_suffix=bias_suffix,
                 output_suffix=output_suffix,
                 batch=input_shape_expr[0],
@@ -4586,6 +4609,9 @@ class FusedConvOp(ConvLikeOpBase):
             raise ValueError("FusedConv output width is undefined for spatial_rank < 2")
         return self.out_spatial[1]
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "weights")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -4612,7 +4638,9 @@ class FusedConvOp(ConvLikeOpBase):
             *self.kernel_shape,
         )
         output_shape = (self.batch, self.out_channels, *self.out_spatial)
-        input_dim_names = emitter.dim_names_for(self.input0)
+        input_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.input0), input_views(emitter, self).get("input0")
+        )
         output_dim_names = emitter.dim_names_for(self.output)
         input_shape_expr = CEmitterCompat.shape_dim_exprs(input_shape, input_dim_names)
         output_shape_expr = CEmitterCompat.shape_dim_exprs(
@@ -4624,13 +4652,17 @@ class FusedConvOp(ConvLikeOpBase):
         pad_begin = self.pads[: self.spatial_rank]
         group_in_channels = self.in_channels // self.group
         group_out_channels = self.out_channels // self.group
-        input_suffix = emitter.param_array_suffix(input_shape, input_dim_names)
-        weight_suffix = emitter.param_array_suffix(weight_shape)
+        input_param = _viewed_input(
+            emitter, self, "input0", params_map["input0"], c_type, input_shape
+        )
+        weight_param = _viewed_input(
+            emitter, self, "weights", params_map["weights"], c_type, weight_shape
+        )
         bias_suffix = emitter.param_array_suffix((self.out_channels,))
         output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
         param_entries = [
-            (params_map["input0"], c_type, input_suffix, True),
-            (params_map["weights"], c_type, weight_suffix, True),
+            input_param.decl_spec(),
+            weight_param.decl_spec(),
             (
                 (params_map["bias"], c_type, bias_suffix, True)
                 if params_map["bias"]
@@ -4664,11 +4696,12 @@ class FusedConvOp(ConvLikeOpBase):
                     self.strides,
                     self.dilations,
                     self.pads[: self.spatial_rank],
+                    input_views(emitter, self).get("input0"),
                 ),
                 model_name=model.name,
                 op_name=op_name,
-                input0=params_map["input0"],
-                weights=params_map["weights"],
+                input_ref=input_param.ref_at(("n", "ic_global", *in_indices)),
+                weight_ref=weight_param.ref_at(("oc_global", "ic", *kernel_indices)),
                 bias=params_map["bias"],
                 z_input=params_map["z_input"],
                 output=params_map["output"],
@@ -4680,8 +4713,6 @@ class FusedConvOp(ConvLikeOpBase):
                 one_literal=one_literal,
                 alpha_literal=alpha_literal,
                 beta_literal=beta_literal,
-                input_suffix=input_suffix,
-                weight_suffix=weight_suffix,
                 bias_suffix=bias_suffix,
                 output_suffix=output_suffix,
                 batch=input_shape_expr[0],
@@ -4733,6 +4764,9 @@ class ConvIntegerOp(ConvLikeOpBase):
     w_zero_point_shape: tuple[int, ...] | None
     w_zero_point_per_channel: bool
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "weights")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -4763,8 +4797,22 @@ class ConvIntegerOp(ConvLikeOpBase):
         pad_begin = self.pads[: self.spatial_rank]
         group_in_channels = self.in_channels // self.group
         group_out_channels = self.out_channels // self.group
-        input_suffix = emitter.param_array_suffix(input_shape)
-        weight_suffix = emitter.param_array_suffix(weight_shape)
+        input_param = _viewed_input(
+            emitter,
+            self,
+            "input0",
+            params["input0"],
+            self.input_dtype.c_type,
+            input_shape,
+        )
+        weight_param = _viewed_input(
+            emitter,
+            self,
+            "weights",
+            params["weights"],
+            self.weight_dtype.c_type,
+            weight_shape,
+        )
         output_suffix = emitter.param_array_suffix(output_shape)
         x_zero_suffix = (
             emitter.param_array_suffix(self.x_zero_point_shape)
@@ -4778,18 +4826,8 @@ class ConvIntegerOp(ConvLikeOpBase):
         )
         param_decls = emitter.build_param_decls(
             [
-                (
-                    params["input0"],
-                    self.input_dtype.c_type,
-                    input_suffix,
-                    True,
-                ),
-                (
-                    params["weights"],
-                    self.weight_dtype.c_type,
-                    weight_suffix,
-                    True,
-                ),
+                input_param.decl_spec(),
+                weight_param.decl_spec(),
                 (
                     (
                         params["x_zero_point"],
@@ -4834,11 +4872,12 @@ class ConvIntegerOp(ConvLikeOpBase):
                     self.strides,
                     self.dilations,
                     self.pads[: self.spatial_rank],
+                    input_views(emitter, self).get("input0"),
                 ),
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
-                weights=params["weights"],
+                input_ref=input_param.ref_at(("n", "ic_global", *in_indices)),
+                weight_ref=weight_param.ref_at(("oc_global", "ic", *kernel_indices)),
                 x_zero_point=params["x_zero_point"],
                 w_zero_point=params["w_zero_point"],
                 output=params["output"],
@@ -4846,8 +4885,6 @@ class ConvIntegerOp(ConvLikeOpBase):
                 c_type=c_type,
                 acc_type=acc_type,
                 acc_zero_literal=acc_zero_literal,
-                input_suffix=input_suffix,
-                weight_suffix=weight_suffix,
                 x_zero_suffix=x_zero_suffix,
                 w_zero_suffix=w_zero_suffix,
                 output_suffix=output_suffix,
@@ -4935,6 +4972,9 @@ class QLinearConvOp(ConvLikeOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "weights")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -4966,8 +5006,22 @@ class QLinearConvOp(ConvLikeOpBase):
         pad_begin = self.pads[: self.spatial_rank]
         group_in_channels = self.in_channels // self.group
         group_out_channels = self.out_channels // self.group
-        input_suffix = emitter.param_array_suffix(input_shape)
-        weight_suffix = emitter.param_array_suffix(weight_shape)
+        input_param = _viewed_input(
+            emitter,
+            self,
+            "input0",
+            params["input0"],
+            self.input_dtype.c_type,
+            input_shape,
+        )
+        weight_param = _viewed_input(
+            emitter,
+            self,
+            "weights",
+            params["weights"],
+            self.weight_dtype.c_type,
+            weight_shape,
+        )
         output_suffix = emitter.param_array_suffix(output_shape)
         input_scale_suffix = emitter.param_array_suffix(self.input_scale_shape)
         weight_scale_suffix = emitter.param_array_suffix(self.weight_scale_shape)
@@ -4978,7 +5032,7 @@ class QLinearConvOp(ConvLikeOpBase):
         bias_suffix = emitter.param_array_suffix((self.out_channels,))
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], self.input_dtype.c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (
                     params["input_scale"],
                     self.input_scale_dtype.c_type,
@@ -4991,7 +5045,7 @@ class QLinearConvOp(ConvLikeOpBase):
                     input_zero_suffix,
                     True,
                 ),
-                (params["weights"], self.weight_dtype.c_type, weight_suffix, True),
+                weight_param.decl_spec(),
                 (
                     params["weight_scale"],
                     self.weight_scale_dtype.c_type,
@@ -5075,13 +5129,14 @@ class QLinearConvOp(ConvLikeOpBase):
                     self.strides,
                     self.dilations,
                     self.pads[: self.spatial_rank],
+                    input_views(emitter, self).get("input0"),
                 ),
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
+                input_ref=input_param.ref_at(("n", "ic_global", *in_indices)),
                 input_scale=params["input_scale"],
                 input_zero_point=params["input_zero_point"],
-                weights=params["weights"],
+                weight_ref=weight_param.ref_at(("oc_global", "ic", *kernel_indices)),
                 weight_scale=params["weight_scale"],
                 weight_zero_point=params["weight_zero_point"],
                 output_scale=params["output_scale"],
@@ -5091,8 +5146,6 @@ class QLinearConvOp(ConvLikeOpBase):
                 params=param_decls,
                 output_c_type=self.dtype.c_type,
                 compute_type=compute_type,
-                input_suffix=input_suffix,
-                weight_suffix=weight_suffix,
                 input_scale_suffix=input_scale_suffix,
                 weight_scale_suffix=weight_scale_suffix,
                 output_scale_suffix=output_scale_suffix,
@@ -5158,6 +5211,9 @@ class ConvTransposeOp(ConvLikeOpBase):
     group: int
     dtype: ScalarType
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "weights")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -5185,14 +5241,18 @@ class ConvTransposeOp(ConvLikeOpBase):
         pad_begin = self.pads[: self.spatial_rank]
         group_in_channels = self.in_channels // self.group
         group_out_channels = self.out_channels // self.group
-        input_suffix = emitter.param_array_suffix(input_shape)
-        weight_suffix = emitter.param_array_suffix(weight_shape)
+        input_param = _viewed_input(
+            emitter, self, "input0", params["input0"], c_type, input_shape
+        )
+        weight_param = _viewed_input(
+            emitter, self, "weights", params["weights"], c_type, weight_shape
+        )
         bias_suffix = emitter.param_array_suffix((self.out_channels,))
         output_suffix = emitter.param_array_suffix(output_shape)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
-                (params["weights"], c_type, weight_suffix, True),
+                input_param.decl_spec(),
+                weight_param.decl_spec(),
                 (
                     (
                         params["bias"],
@@ -5211,15 +5271,22 @@ class ConvTransposeOp(ConvLikeOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
-                weights=params["weights"],
+                input_ref=input_param.ref_at(
+                    (
+                        "n",
+                        "ic_global",
+                        *(
+                            index if stride == 1 else f"({index} / {stride})"
+                            for index, stride in zip(in_indices, self.strides)
+                        ),
+                    )
+                ),
+                weight_ref=weight_param.ref_at(("ic_global", "oc", *kernel_indices)),
                 bias=params["bias"],
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
                 zero_literal=zero_literal,
-                input_suffix=input_suffix,
-                weight_suffix=weight_suffix,
                 bias_suffix=bias_suffix,
                 output_suffix=output_suffix,
                 batch=self.batch,
@@ -5519,6 +5586,9 @@ class AveragePoolOp(RenderableOpBase):
     pad_front: int = 0
     pad_back: int = 0
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -5528,7 +5598,9 @@ class AveragePoolOp(RenderableOpBase):
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
-        input_dim_names = emitter.dim_names_for(self.input0)
+        input_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.input0), input_views(emitter, self).get("input0")
+        )
         output_dim_names = emitter.dim_names_for(self.output)
         if self.spatial_rank == 3:
             input_shape = (
@@ -5586,6 +5658,7 @@ class AveragePoolOp(RenderableOpBase):
             strides,
             dilations,
             pads_begin,
+            input_views(emitter, self).get("input0"),
         )
         # With count_include_pad, a window position counts if it lies inside the padded input;
         # it can only leave it at the end (ceil_mode) or with a dynamic dimension.
@@ -5607,11 +5680,13 @@ class AveragePoolOp(RenderableOpBase):
         kernel_size = 1
         for kernel in kernel_shape:
             kernel_size *= kernel
-        input_suffix = emitter.param_array_suffix(input_shape, input_dim_names)
+        input_param = _viewed_input(
+            emitter, self, "input0", params["input0"], c_type, input_shape
+        )
         output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -5620,6 +5695,7 @@ class AveragePoolOp(RenderableOpBase):
             .render(
                 op_name=op_name,
                 input0=params["input0"],
+                input_at=input_param.ref_at,
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
@@ -5708,6 +5784,9 @@ class QLinearAveragePoolOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -5760,7 +5839,14 @@ class QLinearAveragePoolOp(RenderableOpBase):
                     else (self.batch, self.channels, self.out_h, self.out_w)
                 )
             )
-        input_suffix = emitter.param_array_suffix(input_shape)
+        input_param = _viewed_input(
+            emitter,
+            self,
+            "input0",
+            params["input0"],
+            self.input_dtype.c_type,
+            input_shape,
+        )
         output_suffix = emitter.param_array_suffix(output_shape)
         input_scale_suffix = emitter.param_array_suffix(self.input_scale_shape)
         output_scale_suffix = emitter.param_array_suffix(self.output_scale_shape)
@@ -5768,7 +5854,7 @@ class QLinearAveragePoolOp(RenderableOpBase):
         output_zero_suffix = emitter.param_array_suffix(self.output_zero_shape)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], self.input_dtype.c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (
                     params["input_scale"],
                     self.input_scale_dtype.c_type,
@@ -5809,6 +5895,7 @@ class QLinearAveragePoolOp(RenderableOpBase):
                 model_name=model.name,
                 op_name=op_name,
                 input0=params["input0"],
+                input_at=input_param.ref_at,
                 input_scale=params["input_scale"],
                 input_zero_point=params["input_zero_point"],
                 output_scale=params["output_scale"],
@@ -6027,6 +6114,9 @@ class LpPoolOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -6038,11 +6128,14 @@ class LpPoolOp(RenderableOpBase):
         )
         input_shape = (self.batch, self.channels, *self.in_spatial)
         output_shape = (self.batch, self.channels, *self.out_spatial)
-        input_suffix = emitter.param_array_suffix(input_shape)
+        input_param = _viewed_input(
+            emitter, self, "input0", params["input0"], c_type, input_shape
+        )
+        input_suffix = input_param.suffix
         output_suffix = emitter.param_array_suffix(output_shape)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -6052,6 +6145,7 @@ class LpPoolOp(RenderableOpBase):
                 model_name=model.name,
                 op_name=op_name,
                 input0=params["input0"],
+                input_at=input_param.ref_at,
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
@@ -9995,6 +10089,9 @@ class MaxPoolOp(RenderableOpBase):
             return {self.indices_dtype}
         return set()
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -10011,7 +10108,9 @@ class MaxPoolOp(RenderableOpBase):
         )
         input_shape = (self.batch, self.channels, *self.in_spatial)
         output_shape = (self.batch, self.channels, *self.out_spatial)
-        input_dim_names = emitter.dim_names_for(self.input0)
+        input_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.input0), input_views(emitter, self).get("input0")
+        )
         output_dim_names = emitter.dim_names_for(self.output)
         indices_c_type = (
             self.indices_dtype.c_type
@@ -10022,12 +10121,15 @@ class MaxPoolOp(RenderableOpBase):
         output_shape_expr = CEmitterCompat.shape_dim_exprs(
             output_shape, output_dim_names
         )
-        input_suffix = emitter.param_array_suffix(input_shape, input_dim_names)
+        input_param = _viewed_input(
+            emitter, self, "input0", params["input0"], c_type, input_shape
+        )
+        input_suffix = input_param.suffix
         output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
         indices_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
                 (
                     (
@@ -10047,6 +10149,7 @@ class MaxPoolOp(RenderableOpBase):
                 model_name=model.name,
                 op_name=op_name,
                 input0=params["input0"],
+                input_at=input_param.ref_at,
                 output=params["output"],
                 indices=params["indices"],
                 params=param_decls,

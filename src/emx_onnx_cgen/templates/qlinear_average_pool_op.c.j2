@@ -20,7 +20,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                                     if (id >= 0 && id < {{ in_d }}
                                         && ih >= 0 && ih < {{ in_h }}
                                         && iw >= 0 && iw < {{ in_w }}) {
-                                        acc += ((int32_t){{ input0 }}[n][id][ih][iw][c]) - input_zero;
+                                        acc += ((int32_t){{ input_at(("n", "id", "ih", "iw", "c")) }}) - input_zero;
                                         ++count;
                                     } else if ({{ 1 if count_include_pad else 0 }}) {
                                         ++count;
@@ -56,7 +56,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                                     if (id >= 0 && id < {{ in_d }}
                                         && ih >= 0 && ih < {{ in_h }}
                                         && iw >= 0 && iw < {{ in_w }}) {
-                                        acc += ((int32_t){{ input0 }}[n][c][id][ih][iw]) - input_zero;
+                                        acc += ((int32_t){{ input_at(("n", "c", "id", "ih", "iw")) }}) - input_zero;
                                         ++count;
                                     } else if ({{ 1 if count_include_pad else 0 }}) {
                                         ++count;
@@ -86,7 +86,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 for (idx_t kw = 0; kw < {{ kernel_w }}; ++kw) {
                     const idx_t iw = ow * {{ stride_w }} + kw * {{ dilation_w }} - {{ pad_left }};
                     if (iw >= 0 && iw < {{ in_w }}) {
-                        acc += ((int32_t){{ input0 }}[n][iw][c]) - input_zero;
+                        acc += ((int32_t){{ input_at(("n", "iw", "c")) }}) - input_zero;
                         ++count;
                     } else if ({{ 1 if count_include_pad else 0 }}) {
                         ++count;
@@ -110,7 +110,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 for (idx_t kw = 0; kw < {{ kernel_w }}; ++kw) {
                     const idx_t iw = ow * {{ stride_w }} + kw * {{ dilation_w }} - {{ pad_left }};
                     if (iw >= 0 && iw < {{ in_w }}) {
-                        acc += ((int32_t){{ input0 }}[n][c][iw]) - input_zero;
+                        acc += ((int32_t){{ input_at(("n", "c", "iw")) }}) - input_zero;
                         ++count;
                     } else if ({{ 1 if count_include_pad else 0 }}) {
                         ++count;
@@ -139,7 +139,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                         for (idx_t kw = 0; kw < {{ kernel_w }}; ++kw) {
                             const idx_t iw = ow * {{ stride_w }} + kw * {{ dilation_w }} - {{ pad_left }};
                             if (ih >= 0 && ih < {{ in_h }} && iw >= 0 && iw < {{ in_w }}) {
-                                acc += ((int32_t){{ input0 }}[n][ih][iw][c]) - input_zero;
+                                acc += ((int32_t){{ input_at(("n", "ih", "iw", "c")) }}) - input_zero;
                                 ++count;
                             } else if ({{ 1 if count_include_pad else 0 }}) {
                                 ++count;
@@ -168,7 +168,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                         for (idx_t kw = 0; kw < {{ kernel_w }}; ++kw) {
                             const idx_t iw = ow * {{ stride_w }} + kw * {{ dilation_w }} - {{ pad_left }};
                             if (ih >= 0 && ih < {{ in_h }} && iw >= 0 && iw < {{ in_w }}) {
-                                acc += ((int32_t){{ input0 }}[n][c][ih][iw]) - input_zero;
+                                acc += ((int32_t){{ input_at(("n", "c", "ih", "iw")) }}) - input_zero;
                                 ++count;
                             } else if ({{ 1 if count_include_pad else 0 }}) {
                                 ++count;

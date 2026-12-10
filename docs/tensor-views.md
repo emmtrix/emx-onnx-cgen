@@ -84,7 +84,11 @@ kernels (`Expand`, `Tile`, `Gather`, `GatherElements` and `GatherND` with
 data and indices, `ScatterND` and `ScatterElements` with data, indices and
 updates, `Concat`, `QLinearConcat`, `Split`, `Slice`, `Pad`) and the MatMul
 family (`MatMul`, `MatMulInteger`,
-`MatMulInteger16`, `QLinearMatMul`, `FusedMatMul`, `Gemm` with A, B and C).
+`MatMulInteger16`, `QLinearMatMul`, `FusedMatMul`, `Gemm` with A, B and C),
+the Conv family with input and weights (`Conv`, `FusedConv`, `ConvInteger`,
+`QLinearConv`, `ConvTranspose`) and the pools (`AveragePool`, `MaxPool`,
+`LpPool`, `QLinearAveragePool`). The pool templates take the reference as a
+callable (`input_at`), because they spell out one access per layout.
 A kernel with runtime parameters
 (`Slice` with a `starts` input, a reduction with an `axes` input) passes
 its runtime subscripts (`start_indices[0] + (i0 * step_values[0])`) to

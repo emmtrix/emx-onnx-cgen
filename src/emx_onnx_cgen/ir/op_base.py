@@ -1080,14 +1080,19 @@ def window_bounds_checks(
     strides: Sequence[int],
     dilations: Sequence[int],
     pads_begin: Sequence[int],
+    input_view: TensorView | None = None,
 ) -> tuple[bool, ...]:
     """Per spatial dimension of a windowed kernel (e.g. Conv), whether the input index
     `out * stride + k * dilation - pad_begin` can leave `[0, in)`, so that the kernel needs a
-    bounds check; always for dynamic dimensions."""
+    bounds check; always for dynamic dimensions. `input_view` is the view the kernel
+    reads the input through."""
     dynamic = any(
         index >= 2
-        for name in (input_name, output_name)
-        for index in emitter.dim_names_for(name)
+        for names in (
+            seen_dim_names(emitter.dim_names_for(input_name), input_view),
+            emitter.dim_names_for(output_name),
+        )
+        for index in names
     )
     checks: list[bool] = []
     for size, out, kernel, stride, dilation, pad in zip(
