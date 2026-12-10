@@ -9,7 +9,8 @@ source axis follows) without a copy. Kernels keep indexing a multi-dimensional
 array with one subscript per axis.
 
 `view_folding.py` folds ops that only move data into the kernels that read
-their output (docs/tensor-views.md); today it folds Transpose.
+their output (docs/tensor-views.md); each such op states the view of its
+output (`OpBase.output_views`).
 """
 
 from __future__ import annotations
@@ -95,9 +96,32 @@ class TensorView:
             (None,) * len(perm),
         )
 
+    @classmethod
+    def identity(cls, rank: int) -> TensorView:
+        """The view that reads every element of a source of rank `rank` in place."""
+        return cls.permutation(range(rank))
+
     @property
     def rank(self) -> int:
         return len(self.extents)
+
+    @property
+    def is_identity(self) -> bool:
+        """Whether the view reads its source in place: one full source axis per
+        view axis, in order."""
+        return len(self.source_axes) == self.rank and all(
+            axis.is_full and axis.view_axis == index and extent is None
+            for index, (axis, extent) in enumerate(zip(self.source_axes, self.extents))
+        )
+
+    def describe(self, source: str, name: str) -> str:
+        """`name[i0][i1]` in terms of `source`, for kernel comments."""
+        variables = tuple(f"i{axis}" for axis in range(self.rank))
+        seen = name + "".join(f"[{variable}]" for variable in variables)
+        read = source + "".join(
+            f"[{subscript}]" for subscript in self.source_subscripts(variables)
+        )
+        return f"{seen} = {read}"
 
     def _full_source_axis(self, view_axis: int) -> int | None:
         for source_axis, axis in enumerate(self.source_axes):

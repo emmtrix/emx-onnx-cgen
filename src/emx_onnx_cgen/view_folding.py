@@ -1,16 +1,18 @@
 """Fold ops that only move data into the kernels that read their output.
 
-A Transpose copies its input into a new buffer and does no arithmetic. If every
-kernel that reads its output can index a view of the source instead
-(`OpBase.view_input_fields`), the Transpose and its buffer are dropped: the
-consumers read the source directly, through a `TensorView` per input field
-(`OpContext` derived value `INPUT_VIEWS_KEY`). See docs/tensor-views.md.
+Transpose, Slice, Split, Squeeze/Unsqueeze, Expand, Identity and Gather with a
+constant index copy their input into a new buffer and do no arithmetic. Each
+states the view of its output on its input (`OpBase.output_views`). If every
+kernel that reads an output can index a view of the source instead
+(`OpBase.view_input_fields`), the op and its buffers are dropped: the consumers
+read the source directly, through a `TensorView` per input field (`OpContext`
+derived value `INPUT_VIEWS_KEY`). See docs/tensor-views.md.
 """
 
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from .codegen.c_emitter import NodeInfo
 from .ir.op_base import OpBase
@@ -23,53 +25,76 @@ TENSOR_VIEWS_CHOICES = ("on", "off")
 DEFAULT_TENSOR_VIEWS = "on"
 
 
-def fold_transposes(
+@dataclasses.dataclass(frozen=True)
+class _Fold:
+    """A consumer that reads `source` in place of `name` (an output of the
+    folded op), with the view of each of its input slots that read `name`."""
+
+    index: int
+    name: str
+    source: str
+    views: Mapping[str, TensorView]
+    note: str
+    # Set when a Transpose reads a Transpose: the permutation of the folded one.
+    transpose_perm: tuple[int, ...] | None = None
+
+
+def fold_views(
     ops: Sequence[OpBase],
     node_infos: Sequence[NodeInfo],
     op_ctx: OpContext,
     *,
     kept_names: frozenset[str],
 ) -> tuple[list[OpBase], list[NodeInfo]]:
-    """Drop every Transpose whose consumers all read its source through a view.
+    """Drop every op that only moves data whose consumers all read its source
+    through a view.
 
-    A Transpose stays if its output is in `kept_names` (graph outputs, whose
+    An op stays if one of its outputs is in `kept_names` (graph outputs, whose
     buffer the caller owns) or its input is (state inputs, read up to a length
-    that the view would have to follow; docs/state-aliasing.md). A Transpose
-    that reads another Transpose's output becomes one Transpose with the
-    composed permutation and may fold in turn.
+    that the view would have to follow; docs/state-aliasing.md).
 
-    A consumer that takes a view computes the Transpose too, so it no longer
+    The ops are visited from the last to the first, so a chain folds from its
+    end: when `Unsqueeze(Transpose(x))` folds, its consumers read the Transpose
+    output through the Unsqueeze view, and when the Transpose folds after it,
+    they read `x` through the composed view. A Transpose that reads another
+    Transpose's output becomes one Transpose with the composed permutation.
+
+    A consumer that takes a view computes the folded op too, so it no longer
     implements its ONNX node alone: its node info loses the origin (as
     `clear_node_path` does for rewrites in the import) and gets a note for the
-    kernel comment.
+    kernel comment. A consumer whose view is the identity (Identity, or a view
+    composed back to the source) only reads another name and keeps both.
     """
     ops = list(ops)
     node_infos = list(node_infos)
     folded: set[int] = set()
+    readers: dict[str, list[int]] = {}
     for index, op in enumerate(ops):
-        if not isinstance(op, TransposeOp):
+        for name in dict.fromkeys(op.input_names):
+            readers.setdefault(name, []).append(index)
+    for index in reversed(range(len(ops))):
+        op = ops[index]
+        views = op.output_views(op_ctx)
+        if not views or any(
+            name in kept_names or getattr(op, field) in kept_names
+            for name, (field, _) in views.items()
+        ):
             continue
-        if op.output in kept_names or op.input0 in kept_names:
+        folds = _folds(
+            ops, readers, folded, op, node_infos[index].op_type, views, op_ctx
+        )
+        if folds is None:
             continue
-        consumers = _view_consumers(ops, folded, op, op_ctx)
-        if consumers is None:
-            continue
-        view = TensorView.permutation(op.perm)
-        for consumer_index, keys in consumers:
-            consumer = ops[consumer_index]
-            ops[consumer_index] = _read_through_view(
-                consumer, keys, op.input0, op.output, op.perm, view, op_ctx
-            )
-            info = node_infos[consumer_index]
-            node_infos[consumer_index] = dataclasses.replace(
-                info,
-                origin=None,
-                notes=(
-                    *info.notes,
-                    f"Reads {op.output} as {op.input0} with the axes permuted "
-                    f"{list(op.perm)} (Transpose folded into this node)",
-                ),
-            )
+        for fold in folds:
+            ops[fold.index] = _read_through_views(ops[fold.index], fold, op_ctx)
+            source_readers = readers.setdefault(fold.source, [])
+            if fold.index not in source_readers:
+                source_readers.append(fold.index)
+            if fold.note:
+                info = node_infos[fold.index]
+                node_infos[fold.index] = dataclasses.replace(
+                    info, origin=None, notes=(*info.notes, fold.note)
+                )
         folded.add(index)
     return (
         [op for index, op in enumerate(ops) if index not in folded],
@@ -77,51 +102,91 @@ def fold_transposes(
     )
 
 
-def _view_consumers(
+def _folds(
     ops: Sequence[OpBase],
+    readers: Mapping[str, list[int]],
     folded: set[int],
-    transpose: TransposeOp,
+    producer: OpBase,
+    op_type: str,
+    views: Mapping[str, tuple[str, TensorView]],
     op_ctx: OpContext,
-) -> list[tuple[int, tuple[str, ...]]] | None:
-    """`(op index, view keys)` of every reader of the Transpose output, or
-    `None` if one of them cannot read it through a view."""
-    consumers: list[tuple[int, tuple[str, ...]]] = []
-    for index, op in enumerate(ops):
-        if index in folded or transpose.output not in op.input_names:
-            continue
-        fields = op.input_fields_reading(transpose.output)
-        if not fields:
-            return None
-        if not isinstance(op, TransposeOp) and not set(fields) <= set(
-            op.view_input_fields(op_ctx)
-        ):
-            return None
-        consumers.append((index, view_keys(op, fields, transpose.output)))
-    return consumers or None
+) -> list[_Fold] | None:
+    """The rewrite of every reader of `producer`'s outputs, or `None` if one of
+    them cannot read its source through a view."""
+    folds: list[_Fold] = []
+    for name, (field, view) in views.items():
+        source = getattr(producer, field)
+        for index in sorted(readers.get(name, ())):
+            op = ops[index]
+            if index in folded or op is producer or name not in op.input_names:
+                continue
+            fold = _fold(index, op, producer, op_type, name, source, view, op_ctx)
+            if fold is None:
+                return None
+            folds.append(fold)
+    return folds or None
 
 
-def _read_through_view(
+def _fold(
+    index: int,
     consumer: OpBase,
-    keys: tuple[str, ...],
+    producer: OpBase,
+    op_type: str,
+    name: str,
     source: str,
-    transposed: str,
-    transposed_perm: tuple[int, ...],
     view: TensorView,
     op_ctx: OpContext,
-) -> OpBase:
-    """`consumer` reading `source` through `view` where it read `transposed`."""
-    if isinstance(consumer, TransposeOp):
+) -> _Fold | None:
+    fields = consumer.input_fields_reading(name)
+    if not fields:
+        return None
+    if isinstance(consumer, TransposeOp) and isinstance(producer, TransposeOp):
+        return _Fold(index, name, source, {}, "", producer.perm)
+    existing = input_views(op_ctx, consumer)
+    keys = view_keys(consumer, fields, name)
+    composed = {
+        key: view.then(existing[key]) if key in existing else view for key in keys
+    }
+    viewed = {key: value for key, value in composed.items() if not value.is_identity}
+    if viewed and not set(fields) <= set(consumer.view_input_fields(op_ctx)):
+        return None
+    if not viewed and not any(key in existing for key in keys):
+        return _Fold(index, name, source, composed, "")
+    return _Fold(
+        index, name, source, composed, _note(producer, op_type, name, source, view)
+    )
+
+
+def _note(
+    producer: OpBase, op_type: str, name: str, source: str, view: TensorView
+) -> str:
+    if isinstance(producer, TransposeOp):
+        return (
+            f"Reads {name} as {source} with the axes permuted "
+            f"{list(producer.perm)} (Transpose folded into this node)"
+        )
+    return f"Reads {view.describe(source, name)} ({op_type} folded into this node)"
+
+
+def _read_through_views(consumer: OpBase, fold: _Fold, op_ctx: OpContext) -> OpBase:
+    """`consumer` reading `fold.source` where it read `fold.name`."""
+    if fold.transpose_perm is not None:
         # Transpose(Transpose(x, p), q) is Transpose(x, r) with r[i] = p[q[i]].
+        assert isinstance(consumer, TransposeOp)
         composed = dataclasses.replace(
             consumer,
-            input0=source,
-            perm=tuple(transposed_perm[axis] for axis in consumer.perm),
+            input0=fold.source,
+            perm=tuple(fold.transpose_perm[axis] for axis in consumer.perm),
         )
         op_ctx.copy_derived(consumer, composed)
         return composed
-    rewritten = consumer.remap_names({transposed: source})
+    rewritten = consumer.remap_names({fold.name: fold.source})
     views = dict(input_views(op_ctx, consumer))
-    views.update(dict.fromkeys(keys, view))
+    for key, view in fold.views.items():
+        if view.is_identity:
+            views.pop(key, None)
+        else:
+            views[key] = view
     op_ctx.copy_derived(consumer, rewritten)
     op_ctx.set_derived(rewritten, INPUT_VIEWS_KEY, views)
     return rewritten

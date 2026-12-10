@@ -90,9 +90,9 @@ def test_copy_ops_loop_over_the_other_axes_only(tmp_path: Path) -> None:
     generated = Compiler(CompilerOptions()).compile(_copy_ops_model())
     assert re.search(r"< 1;", generated) is None
     assert "output[0][i1][1][i3] = input_1[0][i1][0][i3];" in generated
-    assert "output[i0][i1][0][i3] = input0[0][i1][i0][i3];" in generated
-    assert "output[i0][0][i2][0][i4] = input0[i0][i2][0][i4];" in generated
-    assert "output[0][0][i2][0][i4] = data[gather_index][0][i2][0][i4];" in generated
+    # Transpose and Unsqueeze fold into the Gather, which reads the Concat
+    # output through the composed view.
+    assert "output[0][0][i2][0][i4] = data[0][i2][gather_index][i4];" in generated
     verify_for_dims(_copy_ops_model(), tmp_path, [{"n": 1}, {"n": 5}])
 
 

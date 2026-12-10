@@ -6,6 +6,7 @@ import importlib
 import json
 import os
 import pkgutil
+import re
 import shutil
 import subprocess
 import tempfile
@@ -3155,7 +3156,7 @@ _FIXED_INPUTS = {
     "word_conv_embedding": {
         "x": np.array([[1, 5], [2, 4], [3, 3], [4, 2], [5, 1]], dtype=np.int32)
     },
-    "bifurcation_detector": {"x": np.array([7, 4, 5, 1, 8, 2], dtype=np.int64)},
+    "bifurcation_detector": {"x": np.array([0, 7, 4, 5, 1, 8, 2, 0], dtype=np.int64)},
 }
 
 
@@ -3168,19 +3169,36 @@ _ORT_REFERENCE_CASES = frozenset({"softmax_legacy", "max_pool_with_indices", "lr
 
 
 def _view_case_model(case: str) -> onnx.ModelProto:
-    """The model of `case`: `x` transposed with reversed axes into `t`."""
+    """The model of `case`: `x` transposed with reversed axes into `t`. If it
+    has one axis (a Transpose would read it in place), `t` is `x[1:-1]` of an
+    `x` with two more elements."""
     nodes, inputs, outputs, initializers, opsets = _VIEW_CASES[case]
-    perm = list(range(len(inputs[0].type.tensor_type.shape.dim)))[::-1]
+    rank = len(inputs[0].type.tensor_type.shape.dim)
+    if rank == 1:
+        x = onnx.ValueInfoProto()
+        x.CopyFrom(inputs[0])
+        extent = x.type.tensor_type.shape.dim[0].dim_value
+        x.type.tensor_type.shape.dim[0].dim_value = extent + 2
+        inputs = [x, *inputs[1:]]
+        view_nodes = [helper.make_node("Slice", ["x", "x_start", "x_end"], ["t"])]
+        view_constants = [
+            _const("x_start", np.array([1], dtype=np.int64)),
+            _const("x_end", np.array([extent + 1], dtype=np.int64)),
+        ]
+    else:
+        perm = list(range(rank))[::-1]
+        view_nodes = [helper.make_node("Transpose", ["x"], ["t"], perm=perm)]
+        view_constants = []
     graph = helper.make_graph(
         [
             *(node for node in nodes if "x" in node.output),
-            helper.make_node("Transpose", ["x"], ["t"], perm=perm),
+            *view_nodes,
             *(node for node in nodes if "x" not in node.output),
         ],
         "views",
         inputs,
         outputs,
-        initializer=initializers,
+        initializer=[*initializers, *view_constants],
     )
     model = helper.make_model(
         graph,
@@ -3195,11 +3213,11 @@ def _view_case_model(case: str) -> onnx.ModelProto:
 
 @pytest.mark.parametrize("case", sorted(_VIEW_CASES))
 def test_transpose_folds_into_kernel(case: str, tmp_path: Path) -> None:
-    inputs = _VIEW_CASES[case][1]
     opset = _VIEW_CASES[case][4][""]
     if opset > onnx.defs.onnx_opset_version():
         pytest.skip(f"needs ONNX opset {opset}")
     model = onnx.shape_inference.infer_shapes(_view_case_model(case))
+    inputs = list(model.graph.input)
     generated = Compiler(CompilerOptions()).compile(model)
     assert not _has_transpose_kernel(generated)
     onnx.save(model, tmp_path / "model.onnx")
@@ -3876,3 +3894,181 @@ def test_every_input_reads_a_view(case: str, name: str) -> None:
     inputs = {key: tuple(value.ravel().tolist()) for key, value in fixed.items()}
     with_views, with_copies = _outputs_with_and_without_views(model, inputs)
     assert with_views == with_copies
+
+
+def _i64(name: str, values: list[int]) -> onnx.TensorProto:
+    return _const(name, np.array(values, dtype=np.int64))
+
+
+def _kernel_op_types(generated: str) -> list[str]:
+    """The OpType of every kernel in `generated` (from the kernel comments)."""
+    return re.findall(r"^ \* OpType: (\S+)$", generated, flags=re.MULTILINE)
+
+
+# Ops that only move data, folded into the kernel behind them, each composed
+# with a Transpose on one side: (nodes, inputs, outputs, constants, opset,
+# folded op types).
+_PRODUCER_CASES = {
+    "slice_then_transpose": (
+        [
+            helper.make_node("Slice", ["x", "s0", "s1", "s2", "s3"], ["s"]),
+            helper.make_node("Transpose", ["s"], ["t"], perm=[1, 0]),
+            helper.make_node("MatMul", ["t", "w"], ["y"]),
+        ],
+        [_info("x", FLOAT, [5, 7])],
+        [_info("y", FLOAT, [4, 2])],
+        [
+            _i64("s0", [1, 0]),
+            _i64("s1", [4, 7]),
+            _i64("s2", [0, 1]),
+            _i64("s3", [1, 2]),
+            _const("w", _ramp((3, 2), np.float32)),
+        ],
+        13,
+        {"Slice", "Transpose"},
+    ),
+    "transpose_then_slice": (
+        [
+            helper.make_node("Transpose", ["x"], ["t"], perm=[1, 0]),
+            helper.make_node("Slice", ["t", "s0", "s1", "s2"], ["s"]),
+            helper.make_node("Add", ["s", "z"], ["y"]),
+        ],
+        [_info("x", FLOAT, [5, 7]), _info("z", FLOAT, [3, 5])],
+        [_info("y", FLOAT, [3, 5])],
+        [_i64("s0", [2]), _i64("s1", [5]), _i64("s2", [0])],
+        13,
+        {"Slice", "Transpose"},
+    ),
+    "split": (
+        [
+            helper.make_node("Transpose", ["x"], ["t"], perm=[1, 0]),
+            helper.make_node("Split", ["t", "sizes"], ["a", "b"], axis=1),
+            helper.make_node("Mul", ["a", "b"], ["y"]),
+        ],
+        [_info("x", FLOAT, [6, 3])],
+        [_info("y", FLOAT, [3, 3])],
+        [_i64("sizes", [3, 3])],
+        13,
+        {"Split", "Transpose"},
+    ),
+    "squeeze_and_unsqueeze": (
+        [
+            helper.make_node("Squeeze", ["x", "squeezed"], ["s"]),
+            helper.make_node("Transpose", ["s"], ["t"], perm=[1, 0]),
+            helper.make_node("Unsqueeze", ["t", "unsqueezed"], ["u"]),
+            helper.make_node("Softmax", ["u"], ["y"], axis=-1),
+        ],
+        [_info("x", FLOAT, [1, 3, 1, 4])],
+        [_info("y", FLOAT, [4, 1, 3])],
+        [_i64("squeezed", [0, 2]), _i64("unsqueezed", [1])],
+        13,
+        {"Squeeze", "Transpose", "Unsqueeze"},
+    ),
+    "reshape_of_unit_axes": (
+        [
+            helper.make_node("Reshape", ["x", "shape"], ["r"]),
+            helper.make_node("ReduceSum", ["r", "axes"], ["y"], keepdims=0),
+        ],
+        [_info("x", FLOAT, [3, 4])],
+        [_info("y", FLOAT, [3, 1])],
+        [_i64("shape", [3, 1, 4]), _i64("axes", [2])],
+        13,
+        {"Reshape"},
+    ),
+    "expand": (
+        [
+            helper.make_node("Transpose", ["x"], ["t"], perm=[1, 0]),
+            helper.make_node("Expand", ["t", "shape"], ["e"]),
+            helper.make_node("Add", ["e", "z"], ["y"]),
+        ],
+        [_info("x", FLOAT, [1, 3]), _info("z", FLOAT, [2, 3, 4])],
+        [_info("y", FLOAT, [2, 3, 4])],
+        [_i64("shape", [2, 3, 4])],
+        13,
+        {"Expand", "Transpose"},
+    ),
+    "identity_into_a_flat_reader": (
+        [
+            helper.make_node("Identity", ["x"], ["i"]),
+            helper.make_node("Reshape", ["i", "shape"], ["y"]),
+        ],
+        [_info("x", FLOAT, [3, 4])],
+        [_info("y", FLOAT, [4, 3])],
+        [_i64("shape", [4, 3])],
+        13,
+        {"Identity"},
+    ),
+    "gather_of_a_constant_index": (
+        [
+            helper.make_node("Gather", ["x", "index"], ["g"], axis=1),
+            helper.make_node("Transpose", ["g"], ["t"], perm=[1, 0]),
+            helper.make_node("MatMul", ["t", "w"], ["y"]),
+        ],
+        [_info("x", FLOAT, [4, 3, 5])],
+        [_info("y", FLOAT, [5, 2])],
+        [
+            _const("index", np.array(-2, dtype=np.int64)),
+            _const("w", _ramp((4, 2), np.float32)),
+        ],
+        13,
+        {"Gather", "Transpose"},
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_PRODUCER_CASES))
+def test_op_that_moves_data_folds_into_its_reader(case: str, tmp_path: Path) -> None:
+    nodes, inputs, outputs, constants, opset, folded = _PRODUCER_CASES[case]
+    model = _model(nodes, inputs, outputs, tuple(constants), opset)
+    kernels = _kernel_op_types(Compiler(CompilerOptions()).compile(model))
+    assert not folded & set(kernels), kernels
+    verify_for_dims(model, tmp_path, [{}])
+
+
+def test_views_compose_with_runtime_dims(tmp_path: Path) -> None:
+    # Unsqueeze and a Slice of the static axis fold; the runtime axis n is
+    # read whole along the view.
+    model = _model(
+        [
+            helper.make_node("Slice", ["x", "s0", "s1", "s2", "s3"], ["s"]),
+            helper.make_node("Unsqueeze", ["s", "axes"], ["u"]),
+            helper.make_node("Expand", ["u", "shape"], ["e"]),
+            helper.make_node("Add", ["e", "z"], ["y"]),
+        ],
+        [_info("x", FLOAT, ["n", 6]), _info("z", FLOAT, [2, "n", 3])],
+        [_info("y", FLOAT, [2, "n", 3])],
+        (_i64("s0", [1]), _i64("s1", [6]), _i64("s2", [1]), _i64("s3", [2]))
+        + (_i64("axes", [0]),)
+        + (_i64("shape", [2, 1, 1]),),
+    )
+    kernels = _kernel_op_types(Compiler(CompilerOptions()).compile(model))
+    assert kernels == ["Add"], kernels
+    verify_for_dims(model, tmp_path, [{"n": 1}, {"n": 4}])
+
+
+def test_op_that_moves_data_into_a_graph_output_stays() -> None:
+    model = _model(
+        [
+            helper.make_node("Slice", ["x", "s0", "s1"], ["y"]),
+            helper.make_node("Relu", ["y"], ["r"]),
+        ],
+        [_info("x", FLOAT, [5])],
+        [_info("y", FLOAT, [3]), _info("r", FLOAT, [3])],
+        (_i64("s0", [1]), _i64("s1", [4])),
+    )
+    assert "Slice" in _kernel_op_types(Compiler(CompilerOptions()).compile(model))
+
+
+def test_split_stays_if_one_output_cannot_be_viewed() -> None:
+    # The Reshape reads `b` flat, so the Split keeps writing both outputs.
+    model = _model(
+        [
+            helper.make_node("Split", ["x", "sizes"], ["a", "b"], axis=1),
+            helper.make_node("Relu", ["a"], ["ra"]),
+            helper.make_node("Reshape", ["b", "shape"], ["rb"]),
+        ],
+        [_info("x", FLOAT, [2, 6])],
+        [_info("ra", FLOAT, [2, 2]), _info("rb", FLOAT, [8])],
+        (_i64("sizes", [2, 4]), _i64("shape", [8])),
+    )
+    assert "Split" in _kernel_op_types(Compiler(CompilerOptions()).compile(model))

@@ -67,7 +67,7 @@ from .sequence_shape_hints import (
 )
 from .shape_inference_report import build_shape_inference_report
 from .testbench import StateTestbenchData
-from .view_folding import DEFAULT_TENSOR_VIEWS, TENSOR_VIEWS_CHOICES, fold_transposes
+from .view_folding import DEFAULT_TENSOR_VIEWS, TENSOR_VIEWS_CHOICES, fold_views
 from .state_aliasing import apply_state_aliasing, resolve_state_pairs
 
 # Keep this env var near the lowering loop so future shape-debug work can find it fast.
@@ -736,7 +736,7 @@ class Compiler:
                 f"expected one of {', '.join(TENSOR_VIEWS_CHOICES)}"
             )
         if self._options.tensor_views == "on":
-            ops, node_infos = fold_transposes(
+            ops, node_infos = fold_views(
                 ops,
                 node_infos,
                 op_ctx,

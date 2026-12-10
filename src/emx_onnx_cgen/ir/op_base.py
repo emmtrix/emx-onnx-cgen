@@ -229,6 +229,15 @@ class OpBase(ABC):
         input_fields, _ = _io_field_names(type(self))
         return input_fields
 
+    def output_views(self, ctx: OpContext) -> dict[str, tuple[str, TensorView]] | None:
+        """`{output: (input field, view)}` if the op only moves data: every
+        output is a view of an input (Transpose, Slice, Unsqueeze, ...).
+
+        `view_folding.py` then drops the op, and the kernels that read an output
+        read the input through the view instead. `None` for every other op.
+        """
+        return None
+
     def index_input_bounds(self, ctx: OpContext) -> dict[str, int]:
         """Return ``{input: n}`` for inputs whose values must lie in ``[0, n)``.
 
@@ -1315,3 +1324,25 @@ def _resolve_io_names(op: OpBase, field_names: tuple[str, ...]) -> tuple[str, ..
             f"{op.kind} {field_name} must be a tensor name or tuple of names"
         )
     return tuple(names)
+
+
+def same_dim(
+    ctx: OpContext, first: str, first_axis: int, second: str, second_axis: int
+) -> bool:
+    """Whether axis `first_axis` of `first` and `second_axis` of `second` have the
+    same extent: equal static sizes, or the same dim param of a runtime dim."""
+    first_size = ctx.shape(first)[first_axis]
+    second_size = ctx.shape(second)[second_axis]
+    if first_size >= 0 and second_size >= 0:
+        return first_size == second_size
+    if first_size >= 0 or second_size >= 0:
+        return False
+    params = []
+    for name, axis in ((first, first_axis), (second, second_axis)):
+        try:
+            value_type = ctx.find_value(name).type
+        except KeyError:
+            return False
+        dim_params = getattr(value_type, "dim_params", ())
+        params.append(dim_params[axis] if axis < len(dim_params) else None)
+    return params[0] is not None and params[0] == params[1]

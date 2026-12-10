@@ -648,7 +648,7 @@ def test_cli_compile_input_dim_pins_dynamic_dimension(
     generated = result.generated
     # The dynamic dimension becomes a static array extent, not a runtime arg.
     assert "int N" not in generated
-    assert "[4]" in generated
+    assert "x[restrict 4]" in generated
 
     exit_code = cli.main(
         ["compile", str(model_path), str(output_path), "--input-dim", "N=4"]
