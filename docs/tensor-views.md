@@ -52,15 +52,68 @@ MatMulOp(input0=x, input1=t)    ==>   input_views = {"input1": TensorView.permut
 ```
 
 `--tensor-views off` (`CompilerOptions.tensor_views`) turns the fold off, for
-`compile` and `verify` alike; every op that only moves data then copies. The
-default, `single-write`, names what the fold keeps: views exist only on the
-read side, so every variable of the generated code is still written by one
-kernel, the one that computes its tensor. A tool that reorders or
+`compile` and `verify` alike; every op that only moves data then copies.
+`single-write` names what the fold keeps: views exist only on the read side,
+so every variable of the generated code is still written by one kernel, the
+one that computes its tensor. A tool that reorders or
 parallelizes the kernels sees their dependencies in the data flow, without
 proving that the writes of several kernels to one variable are disjoint.
 Temporaries in a pool are separate variables too (pointers to their offsets).
 The one exception is a state that a kernel updates in place
 (`docs/state-aliasing.md`).
+
+### `multi-write` (default): writing into the variable of an input
+
+`--tensor-views multi-write` folds like `single-write` and lets an
+elementwise op write its output into the temporary of an input that no other
+op reads (`in_place.py`). The kernel then has one parameter for the input and
+the output, named after the input:
+
+```c
+void node1_add(float input0[restrict 2][3], const float input1[restrict 3]) {
+    ...
+            input0[i0][i1] = ref_scalar_f32_add(input0[i0][i1], input1[i1]);
+}
+
+float tmp0_r[2][3];
+node0_relu(x, tmp0_r);
+node1_add(tmp0_r, b);
+node2_neg(tmp0_r);
+node3_mul(tmp0_r, x, y);
+```
+
+(`y = -(relu(x) + b) * x`: `a = r + b` goes into the variable of `r`, and so
+does `n = -a`.)
+
+That saves the memory of the output: a pool cannot place the two in one
+buffer, because both are alive while the op runs. An input qualifies if
+
+- the op is elementwise and declares the field in-place safe
+  (`OpBase.in_place_input_fields`: the inputs that are not broadcast and not
+  read through a view; each element is read before the output element of the
+  same index is written) and reads the input through no other field (not
+  `Add(r, r)`),
+- the input and the output are temporaries (no graph input, graph output,
+  weight or state) with the same dtype, shape and named dims,
+- no other op and no subgraph reads the input.
+
+The ops keep their tensor names; `LoweredModel.in_place` lists the pairs.
+The emitter gives both tensors one variable, merges the parameters of the
+input and the output (`shared_param_map`) and drops the output's argument from
+the call, so every parameter keeps its `restrict`. The signature shows that
+the function updates its input, and its unit tests exercise that. The binding
+manifest binds the parameter to the input and names the output it holds on
+return (`ParamBinding.in_place_output`); the unit specification states the
+operator with the input under its ONNX name and says that the parameter holds
+it on entry and the output on return. (State aliasing still passes one
+variable for two parameters, which lose `restrict`.)
+
+The decision follows the data flow, not the order of the ops: the op must be
+the only reader of the input. So the variable has two writers, but their
+order is the order of the data flow (the op reads what the producer wrote),
+and no other reader has to run before the overwrite. A tool that reorders or
+parallelizes the kernels keeps every freedom that the data flow gives;
+`single-write` keeps one writer per variable for tools that need it.
 
 The pass visits the ops from the last to the first, so a chain folds from its
 end: `MatMul(Unsqueeze(Transpose(x)))` first reads the Transpose output

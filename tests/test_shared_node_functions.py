@@ -12,7 +12,7 @@ from onnx import TensorProto, helper, numpy_helper
 from dynamic_dim_verify import verify_for_dims
 from emx_onnx_cgen import cli
 from emx_onnx_cgen.codegen.c_emitter import _share_node_functions
-from emx_onnx_cgen.compiler import Compiler
+from emx_onnx_cgen.compiler import Compiler, CompilerOptions
 from golden_utils import assert_golden, describe
 
 _GOLDEN_DIR = Path(__file__).resolve().parent / "golden"
@@ -48,7 +48,11 @@ def _repeated_layers_model() -> onnx.ModelProto:
 
 
 def test_identical_nodes_call_one_function(tmp_path: Path) -> None:
-    generated = Compiler().compile(_repeated_layers_model())
+    # single-write: with multi-write, the Mul and Relu that update their
+    # input in place are a variant of their own.
+    generated = Compiler(CompilerOptions(tensor_views="single-write")).compile(
+        _repeated_layers_model()
+    )
 
     definitions = re.findall(r"^EMX_NODE_FN void (\w+)\(", generated, re.MULTILINE)
     # Mul, Relu and Sigmoid: one function each for the seven nodes.

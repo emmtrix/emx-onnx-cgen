@@ -12,8 +12,8 @@
  * Memory:
  *   weights: 0 bytes
  *   state: none
- *   temporaries: heap peak 2.0 KiB, static 0 bytes, stack 0 bytes
- *   total: 2.0 KiB
+ *   temporaries: heap peak 1.0 KiB, static 0 bytes, stack 0 bytes
+ *   total: 1.0 KiB
  * Model checksum (sha256): bd4fadd560a07494255649901ac13ab70065f43418f765acbd5ef17438339da6
  * Model name: large_temp_malloc_scoped_model
  * Graph name: large_temp_chain_graph
@@ -94,9 +94,9 @@ EMX_NODE_FN void node0_relu(const float input0[restrict 1][257], float output[re
  * Outputs: t2
  * Attrs: n/a
  */
-EMX_NODE_FN void node1_neg(const float input0[restrict 1][257], float output[restrict 1][257]) {
+EMX_NODE_FN void node1_neg(float input0[restrict 1][257]) {
     for (idx_t i1 = 0; i1 < 257; ++i1) {
-        output[0][i1] = ref_scalar_f32_neg(input0[0][i1]);
+        input0[0][i1] = ref_scalar_f32_neg(input0[0][i1]);
     }
 }
 
@@ -108,9 +108,9 @@ EMX_NODE_FN void node1_neg(const float input0[restrict 1][257], float output[res
  * Outputs: t3
  * Attrs: n/a
  */
-EMX_NODE_FN void node2_add(const float input0[restrict 1][257], const float input1[restrict 1][257], float output[restrict 1][257]) {
+EMX_NODE_FN void node2_add(float input0[restrict 1][257], const float input1[restrict 1][257]) {
     for (idx_t i1 = 0; i1 < 257; ++i1) {
-        output[0][i1] = ref_scalar_f32_add(input0[0][i1], input1[0][i1]);
+        input0[0][i1] = ref_scalar_f32_add(input0[0][i1], input1[0][i1]);
     }
 }
 
@@ -133,37 +133,11 @@ void large_temp_malloc_scoped_model(const float a[restrict 1][257], float out[re
 #endif
     /* Node 0: Relu (a -> t1) */
     node0_relu(a, tmp0_t1);
-
-#ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp1_t2[1][257];
-#else
-    float (*tmp1_t2)[257] = malloc(sizeof(*tmp1_t2) * 1);
-    if (tmp1_t2 == NULL) {
-        free(tmp0_t1);
-        return;
-    }
-#endif
-    node1_neg(tmp0_t1, tmp1_t2);
+    node1_neg(tmp0_t1);
+    node2_add(tmp0_t1, a);
+    /* Node 3: Relu (t3 -> out) */
+    node0_relu(tmp0_t1, out);
 #ifndef EMX_LARGE_TEMPS_ON_STACK
     free(tmp0_t1);
-#endif
-
-#ifdef EMX_LARGE_TEMPS_ON_STACK
-    float tmp2_t3[1][257];
-#else
-    float (*tmp2_t3)[257] = malloc(sizeof(*tmp2_t3) * 1);
-    if (tmp2_t3 == NULL) {
-        free(tmp1_t2);
-        return;
-    }
-#endif
-    node2_add(tmp1_t2, a, tmp2_t3);
-#ifndef EMX_LARGE_TEMPS_ON_STACK
-    free(tmp1_t2);
-#endif
-    /* Node 3: Relu (t3 -> out) */
-    node0_relu(tmp2_t3, out);
-#ifndef EMX_LARGE_TEMPS_ON_STACK
-    free(tmp2_t3);
 #endif
 }

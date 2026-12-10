@@ -67,6 +67,7 @@ from .sequence_shape_hints import (
 )
 from .shape_inference_report import build_shape_inference_report
 from .testbench import StateTestbenchData
+from .in_place import plan_in_place
 from .view_folding import DEFAULT_TENSOR_VIEWS, TENSOR_VIEWS_CHOICES, fold_views
 from .state_aliasing import apply_state_aliasing, resolve_state_pairs
 
@@ -757,18 +758,17 @@ class Compiler:
                 f"Unknown tensor views mode {self._options.tensor_views!r}; "
                 f"expected one of {', '.join(TENSOR_VIEWS_CHOICES)}"
             )
-        if self._options.tensor_views == "single-write":
-            ops, node_infos = fold_views(
-                ops,
-                node_infos,
-                op_ctx,
-                kept_names=frozenset(
-                    [
-                        *(name for name in output_names if name),
-                        *(pair.input_name for pair in state_pairs),
-                    ]
-                ),
-            )
+        kept_names = frozenset(
+            [
+                *(name for name in output_names if name),
+                *(pair.input_name for pair in state_pairs),
+            ]
+        )
+        in_place: tuple[tuple[str, str], ...] = ()
+        if self._options.tensor_views != "off":
+            ops, node_infos = fold_views(ops, node_infos, op_ctx, kept_names=kept_names)
+        if self._options.tensor_views == "multi-write":
+            in_place = plan_in_place(ops, node_infos, op_ctx, kept_names=kept_names)
         constants = _live_constants(constants, ops, (*input_names, *output_names))
         refreshed_output_types: list[ValueType] = []
         refreshed_output_shapes: list[tuple[int, ...]] = []
@@ -817,6 +817,7 @@ class Compiler:
             node_infos=tuple(node_infos),
             header=header,
             op_context=op_ctx,
+            in_place=in_place,
         )
         return apply_state_aliasing(
             lowered, state_pairs, self._options.dim_param_upper_bounds

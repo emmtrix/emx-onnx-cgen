@@ -196,7 +196,7 @@ def apply_state_aliasing(
         raise StateAliasingError(str(exc)) from exc
     bindings = tuple(_bind_pair(model, pair, upper_bounds or {}) for pair in pairs)
     subgraph_reads = tuple(
-        _subgraph_references(info.attrs.values()) for info in model.node_infos
+        subgraph_references(info.attrs.values()) for info in model.node_infos
     )
     growing_writers: dict[int, set[str]] = {}
     for binding in bindings:
@@ -581,7 +581,8 @@ def _writer_reads_in_place(
     return set(reading_fields) <= set(safe_fields)
 
 
-def _subgraph_references(values: Iterable[object]) -> set[str]:
+def subgraph_references(values: Iterable[object]) -> set[str]:
+    """The names that the nodes of the subgraphs in `values` read."""
     names: set[str] = set()
     for value in values:
         graphs = value if isinstance(value, (list, tuple)) else (value,)
@@ -591,7 +592,7 @@ def _subgraph_references(values: Iterable[object]) -> set[str]:
             for node in graph.node:
                 names.update(node.input)
                 names.update(
-                    _subgraph_references(
+                    subgraph_references(
                         [attr.g for attr in node.attribute if attr.HasField("g")]
                         + [list(attr.graphs) for attr in node.attribute]
                     )

@@ -262,7 +262,9 @@ def _unit_spec(
 
 _CASES = {
     "mlp": (_mlp_model, {}),
-    "shared": (_shared_model, {}),
+    # single-write: with multi-write, the nodes that update their input in
+    # place would be variants of their own and share no function.
+    "shared": (_shared_model, {"tensor_views": "single-write"}),
     "dims": (_dim_model, {"dim_param_upper_bounds": {"N": 4}}),
     "branches": (_if_model, {}),
     "cnn": (_cnn_model, {}),
@@ -293,8 +295,14 @@ def test_unit_spec_golden(case: str) -> None:
 @pytest.mark.parametrize("case", sorted(_CASES))
 def test_functions_and_elements_exist_in_the_c_code(case: str) -> None:
     factory, options = _CASES[case]
-    c_code, _, spec = _unit_spec(factory(), case, **options)
+    c_code, binding, spec = _unit_spec(factory(), case, **options)
     signatures = parse_signatures(c_code)
+    updated = {
+        (function.name, param.name)
+        for function in binding.functions
+        for param in function.params
+        if param.direction == "inout"
+    }
     for need in spec.content.needs:
         function = need.fields["function"]
         assert function in signatures, need.id
@@ -302,8 +310,13 @@ def test_functions_and_elements_exist_in_the_c_code(case: str) -> None:
             continue
         params = {param.name: param for param in signatures[function].params}
         element = params[need.fields["element"]]
-        # Constraints describe test data: only for parameters the function reads.
-        assert element.is_const or not (element.dims or element.is_pointer), need.id
+        # Constraints describe test data: only for parameters the function
+        # reads, also one it updates in place.
+        assert (
+            element.is_const
+            or not (element.dims or element.is_pointer)
+            or (function, element.name) in updated
+        ), need.id
 
 
 def _rst_needs(text: str) -> dict[str, dict[str, str]]:
@@ -392,7 +405,11 @@ def test_explicit_padding_drops_the_conv_origin() -> None:
 
 
 def test_shared_function_lists_all_callers() -> None:
-    _, binding, spec = _unit_spec(_shared_model(), "shared")
+    # single-write: with multi-write, the Add and Relu that update their
+    # input in place are a variant of their own.
+    _, binding, spec = _unit_spec(
+        _shared_model(), "shared", tensor_views="single-write"
+    )
     shared = [
         function for function in binding.by_kind("node") if len(function.calls) > 1
     ]

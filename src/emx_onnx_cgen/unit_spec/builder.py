@@ -180,7 +180,20 @@ class SpecBuilder:
                         )
                     if param.folded:
                         self._check_folded(where, param, names[param.index])
-                if not any(param.role == "output" for param in call.params):
+                    if param.in_place_output is not None and not (
+                        param.in_place_output < len(node.outputs)
+                        and node.outputs[param.in_place_output]
+                    ):
+                        raise UnitSpecError(
+                            f"Unit spec: {where} writes output "
+                            f"{param.in_place_output} of ONNX node {call.origin!r} "
+                            f"into parameter {param.name}, but the node has no "
+                            "such output." + _BUG_HINT
+                        )
+                if not any(
+                    param.role == "output" or param.in_place_output is not None
+                    for param in call.params
+                ):
                     raise UnitSpecError(
                         f"Unit spec: {where} has no parameter for an output of "
                         f"ONNX node {call.origin!r}." + _BUG_HINT
@@ -330,6 +343,11 @@ class SpecBuilder:
             for param in named.params
             if param.carries == "tensor"
         }
+        bound.update(
+            (("output", param.in_place_output), param.name)
+            for param in named.params
+            if param.in_place_output is not None
+        )
         onnx_inputs = [
             bound.get(("input", index), "-") for index in range(len(node.inputs))
         ]
@@ -348,6 +366,11 @@ class SpecBuilder:
             f"{param.name} = {rst_escape(self._call_tensor(named, param)[0])} "
             f"({param.role} {param.index}"
             + (" through folded nodes" if param.folded else "")
+            + (
+                f"; on return output {param.in_place_output}"
+                if param.in_place_output is not None
+                else ""
+            )
             + ")"
             for param in named.params
             if param.carries == "tensor"
@@ -358,6 +381,11 @@ class SpecBuilder:
             self._folded_text(function.name, node, param)
             for param in named.params
             if param.folded
+        )
+        text.extend(
+            self._in_place_text(function.name, node, param)
+            for param in named.params
+            if param.in_place_output is not None
         )
         unbound = [
             f"input {index} ({rst_escape(name)})"
@@ -409,6 +437,17 @@ class SpecBuilder:
             "inputs of the model."
         )
 
+    def _in_place_text(self, function: str, node: OnnxNode, param: ParamBinding) -> str:
+        assert param.index is not None and param.in_place_output is not None
+        source = rst_escape(node.inputs[param.index])
+        output = rst_escape(node.outputs[param.in_place_output])
+        return (
+            f"{param.name} holds input {param.index} ({source}) on entry, and "
+            f"{function} overwrites it with output {param.in_place_output} "
+            f"({output}): the output has no parameter of its own "
+            "(--tensor-views multi-write)."
+        )
+
     def _folded_node_text(self, step: FoldedNode) -> str:
         node = self._spec.nodes[step.origin]
         return f"{node.op_type} {rst_escape(node.path)}"
@@ -449,13 +488,18 @@ class SpecBuilder:
                 param
                 for param in call.params
                 if param.carries == "tensor"
-                and param.role == role
-                and param.index == index
+                and (
+                    (param.role == role and param.index == index)
+                    or (role == "output" and param.in_place_output == index)
+                )
             ),
             None,
         )
-        if param is not None and param.folded:
-            # The parameter holds the tensor the input is computed from.
+        if param is not None and (
+            param.folded or (role == "input" and param.in_place_output is not None)
+        ):
+            # The parameter holds the tensor the input is computed from, or
+            # it holds the input only on entry: the formulas name the input.
             param = None
         tensor = self._spec.tensor(name) if name else None
         shape: tuple[int | str, ...] | None = None
@@ -1041,7 +1085,17 @@ def _code_text(function: FunctionBinding) -> str:
         )
     if guarantees.accumulation_order:
         parts.append("adds up its sums " + guarantees.accumulation_order)
-    if guarantees.writes_outputs_once:
+    in_place = [
+        param.name for param in function.params if param.in_place_output is not None
+    ]
+    if guarantees.writes_outputs_once and in_place:
+        # The output goes into the parameter of an input (multi-write).
+        parts.append(
+            "writes every output element once; it reads an element of "
+            + " and ".join(in_place)
+            + " only before it writes the output element at the same index"
+        )
+    elif guarantees.writes_outputs_once:
         parts.append("writes every output element once and does not read it")
     elif guarantees.writes_outputs_once is False:
         parts.append("may write an output element more than once and read it back")

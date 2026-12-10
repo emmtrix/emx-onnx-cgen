@@ -11,8 +11,8 @@
  * Memory:
  *   weights: 72 bytes
  *   state: none
- *   temporaries: heap peak 0 bytes, static 0 bytes, stack 144 bytes
- *   total: 216 bytes
+ *   temporaries: heap peak 0 bytes, static 0 bytes, stack 24 bytes
+ *   total: 96 bytes
  * Model checksum (sha256): f16aab838142a154ccebc36ef4998fe018a175748504ee8f0ceda9f39c8666a1
  * Model name: model
  * Graph name: repeated_layers
@@ -124,9 +124,11 @@ static inline float ref_scalar_f32_sigmoid(float a) {
 }
 
 /*
- * Shared by nodes 0, 2, 4
- * Named after node 0, the first of them
+ * Node 0:
  * OpType: Mul
+ * Name: n/a
+ * Inputs: x, w0
+ * Outputs: scaled0
  * Attrs: n/a
  */
 EMX_NODE_FN void node0_mul(const float input0[restrict 2][3], const float input1[restrict 2][3], float output[restrict 2][3]) {
@@ -143,10 +145,24 @@ EMX_NODE_FN void node0_mul(const float input0[restrict 2][3], const float input1
  * OpType: Relu
  * Attrs: n/a
  */
-EMX_NODE_FN void node1_relu(const float input0[restrict 2][3], float output[restrict 2][3]) {
+EMX_NODE_FN void node1_relu(float input0[restrict 2][3]) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         for (idx_t i1 = 0; i1 < 3; ++i1) {
-            output[i0][i1] = ref_scalar_f32_relu(input0[i0][i1]);
+            input0[i0][i1] = ref_scalar_f32_relu(input0[i0][i1]);
+        }
+    }
+}
+
+/*
+ * Shared by nodes 2, 4
+ * Named after node 2, the first of them
+ * OpType: Mul
+ * Attrs: n/a
+ */
+EMX_NODE_FN void node2_mul(float input0[restrict 2][3], const float input1[restrict 2][3]) {
+    for (idx_t i0 = 0; i0 < 2; ++i0) {
+        for (idx_t i1 = 0; i1 < 3; ++i1) {
+            input0[i0][i1] = ref_scalar_f32_mul(input0[i0][i1], input1[i0][i1]);
         }
     }
 }
@@ -177,23 +193,17 @@ void model_unload(void) {
 
 void model(const float x[restrict 2][3], float y[restrict 2][3]) {
     float tmp0_scaled0[2][3];
-    float tmp1_act0[2][3];
-    float tmp2_scaled1[2][3];
-    float tmp3_act1[2][3];
-    float tmp4_scaled2[2][3];
-    float tmp5_act2[2][3];
 
-    /* Node 0: Mul (x, w0 -> scaled0) */
     node0_mul(x, weight1_w0, tmp0_scaled0);
     /* Node 1: Relu (scaled0 -> act0) */
-    node1_relu(tmp0_scaled0, tmp1_act0);
+    node1_relu(tmp0_scaled0);
     /* Node 2: Mul (act0, w1 -> scaled1) */
-    node0_mul(tmp1_act0, weight2_w1, tmp2_scaled1);
+    node2_mul(tmp0_scaled0, weight2_w1);
     /* Node 3: Relu (scaled1 -> act1) */
-    node1_relu(tmp2_scaled1, tmp3_act1);
+    node1_relu(tmp0_scaled0);
     /* Node 4: Mul (act1, w2 -> scaled2) */
-    node0_mul(tmp3_act1, weight3_w2, tmp4_scaled2);
+    node2_mul(tmp0_scaled0, weight3_w2);
     /* Node 5: Relu (scaled2 -> act2) */
-    node1_relu(tmp4_scaled2, tmp5_act2);
-    node6_sigmoid(tmp5_act2, y);
+    node1_relu(tmp0_scaled0);
+    node6_sigmoid(tmp0_scaled0, y);
 }

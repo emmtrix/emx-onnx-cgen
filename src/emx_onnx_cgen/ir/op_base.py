@@ -207,7 +207,8 @@ class OpBase(ABC):
         stays correct when the array passed for it and the output are the same
         array, e.g. because each element is read before the same element is
         written. State aliasing relies on this to accept a node that both
-        reads and writes a state buffer.
+        reads and writes a state buffer, and `--tensor-views multi-write` to
+        write the output into the variable of such an input (in_place.py).
         """
         return ()
 
