@@ -14,18 +14,18 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
             for (int h = 0; h < {{ hidden_size }}; ++h) {
                 {% if input_initial_h %}
                 {% if layout == 0 %}
-                H_prev[b][h] = {{ input_initial_h }}[dir][b][h];
+                H_prev[b][h] = {{ input_initial_h_at(["dir", "b", "h"]) }};
                 {% else %}
-                H_prev[b][h] = {{ input_initial_h }}[b][dir][h];
+                H_prev[b][h] = {{ input_initial_h_at(["b", "dir", "h"]) }};
                 {% endif %}
                 {% else %}
                 H_prev[b][h] = {{ zero_literal }};
                 {% endif %}
                 {% if input_initial_c %}
                 {% if layout == 0 %}
-                C_prev[b][h] = {{ input_initial_c }}[dir][b][h];
+                C_prev[b][h] = {{ input_initial_c_at(["dir", "b", "h"]) }};
                 {% else %}
-                C_prev[b][h] = {{ input_initial_c }}[b][dir][h];
+                C_prev[b][h] = {{ input_initial_c_at(["b", "dir", "h"]) }};
                 {% endif %}
                 {% else %}
                 C_prev[b][h] = {{ zero_literal }};
@@ -35,7 +35,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
         for (int b = 0; b < {{ batch_size }}; ++b) {
             int seq_limit = {{ seq_length }};
             {% if input_sequence_lens %}
-            seq_limit = (int){{ input_sequence_lens }}[b];
+            seq_limit = (int){{ input_sequence_lens_at(["b"]) }};
             if (seq_limit < 0) {
                 seq_limit = 0;
             }
@@ -52,27 +52,27 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     {{ c_type }} gate_c = {{ zero_literal }};
                     for (int i = 0; i < {{ input_size }}; ++i) {
                         {% if layout == 0 %}
-                        {{ c_type }} x_val = {{ input_x }}[t][b][i];
+                        {{ c_type }} x_val = {{ input_x_at(["t", "b", "i"]) }};
                         {% else %}
-                        {{ c_type }} x_val = {{ input_x }}[b][t][i];
+                        {{ c_type }} x_val = {{ input_x_at(["b", "t", "i"]) }};
                         {% endif %}
-                        gate_i += x_val * {{ input_w }}[dir][h][i];
-                        gate_o += x_val * {{ input_w }}[dir][{{ hidden_size }} + h][i];
-                        gate_f += x_val * {{ input_w }}[dir][{{ hidden_size }} * 2 + h][i];
-                        gate_c += x_val * {{ input_w }}[dir][{{ hidden_size }} * 3 + h][i];
+                        gate_i += x_val * {{ input_w_at(["dir", "h", "i"]) }};
+                        gate_o += x_val * {{ input_w_at(["dir", hidden_size ~ " + h", "i"]) }};
+                        gate_f += x_val * {{ input_w_at(["dir", hidden_size ~ " * 2 + h", "i"]) }};
+                        gate_c += x_val * {{ input_w_at(["dir", hidden_size ~ " * 3 + h", "i"]) }};
                     }
                     for (int i = 0; i < {{ hidden_size }}; ++i) {
                         {{ c_type }} h_val = H_prev[b][i];
-                        gate_i += h_val * {{ input_r }}[dir][h][i];
-                        gate_o += h_val * {{ input_r }}[dir][{{ hidden_size }} + h][i];
-                        gate_f += h_val * {{ input_r }}[dir][{{ hidden_size }} * 2 + h][i];
-                        gate_c += h_val * {{ input_r }}[dir][{{ hidden_size }} * 3 + h][i];
+                        gate_i += h_val * {{ input_r_at(["dir", "h", "i"]) }};
+                        gate_o += h_val * {{ input_r_at(["dir", hidden_size ~ " + h", "i"]) }};
+                        gate_f += h_val * {{ input_r_at(["dir", hidden_size ~ " * 2 + h", "i"]) }};
+                        gate_c += h_val * {{ input_r_at(["dir", hidden_size ~ " * 3 + h", "i"]) }};
                     }
                     {% if input_b %}
-                    gate_i += {{ input_b }}[dir][h] + {{ input_b }}[dir][{{ hidden_size }} * 4 + h];
-                    gate_o += {{ input_b }}[dir][{{ hidden_size }} + h] + {{ input_b }}[dir][{{ hidden_size }} * 5 + h];
-                    gate_f += {{ input_b }}[dir][{{ hidden_size }} * 2 + h] + {{ input_b }}[dir][{{ hidden_size }} * 6 + h];
-                    gate_c += {{ input_b }}[dir][{{ hidden_size }} * 3 + h] + {{ input_b }}[dir][{{ hidden_size }} * 7 + h];
+                    gate_i += {{ input_b_at(["dir", "h"]) }} + {{ input_b_at(["dir", hidden_size ~ " * 4 + h"]) }};
+                    gate_o += {{ input_b_at(["dir", hidden_size ~ " + h"]) }} + {{ input_b_at(["dir", hidden_size ~ " * 5 + h"]) }};
+                    gate_f += {{ input_b_at(["dir", hidden_size ~ " * 2 + h"]) }} + {{ input_b_at(["dir", hidden_size ~ " * 6 + h"]) }};
+                    gate_c += {{ input_b_at(["dir", hidden_size ~ " * 3 + h"]) }} + {{ input_b_at(["dir", hidden_size ~ " * 7 + h"]) }};
                     {% endif %}
                     {% if use_clip %}
                     if (gate_i > {{ clip_literal }}) {
@@ -98,7 +98,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     {% endif %}
                     {% if input_p %}
                     {{ c_type }} i_gate = {{ act_f }}(
-                        gate_i + {{ input_p }}[dir][h] * C_prev[b][h]);
+                        gate_i + {{ input_p_at(["dir", "h"]) }} * C_prev[b][h]);
                     {% else %}
                     {{ c_type }} i_gate = {{ act_f }}(gate_i);
                     {% endif %}
@@ -107,7 +107,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     {% else %}
                     {% if input_p %}
                     {{ c_type }} f_gate = {{ act_f }}(
-                        gate_f + {{ input_p }}[dir][{{ hidden_size }} * 2 + h] * C_prev[b][h]);
+                        gate_f + {{ input_p_at(["dir", hidden_size ~ " * 2 + h"]) }} * C_prev[b][h]);
                     {% else %}
                     {{ c_type }} f_gate = {{ act_f }}(gate_f);
                     {% endif %}
@@ -116,7 +116,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     {{ c_type }} c_new = f_gate * C_prev[b][h] + i_gate * c_gate;
                     {% if input_p %}
                     {{ c_type }} o_gate = {{ act_f }}(
-                        gate_o + {{ input_p }}[dir][{{ hidden_size }} + h] * c_new);
+                        gate_o + {{ input_p_at(["dir", hidden_size ~ " + h"]) }} * c_new);
                     {% else %}
                     {{ c_type }} o_gate = {{ act_f }}(gate_o);
                     {% endif %}

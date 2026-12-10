@@ -1510,6 +1510,219 @@ _VIEW_CASES = {
         ],
         {"": 13},
     ),
+    # rnn
+    # Every input of the recurrent ops is a transpose: X (`t`), the weights, the
+    # bias, the peepholes and the initial states, with the layout of X and of
+    # the states the attribute `layout` selects.
+    "gru": (
+        [
+            helper.make_node("Transpose", ["w_src"], ["w"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["r_src"], ["r"], perm=[0, 2, 1]),
+            helper.make_node("Transpose", ["b_src"], ["b"], perm=[1, 0]),
+            helper.make_node("Transpose", ["h_src"], ["h0"], perm=[1, 0, 2]),
+            helper.make_node(
+                "GRU",
+                ["t", "w", "r", "b", "", "h0"],
+                ["y", "y_h"],
+                direction="bidirectional",
+                hidden_size=3,
+                linear_before_reset=1,
+            ),
+        ],
+        [_info("x", FLOAT, [5, 4, 3]), _info("h_src", FLOAT, [4, 2, 3])],
+        [_info("y", FLOAT, [3, 2, 4, 3]), _info("y_h", FLOAT, [2, 4, 3])],
+        [
+            _const("w_src", _ramp((5, 9, 2), np.float32)),
+            _const("r_src", _ramp((2, 3, 9), np.float32)[::-1].copy()),
+            _const("b_src", _ramp((18, 2), np.float32)),
+        ],
+        {"": 14},
+    ),
+    "rnn_batchwise": (
+        [
+            helper.make_node("Transpose", ["w_src"], ["w"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["r_src"], ["r"], perm=[0, 2, 1]),
+            helper.make_node("Transpose", ["b_src"], ["b"], perm=[1, 0]),
+            helper.make_node("Transpose", ["h_src"], ["h0"], perm=[2, 1, 0]),
+            helper.make_node(
+                "RNN",
+                ["t", "w", "r", "b", "", "h0"],
+                ["y", "y_h"],
+                hidden_size=3,
+                layout=1,
+            ),
+        ],
+        [_info("x", FLOAT, [5, 3, 4]), _info("h_src", FLOAT, [3, 1, 4])],
+        [_info("y", FLOAT, [4, 3, 1, 3]), _info("y_h", FLOAT, [4, 1, 3])],
+        [
+            _const("w_src", _ramp((5, 3, 1), np.float32)),
+            _const("r_src", _ramp((1, 3, 3), np.float32)),
+            _const("b_src", _ramp((6, 1), np.float32)),
+        ],
+        {"": 14},
+    ),
+    "lstm": (
+        [
+            helper.make_node("Transpose", ["w_src"], ["w"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["r_src"], ["r"], perm=[0, 2, 1]),
+            helper.make_node("Transpose", ["b_src"], ["b"], perm=[1, 0]),
+            helper.make_node("Transpose", ["h_src"], ["h0"], perm=[1, 0, 2]),
+            helper.make_node("Transpose", ["c_src"], ["c0"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["p_src"], ["p"], perm=[1, 0]),
+            helper.make_node(
+                "LSTM",
+                ["t", "w", "r", "b", "", "h0", "c0", "p"],
+                ["y", "y_h", "y_c"],
+                direction="bidirectional",
+                hidden_size=3,
+            ),
+        ],
+        [
+            _info("x", FLOAT, [5, 4, 3]),
+            _info("h_src", FLOAT, [4, 2, 3]),
+            _info("c_src", FLOAT, [3, 4, 2]),
+        ],
+        [
+            _info("y", FLOAT, [3, 2, 4, 3]),
+            _info("y_h", FLOAT, [2, 4, 3]),
+            _info("y_c", FLOAT, [2, 4, 3]),
+        ],
+        [
+            _const("w_src", _ramp((5, 12, 2), np.float32)),
+            _const("r_src", _ramp((2, 3, 12), np.float32)[::-1].copy()),
+            _const("b_src", _ramp((24, 2), np.float32)),
+            _const("p_src", _ramp((9, 2), np.float32)[::-1].copy()),
+        ],
+        {"": 14},
+    ),
+    "lstm_batchwise": (
+        [
+            helper.make_node("Transpose", ["h_src"], ["h0"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["c_src"], ["c0"], perm=[2, 1, 0]),
+            helper.make_node(
+                "LSTM",
+                ["t", "w", "r", "", "", "h0", "c0"],
+                ["y", "y_h", "y_c"],
+                hidden_size=3,
+                layout=1,
+            ),
+        ],
+        [
+            _info("x", FLOAT, [5, 3, 4]),
+            _info("h_src", FLOAT, [3, 1, 4]),
+            _info("c_src", FLOAT, [3, 1, 4]),
+        ],
+        [
+            _info("y", FLOAT, [4, 3, 1, 3]),
+            _info("y_h", FLOAT, [4, 1, 3]),
+            _info("y_c", FLOAT, [4, 1, 3]),
+        ],
+        [
+            _const("w", _ramp((1, 12, 5), np.float32)),
+            _const("r", _ramp((1, 12, 3), np.float32)),
+        ],
+        {"": 14},
+    ),
+    # Per-column scales and zero points, transposed as well. onnxruntime wants
+    # one value in all columns of a zero point. One time step: the kernel
+    # quantizes X per step, onnxruntime the whole sequence at once.
+    "dynamic_quantize_lstm": (
+        [
+            helper.make_node("Transpose", ["w_src"], ["w"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["r_src"], ["r"], perm=[0, 2, 1]),
+            helper.make_node("Transpose", ["ws_src"], ["w_scale"], perm=[1, 0]),
+            helper.make_node("Transpose", ["wz_src"], ["w_zero_point"], perm=[1, 0]),
+            helper.make_node("Transpose", ["rs_src"], ["r_scale"], perm=[1, 0]),
+            helper.make_node("Transpose", ["rz_src"], ["r_zero_point"], perm=[1, 0]),
+            helper.make_node("Transpose", ["b_src"], ["b"], perm=[1, 0]),
+            helper.make_node("Transpose", ["h_src"], ["h0"], perm=[1, 0, 2]),
+            helper.make_node("Transpose", ["c_src"], ["c0"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["p_src"], ["p"], perm=[1, 0]),
+            helper.make_node(
+                "DynamicQuantizeLSTM",
+                ["t", "w", "r", "b", "", "h0", "c0", "p"]
+                + ["w_scale", "w_zero_point", "r_scale", "r_zero_point"],
+                ["y", "y_h", "y_c"],
+                domain=MS_DOMAIN,
+                hidden_size=3,
+            ),
+        ],
+        [
+            _info("x", FLOAT, [5, 4, 1]),
+            _info("h_src", FLOAT, [4, 1, 3]),
+            _info("c_src", FLOAT, [3, 4, 1]),
+        ],
+        [
+            _info("y", FLOAT, [1, 1, 4, 3]),
+            _info("y_h", FLOAT, [1, 4, 3]),
+            _info("y_c", FLOAT, [1, 4, 3]),
+        ],
+        [
+            _const(
+                "w_src",
+                (np.arange(60) * 7 % 23 + 120).astype(np.uint8).reshape(12, 5, 1),
+            ),
+            _const(
+                "r_src",
+                (np.arange(36) * 5 % 19 + 120).astype(np.uint8).reshape(1, 12, 3),
+            ),
+            _const(
+                "ws_src", (np.arange(12) % 5 + 1).astype(np.float32).reshape(12, 1) / 64
+            ),
+            _const("wz_src", np.full((12, 1), 128, dtype=np.uint8)),
+            _const(
+                "rs_src", (np.arange(12) % 4 + 1).astype(np.float32).reshape(12, 1) / 32
+            ),
+            _const("rz_src", np.full((12, 1), 126, dtype=np.uint8)),
+            _const("b_src", _ramp((24, 1), np.float32)),
+            _const("p_src", _ramp((9, 1), np.float32)[::-1].copy()),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # The attention memory M, its weights and the initial states are transposes.
+    "attn_lstm": (
+        [
+            helper.make_node("Transpose", ["w_src"], ["w"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["r_src"], ["r"], perm=[0, 2, 1]),
+            helper.make_node("Transpose", ["b_src"], ["b"], perm=[1, 0]),
+            helper.make_node("Transpose", ["h_src"], ["h0"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["c_src"], ["c0"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["qw_src"], ["qw"], perm=[0, 2, 1]),
+            helper.make_node("Transpose", ["mw_src"], ["mw"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["v_src"], ["v"], perm=[1, 0]),
+            helper.make_node("Transpose", ["m_src"], ["m"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["aw_src"], ["aw"], perm=[0, 2, 1]),
+            helper.make_node(
+                "AttnLSTM",
+                ["t", "w", "r", "b", "", "h0", "c0", ""]
+                + ["qw", "mw", "v", "m", "", "aw"],
+                ["y", "y_h", "y_c"],
+                domain=MS_DOMAIN,
+                hidden_size=3,
+            ),
+        ],
+        [
+            _info("x", FLOAT, [3, 2, 4]),
+            _info("h_src", FLOAT, [3, 2, 1]),
+            _info("c_src", FLOAT, [3, 2, 1]),
+            _info("m_src", FLOAT, [5, 6, 2]),
+        ],
+        [
+            _info("y", FLOAT, [4, 1, 2, 3]),
+            _info("y_h", FLOAT, [1, 2, 3]),
+            _info("y_c", FLOAT, [1, 2, 3]),
+        ],
+        [
+            _const("w_src", _ramp((5, 12, 1), np.float32)),
+            _const("r_src", _ramp((1, 3, 12), np.float32)[::-1].copy()),
+            _const("b_src", _ramp((24, 1), np.float32)),
+            _const("qw_src", _ramp((1, 4, 3), np.float32)),
+            _const("mw_src", _ramp((4, 5, 1), np.float32)[::-1].copy()),
+            _const("v_src", _ramp((4, 1), np.float32)),
+            _const("aw_src", _ramp((1, 2, 8), np.float32)),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
 }
 
 # Inputs that cannot be drawn at random: the output shape depends on them.
@@ -1637,3 +1850,29 @@ def test_views_compose() -> None:
 def test_view_axis_without_extent_needs_a_whole_source_axis() -> None:
     with pytest.raises(ValueError):
         TensorView((ViewAxis(0, 1),), (None,))
+
+
+def test_lstm_reads_a_view_with_a_dynamic_batch(tmp_path: Path) -> None:
+    # The dynamic batch is axis 0 of the source and axis 1 of X as LSTM sees it
+    # ([seq, batch, input]): the loops take the dim name from the view.
+    graph = helper.make_graph(
+        [
+            helper.make_node("Transpose", ["x"], ["t"], perm=[2, 0, 1]),
+            helper.make_node("LSTM", ["t", "w", "r"], ["y", "y_h"], hidden_size=3),
+        ],
+        "views",
+        [helper.make_tensor_value_info("x", FLOAT, ["B", 5, 3])],
+        [
+            helper.make_tensor_value_info("y", FLOAT, [3, 1, "B", 3]),
+            helper.make_tensor_value_info("y_h", FLOAT, [1, "B", 3]),
+        ],
+        initializer=[
+            _const("w", _ramp((1, 12, 5), np.float32)),
+            _const("r", _ramp((1, 12, 3), np.float32)),
+        ],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 14)])
+    model.ir_version = 10
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert not _has_transpose_kernel(generated)
+    verify_for_dims(model, tmp_path, [{"B": 1}, {"B": 4}])
