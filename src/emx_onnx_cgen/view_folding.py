@@ -22,7 +22,7 @@ from .ir.ops import TransposeOp
 from .ir.tensor_view import INPUT_VIEWS_KEY, TensorView, input_views, view_keys
 
 # `--tensor-views`: `single-write` folds the ops that only move data into the
-# kernels that read them, so that every tensor keeps one writer; `off` keeps
+# kernels that read them, so that every variable keeps one writer; `off` keeps
 # every such op as a copy.
 TENSOR_VIEWS_CHOICES = ("single-write", "off")
 DEFAULT_TENSOR_VIEWS = "single-write"

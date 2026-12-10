@@ -1164,7 +1164,7 @@ def _build_parser() -> argparse.ArgumentParser:
             help=(
                 "Whether kernels read the source of an op that only moves data "
                 "through a view instead of a copy: single-write (such an op whose "
-                "readers all accept a view is dropped; every tensor keeps one "
+                "readers all accept a view is dropped; every variable keeps one "
                 "writer) or off (every such op copies) (default: %(default)s)"
             ),
         )
