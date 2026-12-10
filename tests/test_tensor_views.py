@@ -3762,14 +3762,12 @@ def test_group_query_attention_reads_a_past_view_with_a_dynamic_length(
 
 
 # Kernels whose view is tested outside _VIEW_CASES because verify cannot
-# compare them (random outputs, a reference that disagrees), and classes that no
-# lowering creates.
+# compare them (random outputs, a reference that disagrees).
 _VIEWS_TESTED_ELSEWHERE = {
     "BernoulliOp": "test_random_ops_read_a_view",
     "RandomUniformLikeOp": "test_random_ops_read_a_view",
     "QMoEOp": "test_qmoe_reads_every_input_through_a_view",
     "SparseToDenseMatMulOp": "test_sparse_to_dense_matmul_reads_b_through_a_view",
-    "VariadicOp": "no lowering creates it",
 }
 
 
@@ -3807,6 +3805,9 @@ def test_every_kernel_that_reads_views_has_a_view_case() -> None:
         if cls.__reads_views__ and not cls.__subclasses__() and _io_inputs(cls)
     }
     assert reading - covered - set(_VIEWS_TESTED_ELSEWHERE) == set()
+    assert all(
+        callable(globals().get(test)) for test in _VIEWS_TESTED_ELSEWHERE.values()
+    )
 
 
 def _io_inputs(cls: type[OpBase]) -> tuple[str, ...]:
@@ -3814,3 +3815,64 @@ def _io_inputs(cls: type[OpBase]) -> tuple[str, ...]:
         if "__io_inputs__" in base.__dict__:
             return base.__dict__["__io_inputs__"] or ()
     return ()
+
+
+def _other_view_inputs() -> list[tuple[str, str]]:
+    """(case, input): the graph inputs and constants of the view cases other than
+    `x` with rank 2 or more and a single reader."""
+    variants = []
+    for case in sorted(_VIEW_CASES):
+        nodes, inputs, _, initializers, _ = _VIEW_CASES[case]
+        ranks = {info.name: len(info.type.tensor_type.shape.dim) for info in inputs}
+        ranks.update({init.name: len(init.dims) for init in initializers})
+        readers = [name for node in nodes for name in node.input]
+        variants += [
+            (case, name)
+            for name, rank in sorted(ranks.items())
+            if name != "x" and rank >= 2 and readers.count(name) == 1
+        ]
+    return variants
+
+
+def _with_transposed_source(
+    case: str, name: str
+) -> tuple[onnx.ModelProto, dict[str, np.ndarray]]:
+    """The model of `case` with `name` stored with reversed axes and read
+    through a Transpose, and the fixed inputs of the case to match."""
+    model = _view_case_model(case)
+    graph = model.graph
+    fixed = dict(_FIXED_INPUTS.get(case, {}))
+    viewed = f"{name}_viewed"
+    for node in graph.node:
+        node.input[:] = [viewed if inp == name else inp for inp in node.input]
+    for init in graph.initializer:
+        if init.name == name:
+            array = numpy_helper.to_array(init)
+            init.CopyFrom(numpy_helper.from_array(array.transpose().copy(), name))
+            rank = array.ndim
+    for info in graph.input:
+        if info.name == name:
+            dims = info.type.tensor_type.shape.dim
+            extents = [dim.dim_value for dim in dims][::-1]
+            for dim, extent in zip(dims, extents):
+                dim.dim_value = extent
+            rank = len(extents)
+            if name in fixed:
+                fixed[name] = fixed[name].transpose().copy()
+    perm = list(range(rank))[::-1]
+    graph.node.insert(0, helper.make_node("Transpose", [name], [viewed], perm=perm))
+    return onnx.shape_inference.infer_shapes(model), fixed
+
+
+@pytest.mark.parametrize("case,name", _other_view_inputs())
+def test_every_input_reads_a_view(case: str, name: str) -> None:
+    # The cases above read only `x` through a view; here every other input of
+    # rank 2 or more does, and the result must equal the one with copies.
+    if _VIEW_CASES[case][4][""] > onnx.defs.onnx_opset_version():
+        pytest.skip(f"needs ONNX opset {_VIEW_CASES[case][4]['']}")
+    model, fixed = _with_transposed_source(case, name)
+    if _has_transpose_kernel(Compiler(CompilerOptions()).compile(model)):
+        pytest.skip("the kernel reads this input directly")
+    inputs = {key: tuple(value.ravel().tolist()) for key, value in fixed.items()}
+    with_views, with_copies = _outputs_with_and_without_views(model, inputs)
+    assert with_views == with_copies
