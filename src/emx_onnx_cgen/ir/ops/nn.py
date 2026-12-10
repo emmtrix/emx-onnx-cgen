@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -28,7 +29,13 @@ from ..op_base import (
 )
 from ..op_context import OpContext
 from ..tensor_param import TensorParam
-from ..tensor_view import TensorView, input_views, seen_dim_names, view_key
+from ..tensor_view import (
+    TensorView,
+    input_views,
+    seen_dim_names,
+    seen_shape,
+    view_key,
+)
 
 
 def _shape_product(shape: tuple[int, ...]) -> int:
@@ -138,6 +145,79 @@ def _viewed_input(
     view = input_views(emitter, op).get(field)
     _, suffix = _view_suffix(emitter, getattr(op, field), shape, view)
     return TensorParam(name, c_type, suffix, False, view=view)
+
+
+def _viewed_inputs(
+    emitter: Emitter,
+    op: RenderableOpBase,
+    params: dict[str, str | None],
+    inputs: dict[str, tuple[str, tuple[int, ...] | None]],
+) -> dict[str, TensorParam]:
+    """`_viewed_input` for each field of `inputs` (`{field: (c_type, shape)}`)
+    that `op` has; an optional input that is absent gets no entry. A shape of
+    None is the shape of the tensor."""
+    viewed: dict[str, TensorParam] = {}
+    for field, (c_type, shape) in inputs.items():
+        tensor = getattr(op, field)
+        if tensor is None:
+            continue
+        if shape is None:
+            shape = emitter.ctx_shape(tensor)
+        viewed[field] = _viewed_input(emitter, op, field, params[field], c_type, shape)
+    return viewed
+
+
+def _per_direction_ref(
+    param: TensorParam, shape: tuple[int, ...]
+) -> Callable[[str], str]:
+    """The element of a quantization parameter of shape `[num_directions]` or
+    `[num_directions, columns]` for direction `dir` and column `column`."""
+
+    def ref(column: str) -> str:
+        subscripts = ["dir"]
+        if len(shape) == 2:
+            subscripts.append(column if shape[1] > 1 else "0")
+        return param.ref_at(subscripts)
+
+    return ref
+
+
+def _seen_dims(
+    emitter: Emitter, op: RenderableOpBase, field: str
+) -> tuple[int | str, ...]:
+    """The dims of input `field` as the op sees it: sizes or runtime dim names."""
+    tensor = getattr(op, field)
+    view = input_views(emitter, op).get(field)
+    return CEmitterCompat.shape_dim_exprs(
+        seen_shape(emitter.ctx_shape(tensor), view),
+        seen_dim_names(emitter.dim_names_for(tensor), view),
+    )
+
+
+def _state_shape(
+    emitter: Emitter, op: RenderableOpBase, input_field: str, output: str | None
+) -> tuple[int, ...] | None:
+    """The shape of a recurrent state: of its initial value `input_field` as
+    the op sees it, else of its final value `output`."""
+    tensor = getattr(op, input_field)
+    if tensor is not None:
+        view = input_views(emitter, op).get(input_field)
+        return seen_shape(emitter.ctx_shape(tensor), view)
+    return emitter.ctx_shape(output) if output is not None else None
+
+
+def _optional_decl(
+    viewed: dict[str, TensorParam], field: str
+) -> tuple[str | None, str, str, bool]:
+    """The declaration of input `field`, or an empty one if it is absent."""
+    param = viewed.get(field)
+    return param.decl_spec() if param is not None else (None, "", "", True)
+
+
+def _ref_callables(viewed: dict[str, TensorParam]) -> dict[str, object]:
+    """Template arguments `<field>_at`: the element of input `field` at the
+    given subscripts (in the axes the op sees)."""
+    return {f"{field}_at": param.ref_at for field, param in viewed.items()}
 
 
 def _matmul_output_vars(
@@ -8600,6 +8680,9 @@ class GruOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return self.__io_inputs__
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -8652,56 +8735,30 @@ class GruOp(RenderableOpBase):
                 self.hidden_size,
             )
         )
+        viewed = _viewed_inputs(
+            emitter,
+            self,
+            params,
+            {
+                "input_x": (c_type, input_x_shape),
+                "input_w": (c_type, w_shape),
+                "input_r": (c_type, r_shape),
+                "input_b": (c_type, b_shape),
+                "input_sequence_lens": (
+                    (self.sequence_lens_dtype or ScalarType.I64).c_type,
+                    seq_shape,
+                ),
+                "input_initial_h": (c_type, h_shape),
+            },
+        )
         param_decls = emitter.build_param_decls(
             [
-                (
-                    params["input_x"],
-                    c_type,
-                    emitter.param_array_suffix(input_x_shape),
-                    True,
-                ),
-                (
-                    params["input_w"],
-                    c_type,
-                    emitter.param_array_suffix(w_shape),
-                    True,
-                ),
-                (
-                    params["input_r"],
-                    c_type,
-                    emitter.param_array_suffix(r_shape),
-                    True,
-                ),
-                (
-                    (
-                        params["input_b"],
-                        c_type,
-                        emitter.param_array_suffix(b_shape),
-                        True,
-                    )
-                    if params["input_b"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (
-                        params["input_sequence_lens"],
-                        (self.sequence_lens_dtype or ScalarType.I64).c_type,
-                        emitter.param_array_suffix(seq_shape),
-                        True,
-                    )
-                    if params["input_sequence_lens"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (
-                        params["input_initial_h"],
-                        c_type,
-                        emitter.param_array_suffix(h_shape),
-                        True,
-                    )
-                    if params["input_initial_h"]
-                    else (None, "", "", True)
-                ),
+                viewed["input_x"].decl_spec(),
+                viewed["input_w"].decl_spec(),
+                viewed["input_r"].decl_spec(),
+                _optional_decl(viewed, "input_b"),
+                _optional_decl(viewed, "input_sequence_lens"),
+                _optional_decl(viewed, "input_initial_h"),
                 (
                     (
                         params["output_y"],
@@ -8746,6 +8803,7 @@ class GruOp(RenderableOpBase):
                 output_y=params["output_y"],
                 output_y_h=params["output_y_h"],
                 params=param_decls,
+                **_ref_callables(viewed),
                 c_type=c_type,
                 seq_c_type=(self.sequence_lens_dtype or ScalarType.I64).c_type,
                 zero_literal=zero_literal,
@@ -8843,6 +8901,9 @@ class RnnOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return self.__io_inputs__
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -8895,56 +8956,30 @@ class RnnOp(RenderableOpBase):
                 self.hidden_size,
             )
         )
+        viewed = _viewed_inputs(
+            emitter,
+            self,
+            params,
+            {
+                "input_x": (c_type, input_x_shape),
+                "input_w": (c_type, w_shape),
+                "input_r": (c_type, r_shape),
+                "input_b": (c_type, b_shape),
+                "input_sequence_lens": (
+                    (self.sequence_lens_dtype or ScalarType.I64).c_type,
+                    seq_shape,
+                ),
+                "input_initial_h": (c_type, h_shape),
+            },
+        )
         param_decls = emitter.build_param_decls(
             [
-                (
-                    params["input_x"],
-                    c_type,
-                    emitter.param_array_suffix(input_x_shape),
-                    True,
-                ),
-                (
-                    params["input_w"],
-                    c_type,
-                    emitter.param_array_suffix(w_shape),
-                    True,
-                ),
-                (
-                    params["input_r"],
-                    c_type,
-                    emitter.param_array_suffix(r_shape),
-                    True,
-                ),
-                (
-                    (
-                        params["input_b"],
-                        c_type,
-                        emitter.param_array_suffix(b_shape),
-                        True,
-                    )
-                    if params["input_b"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (
-                        params["input_sequence_lens"],
-                        (self.sequence_lens_dtype or ScalarType.I64).c_type,
-                        emitter.param_array_suffix(seq_shape),
-                        True,
-                    )
-                    if params["input_sequence_lens"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (
-                        params["input_initial_h"],
-                        c_type,
-                        emitter.param_array_suffix(h_shape),
-                        True,
-                    )
-                    if params["input_initial_h"]
-                    else (None, "", "", True)
-                ),
+                viewed["input_x"].decl_spec(),
+                viewed["input_w"].decl_spec(),
+                viewed["input_r"].decl_spec(),
+                _optional_decl(viewed, "input_b"),
+                _optional_decl(viewed, "input_sequence_lens"),
+                _optional_decl(viewed, "input_initial_h"),
                 (
                     (
                         params["output_y"],
@@ -8989,6 +9024,7 @@ class RnnOp(RenderableOpBase):
                 output_y=params["output_y"],
                 output_y_h=params["output_y_h"],
                 params=param_decls,
+                **_ref_callables(viewed),
                 c_type=c_type,
                 seq_c_type=(self.sequence_lens_dtype or ScalarType.I64).c_type,
                 zero_literal=zero_literal,
@@ -9090,6 +9126,9 @@ class LstmOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return self.__io_inputs__
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -9115,111 +9154,40 @@ class LstmOp(RenderableOpBase):
                 ("output_y_c", self.output_y_c),
             ]
         )
-        input_x_shape = emitter.ctx_shape(self.input_x)
-        input_x_dim_names = emitter.dim_names_for(self.input_x)
-        input_x_dims = CEmitterCompat.shape_dim_exprs(input_x_shape, input_x_dim_names)
-        seq_length = input_x_dims[0] if self.layout == 0 else input_x_dims[1]
-        batch_size = input_x_dims[1] if self.layout == 0 else input_x_dims[0]
-        w_shape = emitter.ctx_shape(self.input_w)
-        r_shape = emitter.ctx_shape(self.input_r)
-        b_shape = emitter.ctx_shape(self.input_b) if self.input_b is not None else None
-        seq_shape = (
-            emitter.ctx_shape(self.input_sequence_lens)
-            if self.input_sequence_lens is not None
-            else None
-        )
-        h_name = self.input_initial_h or self.output_y_h
-        h_shape = emitter.ctx_shape(h_name) if h_name is not None else None
-        c_name = self.input_initial_c or self.output_y_c
-        c_shape = emitter.ctx_shape(c_name) if c_name is not None else None
-        p_shape = emitter.ctx_shape(self.input_p) if self.input_p is not None else None
+        seq_c_type = (self.sequence_lens_dtype or ScalarType.I64).c_type
+        x_dims = _seen_dims(emitter, self, "input_x")
+        seq_length = x_dims[0] if self.layout == 0 else x_dims[1]
+        batch_size = x_dims[1] if self.layout == 0 else x_dims[0]
+        h_shape = _state_shape(emitter, self, "input_initial_h", self.output_y_h)
+        c_shape = _state_shape(emitter, self, "input_initial_c", self.output_y_c)
         y_shape = (
             emitter.ctx_shape(self.output_y) if self.output_y is not None else None
         )
+        viewed = _viewed_inputs(
+            emitter,
+            self,
+            params,
+            {
+                "input_x": (c_type, None),
+                "input_w": (c_type, None),
+                "input_r": (c_type, None),
+                "input_b": (c_type, None),
+                "input_sequence_lens": (seq_c_type, None),
+                "input_initial_h": (c_type, None),
+                "input_initial_c": (c_type, None),
+                "input_p": (c_type, None),
+            },
+        )
         param_decls = emitter.build_param_decls(
             [
-                (
-                    params["input_x"],
-                    c_type,
-                    emitter.param_array_suffix(input_x_shape, input_x_dim_names),
-                    True,
-                ),
-                (
-                    params["input_w"],
-                    c_type,
-                    emitter.param_array_suffix(
-                        w_shape, emitter.dim_names_for(self.input_w)
-                    ),
-                    True,
-                ),
-                (
-                    params["input_r"],
-                    c_type,
-                    emitter.param_array_suffix(
-                        r_shape, emitter.dim_names_for(self.input_r)
-                    ),
-                    True,
-                ),
-                (
-                    (
-                        params["input_b"],
-                        c_type,
-                        emitter.param_array_suffix(
-                            b_shape, emitter.dim_names_for(self.input_b)
-                        ),
-                        True,
-                    )
-                    if params["input_b"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (
-                        params["input_sequence_lens"],
-                        (self.sequence_lens_dtype or ScalarType.I64).c_type,
-                        emitter.param_array_suffix(
-                            seq_shape, emitter.dim_names_for(self.input_sequence_lens)
-                        ),
-                        True,
-                    )
-                    if params["input_sequence_lens"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (
-                        params["input_initial_h"],
-                        c_type,
-                        emitter.param_array_suffix(
-                            h_shape, emitter.dim_names_for(self.input_initial_h)
-                        ),
-                        True,
-                    )
-                    if params["input_initial_h"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (
-                        params["input_initial_c"],
-                        c_type,
-                        emitter.param_array_suffix(
-                            c_shape, emitter.dim_names_for(self.input_initial_c)
-                        ),
-                        True,
-                    )
-                    if params["input_initial_c"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (
-                        params["input_p"],
-                        c_type,
-                        emitter.param_array_suffix(
-                            p_shape, emitter.dim_names_for(self.input_p)
-                        ),
-                        True,
-                    )
-                    if params["input_p"]
-                    else (None, "", "", True)
-                ),
+                viewed["input_x"].decl_spec(),
+                viewed["input_w"].decl_spec(),
+                viewed["input_r"].decl_spec(),
+                _optional_decl(viewed, "input_b"),
+                _optional_decl(viewed, "input_sequence_lens"),
+                _optional_decl(viewed, "input_initial_h"),
+                _optional_decl(viewed, "input_initial_c"),
+                _optional_decl(viewed, "input_p"),
                 (
                     (
                         params["output_y"],
@@ -9284,8 +9252,9 @@ class LstmOp(RenderableOpBase):
                 output_y_c=params["output_y_c"],
                 dim_args=dim_args,
                 params=param_decls,
+                **_ref_callables(viewed),
                 c_type=c_type,
-                seq_c_type=(self.sequence_lens_dtype or ScalarType.I64).c_type,
+                seq_c_type=seq_c_type,
                 zero_literal=zero_literal,
                 one_literal=emitter.format_literal(self.dtype, 1),
                 clip_literal=(
@@ -9402,6 +9371,9 @@ class DynamicQuantizeLstmOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return self.__io_inputs__
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -9432,151 +9404,59 @@ class DynamicQuantizeLstmOp(RenderableOpBase):
                 ("output_y_c", self.output_y_c),
             ]
         )
-        input_x_shape = emitter.ctx_shape(self.input_x)
-        input_x_dim_names = emitter.dim_names_for(self.input_x)
-        input_x_dims = CEmitterCompat.shape_dim_exprs(input_x_shape, input_x_dim_names)
-        seq_length = input_x_dims[0]
-        batch_size = input_x_dims[1]
-        w_shape = emitter.ctx_shape(self.input_w)
-        r_shape = emitter.ctx_shape(self.input_r)
-        b_shape = emitter.ctx_shape(self.input_b) if self.input_b is not None else None
-        seq_shape = (
-            emitter.ctx_shape(self.input_sequence_lens)
-            if self.input_sequence_lens is not None
-            else None
-        )
-        h_name = self.input_initial_h or self.output_y_h
-        h_shape = emitter.ctx_shape(h_name) if h_name is not None else None
-        c_name = self.input_initial_c or self.output_y_c
-        c_shape = emitter.ctx_shape(c_name) if c_name is not None else None
-        p_shape = emitter.ctx_shape(self.input_p) if self.input_p is not None else None
+        seq_c_type = (self.sequence_lens_dtype or ScalarType.I64).c_type
+        x_dims = _seen_dims(emitter, self, "input_x")
+        seq_length = x_dims[0]
+        batch_size = x_dims[1]
+        h_shape = _state_shape(emitter, self, "input_initial_h", self.output_y_h)
+        c_shape = _state_shape(emitter, self, "input_initial_c", self.output_y_c)
         y_shape = (
             emitter.ctx_shape(self.output_y) if self.output_y is not None else None
         )
-        w_scale_shape = emitter.ctx_shape(self.w_scale)
-        w_zp_shape = emitter.ctx_shape(self.w_zero_point)
-        r_scale_shape = emitter.ctx_shape(self.r_scale)
-        r_zp_shape = emitter.ctx_shape(self.r_zero_point)
+        views = input_views(emitter, self)
+        quant_shapes = {
+            field: seen_shape(emitter.ctx_shape(getattr(self, field)), views.get(field))
+            for field in ("w_scale", "w_zero_point", "r_scale", "r_zero_point")
+        }
+        w_scale_shape = quant_shapes["w_scale"]
+        r_scale_shape = quant_shapes["r_scale"]
 
         per_column_w = len(w_scale_shape) == 2 and w_scale_shape[1] > 1
         per_column_r = len(r_scale_shape) == 2 and r_scale_shape[1] > 1
 
+        viewed = _viewed_inputs(
+            emitter,
+            self,
+            params,
+            {
+                "input_x": (c_type, None),
+                "input_w": (self.w_dtype.c_type, None),
+                "input_r": (self.r_dtype.c_type, None),
+                "input_b": (c_type, None),
+                "input_sequence_lens": (seq_c_type, None),
+                "input_initial_h": (c_type, None),
+                "input_initial_c": (c_type, None),
+                "input_p": (c_type, None),
+                "w_scale": (c_type, None),
+                "w_zero_point": (self.w_dtype.c_type, None),
+                "r_scale": (c_type, None),
+                "r_zero_point": (self.r_dtype.c_type, None),
+            },
+        )
         param_decls = emitter.build_param_decls(
             [
-                (
-                    params["input_x"],
-                    c_type,
-                    emitter.param_array_suffix(input_x_shape, input_x_dim_names),
-                    True,
-                ),
-                (
-                    params["input_w"],
-                    self.w_dtype.c_type,
-                    emitter.param_array_suffix(
-                        w_shape, emitter.dim_names_for(self.input_w)
-                    ),
-                    True,
-                ),
-                (
-                    params["input_r"],
-                    self.r_dtype.c_type,
-                    emitter.param_array_suffix(
-                        r_shape, emitter.dim_names_for(self.input_r)
-                    ),
-                    True,
-                ),
-                (
-                    (
-                        params["input_b"],
-                        c_type,
-                        emitter.param_array_suffix(
-                            b_shape, emitter.dim_names_for(self.input_b)
-                        ),
-                        True,
-                    )
-                    if params["input_b"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (
-                        params["input_sequence_lens"],
-                        (self.sequence_lens_dtype or ScalarType.I64).c_type,
-                        emitter.param_array_suffix(
-                            seq_shape, emitter.dim_names_for(self.input_sequence_lens)
-                        ),
-                        True,
-                    )
-                    if params["input_sequence_lens"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (
-                        params["input_initial_h"],
-                        c_type,
-                        emitter.param_array_suffix(
-                            h_shape, emitter.dim_names_for(self.input_initial_h)
-                        ),
-                        True,
-                    )
-                    if params["input_initial_h"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (
-                        params["input_initial_c"],
-                        c_type,
-                        emitter.param_array_suffix(
-                            c_shape, emitter.dim_names_for(self.input_initial_c)
-                        ),
-                        True,
-                    )
-                    if params["input_initial_c"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (
-                        params["input_p"],
-                        c_type,
-                        emitter.param_array_suffix(
-                            p_shape, emitter.dim_names_for(self.input_p)
-                        ),
-                        True,
-                    )
-                    if params["input_p"]
-                    else (None, "", "", True)
-                ),
-                (
-                    params["w_scale"],
-                    c_type,
-                    emitter.param_array_suffix(
-                        w_scale_shape, emitter.dim_names_for(self.w_scale)
-                    ),
-                    True,
-                ),
-                (
-                    params["w_zero_point"],
-                    self.w_dtype.c_type,
-                    emitter.param_array_suffix(
-                        w_zp_shape, emitter.dim_names_for(self.w_zero_point)
-                    ),
-                    True,
-                ),
-                (
-                    params["r_scale"],
-                    c_type,
-                    emitter.param_array_suffix(
-                        r_scale_shape, emitter.dim_names_for(self.r_scale)
-                    ),
-                    True,
-                ),
-                (
-                    params["r_zero_point"],
-                    self.r_dtype.c_type,
-                    emitter.param_array_suffix(
-                        r_zp_shape, emitter.dim_names_for(self.r_zero_point)
-                    ),
-                    True,
-                ),
+                viewed["input_x"].decl_spec(),
+                viewed["input_w"].decl_spec(),
+                viewed["input_r"].decl_spec(),
+                _optional_decl(viewed, "input_b"),
+                _optional_decl(viewed, "input_sequence_lens"),
+                _optional_decl(viewed, "input_initial_h"),
+                _optional_decl(viewed, "input_initial_c"),
+                _optional_decl(viewed, "input_p"),
+                viewed["w_scale"].decl_spec(),
+                viewed["w_zero_point"].decl_spec(),
+                viewed["r_scale"].decl_spec(),
+                viewed["r_zero_point"].decl_spec(),
                 (
                     (
                         params["output_y"],
@@ -9645,10 +9525,17 @@ class DynamicQuantizeLstmOp(RenderableOpBase):
                 output_y_c=params["output_y_c"],
                 dim_args=dim_args,
                 params=param_decls,
+                **{
+                    **_ref_callables(viewed),
+                    **{
+                        f"{field}_at": _per_direction_ref(viewed[field], shape)
+                        for field, shape in quant_shapes.items()
+                    },
+                },
                 c_type=c_type,
                 w_c_type=self.w_dtype.c_type,
                 r_c_type=self.r_dtype.c_type,
-                seq_c_type=(self.sequence_lens_dtype or ScalarType.I64).c_type,
+                seq_c_type=seq_c_type,
                 zero_literal=zero_literal,
                 one_literal=emitter.format_literal(self.dtype, 1),
                 clip_literal=(
@@ -10782,6 +10669,9 @@ class AttnLSTMOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return self.__io_inputs__
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -10813,109 +10703,81 @@ class AttnLSTMOp(RenderableOpBase):
         ]
         params = emitter.shared_param_map(io_pairs)
 
-        def _shape(name: str | None) -> tuple[int, ...] | None:
-            return emitter.ctx_shape(name) if name else None
+        def _output_suffix(name: str | None, shape: tuple[int, ...] | None) -> str:
+            if name is None or shape is None:
+                return ""
+            return emitter.param_array_suffix(shape, emitter.dim_names_for(name))
 
-        def _dim_names(name: str | None):
-            return emitter.dim_names_for(name) if name else None
-
-        def _suffix(name: str | None, shape):
-            return (
-                emitter.param_array_suffix(shape, _dim_names(name))
-                if shape is not None
-                else ""
-            )
-
-        x_shape = emitter.ctx_shape(self.input_x)
-        w_shape = emitter.ctx_shape(self.input_w)
-        r_shape = emitter.ctx_shape(self.input_r)
-        b_shape = _shape(self.input_b)
-        seq_shape = _shape(self.input_sequence_lens)
-        h_shape_name = self.input_initial_h or self.output_y_h
-        h_shape = _shape(h_shape_name)
-        c_shape_name = self.input_initial_c or self.output_y_c
-        c_shape = _shape(c_shape_name)
-        qw_shape = emitter.ctx_shape(self.input_qw)
-        mw_shape = emitter.ctx_shape(self.input_mw)
-        v_shape = emitter.ctx_shape(self.input_v)
-        m_shape = emitter.ctx_shape(self.input_m)
-        mseq_shape = _shape(self.input_memory_seq_lens)
-        aw_shape = _shape(self.input_aw)
-        y_shape = _shape(self.output_y)
+        h_shape = _state_shape(emitter, self, "input_initial_h", self.output_y_h)
+        c_shape = _state_shape(emitter, self, "input_initial_c", self.output_y_c)
+        y_shape = (
+            emitter.ctx_shape(self.output_y) if self.output_y is not None else None
+        )
 
         seq_c_type = (self.sequence_lens_dtype or ScalarType.I32).c_type
         mseq_c_type = (self.memory_seq_lens_dtype or ScalarType.I32).c_type
 
+        viewed = _viewed_inputs(
+            emitter,
+            self,
+            params,
+            {
+                "input_x": (c_type, None),
+                "input_w": (c_type, None),
+                "input_r": (c_type, None),
+                "input_b": (c_type, None),
+                "input_sequence_lens": (seq_c_type, None),
+                "input_initial_h": (c_type, None),
+                "input_initial_c": (c_type, None),
+                "input_qw": (c_type, None),
+                "input_mw": (c_type, None),
+                "input_v": (c_type, None),
+                "input_m": (c_type, None),
+                "input_memory_seq_lens": (mseq_c_type, None),
+                "input_aw": (c_type, None),
+            },
+        )
         decls_list = [
-            (params["input_x"], c_type, _suffix(self.input_x, x_shape), True),
-            (params["input_w"], c_type, _suffix(self.input_w, w_shape), True),
-            (params["input_r"], c_type, _suffix(self.input_r, r_shape), True),
-            (
-                (params["input_b"], c_type, _suffix(self.input_b, b_shape), True)
-                if params["input_b"]
-                else (None, "", "", True)
-            ),
-            (
-                (
-                    params["input_sequence_lens"],
-                    seq_c_type,
-                    _suffix(self.input_sequence_lens, seq_shape),
-                    True,
-                )
-                if params["input_sequence_lens"]
-                else (None, "", "", True)
-            ),
+            viewed["input_x"].decl_spec(),
+            viewed["input_w"].decl_spec(),
+            viewed["input_r"].decl_spec(),
+            _optional_decl(viewed, "input_b"),
+            _optional_decl(viewed, "input_sequence_lens"),
+            _optional_decl(viewed, "input_initial_h"),
+            _optional_decl(viewed, "input_initial_c"),
+            viewed["input_qw"].decl_spec(),
+            viewed["input_mw"].decl_spec(),
+            viewed["input_v"].decl_spec(),
+            viewed["input_m"].decl_spec(),
+            _optional_decl(viewed, "input_memory_seq_lens"),
+            _optional_decl(viewed, "input_aw"),
             (
                 (
-                    params["input_initial_h"],
+                    params["output_y"],
                     c_type,
-                    _suffix(self.input_initial_h, h_shape),
-                    True,
+                    _output_suffix(self.output_y, y_shape),
+                    False,
                 )
-                if params["input_initial_h"]
-                else (None, "", "", True)
-            ),
-            (
-                (
-                    params["input_initial_c"],
-                    c_type,
-                    _suffix(self.input_initial_c, c_shape),
-                    True,
-                )
-                if params["input_initial_c"]
-                else (None, "", "", True)
-            ),
-            (params["input_qw"], c_type, _suffix(self.input_qw, qw_shape), True),
-            (params["input_mw"], c_type, _suffix(self.input_mw, mw_shape), True),
-            (params["input_v"], c_type, _suffix(self.input_v, v_shape), True),
-            (params["input_m"], c_type, _suffix(self.input_m, m_shape), True),
-            (
-                (
-                    params["input_memory_seq_lens"],
-                    mseq_c_type,
-                    _suffix(self.input_memory_seq_lens, mseq_shape),
-                    True,
-                )
-                if params["input_memory_seq_lens"]
-                else (None, "", "", True)
-            ),
-            (
-                (params["input_aw"], c_type, _suffix(self.input_aw, aw_shape), True)
-                if params["input_aw"]
-                else (None, "", "", True)
-            ),
-            (
-                (params["output_y"], c_type, _suffix(self.output_y, y_shape), False)
                 if params["output_y"]
                 else (None, "", "", False)
             ),
             (
-                (params["output_y_h"], c_type, _suffix(self.output_y_h, h_shape), False)
+                (
+                    params["output_y_h"],
+                    c_type,
+                    _output_suffix(self.output_y_h, h_shape),
+                    False,
+                )
                 if params["output_y_h"]
                 else (None, "", "", False)
             ),
             (
-                (params["output_y_c"], c_type, _suffix(self.output_y_c, c_shape), False)
+                (
+                    params["output_y_c"],
+                    c_type,
+                    _output_suffix(self.output_y_c, c_shape),
+                    False,
+                )
                 if params["output_y_c"]
                 else (None, "", "", False)
             ),
@@ -10929,8 +10791,7 @@ class AttnLSTMOp(RenderableOpBase):
             )
         )
 
-        x_dim_names = emitter.dim_names_for(self.input_x)
-        x_dims = CEmitterCompat.shape_dim_exprs(x_shape, x_dim_names)
+        x_dims = _seen_dims(emitter, self, "input_x")
         seq_length = x_dims[0]
         batch_size = x_dims[1]
 
@@ -10940,6 +10801,7 @@ class AttnLSTMOp(RenderableOpBase):
                 op_name=op_name,
                 dim_args=dim_args,
                 params=param_decls,
+                **_ref_callables(viewed),
                 c_type=c_type,
                 zero_literal=zero_literal,
                 min_literal=min_literal,
