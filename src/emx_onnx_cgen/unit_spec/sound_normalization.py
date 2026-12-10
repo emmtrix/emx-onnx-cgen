@@ -5,10 +5,9 @@ as LayerNormalization does over its last axes (``layer_normalized`` in
 ``sound.py``) and then scale and shift each channel: InstanceNormalization
 the spatial elements of one channel, GroupNormalization those of a group of
 channels. LpNormalization divides by the norm along one axis.
-
-MeanVarianceNormalization has no rule: its function body computes the
-variance as ``E[x**2] - E[x]**2``, which rounds below 0 for nearly constant
-inputs, and the square root is then NaN.
+MeanVarianceNormalization divides the deviation from the mean by the
+standard deviation plus 1e-9, LRN each element by a power of the sum of the
+squares in its window of channels.
 """
 
 from __future__ import annotations
@@ -16,7 +15,15 @@ from __future__ import annotations
 import numpy as np
 
 from .boxes import Box, NodeContext
-from .sound import Result, _magnitude, _product, _rule, layer_normalized
+from .sound import (
+    Result,
+    _magnitude,
+    _product,
+    _rule,
+    _square,
+    deviation_from_mean,
+    layer_normalized,
+)
 
 
 @_rule("InstanceNormalization", attributes=("epsilon",))
@@ -115,3 +122,121 @@ def _lp_normalization(ctx: NodeContext) -> Result:
         normalized(x.low, others_largest),
     )
     return Box(low, high)
+
+
+# The function body adds it to the standard deviation.
+_MVN_EPSILON = 1e-9
+
+
+@_rule("MeanVarianceNormalization", attributes=("axes",))
+def _mean_variance_normalization(ctx: NodeContext) -> Result:
+    """Per element, ``d = x_i - mean`` from the box exactly; the standard
+    deviation is at least ``|d| / sqrt(n - 1)``, so the normalized value is
+    at most ``|d| / (|d| / sqrt(n - 1) + 1e-9)`` in magnitude, with the sign
+    of d. The bound is that of the exact variance: the function body
+    computes it as ``E[x**2] - E[x]**2``, which can round below 0 (and the
+    square root to NaN) for nearly constant inputs; emx subtracts the mean
+    first."""
+    x = ctx.full(0)
+    # 1e-9 rounds to 0 in float16 and bfloat16: a constant input gives 0 / 0.
+    if x is None or ctx.output_type() not in ("float", "double"):
+        return None
+    shape = x.low.shape
+    rank = len(shape)
+    axes = [int(axis) for axis in ctx.attribute("axes", (0, 2, 3))]  # type: ignore[union-attr]
+    if not axes or any(not -rank <= axis < rank for axis in axes):
+        return None
+    reduced = tuple(sorted({axis % rank for axis in axes}))
+    order = tuple(axis for axis in range(rank) if axis not in reduced) + reduced
+    rows = tuple(shape[axis] for axis in order[: rank - len(reduced)]) + (-1,)
+    low = x.low.transpose(order).reshape(rows)
+    high = x.high.transpose(order).reshape(rows)
+    count = low.shape[-1]
+    if count == 0:
+        return None
+    d_low, d_high = deviation_from_mean(low, high)
+    y_low = -_deviation_magnitude(np.maximum(-d_low, 0.0), count)
+    y_high = _deviation_magnitude(np.maximum(d_high, 0.0), count)
+    permuted = tuple(shape[axis] for axis in order)
+    inverse = np.argsort(order)
+    return Box(
+        y_low.reshape(permuted).transpose(inverse),
+        y_high.reshape(permuted).transpose(inverse),
+    )
+
+
+def _deviation_magnitude(distance: np.ndarray, count: int) -> np.ndarray:
+    """The largest |x_i - mean| / (std + epsilon) for a distance from the
+    mean of at most ``distance``."""
+    if count == 1:
+        return np.zeros_like(distance)
+    limit = np.sqrt(count - 1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        value = distance / (distance / limit + _MVN_EPSILON)
+    return np.where(distance > 0, np.minimum(value, limit), 0.0)
+
+
+@_rule("LRN", attributes=("alpha", "beta", "bias", "size"))
+def _lrn(ctx: NodeContext) -> Result:
+    """``y = x / (bias + alpha / size * s)**beta`` with ``s`` the sum of the
+    squares in the window of channels around x, x included. With the sum of
+    the other squares ``o`` fixed, ``t / (b + k * t**2)**beta`` (``t = |x|``,
+    ``b = bias + k * o``) rises up to ``sqrt(b / (k * (2 * beta - 1)))``
+    and falls behind it, and it falls with ``o``: the largest magnitude at
+    the smallest ``o``, the smallest at the largest ``o``."""
+    x = ctx.full(0)
+    size = int(ctx.attribute("size", 0))  # type: ignore[call-overload]
+    alpha = float(ctx.attribute("alpha", 1e-4))  # type: ignore[arg-type]
+    beta = float(ctx.attribute("beta", 0.75))  # type: ignore[arg-type]
+    bias = float(ctx.attribute("bias", 1.0))  # type: ignore[arg-type]
+    if x is None or x.low.ndim < 2 or size <= 0:
+        return None
+    if alpha < 0 or beta <= 0 or bias <= 0:
+        return None
+    factor = alpha / size
+    squares = _square(x)
+    others_low = _window_sum(squares.low, size) - squares.low
+    others_high = _window_sum(squares.high, size) - squares.high
+    smallest_base = bias + factor * np.maximum(others_low, 0.0)
+    largest_base = bias + factor * np.maximum(others_high, 0.0)
+
+    def scaled(t: np.ndarray, base: np.ndarray) -> np.ndarray:
+        return t / (base + factor * t**2) ** beta
+
+    def largest(low: np.ndarray, high: np.ndarray) -> np.ndarray:
+        """The largest value for ``t`` in ``[low..high]``."""
+        if beta > 0.5 and factor > 0:
+            peak = np.sqrt(smallest_base / (factor * (2 * beta - 1)))
+            return scaled(np.clip(peak, low, high), smallest_base)
+        return scaled(high, smallest_base)
+
+    def smallest(low: np.ndarray, high: np.ndarray) -> np.ndarray:
+        return np.minimum(scaled(low, largest_base), scaled(high, largest_base))
+
+    positive_low, positive_high = np.maximum(x.low, 0.0), np.maximum(x.high, 0.0)
+    negative_low, negative_high = np.maximum(-x.high, 0.0), np.maximum(-x.low, 0.0)
+    high = np.where(
+        x.high > 0,
+        largest(positive_low, positive_high),
+        -smallest(negative_low, negative_high),
+    )
+    low = np.where(
+        x.low < 0,
+        -largest(negative_low, negative_high),
+        smallest(positive_low, positive_high),
+    )
+    return Box(low, high)
+
+
+def _window_sum(values: np.ndarray, size: int) -> np.ndarray:
+    """Per channel (axis 1) c, the sum over the channels from
+    ``c - floor((size - 1) / 2)`` to ``c + ceil((size - 1) / 2)``."""
+    before = (size - 1) // 2
+    after = size - 1 - before
+    channels = values.shape[1]
+    padded = np.concatenate(
+        [np.zeros_like(values[:, :1]), np.cumsum(values, axis=1)], axis=1
+    )
+    start = np.clip(np.arange(channels) - before, 0, channels)
+    end = np.clip(np.arange(channels) + after + 1, 0, channels)
+    return padded[:, end] - padded[:, start]

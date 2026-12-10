@@ -54,7 +54,7 @@ Supported operators: 266 / 266
 | Cos | ✅ |  |  | interval |
 | Cosh | ✅ |  |  | interval |
 | Crop | ✅ |  |  |  |
-| CumProd | ✅ |  |  |  |
+| CumProd | ✅ |  |  | interval |
 | CumSum | ✅ |  |  | interval |
 | DFT | ✅ | [Notes](docs/operator-notes.md#fft-related-operators-dft-stft) |  |  |
 | DeformConv | ✅ | [Notes](docs/operator-notes.md#convolution-family-conv-convtranspose-deformconv) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
@@ -90,7 +90,7 @@ Supported operators: 266 / 266
 | HannWindow | ✅ |  |  |  |
 | HardSigmoid | ✅ |  |  | interval |
 | HardSwish | ✅ |  |  | interval |
-| Hardmax | ✅ |  |  |  |
+| Hardmax | ✅ |  |  | interval |
 | Identity | ✅ |  |  | interval, zonotope |
 | If | ✅ |  |  |  |
 | ImageDecoder | ✅ | [Notes](docs/operator-notes.md#image-decoding-imagedecoder) | `--image-decoder-libs` |  |
@@ -98,7 +98,7 @@ Supported operators: 266 / 266
 | InstanceNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) |  | interval |
 | IsInf | ✅ |  |  |  |
 | IsNaN | ✅ |  |  |  |
-| LRN | ✅ |  |  |  |
+| LRN | ✅ |  |  | interval |
 | LSTM | ✅ | [Notes](docs/operator-notes.md#recurrent-networks-lstm-gru-rnn) |  | interval |
 | LayerNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | LeakyRelu | ✅ |  |  | interval, zonotope |
@@ -116,7 +116,7 @@ Supported operators: 266 / 266
 | MaxPool | ✅ |  |  | interval |
 | MaxUnpool | ✅ | [Notes](docs/operator-notes.md#reconstruction-col2im-maxunpool) |  |  |
 | Mean | ✅ |  |  | interval, zonotope |
-| MeanVarianceNormalization | ✅ |  |  |  |
+| MeanVarianceNormalization | ✅ |  |  | interval |
 | MelWeightMatrix | ✅ | [Notes](docs/operator-notes.md#mel-frequency-filter-banks-melweightmatrix) |  |  |
 | Min | ✅ |  |  | interval, zonotope |
 | Mish | ✅ |  |  | interval |
@@ -142,16 +142,16 @@ Supported operators: 266 / 266
 | RandomUniformLike | ✅ | [Notes](docs/operator-notes.md#random-number-generation-randomuniform-bernoulli) |  |  |
 | Range | ✅ |  |  | interval |
 | Reciprocal | ✅ |  |  | interval |
-| ReduceL1 | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
-| ReduceL2 | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
-| ReduceLogSum | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
-| ReduceLogSumExp | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
+| ReduceL1 | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
+| ReduceL2 | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
+| ReduceLogSum | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
+| ReduceLogSumExp | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | ReduceMax | ✅ |  |  | interval |
 | ReduceMean | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval, zonotope |
 | ReduceMin | ✅ |  |  | interval |
-| ReduceProd | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
+| ReduceProd | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | ReduceSum | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval, zonotope |
-| ReduceSumSquare | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
+| ReduceSumSquare | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | RegexFullMatch | ✅ |  |  |  |
 | Relu | ✅ |  |  | interval, zonotope |
 | Reshape | ✅ |  |  | interval, zonotope |
