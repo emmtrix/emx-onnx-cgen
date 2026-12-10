@@ -135,6 +135,15 @@ def _drop_bounded_output_dims(
 
 
 @dataclass(frozen=True)
+class CompiledWithBinding:
+    source: str
+    # The data file of --emit-data-file, else None.
+    data_source: str | None
+    weight_data: bytes | None
+    binding: BindingManifest
+
+
+@dataclass(frozen=True)
 class CompilerOptions:
     template_dir: Path | None = None
     model_name: str = "model"
@@ -477,11 +486,24 @@ class Compiler:
     ) -> tuple[str, bytes | None, BindingManifest]:
         """Like ``compile_with_weight_data``, plus the binding manifest of the
         emitted functions (for the unit specification, ``--spec-out``)."""
+        compiled = self.compile_with_binding(model, context=context)
+        return compiled.source, compiled.weight_data, compiled.binding
+
+    def compile_with_binding(
+        self,
+        model: onnx.ModelProto,
+        *,
+        data_file: bool = False,
+        context: _CompileContext | None = None,
+    ) -> CompiledWithBinding:
+        """The C file, its data file (``data_file``, ``--emit-data-file``), the
+        weight file and the binding manifest of the emitted functions."""
         ctx = context if context is not None else self._build_compile_context(model)
-        generated, binding = self._time_step(
+        generated, data_source, binding = self._time_step(
             "emit_model",
             lambda: self._emitter.emit_model_with_binding(
                 ctx.lowered,
+                data_file=data_file,
                 emit_testbench=self._options.emit_testbench,
                 testbench_optional_inputs=self._options.testbench_optional_inputs,
                 testbench_output_format=self._options.testbench_output_format,
@@ -496,7 +518,7 @@ class Compiler:
             "collect_weight_data",
             lambda: self._emitter.collect_weight_data(ctx.lowered.constants),
         )
-        return generated, weight_data, binding
+        return CompiledWithBinding(generated, data_source, weight_data, binding)
 
     def compile_with_data_file_and_weight_data(
         self, model: onnx.ModelProto

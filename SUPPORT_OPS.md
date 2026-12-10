@@ -44,7 +44,7 @@ Supported operators: 266 / 266
 | Clip | ✅ |  |  | interval, zonotope |  |
 | Col2Im | ✅ | [Notes](docs/operator-notes.md#reconstruction-col2im-maxunpool) |  | interval |  |
 | Compress | ✅ | [Notes](docs/operator-notes.md#dynamic-output-operators-unique-nonzero-compress) |  | interval |  |
-| Concat | ✅ |  |  | interval, zonotope |  |
+| Concat | ✅ |  |  | interval, zonotope | ✅ |
 | ConcatFromSequence | ✅ |  | `--sequence-element-shape` |  |  |
 | Constant | ✅ |  |  |  |  |
 | ConstantOfShape | ✅ |  |  | interval |  |
@@ -59,7 +59,7 @@ Supported operators: 266 / 266
 | DFT | ✅ | [Notes](docs/operator-notes.md#fft-related-operators-dft-stft) |  |  |  |
 | DeformConv | ✅ | [Notes](docs/operator-notes.md#convolution-family-conv-convtranspose-deformconv) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |  |
 | DepthToSpace | ✅ |  |  | interval, zonotope |  |
-| DequantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  | interval |  |
+| DequantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  | interval | ✅ |
 | Det | ✅ |  |  |  |  |
 | Div | ✅ |  |  | interval, zonotope | ✅ |
 | Dropout | ✅ |  |  | interval, zonotope |  |
@@ -72,7 +72,7 @@ Supported operators: 266 / 266
 | Exp | ✅ |  |  | interval, zonotope | ✅ |
 | Expand | ✅ |  |  | interval, zonotope |  |
 | EyeLike | ✅ |  |  | interval |  |
-| Flatten | ✅ |  |  | interval, zonotope |  |
+| Flatten | ✅ |  |  | interval, zonotope | ✅ |
 | Floor | ✅ |  |  | interval | ✅ |
 | GRU | ✅ | [Notes](docs/operator-notes.md#recurrent-networks-lstm-gru-rnn) |  | interval |  |
 | Gather | ✅ |  |  | interval, zonotope |  |
@@ -136,7 +136,7 @@ Supported operators: 266 / 266
 | Pow | ✅ |  |  | interval, zonotope |  |
 | QLinearConv | ✅ |  |  | interval |  |
 | QLinearMatMul | ✅ |  |  | interval |  |
-| QuantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  | interval |  |
+| QuantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  | interval | ✅ |
 | RMSNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) |  | interval |  |
 | RNN | ✅ | [Notes](docs/operator-notes.md#recurrent-networks-lstm-gru-rnn) |  | interval |  |
 | RandomUniformLike | ✅ | [Notes](docs/operator-notes.md#random-number-generation-randomuniform-bernoulli) |  |  |  |
@@ -154,7 +154,7 @@ Supported operators: 266 / 266
 | ReduceSumSquare | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval | ✅ |
 | RegexFullMatch | ✅ |  |  |  |  |
 | Relu | ✅ |  |  | interval, zonotope | ✅ |
-| Reshape | ✅ |  |  | interval, zonotope |  |
+| Reshape | ✅ |  |  | interval, zonotope | ✅ |
 | Resize | ✅ | [Notes](docs/operator-notes.md#spatial-sampling-resize-gridsample-roialign) |  | interval |  |
 | ReverseSequence | ✅ |  |  | interval |  |
 | RoiAlign | ✅ | [Notes](docs/operator-notes.md#spatial-sampling-resize-gridsample-roialign) |  | interval |  |
@@ -190,7 +190,7 @@ Supported operators: 266 / 266
 | Split | ✅ |  |  | interval, zonotope |  |
 | SplitToSequence | ✅ |  | `--sequence-element-shape` |  |  |
 | Sqrt | ✅ |  |  | interval, zonotope | ✅ |
-| Squeeze | ✅ |  |  | interval, zonotope |  |
+| Squeeze | ✅ |  |  | interval, zonotope | ✅ |
 | StringConcat | ✅ |  |  |  |  |
 | StringNormalizer | ✅ |  |  |  |  |
 | StringSplit | ✅ |  |  |  |  |
@@ -205,10 +205,10 @@ Supported operators: 266 / 266
 | ThresholdedRelu | ✅ |  |  | interval |  |
 | Tile | ✅ |  |  | interval, zonotope |  |
 | TopK | ✅ | [Notes](docs/operator-notes.md#selection-and-filtering-topk-nonmaxsuppression) |  | interval |  |
-| Transpose | ✅ |  |  | interval, zonotope |  |
+| Transpose | ✅ |  |  | interval, zonotope | ✅ |
 | Trilu | ✅ |  |  | interval |  |
 | Unique | ✅ | [Notes](docs/operator-notes.md#dynamic-output-operators-unique-nonzero-compress) |  |  |  |
-| Unsqueeze | ✅ |  |  | interval, zonotope |  |
+| Unsqueeze | ✅ |  |  | interval, zonotope | ✅ |
 | Upsample | ✅ |  |  | interval |  |
 | Where | ✅ |  |  | interval, zonotope |  |
 | Xor | ✅ |  |  | interval |  |
@@ -230,7 +230,7 @@ Supported operators: 266 / 266
 | com.microsoft.ConvTransposeWithDynamicPads | ✅ |  |  |  |  |
 | com.microsoft.CropAndResize | ✅ |  |  | interval |  |
 | com.microsoft.DecoderMaskedMultiHeadAttention | ✅ |  |  |  |  |
-| com.microsoft.DequantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  | interval |  |
+| com.microsoft.DequantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  | interval | ✅ |
 | com.microsoft.DynamicQuantizeLSTM | ✅ |  |  |  |  |
 | com.microsoft.DynamicQuantizeMatMul | ✅ |  |  | interval |  |
 | com.microsoft.DynamicTimeWarping | ✅ |  |  |  |  |
@@ -267,7 +267,7 @@ Supported operators: 266 / 266
 | com.microsoft.QLinearSoftmax | ✅ | [Notes](docs/operator-notes.md#softmax-and-logsoftmax) | `--replicate-ort-bugs` | interval |  |
 | com.microsoft.QLinearWhere | ✅ |  |  | interval |  |
 | com.microsoft.QMoE | ✅ |  |  |  |  |
-| com.microsoft.QuantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  | interval |  |
+| com.microsoft.QuantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  | interval | ✅ |
 | com.microsoft.RotaryEmbedding | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) |  | interval |  |
 | com.microsoft.SampleOp | ✅ |  |  |  |  |
 | com.microsoft.SkipLayerNormalization | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |  |

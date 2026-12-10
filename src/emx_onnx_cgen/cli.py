@@ -1951,24 +1951,14 @@ def _compile_model(
         compiler = Compiler(options)
         unit_spec = None
         api_header = None
-        if args.emit_data_file:
-            for flag, value in (
-                ("--spec-out", args.spec_out),
-                ("--header-out", header_out),
-            ):
-                if value is not None:
-                    raise UnitSpecError(
-                        f"{flag} does not support --emit-data-file yet. "
-                        "Hint: compile without --emit-data-file"
-                    )
-            generated, data_source, weight_data = (
-                compiler.compile_with_data_file_and_weight_data(model)
+        if args.spec_out is not None or header_out is not None:
+            compiled = compiler.compile_with_binding(
+                model, data_file=bool(args.emit_data_file)
             )
-        elif args.spec_out is not None or header_out is not None:
-            generated, weight_data, binding = (
-                compiler.compile_with_weight_data_and_binding(model)
-            )
-            data_source = None
+            generated = compiled.source
+            data_source = compiled.data_source
+            weight_data = compiled.weight_data
+            binding = compiled.binding
             if args.spec_out is not None:
                 unit_spec = _build_unit_spec(
                     args, model, binding, model_name, model_path, model_checksum
@@ -1986,6 +1976,10 @@ def _compile_model(
                     ),
                     unit_spec.content.needs if unit_spec is not None else (),
                 )
+        elif args.emit_data_file:
+            generated, data_source, weight_data = (
+                compiler.compile_with_data_file_and_weight_data(model)
+            )
         else:
             generated, weight_data = compiler.compile_with_weight_data(model)
             data_source = None
@@ -2088,10 +2082,59 @@ def _build_unit_spec(
         binding,
         SpecOptions(
             model_name=model_name,
-            source_model=f"{model_path.name} sha256:{model_checksum}",
+            source_model=_source_model(model, model_path, model_checksum),
             id_prefix=args.spec_id_prefix,
         ),
     )
+
+
+def _source_model(model: onnx.ModelProto, model_path: Path, model_checksum: str) -> str:
+    """The ONNX file and its external data files with their SHA-256 hashes.
+
+    The import reads external data relative to the working directory
+    (``numpy_helper.to_array`` without a base directory), so the hashes are
+    of the files found there.
+    """
+    files = [f"{model_path.name} sha256:{model_checksum}"]
+    for location in _external_data_locations(model):
+        digest = hashlib.sha256(Path(location).read_bytes()).hexdigest()
+        files.append(f"{location} sha256:{digest}")
+    return ", ".join(files)
+
+
+def _external_data_locations(model: onnx.ModelProto) -> list[str]:
+    """The external data files of the model's tensors, in order of first use."""
+    locations: dict[str, None] = {}
+
+    def visit_tensor(tensor: onnx.TensorProto) -> None:
+        if tensor.data_location != onnx.TensorProto.EXTERNAL:
+            return
+        for entry in tensor.external_data:
+            if entry.key == "location":
+                locations.setdefault(entry.value)
+
+    def visit_graph(graph: onnx.GraphProto) -> None:
+        for tensor in graph.initializer:
+            visit_tensor(tensor)
+        for sparse in graph.sparse_initializer:
+            visit_tensor(sparse.values)
+            visit_tensor(sparse.indices)
+        for node in graph.node:
+            for attribute in node.attribute:
+                if attribute.HasField("t"):
+                    visit_tensor(attribute.t)
+                for tensor in attribute.tensors:
+                    visit_tensor(tensor)
+                if attribute.HasField("sparse_tensor"):
+                    visit_tensor(attribute.sparse_tensor.values)
+                    visit_tensor(attribute.sparse_tensor.indices)
+                if attribute.HasField("g"):
+                    visit_graph(attribute.g)
+                for subgraph in attribute.graphs:
+                    visit_graph(subgraph)
+
+    visit_graph(model.graph)
+    return list(locations)
 
 
 def _unit_spec_files(base: Path, unit_spec: UnitSpec) -> tuple[tuple[Path, str], ...]:

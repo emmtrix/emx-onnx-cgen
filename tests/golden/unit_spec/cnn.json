@@ -234,8 +234,8 @@
         },
         "IF-CNN-REF_F32_EXP-A": {
           "class_names": null,
-          "constraint": "Range: [-4.6..2.0]",
-          "content": "Range: derived from what the callers pass (node2_lse passes an element of input 0 of ReduceLogSumExp).",
+          "constraint": "Range: [-6.6..0.0]",
+          "content": "Range: derived from what the callers pass (node2_lse passes x - max(x), x an element of input 0 of ReduceLogSumExp and max(x) the maximum over the reduced elements).",
           "element": "a",
           "function": "ref_scalar_f32_exp",
           "id": "IF-CNN-REF_F32_EXP-A",
@@ -266,8 +266,8 @@
         },
         "IF-CNN-REF_F32_LOG-A": {
           "class_names": null,
-          "constraint": "Range: [0.0..66.6]",
-          "content": "Range: derived from what the callers pass (node2_lse passes the sum of exp(x) over the reduced elements x of input 0 of ReduceLogSumExp).",
+          "constraint": "Range: [1.0..9.0]",
+          "content": "Range: derived from what the callers pass (node2_lse passes the sum of exp(x - max(x)) over the reduced elements x of input 0 of ReduceLogSumExp).",
           "element": "a",
           "function": "ref_scalar_f32_log",
           "id": "IF-CNN-REF_F32_LOG-A",
@@ -293,6 +293,70 @@
             "emx-onnx-cgen"
           ],
           "title": "ref_scalar_f32_log: a value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-CNN-REF_F32_MAXIMUM-A": {
+          "class_names": null,
+          "constraint": "Range: [-4.6..2.0]",
+          "content": "Range: derived from what the callers pass (node2_lse passes the running maximum and an element of input 0 of ReduceLogSumExp).",
+          "element": "a",
+          "function": "ref_scalar_f32_maximum",
+          "id": "IF-CNN-REF_F32_MAXIMUM-A",
+          "links": [
+            "REQ-CNN-REF_F32_MAXIMUM-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_folded_inputs": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "precondition": null,
+          "range_source": "derived",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "cnn.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "ref_scalar_f32_maximum: a value domain",
+          "type": "spec",
+          "type_name": "Interface constraint"
+        },
+        "IF-CNN-REF_F32_MAXIMUM-B": {
+          "class_names": null,
+          "constraint": "Range: [-4.6..2.0]",
+          "content": "Range: derived from what the callers pass (node2_lse passes the running maximum and an element of input 0 of ReduceLogSumExp).",
+          "element": "b",
+          "function": "ref_scalar_f32_maximum",
+          "id": "IF-CNN-REF_F32_MAXIMUM-B",
+          "links": [
+            "REQ-CNN-REF_F32_MAXIMUM-001"
+          ],
+          "onnx_attributes": null,
+          "onnx_folded_inputs": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "precondition": null,
+          "range_source": "derived",
+          "satisfies": [],
+          "semantics_source": null,
+          "source_model": "cnn.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "ref_scalar_f32_maximum: b value domain",
           "type": "spec",
           "type_name": "Interface constraint"
         },
@@ -506,6 +570,36 @@
           "type": "req",
           "type_name": "Requirement"
         },
+        "REQ-CNN-REF_F32_MAXIMUM-001": {
+          "class_names": null,
+          "constraint": null,
+          "content": "ref_scalar_f32_maximum(a, b) shall return fmaxf(a, b) as C99 <math.h> defines it for float, including its special values (the larger argument; if one argument is NaN, the other).\n\nCalled by node2_lse.",
+          "element": null,
+          "function": "ref_scalar_f32_maximum",
+          "id": "REQ-CNN-REF_F32_MAXIMUM-001",
+          "links": [],
+          "onnx_attributes": null,
+          "onnx_folded_inputs": null,
+          "onnx_inputs": null,
+          "onnx_node": null,
+          "onnx_op": null,
+          "onnx_outputs": null,
+          "onnx_tensor": null,
+          "postcondition": null,
+          "precondition": null,
+          "range_source": null,
+          "satisfies": [],
+          "semantics_source": "helper",
+          "source_model": "cnn.onnx",
+          "status": null,
+          "tags": [
+            "generated",
+            "emx-onnx-cgen"
+          ],
+          "title": "Scalar helper ref_scalar_f32_maximum",
+          "type": "req",
+          "type_name": "Requirement"
+        },
         "REQ-CNN-UNLOAD-001": {
           "class_names": null,
           "constraint": null,
@@ -537,7 +631,7 @@
           "type_name": "Requirement"
         }
       },
-      "needs_amount": 17,
+      "needs_amount": 20,
       "needs_schema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "properties": {

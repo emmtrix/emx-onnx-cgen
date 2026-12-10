@@ -1,6 +1,17 @@
 {% import "axis_loops.c.j2" as axis_loops %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% call axis_loops.loops(loop_nest.loop_vars, loop_nest.loop_sizes) %}
+{% if max_pass %}
+{{ acc_type }} max_value = {{ max_pass.init }};
+{% for dim in reduce_dims %}
+for (idx_t {{ reduce_loop_vars[loop.index0] }} = 0; {{ reduce_loop_vars[loop.index0] }} < {{ dim }}; ++{{ reduce_loop_vars[loop.index0] }}) {
+{% endfor %}
+{{ max_pass.update }}
+{% for _ in reduce_dims %}
+}
+{% endfor %}
+{{ max_pass.finish }}
+{% endif %}
 {{ acc_type }} acc = {{ init_literal }};
 {% if use_kahan %}
 {{ acc_type }} acc_comp = {{ acc_zero_literal }};

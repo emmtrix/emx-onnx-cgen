@@ -65,6 +65,8 @@ class ClassInput:
     index: int
     # The value of a constant input with one value, else None.
     constant: Callable[[int], Decimal | None]
+    # The element type of the input, as in ONNX ("float").
+    elem_type: str | None = None
 
     def attribute(self, name: str) -> object:
         return self.node.attributes.get(name)
@@ -259,6 +261,90 @@ def _clip(data: ClassInput) -> Sequence[Boundary]:
     return boundaries
 
 
+# The last value with four places below each saturation limit and the first
+# one above, as for exp. The exact limits:
+# Sigmoid rounds to 1 from ln(2^(p+1) - 1) on, to 0 up to -ln(2^t - 1), and
+# Tanh to 1 from ln(2^(p+2) - 1) / 2 on, with p the significand bits and 2^-t
+# half the smallest subnormal value (float: p = 24, t = 150).
+_SATURATION = {
+    "float": {
+        "sigmoid_one": ("17.3286", "17.3287"),
+        "sigmoid_zero": ("-103.9721", "-103.9720"),
+        "tanh_one": ("9.0109", "9.0110"),
+    },
+    "double": {
+        "sigmoid_one": ("37.4299", "37.4300"),
+        "sigmoid_zero": ("-745.1333", "-745.1332"),
+        "tanh_one": ("19.0615", "19.0616"),
+    },
+}
+
+
+def _sigmoid_limits(elem_type: str | None) -> list[Boundary]:
+    name = "Sigmoid"
+    limits = _SATURATION.get(elem_type or "")
+    if limits is None:
+        return []
+    zero_below, zero_above = limits["sigmoid_zero"]
+    one_below, one_above = limits["sigmoid_one"]
+    return [
+        Boundary(
+            Decimal(zero_below),
+            Decimal(zero_above),
+            f"{name} rounds to 0 up to {zero_below}",
+        ),
+        Boundary(
+            Decimal(one_below),
+            Decimal(one_above),
+            f"{name} rounds to 1 from {one_above} on",
+        ),
+    ]
+
+
+def _tanh_limits(name: str, elem_type: str | None) -> list[Boundary]:
+    limits = _SATURATION.get(elem_type or "")
+    if limits is None:
+        return []
+    below, above = limits["tanh_one"]
+    return [
+        Boundary(
+            -Decimal(above), -Decimal(below), f"{name} rounds to -1 up to -{above}"
+        ),
+        Boundary(Decimal(below), Decimal(above), f"{name} rounds to 1 from {above} on"),
+    ]
+
+
+def _log_limits(name: str) -> list[Boundary]:
+    return [
+        starts_upper(Decimal(0), f"{name} returns NaN below 0"),
+        ends_lower(Decimal(0), f"{name} returns -inf at 0"),
+    ]
+
+
+def _sqrt_limits(name: str) -> list[Boundary]:
+    return [starts_upper(Decimal(0), f"{name} returns NaN below 0")]
+
+
+@register_class_rule("Sigmoid", attributes=())
+def _sigmoid(data: ClassInput) -> Sequence[Boundary]:
+    return _sigmoid_limits(data.elem_type)
+
+
+@register_class_rule("Tanh", attributes=())
+def _tanh(data: ClassInput) -> Sequence[Boundary]:
+    return _tanh_limits("Tanh", data.elem_type)
+
+
+@register_class_rule("Log", attributes=())
+def _log(data: ClassInput) -> Sequence[Boundary]:
+    return _log_limits("Log")
+
+
+@register_class_rule("Sqrt", attributes=())
+def _sqrt(data: ClassInput) -> Sequence[Boundary]:
+    return _sqrt_limits("Sqrt")
+
+
 def _register_helper(
     names: Sequence[str], position: int, boundaries: Sequence[Boundary]
 ) -> None:
@@ -266,7 +352,7 @@ def _register_helper(
         _HELPER_RULES[(name, position)] = tuple(boundaries)
 
 
-for _type in ("f32", "f64"):
+for _type in ("f32", "f64", "f16", "bf16", "i8", "i16", "i32", "i64"):
     _register_helper(
         [f"ref_scalar_{_type}_relu"],
         0,
@@ -277,6 +363,45 @@ for _type in ("f32", "f64"):
         0,
         [starts_upper(Decimal(0), "abs negates below 0")],
     )
+for _type in ("f32", "f64", "f16", "bf16"):
+    _register_helper([f"ref_scalar_{_type}_log"], 0, _log_limits("log"))
+    _register_helper([f"ref_scalar_{_type}_sqrt"], 0, _sqrt_limits("sqrt"))
+for _type, _elem_type in (("f32", "float"), ("f64", "double")):
+    _register_helper([f"ref_scalar_{_type}_tanh"], 0, _tanh_limits("tanh", _elem_type))
+
+
+def _sigmoid_helper_limits(
+    one: tuple[str, str], zero: tuple[str, str]
+) -> list[Boundary]:
+    """The sigmoid helper computes 1 / (1 + exp(-a)) in its type
+    (``helper_templates``): 1 once 1 + exp(-a) rounds to 1, 0 once exp(-a)
+    overflows; four places from the limit as for exp."""
+    return [
+        Boundary(
+            Decimal(zero[0]),
+            Decimal(zero[1]),
+            f"sigmoid returns 0 up to {zero[0]} (exp(-a) overflows)",
+        ),
+        Boundary(
+            Decimal(one[0]),
+            Decimal(one[1]),
+            f"sigmoid returns 1 from {one[1]} on (1 + exp(-a) rounds to 1)",
+        ),
+    ]
+
+
+# 24 ln 2 = 16.6355323, ln(FLT_MAX) = 88.7228391
+_register_helper(
+    ["ref_scalar_f32_sigmoid"],
+    0,
+    _sigmoid_helper_limits(("16.6355", "16.6356"), ("-88.7229", "-88.7228")),
+)
+# 53 ln 2 = 36.7368006, ln(DBL_MAX) = 709.7827129
+_register_helper(
+    ["ref_scalar_f64_sigmoid"],
+    0,
+    _sigmoid_helper_limits(("36.7368", "36.7369"), ("-709.7828", "-709.7827")),
+)
 
 
 def _exp_limits(

@@ -264,18 +264,37 @@ def _reduce_model(op_type: str, **attributes) -> onnx.ModelProto:
         ("ReduceL2", {"sqrt": "acc"}, {"SQRT-A": "[0.0..12.0]"}),
         ("ReduceLogSum", {"log": "acc"}, {"LOG-A": "[-3.0..6.0]"}),
         (
+            # The maximum first, so that exp gets x - max(x) <= 0.
             "ReduceLogSumExp",
-            {"exp": r"input0\[i0\]\[r0\]", "log": "acc"},
-            {"EXP-A": "[-1.0..2.0]", "LOG-A": "[1.1..22.2]"},
+            {
+                "maximum": r"max_value, input0\[i0\]\[r0\]",
+                "exp": r"input0\[i0\]\[r0\] - max_value",
+                "log": "acc",
+            },
+            {
+                "MAXIMUM-A": "[-1.0..2.0]",
+                "EXP-A": "[-3.0..0.0]",
+                "LOG-A": "[1.0..3.0]",
+            },
         ),
         ("ReduceSum", {}, {}),
-        ("ReduceMax", {}, {}),
+        # The running maximum starts at the first element, not at -inf.
+        (
+            "ReduceMax",
+            {"max_or_nan": r"acc, input0\[i0\]\[r0\]"},
+            {"MAX_OR_NAN-A": "[-1.0..2.0]", "MAX_OR_NAN-B": "[-1.0..2.0]"},
+        ),
+        (
+            "ReduceMin",
+            {"min_or_nan": r"acc, input0\[i0\]\[r0\]"},
+            {"MIN_OR_NAN-A": "[-1.0..2.0]"},
+        ),
     ],
 )
 def test_reduction_helper_calls_match_the_kernel(op_type, calls, ranges) -> None:
     model = _reduce_model(op_type, keepdims=1)
     body, function = _node_function(model)
-    found = dict(re.findall(r"ref_scalar_f32_(\w+)\(([^;]*?)\)[;)]", body))
+    found = dict(re.findall(r"ref_scalar_f32_(\w+)\(([^()]*)\)", body))
     assert set(found) == set(calls)
     for name, argument in calls.items():
         assert re.fullmatch(argument, found[name]), (name, found[name])
@@ -319,23 +338,23 @@ def test_lp_pool_helper_calls_match_the_kernel() -> None:
 
 
 def test_helper_without_a_rule_for_one_caller_has_no_range() -> None:
-    """MaxPool starts its running maximum at -inf: no rule, no range."""
-    x = helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 1, 4])
+    """Hardmax declares no helper calls: no rule, no range."""
+    x = helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 4])
     model = _model(
         [
             helper.make_node("Softmax", ["x"], ["s"], name="softmax"),
-            helper.make_node("MaxPool", ["s"], ["y"], name="pool", kernel_shape=[2]),
+            helper.make_node("Hardmax", ["s"], ["y"], name="hard"),
         ],
         [x],
-        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 1, 3])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 4])],
     )
     _meta(model.graph.input[0], range="[-1.0..1.0]")
-    _, _, spec = _unit_spec(model, "pool")
+    _, _, spec = _unit_spec(model, "hard")
     needs = _needs(spec)
-    maximum = needs["IF-POOL-REF_F32_MAXIMUM-A"]
+    maximum = needs["IF-HARD-REF_F32_MAXIMUM-A"]
     assert maximum["constraint"] is None
-    assert "no rule for the arguments MaxPool pool passes" in maximum["content"]
-    exp = needs["IF-POOL-REF_F32_EXP-A"]
+    assert "no rule for the arguments Hardmax hard passes" in maximum["content"]
+    exp = needs["IF-HARD-REF_F32_EXP-A"]
     assert exp["constraint"] == "Range: [-2.0..0.0]"
     assert exp["range_source"] == "derived"
 
@@ -1284,3 +1303,101 @@ def test_saturated_quantization_stays_at_the_type_limit() -> None:
         model, constants, (10.0, 20.0), types={"q": "int8", "z": "int8"}
     )
     assert bounds["q"] == (126.0, 127.0)
+
+
+def test_clip_helper_calls_match_the_kernel() -> None:
+    low = numpy_helper.from_array(np.array(0.0, np.float32), "low")
+    high = numpy_helper.from_array(np.array(1.0, np.float32), "high")
+    model = _model(
+        [helper.make_node("Clip", ["x", "low", "high"], ["y"], name="c")],
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [4])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [4])],
+        initializers=[low, high],
+    )
+    _meta(model.graph.input[0], range="[-1.0..2.0]")
+    body, function = _node_function(model)
+    assert re.search(r"value = ref_scalar_f32_maximum\(value, min_value\);", body)
+    assert re.search(r"value = ref_scalar_f32_minimum\(value, max_value\);", body)
+    declared = [item.helper for item in function.helper_arguments]
+    assert declared == ["ref_scalar_f32_maximum", "ref_scalar_f32_minimum"]
+    _, _, spec = _unit_spec(model, "c")
+    needs = _needs(spec)
+    assert needs["IF-C-REF_F32_MAXIMUM-A"]["constraint"] == "Range: [-1.0..2.0]"
+    assert needs["IF-C-REF_F32_MAXIMUM-B"]["constraint"] == "Range: [0.0..0.0]"
+    # max(x, 0) in [0..2] goes on to minimum.
+    assert needs["IF-C-REF_F32_MINIMUM-A"]["constraint"] == "Range: [0.0..2.0]"
+    assert needs["IF-C-REF_F32_MINIMUM-B"]["constraint"] == "Range: [1.0..1.0]"
+
+
+def test_clip_without_max_passes_an_infinite_value() -> None:
+    low = numpy_helper.from_array(np.array(0.0, np.float32), "low")
+    model = _model(
+        [helper.make_node("Clip", ["x", "low"], ["y"], name="c")],
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [4])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [4])],
+        initializers=[low],
+    )
+    _meta(model.graph.input[0], range="[-1.0..2.0]")
+    _, _, spec = _unit_spec(model, "c")
+    needs = _needs(spec)
+    assert needs["IF-C-REF_F32_MAXIMUM-B"]["constraint"] == "Range: [0.0..0.0]"
+    minimum = needs["IF-C-REF_F32_MINIMUM-B"]
+    assert minimum["constraint"] is None
+    assert "Clip c passes an infinite value" in minimum["content"]
+
+
+def test_integer_clip_passes_the_limits_of_its_type() -> None:
+    model = _model(
+        [helper.make_node("Clip", ["x"], ["y"], name="c")],
+        [helper.make_tensor_value_info("x", TensorProto.INT8, [4])],
+        [helper.make_tensor_value_info("y", TensorProto.INT8, [4])],
+    )
+    _meta(model.graph.input[0], range="[-3..5]")
+    _, _, spec = _unit_spec(model, "c")
+    needs = _needs(spec)
+    assert needs["IF-C-REF_I8_MAXIMUM-B"]["constraint"] == "Range: [-128..-128]"
+    assert needs["IF-C-REF_I8_MINIMUM-B"]["constraint"] == "Range: [127..127]"
+
+
+@pytest.mark.parametrize("with_indices", [False, True], ids=["values", "indices"])
+def test_max_pool_helper_calls_match_the_kernel(with_indices: bool) -> None:
+    outputs = ["y", "i"] if with_indices else ["y"]
+    model = _model(
+        [
+            helper.make_node(
+                "MaxPool", ["x"], outputs, name="p", kernel_shape=[3], pads=[1, 1]
+            )
+        ],
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 1, 4])],
+        [
+            helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 1, 4]),
+            *(
+                [helper.make_tensor_value_info("i", TensorProto.INT64, [1, 1, 4])]
+                if with_indices
+                else []
+            ),
+        ],
+        opset=18,
+    )
+    _meta(model.graph.input[0], range="[-1.0..2.0]")
+    body, function = _node_function(model)
+    assert re.search(r"ref_scalar_f32_maximum\(max_value, val\)", body)
+    declared = {item.helper: item.arguments for item in function.helper_arguments}
+    _, _, spec = _unit_spec(model, "p")
+    needs = _needs(spec)
+    running = needs["IF-P-REF_F32_MAXIMUM-A"]
+    element = needs["IF-P-REF_F32_MAXIMUM-B"]
+    if with_indices:
+        # The fold of the indices starts below every element, at -inf.
+        assert "max_value = -INFINITY;" in body
+        assert running["constraint"] is None
+        assert "passes an infinite value" in running["content"]
+    else:
+        # The running maximum starts at the first window position inside
+        # the input.
+        assert re.search(
+            r"max_value = input0\[n\]\[c\]\[\(ox < 1 \? 0 : ox - 1\)\];", body
+        )
+        assert declared["ref_scalar_f32_maximum"] == (InputElement((0,)),) * 2
+        assert running["constraint"] == "Range: [-1.0..2.0]"
+        assert element["constraint"] == "Range: [-1.0..2.0]"

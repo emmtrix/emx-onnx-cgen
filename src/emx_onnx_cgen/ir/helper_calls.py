@@ -80,6 +80,38 @@ class Constant:
 
 
 @dataclass(frozen=True)
+class OneOf:
+    """One of ``arguments``: a running maximum that starts at a constant
+    (-inf) and then keeps an element."""
+
+    arguments: tuple[HelperArgument, ...]
+
+    def bound(self, inputs: Sequence[Bound | None]) -> Bound | None:
+        bounds = [argument.bound(inputs) for argument in self.arguments]
+        if not bounds or any(bound is None for bound in bounds):
+            return None
+        return (
+            min(bound[0] for bound in bounds if bound is not None),
+            max(bound[1] for bound in bounds if bound is not None),
+        )
+
+
+@dataclass(frozen=True)
+class Larger:
+    """``max(a, b)`` of two arguments (Clip passes ``max(x, min)`` on to
+    its ``minimum``)."""
+
+    first: HelperArgument
+    second: HelperArgument
+
+    def bound(self, inputs: Sequence[Bound | None]) -> Bound | None:
+        first, second = self.first.bound(inputs), self.second.bound(inputs)
+        if first is None or second is None:
+            return None
+        return max(first[0], second[0]), max(first[1], second[1])
+
+
+@dataclass(frozen=True)
 class Magnitude:
     """``|x|`` for x an element of ``input``."""
 

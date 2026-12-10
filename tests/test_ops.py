@@ -8152,6 +8152,71 @@ def test_reduce_op_matches_onnxruntime(case: dict[str, Any]) -> None:
     _run_ort_compare(model)
 
 
+def _stable_logsumexp(rows: np.ndarray) -> np.ndarray:
+    """log(sum(exp(x))) per row in float64, without overflow."""
+    result = []
+    for row in rows.astype(np.float64):
+        maximum = np.max(row)
+        if np.isnan(maximum) or np.isinf(maximum):
+            with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+                result.append(np.log(np.sum(np.exp(row))))
+        else:
+            result.append(maximum + np.log(np.sum(np.exp(row - maximum))))
+    return np.array(result, dtype=np.float32)
+
+
+_REDUCE_EDGE_ROWS = np.array(
+    [
+        [100.0, 100.5, 99.0],  # exp overflows in float without the maximum
+        [-np.inf, -np.inf, -np.inf],
+        [np.inf, 1.0, 2.0],
+        [1.0, np.nan, 2.0],
+        [-1.0, 0.5, 0.25],
+    ],
+    dtype=np.float32,
+)
+
+
+@pytest.mark.parametrize(
+    ("op_type", "expected"),
+    [
+        ("ReduceLogSumExp", _stable_logsumexp(_REDUCE_EDGE_ROWS)),
+        # NaN propagates, as in numpy's maximum.reduce (ONNX reference).
+        ("ReduceMax", np.array([100.5, -np.inf, np.inf, np.nan, 0.5], np.float32)),
+        ("ReduceMin", np.array([99.0, -np.inf, 1.0, np.nan, -1.0], np.float32)),
+    ],
+)
+@pytest.mark.parametrize("axes_input", [False, True], ids=["axes", "axes_input"])
+def test_reduce_edge_values(
+    op_type: str, expected: np.ndarray, axes_input: bool
+) -> None:
+    inputs = {"in0": _REDUCE_EDGE_ROWS}
+    if axes_input:
+        # The kernel with the axes as a runtime input.
+        model = _make_reduce_model_with_axes_input(
+            op_type=op_type,
+            input_shape=[5, 3],
+            output_shape=[5],
+            axes_shape=[1],
+            keepdims=0,
+            dtype=TensorProto.FLOAT,
+        )
+        inputs["axes"] = np.array([1], np.int64)
+    else:
+        model = _make_reduce_model(
+            op_type=op_type,
+            input_shape=[5, 3],
+            output_shape=[5],
+            axes=[1],
+            keepdims=0,
+            dtype=TensorProto.FLOAT,
+        )
+    payload = _compile_and_run_testbench(model, testbench_inputs=inputs)
+    (output_name,) = payload["outputs"]
+    actual = decode_testbench_array(payload["outputs"][output_name]["data"], np.float32)
+    np.testing.assert_allclose(actual.reshape(-1), expected, rtol=1e-6)
+
+
 @pytest.mark.parametrize("case", ARG_REDUCE_CASES, ids=lambda case: case["name"])
 def test_arg_reduce_matches_onnxruntime(case: dict[str, Any]) -> None:
     output_shape = _arg_reduce_output_shape(
@@ -9749,6 +9814,55 @@ def test_maxpool_op_matches_onnxruntime(case: dict[str, Any]) -> None:
         ceil_mode=case["ceil_mode"],
     )
     _run_ort_compare(model)
+
+
+@pytest.mark.parametrize(
+    ("input_shape", "kernel_shape", "strides", "pads", "dilations"),
+    [
+        ([1, 1, 9], [3], [1], [2, 2], [2]),
+        ([1, 2, 7, 6], [2, 3], [2, 1], [1, 2, 1, 2], [3, 2]),
+        ([1, 1, 5, 5], [3, 3], [2, 2], [2, 1, 2, 1], [1, 1]),
+        ([1, 1, 4, 5, 4], [2, 2, 2], [1, 2, 1], [1, 1, 1, 1, 1, 1], [2, 1, 3]),
+    ],
+)
+def test_maxpool_starts_at_the_first_window_position_inside_the_input(
+    input_shape, kernel_shape, strides, pads, dilations
+) -> None:
+    """The running maximum starts at the first element of the window inside
+    the input (MaxPoolOp.first_inside), also with padding and dilation."""
+    rank = len(kernel_shape)
+    output_shape = input_shape[:2] + [
+        (
+            input_shape[2 + axis]
+            + pads[axis]
+            + pads[rank + axis]
+            - dilations[axis] * (kernel_shape[axis] - 1)
+            - 1
+        )
+        // strides[axis]
+        + 1
+        for axis in range(rank)
+    ]
+    node = helper.make_node(
+        "MaxPool",
+        ["in0"],
+        ["out"],
+        kernel_shape=kernel_shape,
+        strides=strides,
+        pads=pads,
+        dilations=dilations,
+    )
+    graph = helper.make_graph(
+        [node],
+        "maxpool_graph",
+        [helper.make_tensor_value_info("in0", TensorProto.FLOAT, input_shape)],
+        [helper.make_tensor_value_info("out", TensorProto.FLOAT, output_shape)],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 13)])
+    model.ir_version = 7
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert "max_value = -INFINITY" not in generated
+    _run_testbench_compare(model)
 
 
 @pytest.mark.parametrize(
