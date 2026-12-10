@@ -1220,6 +1220,11 @@ class GatherBlockQuantizedOp(RenderableOpBase):
     n_blocks: int
     zero_points_packed: bool
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        # Packed data and zero points hold their values along the quantize
+        # axis of the tensor the op sees; every other axis is a plain axis.
+        return self.__io_inputs__
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -9030,6 +9035,9 @@ class FastGeluOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "bias")
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -9069,6 +9077,9 @@ class BiasGeluOp(RenderableOpBase):
 
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "bias")
 
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()

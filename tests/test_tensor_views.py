@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import json
+import os
+import shutil
+import subprocess
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -15,6 +20,7 @@ from emx_onnx_cgen.compiler import Compiler, CompilerOptions
 from emx_onnx_cgen.ir.ops import TransposeOp
 from emx_onnx_cgen.ir.state import StatePair
 from emx_onnx_cgen.ir.tensor_view import INPUT_VIEWS_KEY, TensorView, ViewAxis
+from emx_onnx_cgen.testbench import decode_testbench_array
 
 FLOAT = TensorProto.FLOAT
 INT64 = TensorProto.INT64
@@ -1510,6 +1516,172 @@ _VIEW_CASES = {
         ],
         {"": 13},
     ),
+    # cmatmul
+    # B is stored as [N, K]; the per-column scale, zero point and bias are read
+    # through the view of a 1-D transpose.
+    "dynamic_quantize_matmul": (
+        [
+            helper.make_node("Transpose", ["b_nk"], ["b"], perm=[1, 0]),
+            *(
+                helper.make_node("Transpose", [f"{name}_src"], [name], perm=[0])
+                for name in ("b_scale", "b_zero_point", "bias")
+            ),
+            helper.make_node(
+                "DynamicQuantizeMatMul",
+                ["t", "b", "b_scale", "b_zero_point", "bias"],
+                ["y"],
+                domain=MS_DOMAIN,
+            ),
+        ],
+        [_info("x", FLOAT, [5, 3])],
+        [_info("y", FLOAT, [3, 4])],
+        [
+            _const("b_nk", (np.arange(20) * 7 % 23 - 11).astype(np.int8).reshape(4, 5)),
+            _const("b_scale_src", np.array([0.5, 0.25, 1.0, 0.125], dtype=np.float32)),
+            _const("b_zero_point_src", np.array([1, -2, 0, 3], dtype=np.int8)),
+            _const("bias_src", np.array([0.5, -1.0, 0.25, 2.0], dtype=np.float32)),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # Scalar a_scale and a_zero_point next to per-column ones for B.
+    "matmul_integer_to_float": (
+        [
+            helper.make_node("Transpose", ["b_nk"], ["b"], perm=[1, 0]),
+            *(
+                helper.make_node("Transpose", [f"{name}_src"], [name], perm=[0])
+                for name in ("b_scale", "b_zero_point", "bias")
+            ),
+            helper.make_node(
+                "MatMulIntegerToFloat",
+                ["t", "b", "a_scale", "b_scale", "a_zero_point", "b_zero_point"]
+                + ["bias"],
+                ["y"],
+                domain=MS_DOMAIN,
+            ),
+        ],
+        [_info("x", TensorProto.UINT8, [5, 3])],
+        [_info("y", FLOAT, [3, 4])],
+        [
+            _const("b_nk", (np.arange(20) * 7 % 13).astype(np.uint8).reshape(4, 5)),
+            *_scales("a", 0.05, 10, np.uint8),
+            _const("b_scale_src", np.array([0.5, 0.25, 1.0, 0.125], dtype=np.float32)),
+            _const("b_zero_point_src", np.array([1, 2, 0, 3], dtype=np.uint8)),
+            _const("bias_src", np.array([0.5, -1.0, 0.25, 2.0], dtype=np.float32)),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # Expert weights declared [E, out, in]; every input is transposed.
+    "moe": (
+        [
+            *(
+                helper.make_node("Transpose", [f"{name}_src"], [name], perm=perm)
+                for name, perm in (
+                    ("router", [1, 0]),
+                    ("fc1_w", [2, 1, 0]),
+                    ("fc1_b", [1, 0]),
+                    ("fc2_w", [2, 1, 0]),
+                    ("fc2_b", [1, 0]),
+                )
+            ),
+            helper.make_node(
+                "MoE",
+                ["t", "router", "fc1_w", "fc1_b", "fc2_w", "fc2_b"],
+                ["y"],
+                domain=MS_DOMAIN,
+                activation_type="relu",
+                k=2,
+                normalize_routing_weights=1,
+            ),
+        ],
+        [_info("x", FLOAT, [4, 2])],
+        [_info("y", FLOAT, [2, 4])],
+        [
+            _const("router_src", _ramp((3, 2), np.float32)),
+            _const("fc1_w_src", _ramp((4, 5, 3), np.float32)),
+            _const("fc1_b_src", _ramp((5, 3), np.float32)[::-1].copy()),
+            _const("fc2_w_src", _ramp((5, 4, 3), np.float32)[::-1].copy()),
+            _const("fc2_b_src", _ramp((4, 3), np.float32)),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # 4-bit values packed along the last axis of the view, with packed zero
+    # points; ids [1, 2] index the rows.
+    "gather_block_quantized_packed": (
+        [
+            *(
+                helper.make_node("Transpose", [f"{name}_src"], [name], perm=[1, 0])
+                for name in ("ids", "scales", "zero_points")
+            ),
+            helper.make_node(
+                "GatherBlockQuantized",
+                ["t", "ids", "scales", "zero_points"],
+                ["y"],
+                domain=MS_DOMAIN,
+                bits=4,
+                block_size=16,
+                gather_axis=0,
+                quantize_axis=1,
+            ),
+        ],
+        [_info("x", TensorProto.UINT8, [4, 3])],
+        [_info("y", FLOAT, [1, 2, 8])],
+        [
+            _const("ids_src", np.array([[2], [0]], dtype=np.int32)),
+            _const("scales_src", np.array([[0.5, 0.25, 2.0]], dtype=np.float32)),
+            _const("zero_points_src", np.array([[0x03, 0x0A, 0x07]], dtype=np.uint8)),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # One value per byte (uint8 quantizes along the last axis); a scalar index.
+    "gather_block_quantized_8bit": (
+        [
+            *(
+                helper.make_node("Transpose", [f"{name}_src"], [name], perm=[2, 1, 0])
+                for name in ("scales", "zero_points")
+            ),
+            helper.make_node(
+                "GatherBlockQuantized",
+                ["t", "ids", "scales", "zero_points"],
+                ["y"],
+                domain=MS_DOMAIN,
+                bits=8,
+                block_size=16,
+                gather_axis=0,
+                quantize_axis=2,
+            ),
+        ],
+        [_info("x", TensorProto.UINT8, [5, 3, 2])],
+        [_info("y", FLOAT, [3, 5])],
+        [
+            _const("ids", np.array(1, dtype=np.int64)),
+            _const("scales_src", _ramp((1, 3, 2), np.float32) + 2.0),
+            _const(
+                "zero_points_src",
+                (np.arange(6) * 29 % 256).astype(np.uint8).reshape(1, 3, 2),
+            ),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    "fast_gelu": (
+        [
+            helper.make_node("Transpose", ["b_src"], ["b"], perm=[0]),
+            helper.make_node("FastGelu", ["t", "b"], ["y"], domain=MS_DOMAIN),
+        ],
+        [_info("x", FLOAT, [4, 3, 2])],
+        [_info("y", FLOAT, [2, 3, 4])],
+        [_const("b_src", np.array([0.5, -1.0, 0.25, 2.0], dtype=np.float32))],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    "bias_gelu": (
+        [
+            helper.make_node("Transpose", ["b_src"], ["b"], perm=[0]),
+            helper.make_node("BiasGelu", ["t", "b"], ["y"], domain=MS_DOMAIN),
+        ],
+        [_info("x", FLOAT, [4, 3, 2])],
+        [_info("y", FLOAT, [2, 3, 4])],
+        [_const("b_src", np.array([0.5, -1.0, 0.25, 2.0], dtype=np.float32))],
+        {"": 13, MS_DOMAIN: 1},
+    ),
 }
 
 # Inputs that cannot be drawn at random: the output shape depends on them.
@@ -1637,3 +1809,199 @@ def test_views_compose() -> None:
 def test_view_axis_without_extent_needs_a_whole_source_axis() -> None:
     with pytest.raises(ValueError):
         TensorView((ViewAxis(0, 1),), (None,))
+
+
+def _outputs_with_and_without_views(
+    model: onnx.ModelProto, inputs: dict[str, np.ndarray]
+) -> list[dict]:
+    """The testbench outputs for `inputs`, compiled with `--tensor-views` on
+    and off; on, no Transpose kernel is left."""
+    compiler_cmd = os.environ.get("CC") or shutil.which("cc") or shutil.which("gcc")
+    if compiler_cmd is None:
+        pytest.skip("C compiler not available (set CC or install gcc/clang)")
+    outputs = []
+    for tensor_views in ("on", "off"):
+        options = CompilerOptions(
+            emit_testbench=True, testbench_inputs=inputs, tensor_views=tensor_views
+        )
+        generated = Compiler(options).compile(model)
+        assert _has_transpose_kernel(generated) == (tensor_views == "off")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            c_path = Path(temp_dir) / "model.c"
+            exe_path = Path(temp_dir) / "model"
+            c_path.write_text(generated, encoding="utf-8")
+            subprocess.run(
+                [compiler_cmd, "-std=c99", str(c_path), "-o", str(exe_path), "-lm"],
+                check=True,
+                capture_output=True,
+            )
+            result = subprocess.run(
+                [str(exe_path)], check=True, capture_output=True, text=True
+            )
+        outputs.append(json.loads(result.stdout)["outputs"])
+    return outputs
+
+
+def test_qmoe_reads_every_input_through_a_view() -> None:
+    # Compared with the copies, not with ORT: ORT 1.27 reads fc2 as
+    # [E, hidden, inter] where the lowering takes [E, inter, hidden], and its
+    # QMoE output differs from ours also without views.
+    batch, hidden, inter, experts = 3, 4, 3, 2
+    transposed = {
+        "input": [hidden, batch],
+        "router": [experts, batch],
+        "fc1_w": [hidden, 2 * inter, experts],
+        "fc1_s": [2 * inter, experts],
+        "fc1_b": [2 * inter, experts],
+        "fc2_w": [hidden, inter, experts],
+        "fc2_s": [inter, experts],
+        "fc2_b": [hidden, experts],
+        "router_w": [experts, batch],
+    }
+    float16 = {"input", "router", "fc1_b", "fc2_b", "router_w"}
+    uint8 = {"fc1_w", "fc2_w"}
+
+    def elem_type(name: str) -> int:
+        if name in float16:
+            return TensorProto.FLOAT16
+        return TensorProto.UINT8 if name in uint8 else FLOAT
+
+    graph = helper.make_graph(
+        [
+            *(
+                helper.make_node(
+                    "Transpose",
+                    [f"{name}_src"],
+                    [name],
+                    perm=list(range(len(shape)))[::-1],
+                )
+                for name, shape in transposed.items()
+            ),
+            helper.make_node(
+                "QMoE",
+                ["input", "router", "fc1_w", "fc1_s", "fc1_b", "fc2_w", "fc2_s"]
+                + ["fc2_b", "", "", "", "", "", "", "router_w"],
+                ["y"],
+                domain=MS_DOMAIN,
+                k=2,
+                normalize_routing_weights=1,
+                activation_type="swiglu",
+                swiglu_fusion=1,
+                expert_weight_bits=8,
+            ),
+        ],
+        "qmoe_views",
+        [
+            _info(f"{name}_src", elem_type(name), shape)
+            for name, shape in transposed.items()
+        ],
+        [_info("y", TensorProto.FLOAT16, [batch, hidden])],
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid("", 13),
+            helper.make_operatorsetid(MS_DOMAIN, 1),
+        ],
+    )
+    model.ir_version = 10
+    model = onnx.shape_inference.infer_shapes(model)
+    rng = np.random.default_rng(0)
+    inputs = {
+        f"{name}_src": (
+            rng.integers(0, 256, shape).astype(np.uint8)
+            if name in uint8
+            else rng.uniform(-1.0, 1.0, shape).astype(
+                np.float16 if name in float16 else np.float32
+            )
+            / (50 if name in ("fc1_s", "fc2_s") else 1)
+        )
+        for name, shape in transposed.items()
+    }
+    with_views, with_copies = _outputs_with_and_without_views(model, inputs)
+    assert with_views == with_copies
+
+
+def test_sparse_to_dense_matmul_reads_b_through_a_view() -> None:
+    # A is a sparse graph input, which verify cannot draw: its COO values and
+    # indices are fixed here.
+    graph = helper.make_graph(
+        [
+            helper.make_node("Transpose", ["b_nk"], ["b"], perm=[1, 0]),
+            helper.make_node(
+                "SparseToDenseMatMul", ["a", "b"], ["y"], domain=MS_DOMAIN
+            ),
+        ],
+        "sparse_views",
+        [
+            helper.make_sparse_tensor_value_info("a", FLOAT, [3, 4]),
+            _info("b_nk", FLOAT, [5, 4]),
+        ],
+        [_info("y", FLOAT, [3, 5])],
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid("", 13),
+            helper.make_operatorsetid(MS_DOMAIN, 1),
+        ],
+    )
+    model.ir_version = 10
+    inputs = {
+        "a_values": np.array([1.5, -2.0, 0.5, 3.0], dtype=np.float32),
+        "a_indices": np.array([[2, 1], [0, 3], [1, 0], [2, 2]], dtype=np.int64),
+        "b_nk": _ramp((5, 4), np.float32),
+    }
+    with_views, with_copies = _outputs_with_and_without_views(model, inputs)
+    assert with_views == with_copies
+    dense = np.zeros((3, 4), dtype=np.float32)
+    dense[tuple(inputs["a_indices"].T)] = inputs["a_values"]
+    expected = dense @ inputs["b_nk"].T
+    actual = decode_testbench_array(with_views["y"]["data"], np.float32)
+    np.testing.assert_array_equal(actual.reshape(3, 5), expected)
+
+
+@pytest.mark.parametrize("op_type", ["FastGelu", "BiasGelu", "GatherBlockQuantized"])
+def test_contrib_kernel_reads_a_view_with_a_dynamic_dim(
+    op_type: str, tmp_path: Path
+) -> None:
+    # The dynamic N is the last axis of the source and the first of the view.
+    if op_type == "GatherBlockQuantized":
+        # N rows of two ids each (verify feeds ones) into 4-bit packed data.
+        node = helper.make_node(
+            op_type,
+            ["data", "t", "scales"],
+            ["y"],
+            domain=MS_DOMAIN,
+            bits=4,
+            block_size=16,
+        )
+        x = helper.make_tensor_value_info("x", INT64, [2, "N"])
+        y = helper.make_tensor_value_info("y", FLOAT, ["N", 2, 8])
+        initializers = [
+            _const("data", (np.arange(12) * 37 % 256).astype(np.uint8).reshape(3, 4)),
+            _const("scales", np.array([[0.5], [0.25], [2.0]], dtype=np.float32)),
+        ]
+    else:
+        node = helper.make_node(op_type, ["t", "b"], ["y"], domain=MS_DOMAIN)
+        x = helper.make_tensor_value_info("x", FLOAT, [4, "N"])
+        y = helper.make_tensor_value_info("y", FLOAT, ["N", 4])
+        initializers = [_const("b", np.array([0.5, -1.0, 0.25, 2.0], np.float32))]
+    graph = helper.make_graph(
+        [helper.make_node("Transpose", ["x"], ["t"], perm=[1, 0]), node],
+        "views",
+        [x],
+        [y],
+        initializer=initializers,
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid("", 13),
+            helper.make_operatorsetid(MS_DOMAIN, 1),
+        ],
+    )
+    model.ir_version = 10
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert not _has_transpose_kernel(generated)
+    verify_for_dims(model, tmp_path, [{"N": 1}, {"N": 5}])

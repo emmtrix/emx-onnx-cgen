@@ -2305,6 +2305,9 @@ class DynamicQuantizeMatMulOp(GemmLikeOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input_a", "input_b", "b_scale", "b_zero_point", "bias")
+
     def infer_types(self, ctx: OpContext) -> None:
         ctx.set_dtype(self.output, ScalarType.F32)
 
@@ -2457,6 +2460,9 @@ class MatMulIntegerToFloatOp(GemmLikeOpBase):
 
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return self.__io_inputs__
 
     def infer_types(self, ctx: OpContext) -> None:
         try:
@@ -11282,6 +11288,12 @@ class MoEOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        # Expert weights declared [E, in, out] are exceptions: ORT reads their
+        # memory as [E][out][in], so the kernel reinterprets the whole buffer.
+        weights = ("fc1_w", "fc2_w") if self.weights_out_in else ()
+        return ("input", "router_probs", "fc1_bias", "fc2_bias", *weights)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -11386,6 +11398,11 @@ class SparseToDenseMatMulOp(RenderableOpBase):
     trans_b: bool
     alpha: float
     dtype: ScalarType
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        # The COO values and indices are the expansion of a sparse graph input
+        # (sparse_inputs.py); no op computes them.
+        return ("input_b",)
 
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
@@ -11513,6 +11530,9 @@ class QMoEOp(RenderableOpBase):
 
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return self.__io_inputs__
 
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
