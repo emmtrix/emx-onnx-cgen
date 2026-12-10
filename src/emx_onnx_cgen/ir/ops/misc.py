@@ -852,6 +852,9 @@ class QLinearConcatOp(RenderableOpBase):
             includes.add("#include <limits.h>")
         return includes
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("inputs",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -888,16 +891,19 @@ class QLinearConcatOp(RenderableOpBase):
                 True,
             ),
         ]
-        # All data inputs first (matching __io_inputs__ order)
-        for i in range(n):
-            param_decls_list.append(
-                (
-                    params[f"input_{i}"],
-                    self.input_dtypes[i].c_type,
-                    emitter.param_array_suffix(self.input_shapes[i]),
-                    True,
-                )
+        views = input_views(emitter, self)
+        input_params = tuple(
+            TensorParam(
+                params[f"input_{i}"],
+                self.input_dtypes[i].c_type,
+                emitter.param_array_suffix(emitter.ctx_shape(self.inputs[i])),
+                False,
+                view=views.get(view_key("inputs", i)),
             )
+            for i in range(n)
+        )
+        # All data inputs first (matching __io_inputs__ order)
+        param_decls_list.extend(param.decl_spec() for param in input_params)
         # All input scales
         for i in range(n):
             param_decls_list.append(
@@ -935,7 +941,6 @@ class QLinearConcatOp(RenderableOpBase):
         compute_type = "double" if compute_dtype == ScalarType.F64 else "float"
 
         scale_index = "0"
-        input_names = tuple(params[f"input_{i}"] for i in range(n))
         input_scale_exprs = tuple(
             f"{params[f'input_scale_{i}']}[{scale_index}]" for i in range(n)
         )
@@ -966,13 +971,13 @@ class QLinearConcatOp(RenderableOpBase):
         copies = tuple(
             {
                 "part": part,
-                "input": name,
+                "source": param.ref_at(part.part_subscripts),
                 "scale_expr": scale_expr,
                 "zero_expr": zero_expr,
             }
-            for part, name, scale_expr, zero_expr in zip(
+            for part, param, scale_expr, zero_expr in zip(
                 ConcatPart.along(self.axis, self.input_shapes),
-                input_names,
+                input_params,
                 input_scale_exprs,
                 input_zero_exprs,
             )
@@ -1090,6 +1095,9 @@ class GatherElementsOp(RenderableOpBase):
     output: str
     axis: int
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("data", "indices")
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -1109,20 +1117,23 @@ class GatherElementsOp(RenderableOpBase):
         loop_vars = CEmitterCompat.loop_vars(output_shape_raw)
         data_indices = list(loop_vars)
         data_indices[self.axis] = "gather_index"
-        data_shape = emitter.ctx_shape(self.data)
-        indices_shape = emitter.ctx_shape(self.indices)
-        data_suffix = emitter.param_array_suffix(data_shape)
-        indices_suffix = emitter.param_array_suffix(indices_shape)
+        views = input_views(emitter, self)
+        data_param = emitter.tensor_param(
+            self, self.data, params["data"], is_output=False, view=views.get("data")
+        )
+        indices_param = emitter.tensor_param(
+            self,
+            self.indices,
+            params["indices"],
+            is_output=False,
+            view=views.get("indices"),
+        )
+        data_shape = seen_shape(emitter.ctx_shape(self.data), data_param.view)
         output_suffix = emitter.param_array_suffix(output_shape_raw)
         param_decls = emitter.build_param_decls(
             [
-                (params["data"], c_type, data_suffix, True),
-                (
-                    params["indices"],
-                    emitter.ctx_dtype(self.indices).c_type,
-                    indices_suffix,
-                    True,
-                ),
+                data_param.decl_spec(),
+                indices_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -1131,18 +1142,12 @@ class GatherElementsOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                data=params["data"],
-                indices=params["indices"],
+                indices_ref=indices_param.ref_at(loop_vars),
+                data_ref=data_param.ref_at(data_indices),
                 output=params["output"],
                 params=param_decls,
-                c_type=c_type,
-                indices_c_type=emitter.ctx_dtype(self.indices).c_type,
-                data_suffix=data_suffix,
-                indices_suffix=indices_suffix,
-                output_suffix=output_suffix,
                 output_shape=output_shape,
                 loop_vars=loop_vars,
-                data_indices=data_indices,
                 axis_dim=data_shape[self.axis],
             )
             .rstrip()
@@ -1470,6 +1475,9 @@ class GatherNDOp(RenderableOpBase):
     output: str
     batch_dims: int
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("data", "indices")
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -1484,10 +1492,27 @@ class GatherNDOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        indices_dim_names = emitter.dim_names_for(self.indices)
-        data_dim_names = emitter.dim_names_for(self.data)
-        data_shape_raw = emitter.ctx_shape(self.data)
-        indices_shape_raw = emitter.ctx_shape(self.indices)
+        views = input_views(emitter, self)
+        data_param = emitter.tensor_param(
+            self, self.data, params["data"], is_output=False, view=views.get("data")
+        )
+        indices_param = emitter.tensor_param(
+            self,
+            self.indices,
+            params["indices"],
+            is_output=False,
+            view=views.get("indices"),
+        )
+        indices_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.indices), indices_param.view
+        )
+        data_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.data), data_param.view
+        )
+        data_shape_raw = seen_shape(emitter.ctx_shape(self.data), data_param.view)
+        indices_shape_raw = seen_shape(
+            emitter.ctx_shape(self.indices), indices_param.view
+        )
         output_shape_raw = emitter.ctx_shape(self.output)
         data_shape = CEmitterCompat.shape_dim_exprs(data_shape_raw, data_dim_names)
         indices_shape = CEmitterCompat.shape_dim_exprs(
@@ -1516,21 +1541,12 @@ class GatherNDOp(RenderableOpBase):
             *tuple(f"index{idx}" for idx in range(index_depth)),
             *tail_loop_vars,
         )
-        data_index_expr = params["data"] + "".join(
-            f"[{var}]" for var in data_index_vars
-        )
-        data_suffix = emitter.param_array_suffix(data_shape_raw)
-        indices_suffix = emitter.param_array_suffix(indices_shape_raw)
+        data_index_expr = data_param.ref_at(data_index_vars)
         output_suffix = emitter.param_array_suffix(output_shape_raw)
         param_decls = emitter.build_param_decls(
             [
-                (params["data"], c_type, data_suffix, True),
-                (
-                    params["indices"],
-                    emitter.ctx_dtype(self.indices).c_type,
-                    indices_suffix,
-                    True,
-                ),
+                data_param.decl_spec(),
+                indices_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -1539,14 +1555,12 @@ class GatherNDOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                data=params["data"],
-                indices=params["indices"],
+                index_refs=tuple(
+                    indices_param.ref_at((*indices_prefix_loop_vars, str(idx)))
+                    for idx in range(index_depth)
+                ),
                 output=params["output"],
                 params=param_decls,
-                c_type=c_type,
-                data_suffix=data_suffix,
-                indices_suffix=indices_suffix,
-                output_suffix=output_suffix,
                 indices_prefix_shape=indices_prefix_shape,
                 indices_prefix_loop_vars=indices_prefix_loop_vars,
                 index_depth=index_depth,
@@ -1576,6 +1590,9 @@ class ScatterNDOp(RenderableOpBase):
         # The output starts as a copy of data, then the updates overwrite it.
         return False
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("data", "indices", "updates")
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -1591,13 +1608,29 @@ class ScatterNDOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
+        views = input_views(emitter, self)
+        data_param, indices_param, updates_param = (
+            emitter.tensor_param(
+                self, tensor, params[field], is_output=False, view=views.get(field)
+            )
+            for field, tensor in (
+                ("data", self.data),
+                ("indices", self.indices),
+                ("updates", self.updates),
+            )
+        )
         output_dim_names = emitter.dim_names_for(self.output)
-        indices_dim_names = emitter.dim_names_for(self.indices)
-        updates_dim_names = emitter.dim_names_for(self.updates)
-        data_dim_names = emitter.dim_names_for(self.data)
+        indices_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.indices), indices_param.view
+        )
+        data_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.data), data_param.view
+        )
         output_shape_raw = emitter.ctx_shape(self.output)
-        data_shape_raw = emitter.ctx_shape(self.data)
-        indices_shape_raw = emitter.ctx_shape(self.indices)
+        data_shape_raw = seen_shape(emitter.ctx_shape(self.data), data_param.view)
+        indices_shape_raw = seen_shape(
+            emitter.ctx_shape(self.indices), indices_param.view
+        )
         updates_shape_raw = emitter.ctx_shape(self.updates)
         output_shape = CEmitterCompat.shape_dim_exprs(
             output_shape_raw, output_dim_names
@@ -1622,27 +1655,13 @@ class ScatterNDOp(RenderableOpBase):
         if not updates_shape_raw:
             updates_index_expr = f"{params['updates']}[0]"
         else:
-            updates_index_expr = f"{params['updates']}" + "".join(
-                f"[{var}]" for var in updates_index_vars
-            )
-        data_suffix = emitter.param_array_suffix(data_shape_raw, data_dim_names)
-        indices_suffix = emitter.param_array_suffix(
-            indices_shape_raw, indices_dim_names
-        )
-        updates_suffix = emitter.param_array_suffix(
-            updates_shape_raw, updates_dim_names
-        )
+            updates_index_expr = updates_param.ref_at(updates_index_vars)
         output_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
-                (params["data"], c_type, data_suffix, True),
-                (
-                    params["indices"],
-                    emitter.ctx_dtype(self.indices).c_type,
-                    indices_suffix,
-                    True,
-                ),
-                (params["updates"], c_type, updates_suffix, True),
+                data_param.decl_spec(),
+                indices_param.decl_spec(),
+                updates_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -1651,9 +1670,11 @@ class ScatterNDOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                data=params["data"],
-                indices=params["indices"],
-                updates=params["updates"],
+                data_ref=data_param.ref_at(copy_nest.index_vars),
+                index_refs=tuple(
+                    indices_param.ref_at((*prefix_nest.index_vars, str(idx)))
+                    for idx in range(index_depth)
+                ),
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
@@ -1691,6 +1712,9 @@ class ScatterElementsOp(RenderableOpBase):
         # The output starts as a copy of data, then the updates overwrite it.
         return False
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("data", "indices", "updates")
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -1706,29 +1730,33 @@ class ScatterElementsOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
+        views = input_views(emitter, self)
+        data_param, indices_param, updates_param = (
+            emitter.tensor_param(
+                self, tensor, params[field], is_output=False, view=views.get(field)
+            )
+            for field, tensor in (
+                ("data", self.data),
+                ("indices", self.indices),
+                ("updates", self.updates),
+            )
+        )
         output_shape_raw = emitter.ctx_shape(self.output)
-        updates_shape_raw = emitter.ctx_shape(self.updates)
+        updates_shape_raw = seen_shape(
+            emitter.ctx_shape(self.updates), updates_param.view
+        )
         output_shape = CEmitterCompat.codegen_shape(output_shape_raw)
         updates_shape = CEmitterCompat.codegen_shape(updates_shape_raw)
         loop_vars = CEmitterCompat.loop_vars(output_shape_raw)
         output_indices = list(loop_vars)
         output_indices[self.axis] = "scatter_index"
-        data_shape = emitter.ctx_shape(self.data)
-        indices_shape = emitter.ctx_shape(self.indices)
-        data_suffix = emitter.param_array_suffix(data_shape)
-        indices_suffix = emitter.param_array_suffix(indices_shape)
-        updates_suffix = emitter.param_array_suffix(updates_shape_raw)
+        data_shape = seen_shape(emitter.ctx_shape(self.data), data_param.view)
         output_suffix = emitter.param_array_suffix(output_shape_raw)
         param_decls = emitter.build_param_decls(
             [
-                (params["data"], c_type, data_suffix, True),
-                (
-                    params["indices"],
-                    emitter.ctx_dtype(self.indices).c_type,
-                    indices_suffix,
-                    True,
-                ),
-                (params["updates"], c_type, updates_suffix, True),
+                data_param.decl_spec(),
+                indices_param.decl_spec(),
+                updates_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -1737,9 +1765,9 @@ class ScatterElementsOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                data=params["data"],
-                indices=params["indices"],
-                updates=params["updates"],
+                data_ref=data_param.ref_at(loop_vars),
+                indices_ref=indices_param.ref_at(loop_vars),
+                updates_ref=updates_param.ref_at(loop_vars),
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
@@ -2961,6 +2989,9 @@ class PadOp(RenderableOpBase):
     value: float | int | bool
     value_input: str | None
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <stddef.h>"}
 
@@ -2971,9 +3002,20 @@ class PadOp(RenderableOpBase):
         emitter.dim_args_str()
         output_dtype = emitter.op_output_dtype(self)
         c_type = output_dtype.c_type
-        input_shape_raw = emitter.ctx_shape(self.input0)
+        input_param = TensorParam(
+            self.input0,
+            c_type,
+            emitter.param_array_suffix(
+                emitter.ctx_shape(self.input0), emitter.dim_names_for(self.input0)
+            ),
+            False,
+            view=input_views(emitter, self).get("input0"),
+        )
+        input_shape_raw = seen_shape(emitter.ctx_shape(self.input0), input_param.view)
         output_shape_raw = emitter.ctx_shape(self.output)
-        input_dim_names = emitter.dim_names_for(self.input0)
+        input_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.input0), input_param.view
+        )
         output_dim_names = emitter.dim_names_for(self.output)
         input_shape = CEmitterCompat.shape_dim_exprs(input_shape_raw, input_dim_names)
         output_shape = CEmitterCompat.shape_dim_exprs(
@@ -3053,9 +3095,9 @@ class PadOp(RenderableOpBase):
                 c_type=c_type,
                 pads_c_type=pads_c_type,
                 axes_c_type=axes_c_type,
-                input_suffix=emitter.param_array_suffix(
-                    input_shape_raw, input_dim_names
-                ),
+                input_suffix=input_param.suffix,
+                input_copy_ref=input_param.ref_at(in_loop_vars),
+                input_ref=input_param.ref_at(idx_vars),
                 pads_suffix=pads_suffix,
                 axes_suffix=axes_suffix,
                 value_suffix=value_suffix,

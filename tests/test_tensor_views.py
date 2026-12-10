@@ -622,6 +622,82 @@ _VIEW_CASES = {
         ],
         {"": 13},
     ),
+    # Data and indices both read through a view.
+    "gather_elements": (
+        [
+            helper.make_node("Transpose", ["idx"], ["idx_t"], perm=[1, 0]),
+            helper.make_node("GatherElements", ["t", "idx_t"], ["y"], axis=1),
+        ],
+        [_info("x", FLOAT, [3, 4])],
+        [_info("y", FLOAT, [4, 2])],
+        [_const("idx", np.array([[0, 2, -1, 1], [1, -3, 0, 2]], dtype=np.int64))],
+        {"": 13},
+    ),
+    "gather_nd": (
+        [
+            helper.make_node("Transpose", ["idx"], ["idx_t"], perm=[1, 0]),
+            helper.make_node("GatherND", ["t", "idx_t"], ["y"]),
+        ],
+        [_info("x", FLOAT, [2, 3, 4])],
+        [_info("y", FLOAT, [2, 2])],
+        [_const("idx", np.array([[1, 2], [0, -1]], dtype=np.int64))],
+        {"": 13},
+    ),
+    # Data and updates both read through a view.
+    "scatter_nd": (
+        [
+            helper.make_node("Transpose", ["u"], ["u_t"], perm=[1, 0]),
+            helper.make_node("ScatterND", ["t", "idx", "u_t"], ["y"]),
+        ],
+        [_info("x", FLOAT, [2, 3]), _info("u", FLOAT, [2, 2])],
+        [_info("y", FLOAT, [3, 2])],
+        [_const("idx", np.array([[2], [0]], dtype=np.int64))],
+        {"": 13},
+    ),
+    "scatter_elements": (
+        [helper.make_node("ScatterElements", ["t", "idx", "u"], ["y"], axis=1)],
+        [_info("x", FLOAT, [3, 4]), _info("u", FLOAT, [1, 3])],
+        [_info("y", FLOAT, [4, 3])],
+        [_const("idx", np.array([[0, 2, -2]], dtype=np.int64))],
+        {"": 13},
+    ),
+    "pad_constant": (
+        [helper.make_node("Pad", ["t", "pads", "value"], ["y"])],
+        [_info("x", FLOAT, [2, 3])],
+        [_info("y", FLOAT, [4, 4])],
+        [
+            _const("pads", np.array([1, 0, 0, 2], dtype=np.int64)),
+            _const("value", np.array(0.5, dtype=np.float32)),
+        ],
+        {"": 13},
+    ),
+    "pad_reflect": (
+        [helper.make_node("Pad", ["t", "pads"], ["y"], mode="reflect")],
+        [_info("x", FLOAT, [2, 3])],
+        [_info("y", FLOAT, [5, 3])],
+        [_const("pads", np.array([1, 1, 1, 0], dtype=np.int64))],
+        {"": 13},
+    ),
+    "qlinear_concat": (
+        [
+            helper.make_node(
+                "QLinearConcat",
+                ["y_scale", "y_zero_point", "t", "a_scale", "a_zero_point"]
+                + ["b", "b_scale", "b_zero_point"],
+                ["y"],
+                domain=MS_DOMAIN,
+                axis=1,
+            )
+        ],
+        [_info("x", TensorProto.UINT8, [2, 3]), _info("b", TensorProto.UINT8, [3, 2])],
+        [_info("y", TensorProto.UINT8, [3, 4])],
+        [
+            *_scales("a", 0.25, 10, np.uint8),
+            *_scales("b", 0.5, 3, np.uint8),
+            *_scales("y", 0.5, 20, np.uint8),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
     "gemm": (
         [helper.make_node("Gemm", ["t", "b", "c"], ["y"], alpha=0.5, beta=2.0)],
         [_info("x", FLOAT, [4, 3]), _info("b", FLOAT, [4, 2])],

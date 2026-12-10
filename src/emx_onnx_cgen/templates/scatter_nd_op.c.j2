@@ -1,12 +1,12 @@
 {% import "axis_loops.c.j2" as axis_loops %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% call axis_loops.loops(copy_nest.loop_vars, copy_nest.loop_sizes) %}
-{{ output }}{{ copy_nest.index }} = {{ data }}{{ copy_nest.index }};
+{{ output }}{{ copy_nest.index }} = {{ data_ref }};
 {% endcall %}
 
 {% call axis_loops.loops(prefix_nest.loop_vars, prefix_nest.loop_sizes) %}
 {% for idx in range(index_depth) %}
-idx_t index{{ idx }} = {{ indices }}{{ prefix_nest.index }}[{{ idx }}];
+idx_t index{{ idx }} = {{ index_refs[idx] }};
 if (index{{ idx }} < 0) {
     index{{ idx }} += {{ data_shape[idx] }};
 }
