@@ -62,7 +62,8 @@ def lower_cdist(graph: Graph, node: Node) -> CDistOp:
             "CDist does not support dynamic K dimension; export with static shapes"
         )
 
-    metric = node.attr_str("metric", "euclidean")
+    # The contrib schema's default (onnxruntime contrib_defs.cc).
+    metric = node.attr_str("metric", "sqeuclidean")
     if metric not in _SUPPORTED_METRICS:
         raise UnsupportedOpError(
             f"CDist does not support metric '{metric}'; expected 'euclidean' or 'sqeuclidean'"
