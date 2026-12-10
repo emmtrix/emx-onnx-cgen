@@ -620,6 +620,24 @@ def test_tensor_scatter_write_index_bounds() -> None:
     assert Compiler().index_input_bounds(model) == {"pos": 4}
 
 
+def test_verify_draws_write_positions_in_bounds_without_state(
+    tmp_path: Path,
+) -> None:
+    # Without state pairs the model still writes 2 rows at ``pos`` into a
+    # cache of 4 rows, so random positions must come from [0, 3).
+    result = _run_verify(_make_kv_cache_model(seq=4, update=2), tmp_path)
+    assert result.exit_code == 0, result.result
+
+
+def test_testbench_draws_write_positions_in_bounds_without_state(
+    tmp_path: Path,
+) -> None:
+    source = _compile(_make_kv_cache_model(seq=4, update=2), emit_testbench=True)
+    assert "(int64_t)(rng_next_u64() % 3ull)" in source
+    result = _build_and_run(source, tmp_path)
+    assert result.returncode == 0, result
+
+
 def test_state_api_names_are_reserved() -> None:
     model = _make_model(
         [

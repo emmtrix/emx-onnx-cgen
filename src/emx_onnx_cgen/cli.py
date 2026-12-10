@@ -236,7 +236,13 @@ def _random_tensor_input(
 
 def _generate_random_testbench_inputs(
     graph_inputs: Sequence[Any],
+    index_bounds: Mapping[str, int],
 ) -> tuple[dict[str, np.ndarray], dict[str, bool]]:
+    """Random values for a single call of the model.
+
+    Integer inputs used as indices are drawn from their valid range
+    ``[0, index_bounds[name])``, all others from ``[-4, 4)``.
+    """
     rng = np.random.default_rng(0)
     generated_inputs: dict[str, np.ndarray] = {}
     optional_inputs: dict[str, bool] = {}
@@ -244,10 +250,12 @@ def _generate_random_testbench_inputs(
         if not isinstance(value.type, TensorType):
             continue
         optional_inputs[value.name] = True
+        bound = index_bounds.get(value.name)
         generated_inputs[value.name] = _random_tensor_input(
             tuple(value.type.shape),
             value.type.dtype,
             rng,
+            integer_range=(-4, 4) if bound is None else (0, max(1, bound)),
         )
     return generated_inputs, optional_inputs
 
@@ -2962,13 +2970,9 @@ def _verify_model(
             active_reporter.note(
                 "Ignoring test-data outputs by request; using runtime reference instead."
             )
-        if state_pairs:
+        random_inputs = bool(state_pairs) or testbench_inputs is None
+        if random_inputs:
             # Generated below, once the lowered model gives the index bounds.
-            verification_mode.use_random_inputs()
-        elif testbench_inputs is None:
-            testbench_inputs, testbench_optional_inputs = (
-                _generate_random_testbench_inputs(graph.inputs)
-            )
             verification_mode.use_random_inputs()
         if testbench_outputs is not None:
             verification_mode.use_test_data_reference()
@@ -3010,15 +3014,14 @@ def _verify_model(
         )
         # Lower once; the testbench options below only affect emission.
         compile_ctx = Compiler(options).lower(model)
-        if state_pairs:
+        if random_inputs:
             lowered = compile_ctx.lowered
+            index_bounds = index_input_bounds(
+                lowered.ops, lowered.op_context, lowered.input_names
+            )
+        if state_pairs:
             state_testbench = _generate_random_state_testbench(
-                graph.inputs,
-                state_pairs,
-                state_steps,
-                index_input_bounds(
-                    lowered.ops, lowered.op_context, lowered.input_names
-                ),
+                graph.inputs, state_pairs, state_steps, index_bounds
             )
             # The reference run feeds the same values: the initial state plus
             # the per-step arrays (leading step axis).
@@ -3030,6 +3033,15 @@ def _verify_model(
             options = replace(
                 options,
                 state_testbench=state_testbench,
+                testbench_optional_inputs=testbench_optional_inputs,
+            )
+        elif random_inputs:
+            testbench_inputs, testbench_optional_inputs = (
+                _generate_random_testbench_inputs(graph.inputs, index_bounds)
+            )
+            options = replace(
+                options,
+                testbench_inputs=_with_file_inputs(testbench_inputs, graph),
                 testbench_optional_inputs=testbench_optional_inputs,
             )
         compiler = Compiler(options)
