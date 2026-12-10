@@ -9564,6 +9564,9 @@ class ConvTransposeWithDynamicPadsOp(RenderableOpBase):
     group: int
     dtype: ScalarType
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "weights")
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -9578,11 +9581,20 @@ class ConvTransposeWithDynamicPadsOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        input_shape = (self.batch, self.in_channels, *self.in_spatial)
-        weight_shape = (
-            self.in_channels,
-            self.out_channels // self.group,
-            *self.kernel_shape,
+        views = input_views(emitter, self)
+        input0_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=views.get("input0"),
+        )
+        weights_param = emitter.tensor_param(
+            self,
+            self.weights,
+            params["weights"],
+            is_output=False,
+            view=views.get("weights"),
         )
         pads_shape = (2 * self.spatial_rank,)
         output_shape = (self.batch, self.out_channels, *self.out_spatial)
@@ -9591,12 +9603,6 @@ class ConvTransposeWithDynamicPadsOp(RenderableOpBase):
         out_indices = tuple(f"od{d}" for d in range(self.spatial_rank))
         group_in_channels = self.in_channels // self.group
         group_out_channels = self.out_channels // self.group
-        input_suffix = emitter.param_array_suffix(
-            CEmitterCompat.codegen_shape(input_shape)
-        )
-        weight_suffix = emitter.param_array_suffix(
-            CEmitterCompat.codegen_shape(weight_shape)
-        )
         pads_suffix = emitter.param_array_suffix(
             CEmitterCompat.codegen_shape(pads_shape)
         )
@@ -9605,8 +9611,8 @@ class ConvTransposeWithDynamicPadsOp(RenderableOpBase):
         )
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
-                (params["weights"], c_type, weight_suffix, True),
+                input0_param.decl_spec(),
+                weights_param.decl_spec(),
                 (params["pads_tensor"], "int64_t", pads_suffix, True),
                 (params["output"], c_type, output_suffix, False),
             ]
@@ -9617,7 +9623,18 @@ class ConvTransposeWithDynamicPadsOp(RenderableOpBase):
                 op_name=op_name,
                 params=param_decls,
                 input0=params["input0"],
+                input_ref=input0_param.ref_at(
+                    (
+                        "n",
+                        "ic_global",
+                        *(
+                            index if stride == 1 else f"({index} / {stride})"
+                            for index, stride in zip(in_indices, self.strides)
+                        ),
+                    )
+                ),
                 weights=params["weights"],
+                weight_ref=weights_param.ref_at(("ic_global", "oc", *kernel_indices)),
                 pads_tensor=params["pads_tensor"],
                 output=params["output"],
                 c_type=c_type,

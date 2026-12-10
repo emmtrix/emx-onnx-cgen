@@ -16,7 +16,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     if ({% for dim in range(spatial_rank) %}{{ im_indices[dim] }} >= 0{% if strides[dim] != 1 %} && {{ im_indices[dim] }} % {{ strides[dim] }} == 0{% endif %} && {{ col_index(dim) }} < {{ col_dims[dim] }}{% if not loop.last %} && {% endif %}{% endfor %}) {
                         const idx_t k_flat = {% for dim in range(spatial_rank) %}{{ kernel_indices[dim] }}{% if not loop.last %} * {{ kernel_multipliers[dim] }} + {% endif %}{% endfor %};
                         const idx_t col_flat = {% for dim in range(spatial_rank) %}{{ col_index(dim) }}{% if not loop.last %} * {{ col_multipliers[dim] }} + {% endif %}{% endfor %};
-                        sum += {{ input0 }}[n][c * {{ kernel_total }} + k_flat][col_flat];
+                        sum += {{ input_at(("n", "c * " ~ kernel_total ~ " + k_flat", "col_flat")) }};
                     }
                 {% for dim in range(spatial_rank) %}
                 }

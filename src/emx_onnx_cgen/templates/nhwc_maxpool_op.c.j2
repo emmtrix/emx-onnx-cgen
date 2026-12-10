@@ -7,7 +7,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 for (idx_t kx = 0; kx < {{ kernel_shape[0] }}; ++kx) {
                     const idx_t ix = ox * {{ strides[0] }} + kx * {{ dilations[0] }} - {{ pads[0] }};
                     if (ix >= 0 && ix < {{ in_spatial[0] }}) {
-                        max_value = {{ scalar_fn(SF.MAXIMUM, dtype) }}(max_value, {{ input0 }}[n][ix][c]);
+                        max_value = {{ scalar_fn(SF.MAXIMUM, dtype) }}(max_value, {{ input_at(("n", "ix", "c")) }});
                     }
                 }
                 {{ output }}[n][ox][c] = max_value;
@@ -24,7 +24,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                             for (idx_t kw = 0; kw < {{ kernel_shape[1] }}; ++kw) {
                                 const idx_t iw = ow * {{ strides[1] }} + kw * {{ dilations[1] }} - {{ pads[1] }};
                                 if (iw >= 0 && iw < {{ in_spatial[1] }}) {
-                                    max_value = {{ scalar_fn(SF.MAXIMUM, dtype) }}(max_value, {{ input0 }}[n][ih][iw][c]);
+                                    max_value = {{ scalar_fn(SF.MAXIMUM, dtype) }}(max_value, {{ input_at(("n", "ih", "iw", "c")) }});
                                 }
                             }
                         }
@@ -48,7 +48,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                                         for (idx_t kw = 0; kw < {{ kernel_shape[2] }}; ++kw) {
                                             const idx_t iw = ow * {{ strides[2] }} + kw * {{ dilations[2] }} - {{ pads[2] }};
                                             if (iw >= 0 && iw < {{ in_spatial[2] }}) {
-                                                max_value = {{ scalar_fn(SF.MAXIMUM, dtype) }}(max_value, {{ input0 }}[n][id][ih][iw][c]);
+                                                max_value = {{ scalar_fn(SF.MAXIMUM, dtype) }}(max_value, {{ input_at(("n", "id", "ih", "iw", "c")) }});
                                             }
                                         }
                                     }
