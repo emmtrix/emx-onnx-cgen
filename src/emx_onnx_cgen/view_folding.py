@@ -303,6 +303,9 @@ def place_concat_parts(
                 ops[writer] = _write_through_view(
                     ops[writer], field, name, op.output, part_view, op_ctx
                 )
+                # The producer writes the Concat output now, not the part.
+                writers[name].remove(writer)
+                writers.setdefault(op.output, []).insert(0, writer)
                 info = node_infos[writer]
                 node_infos[writer] = dataclasses.replace(
                     info,
