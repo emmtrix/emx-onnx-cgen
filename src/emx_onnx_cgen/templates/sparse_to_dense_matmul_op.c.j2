@@ -1,6 +1,6 @@
 {% set row_axis = 1 if trans_a else 0 %}
 {% set inner_axis = 0 if trans_a else 1 %}
-{% macro product(j) %}a_value * {% if trans_b %}{{ input_b }}[{{ j }}][inner]{% else %}{{ input_b }}[inner][{{ j }}]{% endif %}{% endmacro %}
+{% macro product(j) %}a_value * {{ input_b_at([j, "inner"] if trans_b else ["inner", j]) }}{% endmacro %}
 {% macro entries_of_row() %}
             const int64_t row = {{ indices }}[e][{{ row_axis }}];
             const int64_t inner = {{ indices }}[e][{{ inner_axis }}];

@@ -1200,6 +1200,7 @@ class GatherOp(GatherLikeOpBase):
 class GatherBlockQuantizedOp(RenderableOpBase):
     """Block-quantized gather with inline dequantization (com.microsoft)."""
 
+    __scalar_rank0__ = True
     __io_inputs__ = ("data", "indices", "scales", "zero_points")
     __io_outputs__ = ("output",)
 
@@ -1219,6 +1220,11 @@ class GatherBlockQuantizedOp(RenderableOpBase):
     n_blocks: int
     zero_points_packed: bool
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        # Packed data and zero points hold their values along the quantize
+        # axis of the tensor the op sees; every other axis is a plain axis.
+        return self.__io_inputs__
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -1235,77 +1241,82 @@ class GatherBlockQuantizedOp(RenderableOpBase):
             ]
         )
 
-        output_shape_raw = emitter.ctx_shape(self.output)
-        output_dim_names = emitter.dim_names_for(self.output)
-        output_shape = CEmitterCompat.shape_dim_exprs(
-            output_shape_raw, output_dim_names
+        views = input_views(emitter, self)
+        data_view = views.get("data")
+        data_shape = seen_shape(emitter.ctx_shape(self.data), data_view)
+        data_dims = CEmitterCompat.shape_dim_exprs(
+            data_shape, seen_dim_names(emitter.dim_names_for(self.data), data_view)
         )
-        output_loop_vars = CEmitterCompat.loop_vars(output_shape_raw)
-
-        data_shape = emitter.ctx_shape(self.data)
+        indices_rank = len(
+            seen_shape(emitter.ctx_shape(self.indices), views.get("indices"))
+        )
         data_dtype = emitter.ctx_dtype(self.data)
-        scales_dtype = emitter.ctx_dtype(self.scales)
         output_dtype = emitter.ctx_dtype(self.output)
-        indices_dtype = emitter.ctx_dtype(self.indices)
-        indices_shape = emitter.ctx_shape(self.indices)
 
-        scales_shape = emitter.ctx_shape(self.scales)
-        data_suffix = emitter.param_array_suffix(data_shape)
-        indices_suffix = emitter.param_array_suffix(indices_shape)
-        scales_suffix = emitter.param_array_suffix(scales_shape)
-        output_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
-
-        param_entries: list[tuple[str | None, str, str, bool] | tuple] = [
-            (params["data"], data_dtype.c_type, data_suffix, True),
-            (params["indices"], indices_dtype.c_type, indices_suffix, True),
-            (params["scales"], scales_dtype.c_type, scales_suffix, True),
-        ]
-
-        if self.zero_points is not None and params["zero_points"]:
-            zp_shape = emitter.ctx_shape(self.zero_points)
-            zp_suffix = emitter.param_array_suffix(zp_shape)
-            param_entries.append(
-                (params["zero_points"], data_dtype.c_type, zp_suffix, True)
+        data_param, indices_param, scales_param, zero_points_param = (
+            emitter.tensor_param(
+                self, tensor, params[field], is_output=False, view=views.get(field)
             )
-        else:
-            param_entries.append((None, "", "", True))
-
-        param_entries.append(
-            (params["output"], output_dtype.c_type, output_suffix, False)
+            if tensor is not None and params[field]
+            else None
+            for field, tensor in (
+                ("data", self.data),
+                ("indices", self.indices),
+                ("scales", self.scales),
+                ("zero_points", self.zero_points),
+            )
         )
-        param_decls = emitter.build_param_decls(param_entries)
-
-        # Index mapping for gather + dequantize.
-        # output_loop_vars span the output dimensions.
-        # gather_axis is replaced by indices in the output.
-        indices_rank = len(indices_shape)
-        indices_vars = (
-            ("0",)
-            if indices_rank == 0
-            else output_loop_vars[self.gather_axis : self.gather_axis + indices_rank]
+        assert data_param and indices_param and scales_param
+        output_param = emitter.tensor_param(
+            self, self.output, params["output"], is_output=True
+        )
+        param_decls = emitter.build_param_decls(
+            [
+                data_param.decl_spec(),
+                indices_param.decl_spec(),
+                scales_param.decl_spec(),
+                zero_points_param.decl_spec()
+                if zero_points_param is not None
+                else (None, "", "", True),
+                output_param.decl_spec(),
+            ]
         )
 
-        # Build data index expression from output loop vars.
-        # Axes before gather_axis map directly,
-        # the gather_axis dimension maps to the gathered index,
-        # axes after gather_axis map to output vars shifted by (indices_rank - 1).
-        data_index_parts: list[str] = []
-        # Track which output var corresponds to which data dim.
-        output_var_cursor = 0
-        for d in range(len(data_shape)):
-            if d == self.gather_axis:
-                data_index_parts.append("gather_index")
-                output_var_cursor += indices_rank
-            else:
-                data_index_parts.append(output_loop_vars[output_var_cursor])
-                output_var_cursor += 1
+        # The output axes are those of data, with the gather axis replaced by
+        # the axes of indices.
+        loop_nest = ElementLoopNest.over(
+            CEmitterCompat.shape_dim_exprs(
+                emitter.ctx_shape(self.output), emitter.dim_names_for(self.output)
+            )
+        )
+        output_vars = loop_nest.index_vars
+        indices_vars = output_vars[self.gather_axis : self.gather_axis + indices_rank]
+        data_subscripts = (
+            *output_vars[: self.gather_axis],
+            "gather_index",
+            *output_vars[self.gather_axis + indices_rank :],
+        )
 
-        # The quantize_axis in the *output* may be shifted by gather.
-        # Map the data's quantize_axis to the correct output loop variable.
-        qaxis_output_var = data_index_parts[self.quantize_axis]
-        if qaxis_output_var == "gather_index":
-            # quantize_axis == gather_axis — the variable is the gather index.
-            qaxis_output_var = "gather_index"
+        def at_quantize_axis(subscript: str) -> tuple[str, ...]:
+            """`data_subscripts` with `subscript` on the quantize axis."""
+            return tuple(
+                subscript if axis == self.quantize_axis else var
+                for axis, var in enumerate(data_subscripts)
+            )
+
+        qaxis_var = data_subscripts[self.quantize_axis]
+        data_ref = data_param.ref_at(
+            at_quantize_axis("packed_idx") if self.packed else data_subscripts
+        )
+        zero_point_ref = (
+            zero_points_param.ref_at(
+                at_quantize_axis(
+                    "zp_byte_idx" if self.zero_points_packed else "block_idx"
+                )
+            )
+            if zero_points_param is not None
+            else None
+        )
 
         compute_type = "double" if output_dtype == ScalarType.F64 else "float"
         bit_mask = (1 << self.bits) - 1
@@ -1336,28 +1347,21 @@ class GatherBlockQuantizedOp(RenderableOpBase):
                 op_name=op_name,
                 params=param_decls,
                 dim_args=dim_args,
-                data=params["data"],
-                indices=params["indices"],
-                scales=params["scales"],
-                zero_points=params["zero_points"],
-                output=params["output"],
-                output_shape=output_shape,
-                output_loop_vars=output_loop_vars,
-                data_index_parts=data_index_parts,
-                indices_vars=indices_vars,
-                axis_dim=data_shape[self.gather_axis],
-                gather_axis=self.gather_axis,
-                quantize_axis=self.quantize_axis,
+                loop_nest=loop_nest,
+                index_ref=indices_param.ref_at(indices_vars),
+                data_ref=data_ref,
+                scale_ref=scales_param.ref_at(at_quantize_axis("block_idx")),
+                zero_point_ref=zero_point_ref,
+                output_ref=output_param.ref_at(output_vars),
+                axis_dim=data_dims[self.gather_axis],
+                qaxis_var=qaxis_var,
                 block_size=self.block_size,
                 bits=self.bits,
                 packed=self.packed,
-                values_per_element=self.values_per_element,
-                qaxis_output_var=qaxis_output_var,
                 compute_type=compute_type,
                 output_c_type=output_dtype.c_type,
                 bit_mask=bit_mask,
                 default_zero_point=default_zero_point,
-                has_zero_points=params["zero_points"] is not None,
                 zero_points_packed=self.zero_points_packed,
                 data_signed_c_type=data_signed_c_type,
             )
@@ -9011,6 +9015,7 @@ class ImageScalerOp(RenderableOpBase):
 
 @dataclass(frozen=True)
 class FastGeluOp(RenderableOpBase):
+    __scalar_rank0__ = True
     __io_inputs__ = ("input0", "bias")
     __io_outputs__ = ("output",)
     input0: str
@@ -9023,32 +9028,12 @@ class FastGeluOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "bias")
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
-        op_name = emitter.op_function_name(model, ctx.op_index)
-        dim_args = emitter.dim_args_str()
-        c_type = emitter.ctx_dtype(self.output).c_type
-        io = [("input0", self.input0), ("output", self.output)]
-        if self.bias is not None:
-            io.append(("bias", self.bias))
-        params = emitter.shared_param_map(io)
-        shape = CEmitterCompat.codegen_shape(self.shape)
-        loop_vars = CEmitterCompat.loop_vars(shape)
-        bias_shape = CEmitterCompat.codegen_shape((self.last_dim,))
-        input_suffix = emitter.param_array_suffix(shape)
-        output_suffix = emitter.param_array_suffix(shape)
-        param_decls_list = [
-            (params["input0"], c_type, input_suffix, True),
-        ]
-        if self.bias is not None:
-            param_decls_list.append(
-                (params["bias"], c_type, emitter.param_array_suffix(bias_shape), True)
-            )
-        param_decls_list.append(
-            (params["output"], c_type, output_suffix, False),
-        )
-        param_decls = emitter.build_param_decls(param_decls_list)
         c1_literal = emitter.format_floating(0.7978845608028654, self.dtype)
         c2_literal = emitter.format_floating(0.044715, self.dtype)
         half_literal = emitter.format_floating(0.5, self.dtype)
@@ -9057,16 +9042,7 @@ class FastGeluOp(RenderableOpBase):
         rendered = (
             state.templates["fast_gelu"]
             .render(
-                op_name=op_name,
-                dim_args=dim_args,
-                params=param_decls,
-                input0=params["input0"],
-                output=params["output"],
-                bias=params["bias"] if self.bias is not None else None,
-                has_bias=self.bias is not None,
-                c_type=c_type,
-                shape=shape,
-                loop_vars=loop_vars,
+                **_gelu_kernel_args(emitter, self, ctx),
                 c1_literal=c1_literal,
                 c2_literal=c2_literal,
                 half_literal=half_literal,
@@ -9079,14 +9055,6 @@ class FastGeluOp(RenderableOpBase):
 
     def computed_output_shape(self, emitter: "Emitter") -> tuple[int, ...]:
         return self.shape
-
-    def c_op_inputs(
-        self, emitter: "Emitter"
-    ) -> tuple[tuple[str, tuple[int, ...]], ...]:
-        result = [(self.input0, self.shape)]
-        if self.bias is not None:
-            result.append((self.bias, (self.last_dim,)))
-        return tuple(result)
 
 
 @dataclass(frozen=True)
@@ -9103,27 +9071,12 @@ class BiasGeluOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "bias")
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
-        op_name = emitter.op_function_name(model, ctx.op_index)
-        dim_args = emitter.dim_args_str()
-        c_type = emitter.ctx_dtype(self.output).c_type
-        params = emitter.shared_param_map(
-            [("input0", self.input0), ("bias", self.bias), ("output", self.output)]
-        )
-        shape = CEmitterCompat.codegen_shape(self.shape)
-        loop_vars = CEmitterCompat.loop_vars(shape)
-        bias_shape = CEmitterCompat.codegen_shape((self.last_dim,))
-        input_suffix = emitter.param_array_suffix(shape)
-        output_suffix = emitter.param_array_suffix(shape)
-        param_decls = emitter.build_param_decls(
-            [
-                (params["input0"], c_type, input_suffix, True),
-                (params["bias"], c_type, emitter.param_array_suffix(bias_shape), True),
-                (params["output"], c_type, output_suffix, False),
-            ]
-        )
         inv_sqrt2_literal = emitter.format_floating(0.7071067811865475, self.dtype)
         half_literal = emitter.format_floating(0.5, self.dtype)
         one_literal = emitter.format_floating(1.0, self.dtype)
@@ -9131,15 +9084,7 @@ class BiasGeluOp(RenderableOpBase):
         rendered = (
             state.templates["bias_gelu"]
             .render(
-                op_name=op_name,
-                dim_args=dim_args,
-                params=param_decls,
-                input0=params["input0"],
-                bias=params["bias"],
-                output=params["output"],
-                c_type=c_type,
-                shape=shape,
-                loop_vars=loop_vars,
+                **_gelu_kernel_args(emitter, self, ctx),
                 inv_sqrt2_literal=inv_sqrt2_literal,
                 half_literal=half_literal,
                 one_literal=one_literal,
@@ -9152,10 +9097,53 @@ class BiasGeluOp(RenderableOpBase):
     def computed_output_shape(self, emitter: "Emitter") -> tuple[int, ...]:
         return self.shape
 
-    def c_op_inputs(
-        self, emitter: "Emitter"
-    ) -> tuple[tuple[str, tuple[int, ...]], ...]:
-        return ((self.input0, self.shape), (self.bias, (self.last_dim,)))
+
+def _gelu_kernel_args(
+    emitter: "Emitter", op: FastGeluOp | BiasGeluOp, ctx: "EmitContext"
+) -> dict[str, object]:
+    """Template arguments shared by FastGelu and BiasGelu: the loops over the
+    output, the parameters and the references to the current elements (the
+    bias along the last axis)."""
+    model = emitter.require_emit_state().model
+    params = emitter.shared_param_map(
+        [("input0", op.input0), ("bias", op.bias), ("output", op.output)]
+    )
+    views = input_views(emitter, op)
+    loop_nest = ElementLoopNest.over(
+        CEmitterCompat.shape_dim_exprs(op.shape, emitter.dim_names_for(op.output))
+    )
+    input_param = emitter.tensor_param(
+        op, op.input0, params["input0"], is_output=False, view=views.get("input0")
+    )
+    bias_param = (
+        emitter.tensor_param(
+            op, op.bias, params["bias"], is_output=False, view=views.get("bias")
+        )
+        if op.bias is not None
+        else None
+    )
+    output_param = emitter.tensor_param(op, op.output, params["output"], is_output=True)
+    subscripts = loop_nest.index_vars
+    return {
+        "op_name": emitter.op_function_name(model, ctx.op_index),
+        "dim_args": emitter.dim_args_str(),
+        "params": emitter.build_param_decls(
+            [
+                input_param.decl_spec(),
+                bias_param.decl_spec()
+                if bias_param is not None
+                else (None, "", "", True),
+                output_param.decl_spec(),
+            ]
+        ),
+        "c_type": emitter.ctx_dtype(op.output).c_type,
+        "loop_nest": loop_nest,
+        "input_ref": input_param.ref_at(subscripts),
+        "bias_ref": bias_param.ref_at(subscripts[-1:])
+        if bias_param is not None
+        else None,
+        "output_ref": output_param.ref_at(subscripts),
+    }
 
 
 @dataclass(frozen=True)

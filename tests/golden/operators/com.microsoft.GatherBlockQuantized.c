@@ -82,26 +82,24 @@ const EMX_UNUSED int32_t weight1_indices[1] = {
  *   quantize_axis: 2
  */
 EMX_NODE_FN void node0_node1(const uint8_t data[restrict 2][3][4], const int32_t indices[restrict 1], const float scales[restrict 2][3][1], float output[restrict 1][3][16]) {
-    for (idx_t i0 = 0; i0 < 1; ++i0) {
-        for (idx_t i1 = 0; i1 < 3; ++i1) {
-            for (idx_t i2 = 0; i2 < 16; ++i2) {
-                idx_t gather_index = indices[i0];
-                if (gather_index < 0) {
-                    gather_index += 2;
-                }
-                if (gather_index < 0) {
-                    gather_index = 0;
-                } else if (gather_index >= (idx_t)2) {
-                    gather_index = (idx_t)(2) - 1;
-                }
-                idx_t packed_idx = i2 * 2 / 8;
-                idx_t bit_shift = (i2 * 2) % 8;
-                int quant_val = ((int)(unsigned char)data[gather_index][i1][packed_idx] >> bit_shift) & 3;
-                idx_t block_idx = i2 / 16;
-                int zp = 2;
-                float scale = (float)scales[gather_index][i1][block_idx];
-                output[i0][i1][i2] = (float)((float)quant_val - (float)zp) * scale;
+    for (idx_t i1 = 0; i1 < 3; ++i1) {
+        for (idx_t i2 = 0; i2 < 16; ++i2) {
+            idx_t gather_index = indices[0];
+            if (gather_index < 0) {
+                gather_index += 2;
             }
+            if (gather_index < 0) {
+                gather_index = 0;
+            } else if (gather_index >= (idx_t)2) {
+                gather_index = (idx_t)(2) - 1;
+            }
+            idx_t packed_idx = i2 * 2 / 8;
+            idx_t bit_shift = (i2 * 2) % 8;
+            int quant_val = ((int)(unsigned char)data[gather_index][i1][packed_idx] >> bit_shift) & 3;
+            idx_t block_idx = i2 / 16;
+            int zp = 2;
+            float scale = (float)scales[gather_index][i1][block_idx];
+            output[0][i1][i2] = (float)((float)quant_val - (float)zp) * scale;
         }
     }
 }
