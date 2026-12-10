@@ -3426,6 +3426,81 @@ def _make_qlinearadd_model() -> onnx.ModelProto:
     return model
 
 
+def _qlinear_average_pool_model(
+    shape: list[int], kernel_shape: list[int], strides: list[int], y_zero_point: int
+) -> onnx.ModelProto:
+    out_shape = [
+        *shape[:2],
+        *(
+            (dim - kernel) // stride + 1
+            for dim, kernel, stride in zip(shape[2:], kernel_shape, strides)
+        ),
+    ]
+    graph = helper.make_graph(
+        [
+            helper.make_node(
+                "QLinearAveragePool",
+                ["x", "scale", "x_zero_point", "scale", "y_zero_point"],
+                ["y"],
+                domain="com.microsoft",
+                kernel_shape=kernel_shape,
+                strides=strides,
+            )
+        ],
+        "qlinear_average_pool_ties",
+        [helper.make_tensor_value_info("x", TensorProto.UINT8, shape)],
+        [helper.make_tensor_value_info("y", TensorProto.UINT8, out_shape)],
+        initializer=[
+            helper.make_tensor("scale", TensorProto.FLOAT, dims=[], vals=[1.0]),
+            helper.make_tensor("x_zero_point", TensorProto.UINT8, dims=[], vals=[0]),
+            helper.make_tensor(
+                "y_zero_point", TensorProto.UINT8, dims=[], vals=[y_zero_point]
+            ),
+        ],
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid("", 13),
+            helper.make_operatorsetid("com.microsoft", 1),
+        ],
+    )
+    model.ir_version = 7
+    return model
+
+
+@pytest.mark.parametrize(
+    ("x", "kernel_shape", "strides", "y_zero_point", "expected"),
+    [
+        # Windows inside the image: onnxruntime rounds mean / y_scale + y_zero_point,
+        # so the means 0.5 and 2.5 become 13.5 -> 14 and 15.5 -> 16.
+        ([[0, 1, 2, 3], [1, 0, 2, 3]], [2, 2], [2, 2], 13, [14, 16]),
+        # A window over the whole image takes its global path: the mean 0.5 rounds
+        # to 0 before the zero point is added.
+        ([[0, 1], [1, 0]], [2, 2], [1, 1], 13, [13]),
+    ],
+)
+def test_qlinear_average_pool_rounds_like_onnxruntime(
+    x: list[list[int]],
+    kernel_shape: list[int],
+    strides: list[int],
+    y_zero_point: int,
+    expected: list[int],
+) -> None:
+    inputs = {"x": np.array([[x]], dtype=np.uint8)}
+    model = _qlinear_average_pool_model(
+        list(inputs["x"].shape), kernel_shape, strides, y_zero_point
+    )
+    session = ort.InferenceSession(
+        model.SerializeToString(), providers=["CPUExecutionProvider"]
+    )
+    (reference,) = run_ort(session, inputs)
+    np.testing.assert_array_equal(reference.reshape(-1), expected)
+    payload = _compile_and_run_testbench(model, testbench_inputs=inputs)
+    actual = decode_testbench_array(payload["outputs"]["y"]["data"], np.uint8)
+    np.testing.assert_array_equal(actual.reshape(reference.shape), reference)
+
+
 def _make_qlinearsoftmax_model() -> onnx.ModelProto:
     input_info = helper.make_tensor_value_info("in0", TensorProto.UINT8, [1, 2, 4])
     output = helper.make_tensor_value_info("out", TensorProto.UINT8, [1, 2, 4])

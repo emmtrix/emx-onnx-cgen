@@ -221,7 +221,7 @@ def test_runtime_sized_stack_temporaries() -> None:
 
 def test_strings_are_counted_with_their_c_length() -> None:
     nodes = [
-        helper.make_node("Identity", ["x"], ["a"]),
+        helper.make_node("StringConcat", ["x", "x"], ["a"]),
         helper.make_node("Identity", ["a"], ["y"]),
     ]
     graph = helper.make_graph(
@@ -230,7 +230,7 @@ def test_strings_are_counted_with_their_c_length() -> None:
         [helper.make_tensor_value_info("x", TensorProto.STRING, [8])],
         [helper.make_tensor_value_info("y", TensorProto.STRING, [8])],
     )
-    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)])
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 20)])
     generated = Compiler(CompilerOptions()).compile(model)
     # One char[8][EMX_STRING_MAX_LEN] temporary: 8 x 256 bytes. It stays on
     # the stack: the --large-temp-threshold decision counts 8 bytes per string.

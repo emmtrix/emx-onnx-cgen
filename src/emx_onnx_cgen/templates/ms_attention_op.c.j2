@@ -24,7 +24,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                             score += q[d] * {{ acc_cast }}{{ past_at(["0", "b", "h", "ki", "d"]) }};
                         }
                     } else {
+{% if mentions(input0_at(["b", "k_idx", "j"]), "k_idx") %}
                         int k_idx = ki - {{ past_seq }};
+{% endif %}
                         for (int d = 0; d < {{ qk_head_size }}; ++d) {
                             {{ acc_type }} k_val = {{ acc_zero_literal }};
                             for (int j = 0; j < {{ input_hidden_size }}; ++j) {
@@ -99,7 +101,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                         if (ki < {{ past_seq }}) {
                             acc += weight_val * {{ acc_cast }}{{ past_at(["1", "b", "h", "ki", "vd"]) }};
                         } else {
+{% if mentions(input0_at(["b", "v_idx", "j"]), "v_idx") %}
                             int v_idx = ki - {{ past_seq }};
+{% endif %}
                             {{ acc_type }} v_val = {{ acc_zero_literal }};
                             for (int j = 0; j < {{ input_hidden_size }}; ++j) {
                                 v_val += {{ acc_cast }}{{ input0_at(["b", "v_idx", "j"]) }} * {{ acc_cast }}{{ weight_at(["j", q_hidden_size ~ " + " ~ k_hidden_size ~ " + h * " ~ v_head_size ~ " + vd"]) }};
@@ -136,7 +140,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                         {{ present }}[1][b][h][ki][d] = {{ past_at(["1", "b", "h", "ki", "d"]) }};
                     }
                 } else {
+{% if mentions(input0_at(["b", "s_idx", "j"]), "s_idx") %}
                     int s_idx = ki - {{ past_seq }};
+{% endif %}
                     for (int d = 0; d < {{ qk_head_size }}; ++d) {
                         {{ acc_type }} k_val = {{ acc_zero_literal }};
                         for (int j = 0; j < {{ input_hidden_size }}; ++j) {

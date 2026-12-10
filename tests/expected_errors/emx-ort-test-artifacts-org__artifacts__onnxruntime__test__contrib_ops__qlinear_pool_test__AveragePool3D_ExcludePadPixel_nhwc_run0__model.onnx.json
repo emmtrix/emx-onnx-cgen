@@ -1,9 +1,12 @@
 {
   "error": "OK (max abs diff 0)",
-  "command_line": "verify --model-base-dir emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/qlinear_pool_test/AveragePool3D_ExcludePadPixel_nhwc_run0 model.onnx --test-data-dir test_data_set_0",
-  "verification_mode": "Data/Data",
+  "command_line": "verify --model-base-dir emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/qlinear_pool_test/AveragePool3D_ExcludePadPixel_nhwc_run0 model.onnx --test-data-dir test_data_set_0 --test-data-inputs-only",
+  "extra_cli_args": [
+    "--test-data-inputs-only"
+  ],
+  "verification_mode": "Data/ORT",
   "operators": [
     "com.microsoft.QLinearAveragePool"
   ],
-  "generated_checksum": "96350074c876bb5044da32a6c6887928157d5f40b20c51c22636ebafa4181219"
+  "generated_checksum": "7878afbd94c437a8293942e2769613a5d82f3bb95899aaadfc1209e2e48b02f9"
 }

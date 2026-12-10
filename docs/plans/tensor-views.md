@@ -1,33 +1,27 @@
 # Tensor views: the remaining steps
 
 **Status**: in progress. A `TensorView` maps every source axis to one
-subscript (permutation, offset and step, fixed subscript), and every kernel
-reads its inputs through views unless it opts out (`--tensor-views`,
-`view_folding.py`; the design and the exceptions are in
-[`docs/tensor-views.md`](../tensor-views.md)). Transpose is the only op that
-folds. Left: the steps below.
+subscript (permutation, offset and step, fixed subscript). Transpose, Slice
+with constant starts, Split, Squeeze, Unsqueeze, Reshape of axes of extent 1,
+Expand, Identity and Gather with a constant scalar index fold into the kernels
+that read them, and every kernel reads its inputs through views unless it opts
+out (`--tensor-views`, `view_folding.py`; design and exceptions in
+[`docs/tensor-views.md`](../tensor-views.md)). Left: the steps below.
 
 ## Problem
 
-Every op that only moves data other than Transpose (Slice, Split, Squeeze,
-Unsqueeze, Expand, Identity, Gather with a constant index) still copies. In
-Qwen2.5-0.5B the attention transposes stay because they feed `Reshape` or a
-state.
+A Reshape that merges or splits axes still copies (its mapping needs `/` and
+`%`), and so does a Slice whose starts are known only at runtime. In
+Qwen2.5-0.5B the attention transposes stay because they feed such a `Reshape`
+or a state.
 
 ## Steps
 
 Each step is one PR or a series of PRs, one per group of ops:
 
-1. **More ops that produce a view**, one PR per group, each with tests
-   that compose with Transpose:
-   - `Slice` and `Split` with constant starts (offset and step per axis);
-   - `Squeeze`, `Unsqueeze`, and `Reshape` that only inserts or removes axes
-     of extent 1;
-   - `Expand` (broadcast view axes);
-   - `Identity`, `Gather` with a constant scalar index.
-   A start known only at runtime (`Slice` with a runtime `starts` input)
-   needs a subscript with a runtime term; it is a later extension of
-   `ViewAxis`.
+1. **Slice with runtime starts.** A start known only at runtime (`Slice`
+   with a runtime `starts` input) needs a subscript with a runtime term; it is
+   an extension of `ViewAxis`.
 2. **Unit specification of a folded consumer.** It has no origin today, so
    `--spec-out` describes it as a node emx created, without the ONNX
    semantics and without a binding for the viewed parameter. Instead, the

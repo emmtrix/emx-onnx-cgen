@@ -1,9 +1,12 @@
 {
   "error": "OK (max abs diff 0)",
-  "command_line": "verify --model-base-dir emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/qlinear_pool_test/AveragePool2D_MultiChannel_S8_run2 model.onnx --test-data-dir test_data_set_0",
-  "verification_mode": "Data/Data",
+  "command_line": "verify --model-base-dir emx-ort-test-artifacts-org/artifacts/onnxruntime/test/contrib_ops/qlinear_pool_test/AveragePool2D_MultiChannel_S8_run2 model.onnx --test-data-dir test_data_set_0 --test-data-inputs-only",
+  "extra_cli_args": [
+    "--test-data-inputs-only"
+  ],
+  "verification_mode": "Data/ORT",
   "operators": [
     "com.microsoft.QLinearAveragePool"
   ],
-  "generated_checksum": "d9851c484fefe8e1bd37f1973c37e2dae4b3665eb694c9cd205e6d535e8700b1"
+  "generated_checksum": "aab7b6a3b58449651ebd7c4ad0b86f62beecf04e40757267f170829fde02bd60"
 }

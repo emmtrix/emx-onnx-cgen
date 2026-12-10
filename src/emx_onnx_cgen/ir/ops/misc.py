@@ -16,9 +16,17 @@ from ...errors import CodegenError, ShapeInferenceError, UnsupportedOpError
 from ..model import SequenceType
 from ..axis_loops import ConcatPart, ElementLoopNest
 from ..tensor_param import TensorParam
-from ..tensor_view import input_views, seen_dim_names, seen_shape, view_key
+from ..tensor_view import (
+    TensorView,
+    ViewAxis,
+    input_views,
+    seen_dim_names,
+    seen_shape,
+    view_key,
+)
 from ..op_base import (
     CEmitterCompat,
+    same_dim,
     EmitContext,
     Emitter,
     GatherLikeOpBase,
@@ -1207,6 +1215,29 @@ class GatherOp(GatherLikeOpBase):
     output: str
     axis: int
 
+    def output_views(self, ctx: OpContext) -> dict[str, tuple[str, TensorView]] | None:
+        """A view if the index is a constant scalar: a fixed subscript."""
+        initializer = ctx.initializer(self.indices)
+        if initializer is None or initializer.data.ndim != 0:
+            return None
+        data_shape = ctx.shape(self.data)
+        axis = self.axis % len(data_shape)
+        index = int(initializer.data)
+        extent = data_shape[axis]
+        if extent < 0 or not -extent <= index < extent:
+            return None
+        index %= extent
+        view = TensorView(
+            tuple(
+                ViewAxis(None, index)
+                if source == axis
+                else ViewAxis(source if source < axis else source - 1)
+                for source in range(len(data_shape))
+            ),
+            (None,) * (len(data_shape) - 1),
+        )
+        return {self.output: ("data", view)}
+
     def _gather_data(self) -> str:
         return self.data
 
@@ -2204,6 +2235,9 @@ class TransposeOp(RenderableOpBase):
 
     perm: tuple[int, ...]
 
+    def output_views(self, ctx: OpContext) -> dict[str, tuple[str, TensorView]]:
+        return {self.output: ("input0", TensorView.permutation(self.perm))}
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -2276,6 +2310,30 @@ class ReshapeOp(RenderableOpBase):
     __io_outputs__ = ("output",)
     input0: str
     output: str
+
+    def output_views(self, ctx: OpContext) -> dict[str, tuple[str, TensorView]] | None:
+        """A view if the Reshape only inserts or removes axes of extent 1
+        (Squeeze, Unsqueeze): the other axes keep their order."""
+        input_shape = ctx.shape(self.input0)
+        output_shape = ctx.shape(self.output)
+        kept_inputs = [axis for axis, dim in enumerate(input_shape) if dim != 1]
+        kept_outputs = [axis for axis, dim in enumerate(output_shape) if dim != 1]
+        if len(kept_inputs) != len(kept_outputs) or not all(
+            same_dim(ctx, self.input0, source, self.output, axis)
+            for source, axis in zip(kept_inputs, kept_outputs)
+        ):
+            return None
+        view_axis_of = dict(zip(kept_inputs, kept_outputs))
+        view = TensorView(
+            tuple(
+                ViewAxis(view_axis_of[axis]) if axis in view_axis_of else ViewAxis(None)
+                for axis in range(len(input_shape))
+            ),
+            tuple(
+                None if axis in kept_outputs else 1 for axis in range(len(output_shape))
+            ),
+        )
+        return {self.output: ("input0", view)}
 
     def value_source_inputs(self) -> tuple[str, ...]:
         return (self.input0,)
@@ -3397,6 +3455,32 @@ class SliceOp(RenderableOpBase):
                 dtypes.add(ctx.dtype(name))
         return dtypes
 
+    def output_views(self, ctx: OpContext) -> dict[str, tuple[str, TensorView]] | None:
+        """A view if the starts and steps are constants."""
+        if self.starts is None or self.steps is None:
+            return None
+        output_shape = ctx.shape(self.output)
+        if 0 in output_shape:
+            return None
+        extents: list[int | None] = []
+        for axis, (start, step) in enumerate(zip(self.starts, self.steps)):
+            if (start, step) == (0, 1) and same_dim(
+                ctx, self.input0, axis, self.output, axis
+            ):
+                extents.append(None)
+            elif output_shape[axis] < 0:
+                return None
+            else:
+                extents.append(output_shape[axis])
+        view = TensorView(
+            tuple(
+                ViewAxis(axis, start, step)
+                for axis, (start, step) in enumerate(zip(self.starts, self.steps))
+            ),
+            tuple(extents),
+        )
+        return {self.output: ("input0", view)}
+
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
         return ("input0",)
 
@@ -4070,16 +4154,14 @@ class SizeOp(RenderableOpBase):
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
-        input_shape = emitter.ctx_shape(self.input0)
+        view = input_views(emitter, self).get("input0")
+        # The size of the tensor the op sees: a view can broadcast (Expand).
+        input_shape = seen_shape(emitter.ctx_shape(self.input0), view)
         output_shape = emitter.ctx_shape(self.output)
         input_dtype = emitter.ctx_dtype(self.input0)
         output_dtype = emitter.ctx_dtype(self.output)
         input_param = emitter.tensor_param(
-            self,
-            self.input0,
-            params["input0"],
-            is_output=False,
-            view=input_views(emitter, self).get("input0"),
+            self, self.input0, params["input0"], is_output=False, view=view
         )
         output_suffix = emitter.param_array_suffix(output_shape)
         param_decls = emitter.build_param_decls(
@@ -4929,6 +5011,35 @@ class ExpandOp(ShapeLikeOpBase):
     input0: str
     input_shape: str
     output: str
+
+    def output_views(self, ctx: OpContext) -> dict[str, tuple[str, TensorView]] | None:
+        """The input broadcast to the output shape: an axis of extent 1 that is
+        broadcast reads subscript 0, a new leading axis reads nothing."""
+        input_shape = ctx.shape(self.input0)
+        output_shape = ctx.shape(self.output)
+        offset = len(output_shape) - len(input_shape)
+        if offset < 0:
+            return None
+        source_axes: list[ViewAxis] = []
+        followed: set[int] = set()
+        for source, dim in enumerate(input_shape):
+            axis = source + offset
+            if same_dim(ctx, self.input0, source, self.output, axis):
+                source_axes.append(ViewAxis(axis))
+                followed.add(axis)
+            elif dim == 1:
+                source_axes.append(ViewAxis(None))
+            else:
+                return None
+        extents: list[int | None] = []
+        for axis, dim in enumerate(output_shape):
+            if axis in followed:
+                extents.append(None)
+            elif dim < 0:
+                return None
+            else:
+                extents.append(dim)
+        return {self.output: ("input0", TensorView(tuple(source_axes), tuple(extents)))}
 
     def value_source_inputs(self) -> tuple[str, ...]:
         return (self.input0,)
@@ -7512,6 +7623,31 @@ class SplitOp(RenderableOpBase):
     outputs: tuple[str, ...]
     axis: int
     split_sizes: tuple[int, ...]
+
+    def output_views(self, ctx: OpContext) -> dict[str, tuple[str, TensorView]] | None:
+        """Every output is a view at its offset along the split axis."""
+        input_shape = ctx.shape(self.input0)
+        axis = self.axis % len(input_shape)
+        if input_shape[axis] < 0 or 0 in self.split_sizes:
+            return None
+        views: dict[str, tuple[str, TensorView]] = {}
+        offset = 0
+        for output, size in zip(self.outputs, self.split_sizes, strict=True):
+            views[output] = (
+                "input0",
+                TensorView(
+                    tuple(
+                        ViewAxis(source, offset if source == axis else 0)
+                        for source in range(len(input_shape))
+                    ),
+                    tuple(
+                        size if source == axis else None
+                        for source in range(len(input_shape))
+                    ),
+                ),
+            )
+            offset += size
+        return views
 
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
         return ("input0",)

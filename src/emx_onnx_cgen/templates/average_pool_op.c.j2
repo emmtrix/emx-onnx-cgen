@@ -1,6 +1,7 @@
 {# Plain sum over the window. Bounds checks only in the spatial dimensions where an input index
    can leave the input; the window position count (the divisor) is counted only where it is not
    the kernel size. #}
+{% set input_ref = input_at(["n", "c"] + in_indices|list) %}
 {% set runtime_count = (true in bounds_checks) and not (count_include_pad and (true not in pad_checks)) %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     for (idx_t n = 0; n < {{ batch }}; ++n) {
@@ -15,13 +16,13 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 {% for dim in range(spatial_rank) %}
                 for (idx_t {{ kernel_indices[dim] }} = 0; {{ kernel_indices[dim] }} < {{ kernel_shape[dim] }}; ++{{ kernel_indices[dim] }}) {
                 {% endfor %}
-                    {% for dim in range(spatial_rank) %}
+                    {% for dim in range(spatial_rank) if bounds_checks[dim] or (runtime_count and count_include_pad and pad_checks[dim]) or mentions(input_ref, in_indices[dim]) %}
                     const idx_t {{ in_indices[dim] }} = {{ out_indices[dim] }} * {{ strides[dim] }} + {{ kernel_indices[dim] }} * {{ dilations[dim] }} - {{ pads_begin[dim] }};
                     {% endfor %}
 {% if true in bounds_checks %}
                     if ({% for dim in range(spatial_rank) if bounds_checks[dim] %}{{ in_indices[dim] }} >= 0 && {{ in_indices[dim] }} < {{ in_spatial[dim] }}{% if not loop.last %} && {% endif %}{% endfor %}) {
 {% endif %}
-                        acc += {{ input_at(["n", "c"] + in_indices|list) }};
+                        acc += {{ input_ref }};
 {% if runtime_count and not count_include_pad %}
                         count += 1;
 {% endif %}

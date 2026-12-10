@@ -51,9 +51,11 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     const int64_t tree_roots[{{ tree_roots | length if tree_roots else 1 }}] = {
         {% if tree_roots %}{{ tree_roots | join(', ') }}{% else %}0{% endif %}
     };
+{% if mentions(feature_value, "node_feature_ids") %}
     const int64_t node_feature_ids[{{ node_feature_ids | length if node_feature_ids else 1 }}] = {
         {% if node_feature_ids %}{{ node_feature_ids | join(', ') }}{% else %}0{% endif %}
     };
+{% endif %}
     const int32_t node_modes[{{ node_modes | length if node_modes else 1 }}] = {
         {% if node_modes %}{{ node_modes | join(', ') }}{% else %}0{% endif %}
     };

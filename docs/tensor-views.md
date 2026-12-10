@@ -3,7 +3,8 @@
 ## Problem
 
 `Transpose` is lowered to a kernel that copies its input into a new buffer,
-and the consumer reads that copy. The copy does no arithmetic. It costs
+and the consumer reads that copy; so are Slice, Split, Squeeze, Unsqueeze,
+Expand, Identity and Gather with a constant index. The copy does no arithmetic. It costs
 memory traffic and a temporary buffer the size of the tensor, on every call,
 even when the input is a constant.
 
@@ -27,22 +28,23 @@ covers the ops that only move data without merging or splitting axes:
 | Op | Subscript of the source | Example |
 |---|---|---|
 | Transpose | permuted axes | `x[i1][i0]` |
-| Slice, Split | offset and step | `x[2 + i0][7 - i1]` |
-| Squeeze, Unsqueeze | fixed `0`, view axis without source axis | `x[0][i0]` |
-| Expand (broadcast) | view axis without source axis | `x[i1]` |
+| Slice with constant starts, Split | offset and step | `x[2 + i0][2 * i1]` |
+| Squeeze, Unsqueeze, Reshape of axes of extent 1 | fixed `0`, view axis without source axis | `x[0][i0]` |
+| Expand (broadcast) | fixed `0`, view axis without source axis | `x[i1]` |
+| Identity | the same subscripts | `x[i0][i1]` |
 | Gather with a constant scalar index | fixed subscript | `x[i0][3]` |
 
-Views compose (`TensorView.then`): a view of a view is a view of the first
-source. Today only Transpose folds (`TensorView.permutation`); the other ops
-are steps of the plan (`docs/plans/tensor-views.md`).
+Each of these ops states the view of its output on its input
+(`OpBase.output_views`; Split one per output). Views compose
+(`TensorView.then`): a view of a view is a view of the first source.
 
 ### The view is part of the consumer's input
 
-The pass `fold_transposes` (`view_folding.py`) runs on the lowered ops after
-dead-op pruning and before state aliasing. It drops a `TransposeOp` when every
-op that reads its output can read a view of the transpose's source instead.
-Such a consumer then refers to the source tensor, and the input field carries
-the view, stored as the derived value `input_views` of the op:
+The pass `fold_views` (`view_folding.py`) runs on the lowered ops after
+dead-op pruning and before state aliasing. It drops an op that only moves data
+when every op that reads one of its outputs can read a view of its source
+instead. Such a consumer then refers to the source tensor, and the input field
+carries the view, stored as the derived value `input_views` of the op:
 
 ```
 TransposeOp(src -> t, perm)           MatMulOp(input0=x, input1=src)
@@ -50,7 +52,16 @@ MatMulOp(input0=x, input1=t)    ==>   input_views = {"input1": TensorView.permut
 ```
 
 `--tensor-views off` (`CompilerOptions.tensor_views`) turns the fold off, for
-`compile` and `verify` alike; every Transpose then copies.
+`compile` and `verify` alike; every op that only moves data then copies.
+
+The pass visits the ops from the last to the first, so a chain folds from its
+end: `MatMul(Unsqueeze(Transpose(x)))` first reads the Transpose output
+through the Unsqueeze view, then `x` through the composed view. A view that
+composes to the identity (Identity, or `Transpose(Transpose(x, p), p⁻¹)`) is no
+view: the consumer only reads another name, whatever its kernel. A view with
+an explicit extent needs it at compile time; an op whose view would need the
+extent of a runtime dim (a Slice of a runtime axis, an Expand of an axis of
+extent 1 to a runtime dim) does not fold.
 
 The consumer reads the source, so liveness, buffer planning and the call
 arguments follow without special cases. Its kernel parameter is declared with
@@ -129,25 +140,29 @@ axis its inner loop runs over; the compiler does not weigh that.
 
 ### Constraints
 
-- A transpose whose output is a graph output stays: the caller owns that
-  buffer. So does a transpose with one consumer that does not take the view.
-- A transpose of a state input stays: a growing state is declared with its
+- An op whose output is a graph output stays: the caller owns that buffer.
+  So does an op with one consumer that does not take the view; a Split stays
+  unless the readers of all its outputs take them.
+- An op that reads a state input stays: a growing state is declared with its
   capacity and read up to its length (`docs/state-aliasing.md`), which a view
   would have to follow.
-- Chains fold: `Transpose(Transpose(x, p), q)` becomes one transpose with the
-  composed permutation, which may fold in turn.
+- `Transpose(Transpose(x, p), q)` becomes one transpose with the composed
+  permutation when the outer one stays (a graph output).
+- A view can leave the loop variable of an axis without subscript (the axis
+  Unsqueeze adds). Kernels that name the input subscripts (`id0` in Conv and
+  AveragePool) declare only the variables that they use (`mentions`).
 - Node function sharing needs no change: functions are shared by their
   rendered text, so consumers with different views get different functions.
-- A consumer that takes a view computes the transpose as well, so it no longer
+- A consumer that takes a view computes the folded op as well, so it no longer
   implements its ONNX node alone. Its node info loses the origin, as a rewrite
   that changes what a node computes does (`clear_node_path`), and the unit
   specification (`--spec-out`) does not describe it as that ONNX node. Its
-  kernel comment says which tensor it reads in place of the transpose output
+  kernel comment says which tensor it reads in place of the folded output
   (`Reads t as x with the axes permuted [1, 0] (Transpose folded into this
-  node)`).
+  node)`, `Reads s[i0][i1] = x[1 + i0][2 * i1] (Slice folded into this
+  node)`). A consumer that only reads another name keeps its origin.
 - Local and segmented verification are not affected: they expose every node
-  output as a graph output, and a transpose whose output is a graph output
-  stays.
+  output as a graph output, and an op whose output is a graph output stays.
 
 ## Alternatives considered
 
@@ -165,9 +180,13 @@ axis its inner loop runs over; the compiler does not weigh that.
 
 ## Consequences
 
-- No copy and no temporary buffer for a folded transpose.
+- No copy and no temporary buffer for a folded op. In the unrolled Scan of
+  `tests/golden/operators/Scan.c` the Slice, Squeeze and Identity kernels
+  disappear and the temporaries shrink from 100 to 20 bytes.
 - Kernel code of the consumers changes, so golden files change whenever a test
-  model contains a foldable transpose.
+  model contains a foldable op.
+- An op that only moves data and is added later implements
+  `OpBase.output_views`, so that it folds like the others.
 - A new kernel reads its inputs through views unless it opts out, so it is
   written with the view-aware helpers from the start, as the "index arrays
   directly" rule asks anyway.

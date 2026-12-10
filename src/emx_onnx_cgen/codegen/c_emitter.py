@@ -659,9 +659,16 @@ class CEmitter:
         def fft_kernel(dtype: ScalarType, fft_length: int) -> str:
             return fft_kernel_registry.request(dtype=dtype, fft_length=fft_length)
 
+        def mentions(code: str, name: str) -> bool:
+            # Whether the C expression `code` refers to the variable `name`: a
+            # view can drop the subscript of an axis (Unsqueeze), and a kernel
+            # must not declare a variable it does not use.
+            return re.search(rf"\b{re.escape(name)}\b", code) is not None
+
         self._template_globals.update(
             scalar_fn=scalar_fn,
             fft_kernel=fft_kernel,
+            mentions=mentions,
             SF=ScalarFunction,
             ST=ScalarType,
         )

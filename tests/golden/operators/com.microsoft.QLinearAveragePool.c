@@ -114,26 +114,27 @@ const EMX_UNUSED int8_t weight4_y_zero_point = 4;
  *   strides: [1]
  */
 EMX_NODE_FN void node0_node1(const int8_t input0[restrict 1][1][5], const float input_scale[restrict 1], const int8_t input_zero_point[restrict 1], const float output_scale[restrict 1], const int8_t output_zero_point[restrict 1], int8_t output[restrict 1][1][6]) {
-    const float scale = ((float)input_scale[0]) / ((float)output_scale[0]);
+    const float input_scale_value = (float)input_scale[0];
+    const float output_scale_value = (float)output_scale[0];
     const int32_t input_zero = (int32_t)input_zero_point[0];
     const int32_t output_zero = (int32_t)output_zero_point[0];
     for (idx_t n = 0; n < 1; ++n) {
         for (idx_t c = 0; c < 1; ++c) {
             for (idx_t ow = 0; ow < 6; ++ow) {
-                int32_t acc = 0;
+                float acc = (float)0;
                 idx_t count = 0;
                 for (idx_t kw = 0; kw < 3; ++kw) {
                     const idx_t iw = ow * 1 + kw * 1 - 1;
                     if (iw >= 0 && iw < 5) {
-                        acc += ((int32_t)input0[n][c][iw]) - input_zero;
+                        acc += input_scale_value * (float)(((int32_t)input0[n][c][iw]) - input_zero);
                         ++count;
                     } else if (0) {
                         ++count;
                     }
                 }
                 const idx_t denom = 0 ? 3 : count;
-                float mean = (denom > 0) ? (((float)acc) / (float)denom) : (float)0;
-                int32_t result = (int32_t)roundf(mean * scale) + output_zero;
+                float mean = (denom > 0) ? (acc / (float)denom) : (float)0;
+                int32_t result = (int32_t)nearbyintf(mean / output_scale_value + (float)output_zero);
                 result = result < (INT8_MIN) ? (INT8_MIN) : result;
                 result = result > (INT8_MAX) ? (INT8_MAX) : result;
                 output[n][c][ow] = (int8_t)result;

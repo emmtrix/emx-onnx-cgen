@@ -1,11 +1,19 @@
+{% set input_ref = input_at(["n", "c_in", "h_in", "w_in"]) %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     for (idx_t n = 0; n < {{ batch }}; ++n) {
         for (idx_t c_out = 0; c_out < {{ out_channels }}; ++c_out) {
             for (idx_t h_out = 0; h_out < {{ out_h }}; ++h_out) {
+{% if mentions(input_ref, "h_in") %}
                 idx_t h_in = h_out / {{ blocksize }};
+{% endif %}
+{% if mentions(input_ref, "c_in") %}
                 idx_t offset_h = h_out % {{ blocksize }};
+{% endif %}
                 for (idx_t w_out = 0; w_out < {{ out_w }}; ++w_out) {
+{% if mentions(input_ref, "w_in") %}
                     idx_t w_in = w_out / {{ blocksize }};
+{% endif %}
+{% if mentions(input_ref, "c_in") %}
                     idx_t offset_w = w_out % {{ blocksize }};
                     idx_t c_in;
 {% if mode == "DCR" %}
@@ -13,7 +21,8 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% else %}
                     c_in = (c_out * {{ blocksize }} + offset_h) * {{ blocksize }} + offset_w;
 {% endif %}
-                    {{ output }}[n][c_out][h_out][w_out] = {{ input_at(["n", "c_in", "h_in", "w_in"]) }};
+{% endif %}
+                    {{ output }}[n][c_out][h_out][w_out] = {{ input_ref }};
                 }
             }
         }

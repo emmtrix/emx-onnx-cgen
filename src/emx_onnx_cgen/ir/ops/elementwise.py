@@ -16,11 +16,12 @@ from ..op_base import (
     Emitter,
     RenderableOpBase,
     VariadicLikeOpBase,
+    same_dim,
 )
 from ..axis_loops import ElementLoopNest
 from ..helper_calls import HelperCall, InputElement
 from ..tensor_param import TensorParam
-from ..tensor_view import input_views, seen_shape, view_key
+from ..tensor_view import TensorView, input_views, seen_shape, view_key
 from ..op_context import OpContext
 
 
@@ -964,6 +965,16 @@ class IdentityOp(ElementwiseOpBase):
     __reads_views__ = False  # to produce views (docs/plans/tensor-views.md)
     input0: str
     output: str
+
+    def output_views(self, ctx: OpContext) -> dict[str, tuple[str, TensorView]] | None:
+        rank = len(ctx.shape(self.input0))
+        # The lowering accepts different dims on both sides (a runtime dim and
+        # a static one); a reader of the source would see other extents.
+        if self.input0 == self.output or not all(
+            same_dim(ctx, self.input0, axis, self.output, axis) for axis in range(rank)
+        ):
+            return None
+        return {self.output: ("input0", TensorView.identity(rank))}
 
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <string.h>"}
