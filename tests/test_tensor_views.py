@@ -1510,6 +1510,172 @@ _VIEW_CASES = {
         ],
         {"": 13},
     ),
+    # resample
+    "resize_cubic_scales": (
+        [helper.make_node("Resize", ["t", "", "scales"], ["y"], mode="cubic")],
+        [_info("x", FLOAT, [6, 4, 3, 2])],
+        [_info("y", FLOAT, [2, 3, 6, 3])],
+        [_const("scales", np.array([1.0, 1.0, 1.5, 0.5], dtype=np.float32))],
+        {"": 13},
+    ),
+    # A Transpose with perm [0] gives a 1-D input a view: the roi here, `size`,
+    # `shape`, the batch indices and `box_ind` below.
+    "resize_crop_sizes": (
+        [
+            helper.make_node("Transpose", ["roi_src"], ["roi"], perm=[0]),
+            helper.make_node(
+                "Resize",
+                ["t", "roi", "", "sizes"],
+                ["y"],
+                mode="linear",
+                coordinate_transformation_mode="tf_crop_and_resize",
+            ),
+        ],
+        [_info("x", FLOAT, [6, 4, 3, 2])],
+        [_info("y", FLOAT, [2, 3, 3, 5])],
+        [
+            _const(
+                "roi_src",
+                np.array([0, 0, 0.1, 0.2, 1, 1, 0.9, 0.8], dtype=np.float32),
+            ),
+            _const("sizes", np.array([2, 3, 3, 5], dtype=np.int64)),
+        ],
+        {"": 13},
+    ),
+    # The grid [2, 3, 4, 2] is a transpose too.
+    "grid_sample": (
+        [
+            helper.make_node("Transpose", ["g_src"], ["g"], perm=[3, 2, 1, 0]),
+            helper.make_node("GridSample", ["t", "g"], ["y"]),
+        ],
+        [_info("x", FLOAT, [5, 4, 3, 2]), _info("g_src", FLOAT, [2, 4, 3, 2])],
+        [_info("y", FLOAT, [2, 3, 3, 4])],
+        [],
+        {"": 16},
+    ),
+    "affine_grid_3d": (
+        [
+            helper.make_node("Transpose", ["size_src"], ["size"], perm=[0]),
+            helper.make_node("AffineGrid", ["t", "size"], ["y"]),
+        ],
+        [_info("x", FLOAT, [4, 3, 2])],
+        [_info("y", FLOAT, [2, 3, 4, 5, 3])],
+        [_const("size_src", np.array([2, 1, 3, 4, 5], dtype=np.int64))],
+        {"": 20},
+    ),
+    # Pads axes 0 and 2, crops axis 1.
+    "center_crop_pad": (
+        [
+            helper.make_node("Transpose", ["shape_src"], ["shape"], perm=[0]),
+            helper.make_node("CenterCropPad", ["t", "shape"], ["y"]),
+        ],
+        [_info("x", FLOAT, [4, 5, 2])],
+        [_info("y", FLOAT, [3, 3, 6])],
+        [_const("shape_src", np.array([3, 3, 6], dtype=np.int64))],
+        {"": 18},
+    ),
+    "depth_to_space": (
+        [helper.make_node("DepthToSpace", ["t"], ["y"], blocksize=2, mode="CRD")],
+        [_info("x", FLOAT, [3, 2, 8, 1])],
+        [_info("y", FLOAT, [1, 2, 4, 6])],
+        [],
+        {"": 13},
+    ),
+    "space_to_depth": (
+        [helper.make_node("SpaceToDepth", ["t"], ["y"], blocksize=2)],
+        [_info("x", FLOAT, [6, 4, 2, 1])],
+        [_info("y", FLOAT, [1, 8, 2, 3])],
+        [],
+        {"": 13},
+    ),
+    "unfold_tensor": (
+        [
+            helper.make_node(
+                "UnfoldTensor", ["t"], ["y"], dim=1, size=2, step=2, domain=MS_DOMAIN
+            )
+        ],
+        [_info("x", FLOAT, [3, 5, 2])],
+        [_info("y", FLOAT, [2, 2, 3, 2])],
+        [],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # The mask is a transpose too.
+    "maxpool_with_mask": (
+        [
+            helper.make_node("Transpose", ["m_src"], ["m"], perm=[3, 2, 1, 0]),
+            helper.make_node(
+                "MaxpoolWithMask",
+                ["t", "m"],
+                ["y"],
+                kernel_shape=[2, 2],
+                strides=[1, 1],
+                domain=MS_DOMAIN,
+            ),
+        ],
+        [
+            _info("x", FLOAT, [5, 4, 2, 1]),
+            _info("m_src", TensorProto.INT32, [5, 4, 2, 1]),
+        ],
+        [_info("y", FLOAT, [1, 2, 3, 4])],
+        [],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # The indices (values in _FIXED_INPUTS) are a transpose too.
+    "max_unpool": (
+        [
+            helper.make_node("Transpose", ["i_src"], ["i"], perm=[3, 2, 1, 0]),
+            helper.make_node(
+                "MaxUnpool", ["t", "i"], ["y"], kernel_shape=[2, 2], strides=[2, 2]
+            ),
+        ],
+        [_info("x", FLOAT, [3, 2, 2, 1]), _info("i_src", INT64, [3, 2, 2, 1])],
+        [_info("y", FLOAT, [1, 2, 4, 6])],
+        [],
+        {"": 13},
+    ),
+    # The rois and batch indices (values in _FIXED_INPUTS) are transposes too.
+    "roi_align": (
+        [
+            helper.make_node("Transpose", ["rois_src"], ["rois"], perm=[1, 0]),
+            helper.make_node("Transpose", ["bi_src"], ["batch_indices"], perm=[0]),
+            helper.make_node(
+                "RoiAlign",
+                ["t", "rois", "batch_indices"],
+                ["y"],
+                output_height=2,
+                output_width=3,
+                sampling_ratio=2,
+            ),
+        ],
+        [
+            _info("x", FLOAT, [6, 5, 3, 2]),
+            _info("rois_src", FLOAT, [4, 3]),
+            _info("bi_src", INT64, [3]),
+        ],
+        [_info("y", FLOAT, [3, 3, 2, 3])],
+        [],
+        {"": 16},
+    ),
+    "crop_and_resize": (
+        [
+            helper.make_node("Transpose", ["rois_src"], ["rois"], perm=[1, 0]),
+            helper.make_node("Transpose", ["box_src"], ["box_ind"], perm=[0]),
+            helper.make_node(
+                "CropAndResize",
+                ["t", "rois", "box_ind", "crop_size"],
+                ["y"],
+                domain=MS_DOMAIN,
+            ),
+        ],
+        [
+            _info("x", FLOAT, [5, 4, 3, 2]),
+            _info("rois_src", FLOAT, [4, 2]),
+            _info("box_src", TensorProto.INT32, [2]),
+        ],
+        [_info("y", FLOAT, [2, 3, 3, 4])],
+        [_const("crop_size", np.array([3, 4], dtype=np.int32))],
+        {"": 13, MS_DOMAIN: 1},
+    ),
 }
 
 # Inputs that cannot be drawn at random: the output shape depends on them.
@@ -1529,6 +1695,51 @@ _FIXED_INPUTS = {
     "slice_runtime_starts": {
         "starts": np.array([1, 2], dtype=np.int64),
         "ends": np.array([5, -4], dtype=np.int64),
+    },
+    # Positive data: the kernel interpolates in double, onnx.reference in float,
+    # which differs by more than 100 ULP where terms of mixed sign cancel.
+    "grid_sample": {
+        "x": np.arange(1, 121, dtype=np.float32).reshape(5, 4, 3, 2) / 8,
+    },
+    # Masked elements only in the last column and the same in every channel:
+    # ORT stops scanning a row of the window at a masked element, where the
+    # kernel skips it, and applies the mask of channel 0 to every channel.
+    "maxpool_with_mask": {
+        "m_src": np.ascontiguousarray(
+            np.array(
+                [[[[1, 1, 1, 1, 0], [1, 1, 1, 1, 1], [1, 1, 1, 1, 1], [1, 1, 1, 1, 0]]]]
+                * 2,
+                dtype=np.int32,
+            )
+            .reshape(1, 2, 4, 5)
+            .T
+        ),
+    },
+    # Each index lies in the window of its element in the [1, 2, 4, 6] output.
+    "max_unpool": {
+        "i_src": np.ascontiguousarray(
+            np.array(
+                [[[[0, 9, 4], [18, 15, 22]], [[30, 27, 34], [36, 45, 40]]]],
+                dtype=np.int64,
+            ).T
+        )
+    },
+    # Boxes inside the image: (x1, y1, x2, y2) in pixels.
+    "roi_align": {
+        "rois_src": np.ascontiguousarray(
+            np.array(
+                [[0.5, 0.5, 4.0, 3.5], [1.0, 0.0, 5.5, 4.5], [0.0, 1.5, 3.0, 4.0]],
+                dtype=np.float32,
+            ).T
+        ),
+        "bi_src": np.array([0, 1, 1], dtype=np.int64),
+    },
+    # Normalized boxes (y1, x1, y2, x2).
+    "crop_and_resize": {
+        "rois_src": np.ascontiguousarray(
+            np.array([[0.1, 0.2, 0.8, 0.9], [0.0, 0.3, 0.6, 1.0]], dtype=np.float32).T
+        ),
+        "box_src": np.array([1, 0], dtype=np.int32),
     },
 }
 
@@ -1637,3 +1848,27 @@ def test_views_compose() -> None:
 def test_view_axis_without_extent_needs_a_whole_source_axis() -> None:
     with pytest.raises(ValueError):
         TensorView((ViewAxis(0, 1),), (None,))
+
+
+@pytest.mark.parametrize(
+    ("op_type", "source", "output"),
+    [
+        ("DepthToSpace", [3, 2, 8, "N"], ["N", 2, 4, 6]),
+        ("SpaceToDepth", [6, 4, 2, "N"], ["N", 8, 2, 3]),
+    ],
+)
+def test_block_rearrangement_reads_a_view_with_a_dynamic_batch(
+    op_type: str, source: list[int | str], output: list[int | str], tmp_path: Path
+) -> None:
+    # The dynamic batch is the last axis of the source and the first of the view.
+    model = _model(
+        [
+            helper.make_node("Transpose", ["x"], ["t"], perm=[3, 2, 1, 0]),
+            helper.make_node(op_type, ["t"], ["y"], blocksize=2),
+        ],
+        [helper.make_tensor_value_info("x", FLOAT, source)],
+        [helper.make_tensor_value_info("y", FLOAT, output)],
+    )
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert not _has_transpose_kernel(generated)
+    verify_for_dims(model, tmp_path, [{"N": 1}, {"N": 3}])

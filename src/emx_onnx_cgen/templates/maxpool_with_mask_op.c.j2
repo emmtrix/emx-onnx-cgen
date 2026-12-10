@@ -10,8 +10,8 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                         if (ih >= 0 && ih < {{ in_h }}) {
                             for (idx_t kw = 0; kw < {{ kernel_w }}; ++kw) {
                                 const idx_t iw = ow * {{ stride_w }} + kw * {{ dilation_w }} - {{ pad_w }};
-                                if (iw >= 0 && iw < {{ in_w }} && {{ mask }}[n][c][ih][iw] != 0) {
-                                    {{ c_type }} val = {{ input0 }}[n][c][ih][iw];
+                                if (iw >= 0 && iw < {{ in_w }} && {{ mask_at(["n", "c", "ih", "iw"]) }} != 0) {
+                                    {{ c_type }} val = {{ input_at(["n", "c", "ih", "iw"]) }};
                                     if (!any_valid || val > max_value) {
                                         max_value = val;
                                         any_valid = 1;

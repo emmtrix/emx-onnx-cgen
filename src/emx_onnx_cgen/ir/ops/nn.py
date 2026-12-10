@@ -28,7 +28,13 @@ from ..op_base import (
 )
 from ..op_context import OpContext
 from ..tensor_param import TensorParam
-from ..tensor_view import TensorView, input_views, seen_dim_names, view_key
+from ..tensor_view import (
+    TensorView,
+    input_views,
+    seen_dim_names,
+    seen_shape,
+    view_key,
+)
 
 
 def _shape_product(shape: tuple[int, ...]) -> int:
@@ -10478,6 +10484,9 @@ class MaxUnpoolOp(RenderableOpBase):
     dtype: ScalarType
     indices_dtype: ScalarType
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "indices")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -10492,15 +10501,29 @@ class MaxUnpoolOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        input_shape = (self.batch, self.channels, *self.in_spatial)
         output_shape = (self.batch, self.channels, *self.out_spatial)
-        input_suffix = emitter.param_array_suffix(input_shape)
-        indices_suffix = emitter.param_array_suffix(input_shape)
+        # Declared with the static shapes only, as the output: the kernel
+        # loops over the static dims.
+        views = input_views(emitter, self)
+        input_param = TensorParam(
+            params["input0"],
+            c_type,
+            emitter.param_array_suffix(emitter.ctx_shape(self.input0)),
+            False,
+            view=views.get("input0"),
+        )
+        indices_param = TensorParam(
+            params["indices"],
+            indices_c_type,
+            emitter.param_array_suffix(emitter.ctx_shape(self.indices)),
+            False,
+            view=views.get("indices"),
+        )
         output_suffix = emitter.param_array_suffix(output_shape)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
-                (params["indices"], indices_c_type, indices_suffix, True),
+                input_param.decl_spec(),
+                indices_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -10509,8 +10532,8 @@ class MaxUnpoolOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
-                indices=params["indices"],
+                input_at=input_param.ref_at,
+                indices_at=indices_param.ref_at,
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
@@ -10523,9 +10546,6 @@ class MaxUnpoolOp(RenderableOpBase):
                 in_spatial=self.in_spatial,
                 out_spatial=self.out_spatial,
                 inferred_out_spatial=self.inferred_out_spatial,
-                input_suffix=input_suffix,
-                indices_suffix=indices_suffix,
-                output_suffix=output_suffix,
             )
             .rstrip()
         )
@@ -10561,6 +10581,14 @@ class RoiAlignOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "rois", "batch_indices")
+
+    def index_input_bounds(self, ctx: OpContext) -> dict[str, int]:
+        # The batch indices select the image without a bounds check.
+        view = input_views(ctx, self).get("input0")
+        return {self.batch_indices: seen_shape(ctx.shape(self.input0), view)[0]}
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -10575,30 +10603,27 @@ class RoiAlignOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        input_shape = emitter.ctx_shape(self.input0)
-        rois_shape = emitter.ctx_shape(self.rois)
-        batch_indices_shape = emitter.ctx_shape(self.batch_indices)
+        # Declared with the static shapes only, as the output: the kernel
+        # loops over the static dims.
+        views = input_views(emitter, self)
+        inputs = {
+            field: TensorParam(
+                params[field],
+                field_c_type,
+                emitter.param_array_suffix(emitter.ctx_shape(getattr(self, field))),
+                False,
+                view=views.get(field),
+            )
+            for field, field_c_type in (
+                ("input0", c_type),
+                ("rois", c_type),
+                ("batch_indices", ScalarType.I64.c_type),
+            )
+        }
         output_shape = emitter.ctx_shape(self.output)
         param_decls = emitter.build_param_decls(
             [
-                (
-                    params["input0"],
-                    c_type,
-                    emitter.param_array_suffix(input_shape),
-                    True,
-                ),
-                (
-                    params["rois"],
-                    c_type,
-                    emitter.param_array_suffix(rois_shape),
-                    True,
-                ),
-                (
-                    params["batch_indices"],
-                    ScalarType.I64.c_type,
-                    emitter.param_array_suffix(batch_indices_shape),
-                    True,
-                ),
+                *(param.decl_spec() for param in inputs.values()),
                 (
                     params["output"],
                     c_type,
@@ -10613,9 +10638,7 @@ class RoiAlignOp(RenderableOpBase):
                 model_name=model.name,
                 op_name=op_name,
                 params=param_decls,
-                input0=params["input0"],
-                rois=params["rois"],
-                batch_indices=params["batch_indices"],
+                **{f"{field}_at": param.ref_at for field, param in inputs.items()},
                 output=params["output"],
                 c_type=c_type,
                 dtype=self.dtype,
@@ -10655,6 +10678,14 @@ class CropAndResizeOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("x", "rois", "box_ind")
+
+    def index_input_bounds(self, ctx: OpContext) -> dict[str, int]:
+        # The box indices select the image without a bounds check.
+        view = input_views(ctx, self).get("x")
+        return {self.box_ind: seen_shape(ctx.shape(self.x), view)[0]}
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -10669,30 +10700,27 @@ class CropAndResizeOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        x_shape = emitter.ctx_shape(self.x)
-        rois_shape = emitter.ctx_shape(self.rois)
-        box_ind_shape = emitter.ctx_shape(self.box_ind)
+        # Declared with the static shapes only, as the output: the kernel
+        # loops over the static dims.
+        views = input_views(emitter, self)
+        inputs = {
+            field: TensorParam(
+                params[field],
+                field_c_type,
+                emitter.param_array_suffix(emitter.ctx_shape(getattr(self, field))),
+                False,
+                view=views.get(field),
+            )
+            for field, field_c_type in (
+                ("x", c_type),
+                ("rois", c_type),
+                ("box_ind", ScalarType.I32.c_type),
+            )
+        }
         output_shape = emitter.ctx_shape(self.output)
         param_decls = emitter.build_param_decls(
             [
-                (
-                    params["x"],
-                    c_type,
-                    emitter.param_array_suffix(x_shape),
-                    True,
-                ),
-                (
-                    params["rois"],
-                    c_type,
-                    emitter.param_array_suffix(rois_shape),
-                    True,
-                ),
-                (
-                    params["box_ind"],
-                    ScalarType.I32.c_type,
-                    emitter.param_array_suffix(box_ind_shape),
-                    True,
-                ),
+                *(param.decl_spec() for param in inputs.values()),
                 (
                     params["output"],
                     c_type,
@@ -10707,9 +10735,7 @@ class CropAndResizeOp(RenderableOpBase):
                 model_name=model.name,
                 op_name=op_name,
                 params=param_decls,
-                x=params["x"],
-                rois=params["rois"],
-                box_ind=params["box_ind"],
+                **{f"{field}_at": param.ref_at for field, param in inputs.items()},
                 output=params["output"],
                 c_type=c_type,
                 num_rois=self.num_rois,

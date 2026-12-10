@@ -6,11 +6,11 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 {{ output }}[n][c][ox] = {{ zero_literal }};
             }
             for (idx_t ix = 0; ix < {{ in_spatial[0] }}; ++ix) {
-                const {{ indices_c_type }} out_index = {{ indices }}[n][c][ix];
+                const {{ indices_c_type }} out_index = {{ indices_at(["n", "c", "ix"]) }};
                 const {{ indices_c_type }} base = ({{ indices_c_type }})(((({{ indices_c_type }})n * {{ channels }} + ({{ indices_c_type }})c) * {{ inferred_out_spatial[0] }}));
                 const {{ indices_c_type }} local = out_index - base;
                 if (local >= 0 && local < ({{ indices_c_type }}){{ inferred_out_spatial[0] }}) {
-                    {{ output }}[n][c][local] = {{ input0 }}[n][c][ix];
+                    {{ output }}[n][c][local] = {{ input_at(["n", "c", "ix"]) }};
                 }
             }
 {% elif spatial_rank == 2 %}
@@ -21,13 +21,13 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
             }
             for (idx_t ih = 0; ih < {{ in_spatial[0] }}; ++ih) {
                 for (idx_t iw = 0; iw < {{ in_spatial[1] }}; ++iw) {
-                    const {{ indices_c_type }} out_index = {{ indices }}[n][c][ih][iw];
+                    const {{ indices_c_type }} out_index = {{ indices_at(["n", "c", "ih", "iw"]) }};
                     const {{ indices_c_type }} base = ({{ indices_c_type }})((({{ indices_c_type }})n * {{ channels }} + ({{ indices_c_type }})c) * {{ inferred_out_spatial[0] }} * {{ inferred_out_spatial[1] }});
                     const {{ indices_c_type }} local = out_index - base;
                     if (local >= 0 && local < ({{ indices_c_type }})({{ inferred_out_spatial[0] }} * {{ inferred_out_spatial[1] }})) {
                         const idx_t oh = (idx_t)(local / ({{ indices_c_type }}){{ inferred_out_spatial[1] }});
                         const idx_t ow = (idx_t)(local % ({{ indices_c_type }}){{ inferred_out_spatial[1] }});
-                        {{ output }}[n][c][oh][ow] = {{ input0 }}[n][c][ih][iw];
+                        {{ output }}[n][c][oh][ow] = {{ input_at(["n", "c", "ih", "iw"]) }};
                     }
                 }
             }
@@ -42,7 +42,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
             for (idx_t id = 0; id < {{ in_spatial[0] }}; ++id) {
                 for (idx_t ih = 0; ih < {{ in_spatial[1] }}; ++ih) {
                     for (idx_t iw = 0; iw < {{ in_spatial[2] }}; ++iw) {
-                        const {{ indices_c_type }} out_index = {{ indices }}[n][c][id][ih][iw];
+                        const {{ indices_c_type }} out_index = {{ indices_at(["n", "c", "id", "ih", "iw"]) }};
                         const {{ indices_c_type }} base = ({{ indices_c_type }})((({{ indices_c_type }})n * {{ channels }} + ({{ indices_c_type }})c) * {{ inferred_out_spatial[0] }} * {{ inferred_out_spatial[1] }} * {{ inferred_out_spatial[2] }});
                         const {{ indices_c_type }} local = out_index - base;
                         if (local >= 0 && local < ({{ indices_c_type }})({{ inferred_out_spatial[0] }} * {{ inferred_out_spatial[1] }} * {{ inferred_out_spatial[2] }})) {
@@ -50,7 +50,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                             const idx_t rem = (idx_t)(local % ({{ indices_c_type }})({{ inferred_out_spatial[1] }} * {{ inferred_out_spatial[2] }}));
                             const idx_t oh = rem / {{ inferred_out_spatial[2] }};
                             const idx_t ow = rem % {{ inferred_out_spatial[2] }};
-                            {{ output }}[n][c][od][oh][ow] = {{ input0 }}[n][c][id][ih][iw];
+                            {{ output }}[n][c][od][oh][ow] = {{ input_at(["n", "c", "id", "ih", "iw"]) }};
                         }
                     }
                 }
