@@ -8130,6 +8130,30 @@ def test_det_op_compiles_2d() -> None:
     assert "[i0][r0][c0]" not in generated
 
 
+def test_cdist_metric_defaults_to_sqeuclidean() -> None:
+    # The com.microsoft CDist schema defaults to "sqeuclidean": no square root.
+    graph = helper.make_graph(
+        [helper.make_node("CDist", ["a", "b"], ["y"], domain="com.microsoft")],
+        "cdist",
+        [
+            helper.make_tensor_value_info("a", TensorProto.FLOAT, [4, 3]),
+            helper.make_tensor_value_info("b", TensorProto.FLOAT, [2, 3]),
+        ],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [4, 2])],
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid("", 13),
+            helper.make_operatorsetid("com.microsoft", 1),
+        ],
+    )
+    model.ir_version = 10
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert "node0_cdist" in generated
+    assert "sqrt" not in generated
+
+
 def test_argmax_select_last_index_matches_numpy() -> None:
     input_shape = [2, 4]
     axis = 1
