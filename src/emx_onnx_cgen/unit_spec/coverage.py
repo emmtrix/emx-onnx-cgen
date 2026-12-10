@@ -271,6 +271,7 @@ REVIEWED_VERSIONS: dict[str, int] = {
     "Expand": 13,
     "Flatten": 25,
     "Floor": 13,
+    "GRU": 22,
     "Gather": 13,
     "GatherElements": 13,
     "GatherND": 13,
@@ -285,6 +286,7 @@ REVIEWED_VERSIONS: dict[str, int] = {
     "HardSwish": 22,
     "Identity": 25,
     "InstanceNormalization": 22,
+    "LSTM": 22,
     "LayerNormalization": 17,
     "LeakyRelu": 16,
     "Less": 13,
@@ -312,6 +314,7 @@ REVIEWED_VERSIONS: dict[str, int] = {
     "QLinearMatMul": 21,
     "QuantizeLinear": 28,
     "RMSNormalization": 23,
+    "RNN": 22,
     "Range": 27,
     "Reciprocal": 13,
     "ReduceMax": 20,
@@ -401,6 +404,15 @@ RUNTIME_SCHEMAS: dict[tuple[str, str], RuntimeSchema] = {
     (_MICROSOFT, "SkipLayerNormalization"): RuntimeSchema(5, {"epsilon": 1e-12}),
     (_MICROSOFT, "SkipSimplifiedLayerNormalization"): RuntimeSchema(
         4, {"epsilon": 1e-12}
+    ),
+    (_MICROSOFT, "MultiHeadAttention"): RuntimeSchema(
+        10,
+        {
+            "mask_filter_value": None,
+            "num_heads": None,
+            "scale": None,
+            "unidirectional": 0,
+        },
     ),
     # The quantized ops (sound_quantized.py).
     (_MICROSOFT, "DequantizeLinear"): RuntimeSchema(3, {"axis": None}),

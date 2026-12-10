@@ -74,7 +74,7 @@ Supported operators: 266 / 266
 | EyeLike | ✅ |  |  |  |
 | Flatten | ✅ |  |  | interval, zonotope |
 | Floor | ✅ |  |  | interval |
-| GRU | ✅ | [Notes](docs/operator-notes.md#recurrent-networks-lstm-gru-rnn) |  |  |
+| GRU | ✅ | [Notes](docs/operator-notes.md#recurrent-networks-lstm-gru-rnn) |  | interval |
 | Gather | ✅ |  |  | interval, zonotope |
 | GatherElements | ✅ |  |  | interval, zonotope |
 | GatherND | ✅ |  |  | interval, zonotope |
@@ -99,7 +99,7 @@ Supported operators: 266 / 266
 | IsInf | ✅ |  |  |  |
 | IsNaN | ✅ |  |  |  |
 | LRN | ✅ |  |  |  |
-| LSTM | ✅ | [Notes](docs/operator-notes.md#recurrent-networks-lstm-gru-rnn) |  |  |
+| LSTM | ✅ | [Notes](docs/operator-notes.md#recurrent-networks-lstm-gru-rnn) |  | interval |
 | LayerNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | LeakyRelu | ✅ |  |  | interval, zonotope |
 | Less | ✅ |  |  | interval |
@@ -138,7 +138,7 @@ Supported operators: 266 / 266
 | QLinearMatMul | ✅ |  |  | interval |
 | QuantizeLinear | ✅ | [Notes](docs/operator-notes.md#quantization-quantizelinear-dequantizelinear) |  | interval |
 | RMSNormalization | ✅ | [Notes](docs/operator-notes.md#normalization-variants) |  | interval |
-| RNN | ✅ | [Notes](docs/operator-notes.md#recurrent-networks-lstm-gru-rnn) |  |  |
+| RNN | ✅ | [Notes](docs/operator-notes.md#recurrent-networks-lstm-gru-rnn) |  | interval |
 | RandomUniformLike | ✅ | [Notes](docs/operator-notes.md#random-number-generation-randomuniform-bernoulli) |  |  |
 | Range | ✅ |  |  | interval |
 | Reciprocal | ✅ |  |  | interval |
@@ -250,7 +250,7 @@ Supported operators: 266 / 266
 | com.microsoft.MatMulNBits | ✅ |  | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | com.microsoft.MaxpoolWithMask | ✅ |  |  |  |
 | com.microsoft.MoE | ✅ |  |  |  |
-| com.microsoft.MultiHeadAttention | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` |  |
+| com.microsoft.MultiHeadAttention | ✅ | [Notes](docs/operator-notes.md#attention-and-transformers) | `--fp32-accumulation-strategy`, `--fp16-accumulation-strategy` | interval |
 | com.microsoft.MurmurHash3 | ✅ |  |  |  |
 | com.microsoft.NGramRepeatBlock | ✅ |  |  |  |
 | com.microsoft.NhwcMaxPool | ✅ |  |  |  |

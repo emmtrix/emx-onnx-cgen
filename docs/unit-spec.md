@@ -360,6 +360,23 @@ input and the `extrapolation_value` of `tf_crop_and_resize`; cubic
 interpolation has negative weights and no rule. LpPool is the pool of the
 smallest and of the largest magnitudes.
 
+LSTM, GRU and RNN with constant weights, biases and peepholes
+(`unit_spec/sound_recurrent.py`) run their recurrence on boxes, step by
+step:
+- the gates are exact products with the weights;
+- the activations are monotone: Sigmoid, Tanh, Relu, Softsign and
+  Softplus. Activations with `activation_alpha` or `activation_beta`
+  have no rule;
+- the gates times the states are interval products. GRU's update is a
+  convex combination for a gate within [0, 1].
+
+`clip` widens each activation input by its clipped value, and
+`input_forget` takes the input gate as `1 - f`. With `sequence_lens`
+below the sequence length (or not constant), a batch element stops
+early, and a reverse direction starts late. Every step then takes the
+hull of the input over time. `Y` and the last states are the union of
+the states after any number of steps and 0.
+
 Comparisons, logic and the ops that build masks and indices have rules in
 `unit_spec/sound_logic.py`. A bool tensor gets `[0..1]` per element, or
 `[1..1]` and `[0..0]` where its value is the same for every input:
@@ -398,6 +415,14 @@ The ops of ONNX Runtime exports have rules of their own
   make the weights add up to less than 1), the present key (rotated with
   `do_rotary`) and value within the past and the new rows and 0 (the rows
   beyond them). A quantized KV cache is not covered;
+- MultiHeadAttention: each output element within the values of its batch
+  and column over the past and the new keys, with their part of the bias
+  (over all batches with `cache_indirection`, and 0 with a key padding
+  mask or an attention bias). The present key and value are the past
+  followed by the new rows, per element. Keys and values given per head
+  may come without the bias: the bound includes both. Packed inputs are
+  not covered; a shared buffer (`past_sequence_length`) gives no bound of
+  the present;
 - MatMulNBits with constant weights, scales and zero points of 2, 4 or 8
   bits: dequantized, then as MatMul.
 
