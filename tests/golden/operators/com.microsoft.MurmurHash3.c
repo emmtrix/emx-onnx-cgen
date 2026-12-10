@@ -93,13 +93,9 @@ static uint32_t node0_node1_hash(const uint8_t *key, uint32_t len, uint32_t seed
 }
 
 EMX_NODE_FN void node0_node1(const int32_t input0[restrict 1], int32_t output[restrict 1]) {
-    const int32_t *input_flat = (const int32_t *)input0;
-    int32_t *output_flat = (int32_t *)output;
-    for (idx_t i = 0; i < 1; ++i) {
-        uint32_t h = node0_node1_hash(
-            (const uint8_t *)&input_flat[i], (uint32_t)sizeof(int32_t), 0u);
-        output_flat[i] = (int32_t)h;
-    }
+    const int32_t key = input0[0];
+    const uint32_t h = node0_node1_hash((const uint8_t *)&key, (uint32_t)sizeof(int32_t), 0u);
+    output[0] = (int32_t)h;
 }
 
 _Bool model_load(const char *path) {

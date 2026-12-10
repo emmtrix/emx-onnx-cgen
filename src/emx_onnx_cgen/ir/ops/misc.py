@@ -8744,6 +8744,7 @@ class SequenceEmptyOp(RenderableOpBase):
 
 @dataclass(frozen=True)
 class BifurcationDetectorOp(RenderableOpBase):
+    __scalar_rank0__ = True
     __io_inputs__ = ("src_tokens", "cur_tokens", "match_idx_in", "pred_tokens")
     __io_outputs__ = ("tokens", "match_idx_out")
     src_tokens: str
@@ -8774,82 +8775,94 @@ class BifurcationDetectorOp(RenderableOpBase):
         if self.pred_tokens is not None:
             param_name_pairs.insert(3, ("pred_tokens", self.pred_tokens))
         params = emitter.shared_param_map(param_name_pairs)
-        src_shape = emitter.ctx_shape(self.src_tokens)
-        cur_shape = emitter.ctx_shape(self.cur_tokens)
-        tokens_shape = emitter.ctx_shape(self.tokens)
-        match_idx_shape = emitter.ctx_shape(self.match_idx_out)
-        param_decl_entries: list[tuple[str, str, str, bool]] = [
-            (
-                params["src_tokens"],
-                ScalarType.I64.c_type,
-                emitter.param_array_suffix(
-                    src_shape, emitter.dim_names_for(self.src_tokens)
-                ),
-                True,
-            ),
-            (
-                params["cur_tokens"],
-                ScalarType.I64.c_type,
-                emitter.param_array_suffix(
-                    cur_shape, emitter.dim_names_for(self.cur_tokens)
-                ),
-                True,
-            ),
-            (
-                params["match_idx_in"],
-                ScalarType.I64.c_type,
-                emitter.param_array_suffix(
-                    match_idx_shape, emitter.dim_names_for(self.match_idx_in)
-                ),
-                True,
-            ),
-        ]
-        if self.pred_tokens is not None:
-            pred_shape = emitter.ctx_shape(self.pred_tokens)
-            param_decl_entries.append(
-                (
-                    params["pred_tokens"],
-                    ScalarType.I64.c_type,
-                    emitter.param_array_suffix(
-                        pred_shape, emitter.dim_names_for(self.pred_tokens)
-                    ),
-                    True,
-                )
+        views = input_views(emitter, self)
+        inputs = {
+            field: emitter.tensor_param(
+                self, tensor, params[field], is_output=False, view=views.get(field)
             )
-        param_decl_entries.extend(
-            [
-                (
-                    params["tokens"],
-                    ScalarType.I64.c_type,
-                    emitter.param_array_suffix(
-                        tokens_shape, emitter.dim_names_for(self.tokens)
-                    ),
-                    False,
+            for field in ("src_tokens", "cur_tokens", "match_idx_in", "pred_tokens")
+            if (tensor := getattr(self, field)) is not None
+        }
+        outputs = {
+            field: emitter.tensor_param(
+                self, getattr(self, field), params[field], is_output=True
+            )
+            for field in ("tokens", "match_idx_out")
+        }
+        # The helper functions take the token inputs whole and read them through
+        # the same views; their declarations have no runtime dim names.
+        helpers = {
+            name: dataclasses.replace(
+                inputs[field],
+                name=name,
+                suffix=emitter.param_array_suffix(
+                    emitter.ctx_shape(getattr(self, field))
                 ),
-                (
-                    params["match_idx_out"],
-                    ScalarType.I64.c_type,
-                    emitter.param_array_suffix(
-                        match_idx_shape, emitter.dim_names_for(self.match_idx_out)
-                    ),
-                    False,
-                ),
-            ]
+            )
+            for name, field in (
+                ("haystack", "src_tokens"),
+                ("cur", "cur_tokens"),
+                ("pred", "pred_tokens"),
+            )
+            if field in inputs
+        }
+        match_idx_rank = len(
+            seen_shape(
+                emitter.ctx_shape(self.match_idx_in), inputs["match_idx_in"].view
+            )
         )
-        param_decls = emitter.build_param_decls(param_decl_entries)
+        param_decls = emitter.build_param_decls(
+            [param.decl_spec() for param in (*inputs.values(), *outputs.values())]
+        )
+        cur_len = f"(idx_t)({self.cur_len})"
+        tokens_out = outputs["tokens"]
         rendered = (
             state.templates["bifurcation_detector"]
             .render(
                 op_name=op_name,
                 dim_args=dim_args,
                 params=param_decls,
+                token_args=", ".join(
+                    emitter.build_param_decls(
+                        [
+                            helpers[name].decl_spec()
+                            for name in ("cur", "pred")
+                            if name in helpers
+                        ]
+                    )
+                ),
+                haystack_decl=emitter.build_param_decls(
+                    [helpers["haystack"].decl_spec()]
+                )[0],
+                helper_cur_token=helpers["cur"].ref_at(["t"]),
+                helper_pred_token=(
+                    helpers["pred"].ref_at([f"t - {cur_len}"])
+                    if "pred" in helpers
+                    else ""
+                ),
+                haystack_token=helpers["haystack"].ref_at(["i + j"]),
                 src_tokens=params["src_tokens"],
                 cur_tokens=params["cur_tokens"],
-                match_idx_in=params["match_idx_in"],
                 pred_tokens=params.get("pred_tokens", ""),
                 has_pred_tokens=self.pred_tokens is not None,
-                tokens=params["tokens"],
-                match_idx_out=params["match_idx_out"],
+                cur_token=inputs["cur_tokens"].ref_at(["i"]),
+                prev_match=inputs["match_idx_in"].ref_at(("0",) * match_idx_rank),
+                pred_token=(
+                    inputs["pred_tokens"].ref_at(["i"]) if "pred" in helpers else ""
+                ),
+                pred_bifur_token=(
+                    inputs["pred_tokens"].ref_at(["pred_bifur_idx"])
+                    if "pred" in helpers
+                    else ""
+                ),
+                src_bifur_token=inputs["src_tokens"].ref_at(
+                    ["pred_bifur_idx + (idx_t)prev_match"]
+                ),
+                token_out=tokens_out.ref_at(["i"]),
+                pred_token_out=tokens_out.ref_at([f"{cur_len} + i"]),
+                match_idx_out=outputs["match_idx_out"].ref_at(
+                    ("0",) * len(emitter.ctx_shape(self.match_idx_out))
+                ),
                 src_len=self.src_len,
                 cur_len=self.cur_len,
                 pred_len=self.pred_len,
@@ -8884,6 +8897,7 @@ _MURMUR_HASH3_SUPPORTED_DTYPES: frozenset[ScalarType] = frozenset(
 
 @dataclass(frozen=True)
 class MurmurHash3Op(RenderableOpBase):
+    __scalar_rank0__ = True
     __io_inputs__ = ("input0",)
     __io_outputs__ = ("output",)
     input0: str
@@ -8903,42 +8917,38 @@ class MurmurHash3Op(RenderableOpBase):
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
         dim_args = emitter.dim_args_str()
-        input_shape = emitter.ctx_shape(self.input0)
         output_shape = emitter.ctx_shape(self.output)
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
-        if self.input_dtype == ScalarType.STRING:
-            input_suffix = emitter.param_array_suffix(
-                input_shape, emitter.dim_names_for(self.input0), dtype=ScalarType.STRING
-            )
-        else:
-            input_suffix = emitter.param_array_suffix(
-                input_shape, emitter.dim_names_for(self.input0)
-            )
-        output_suffix = emitter.param_array_suffix(
-            output_shape, emitter.dim_names_for(self.output)
+        input_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=input_views(emitter, self).get("input0"),
         )
-        input_c_type = (
-            "char" if self.input_dtype == ScalarType.STRING else self.input_dtype.c_type
+        output_param = emitter.tensor_param(
+            self, self.output, params["output"], is_output=True
         )
         param_decls = emitter.build_param_decls(
-            [
-                (params["input0"], input_c_type, input_suffix, True),
-                (params["output"], self.output_dtype.c_type, output_suffix, False),
-            ]
+            [input_param.decl_spec(), output_param.decl_spec()]
         )
-        elem_count = CEmitterCompat.element_count_expr(output_shape)
+        loop_nest = ElementLoopNest.over(
+            CEmitterCompat.shape_dim_exprs(
+                output_shape, emitter.dim_names_for(self.output)
+            )
+        )
         rendered = (
             state.templates["murmur_hash3"]
             .render(
                 op_name=op_name,
                 dim_args=dim_args,
                 params=param_decls,
-                elem_count=elem_count,
-                input_param=params["input0"],
-                output_param=params["output"],
-                input_c_type=input_c_type,
+                loop_nest=loop_nest,
+                input_expr=input_param.ref_at(loop_nest.index_vars),
+                output_expr=output_param.ref_at(loop_nest.index_vars),
+                input_c_type=input_param.c_type,
                 output_c_type=self.output_dtype.c_type,
                 seed=self.seed,
                 is_string=self.input_dtype == ScalarType.STRING,

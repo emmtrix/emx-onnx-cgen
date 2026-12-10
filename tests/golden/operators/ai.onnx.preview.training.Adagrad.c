@@ -73,8 +73,8 @@ static inline float ref_scalar_f32_sqrt(float a) {
  *   epsilon: 9.999999747378752e-06
  *   norm_coefficient: 0.0010000000474974513
  */
-EMX_NODE_FN void node0_adagrad(const float rate[restrict 1], const int64_t timestep[restrict 1], const float input0[restrict 1], const float grad0[restrict 1], const float acc0[restrict 1], float output0[restrict 1], float acc_output0[restrict 1]) {
-    const float r = rate[0] / (1.0f + (float)timestep[0] * 0.100000001f);
+EMX_NODE_FN void node0_adagrad(const float rate, const int64_t timestep, const float input0[restrict 1], const float grad0[restrict 1], const float acc0[restrict 1], float output0[restrict 1], float acc_output0[restrict 1]) {
+    const float r = rate / (1.0f + (float)timestep * 0.100000001f);
     for (idx_t i0 = 0; i0 < 1; ++i0) {
         float g_regularized = 0.00100000005f * input0[i0] + grad0[i0];
         float h_new = acc0[i0] + g_regularized * g_regularized;
@@ -93,5 +93,5 @@ void model_unload(void) {
 }
 
 void model(const float R[restrict 1], const int64_t T[restrict 1], const float X[restrict 1], const float G[restrict 1], const float H[restrict 1], float X_new[restrict 1], float H_new[restrict 1]) {
-    node0_adagrad(R, T, X, G, H, X_new, H_new);
+    node0_adagrad(R[0], T[0], X, G, H, X_new, H_new);
 }

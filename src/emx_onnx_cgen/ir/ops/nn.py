@@ -28,7 +28,7 @@ from ..op_base import (
 )
 from ..op_context import OpContext
 from ..tensor_param import TensorParam
-from ..tensor_view import TensorView, input_views, seen_dim_names, view_key
+from ..tensor_view import TensorView, input_views, seen_dim_names, seen_shape, view_key
 
 
 def _shape_product(shape: tuple[int, ...]) -> int:
@@ -9704,8 +9704,82 @@ class DynamicQuantizeLstmOp(RenderableOpBase):
         return tuple(outputs)
 
 
+def _optimizer_kernel_params(
+    emitter: Emitter,
+    op: RenderableOpBase,
+    params: dict[str, str],
+    input_fields: tuple[tuple[str, str], ...],
+    output_fields: tuple[tuple[str, str], ...],
+) -> tuple[list[str], str, str, list[dict[str, object]]]:
+    """The parameters of an optimizer kernel (Adam, Adagrad, Momentum).
+
+    `input_fields` and `output_fields` pair the parameter prefix (`grad`) with the
+    tuple field (`gradients`); element `idx` of a field is parameter `<prefix><idx>`.
+    Returns the declarations, the values of the rate and the time step, and per
+    optimized tensor its loops and the reference `<prefix>_expr` of its current
+    element. Every input may be read through a view; the loops run over the output.
+    """
+    views = input_views(emitter, op)
+
+    def scalar_value(field: str) -> tuple[TensorParam, str]:
+        tensor = getattr(op, field)
+        view = views.get(view_key(field))
+        param = emitter.tensor_param(
+            op, tensor, params[field], is_output=False, view=view
+        )
+        rank = len(seen_shape(emitter.ctx_shape(tensor), view))
+        return param, param.ref_at(("0",) * rank)
+
+    rate_param, rate_value = scalar_value("rate")
+    timestep_param, timestep_value = scalar_value("timestep")
+    decl_specs = [rate_param.decl_spec(), timestep_param.decl_spec()]
+    tensors = []
+    for idx, output in enumerate(getattr(op, output_fields[0][1])):
+        tensor_params = [
+            (
+                prefix,
+                emitter.tensor_param(
+                    op,
+                    getattr(op, field)[idx],
+                    params[f"{prefix}{idx}"],
+                    is_output=False,
+                    view=views.get(view_key(field, idx)),
+                ),
+            )
+            for prefix, field in input_fields
+        ] + [
+            (
+                prefix,
+                emitter.tensor_param(
+                    op,
+                    getattr(op, field)[idx],
+                    params[f"{prefix}{idx}"],
+                    is_output=True,
+                ),
+            )
+            for prefix, field in output_fields
+        ]
+        decl_specs.extend(param.decl_spec() for _, param in tensor_params)
+        shape = emitter.ctx_shape(output)
+        loop_vars = CEmitterCompat.loop_vars(shape)
+        tensors.append(
+            {
+                "shape": CEmitterCompat.shape_dim_exprs(
+                    shape, emitter.dim_names_for(output)
+                ),
+                "loop_vars": loop_vars,
+                **{
+                    f"{prefix}_expr": param.ref_at(loop_vars)
+                    for prefix, param in tensor_params
+                },
+            }
+        )
+    return emitter.build_param_decls(decl_specs), rate_value, timestep_value, tensors
+
+
 @dataclass(frozen=True)
 class AdamOp(RenderableOpBase):
+    __scalar_rank0__ = True
     __io_inputs__ = (
         "rate",
         "timestep",
@@ -9760,8 +9834,7 @@ class AdamOp(RenderableOpBase):
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
-        output_dtype = emitter.ctx_dtype(self.outputs[0])
-        c_type = output_dtype.c_type
+        c_type = emitter.ctx_dtype(self.outputs[0]).c_type
         params = emitter.shared_param_map(
             [
                 ("rate", self.rate),
@@ -9781,82 +9854,29 @@ class AdamOp(RenderableOpBase):
                 ),
             ]
         )
-        rate_suffix = emitter.param_array_suffix(
-            self.rate_shape, emitter.dim_names_for(self.rate)
-        )
-        timestep_suffix = emitter.param_array_suffix(
-            self.timestep_shape, emitter.dim_names_for(self.timestep)
-        )
-        param_specs = [
-            (params["rate"], self.rate_dtype.c_type, rate_suffix, True),
+        param_decls, rate, timestep, tensor_specs = _optimizer_kernel_params(
+            emitter,
+            self,
+            params,
             (
-                params["timestep"],
-                self.timestep_dtype.c_type,
-                timestep_suffix,
-                True,
+                ("input", "inputs"),
+                ("grad", "gradients"),
+                ("vel", "velocities"),
+                ("acc", "accumulators"),
             ),
-        ]
-        tensor_specs = []
-        for idx, shape in enumerate(self.output_shapes):
-            input_suffix = emitter.param_array_suffix(
-                self.tensor_shapes[idx], emitter.dim_names_for(self.inputs[idx])
-            )
-            grad_suffix = emitter.param_array_suffix(
-                self.tensor_shapes[idx], emitter.dim_names_for(self.gradients[idx])
-            )
-            vel_suffix = emitter.param_array_suffix(
-                self.tensor_shapes[idx], emitter.dim_names_for(self.velocities[idx])
-            )
-            acc_suffix = emitter.param_array_suffix(
-                self.tensor_shapes[idx], emitter.dim_names_for(self.accumulators[idx])
-            )
-            output_suffix = emitter.param_array_suffix(
-                self.output_shapes[idx], emitter.dim_names_for(self.outputs[idx])
-            )
-            vel_output_suffix = emitter.param_array_suffix(
-                self.output_shapes[idx],
-                emitter.dim_names_for(self.velocity_outputs[idx]),
-            )
-            acc_output_suffix = emitter.param_array_suffix(
-                self.output_shapes[idx],
-                emitter.dim_names_for(self.accumulator_outputs[idx]),
-            )
-            param_specs.extend(
-                [
-                    (params[f"input{idx}"], c_type, input_suffix, True),
-                    (params[f"grad{idx}"], c_type, grad_suffix, True),
-                    (params[f"vel{idx}"], c_type, vel_suffix, True),
-                    (params[f"acc{idx}"], c_type, acc_suffix, True),
-                    (params[f"output{idx}"], c_type, output_suffix, False),
-                    (params[f"vel_output{idx}"], c_type, vel_output_suffix, False),
-                    (params[f"acc_output{idx}"], c_type, acc_output_suffix, False),
-                ]
-            )
-            output_dim_names = emitter.dim_names_for(self.outputs[idx])
-            shape_exprs = CEmitterCompat.shape_dim_exprs(shape, output_dim_names)
-            loop_vars = CEmitterCompat.loop_vars(shape)
-            index_suffix = "".join(f"[{var}]" for var in loop_vars)
-            tensor_specs.append(
-                {
-                    "shape": shape_exprs,
-                    "loop_vars": loop_vars,
-                    "input_expr": f"{params[f'input{idx}']}{index_suffix}",
-                    "grad_expr": f"{params[f'grad{idx}']}{index_suffix}",
-                    "vel_expr": f"{params[f'vel{idx}']}{index_suffix}",
-                    "acc_expr": f"{params[f'acc{idx}']}{index_suffix}",
-                    "output_expr": f"{params[f'output{idx}']}{index_suffix}",
-                    "vel_output_expr": f"{params[f'vel_output{idx}']}{index_suffix}",
-                    "acc_output_expr": f"{params[f'acc_output{idx}']}{index_suffix}",
-                }
-            )
-        param_decls = emitter.build_param_decls(param_specs)
+            (
+                ("output", "outputs"),
+                ("vel_output", "velocity_outputs"),
+                ("acc_output", "accumulator_outputs"),
+            ),
+        )
         rendered = (
             state.templates["adam"]
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                rate=params["rate"],
-                timestep=params["timestep"],
+                rate=rate,
+                timestep=timestep,
                 params=param_decls,
                 c_type=c_type,
                 one_literal=emitter.format_literal(self.dtype, 1),
@@ -9896,6 +9916,7 @@ class AdamOp(RenderableOpBase):
 
 @dataclass(frozen=True)
 class AdagradOp(RenderableOpBase):
+    __scalar_rank0__ = True
     __io_inputs__ = ("rate", "timestep", "inputs", "gradients", "accumulators")
     __io_outputs__ = ("outputs", "accumulator_outputs")
     rate: str
@@ -9937,8 +9958,7 @@ class AdagradOp(RenderableOpBase):
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
-        output_dtype = emitter.ctx_dtype(self.outputs[0])
-        c_type = output_dtype.c_type
+        c_type = emitter.ctx_dtype(self.outputs[0]).c_type
         params = emitter.shared_param_map(
             [
                 ("rate", self.rate),
@@ -9953,76 +9973,20 @@ class AdagradOp(RenderableOpBase):
                 ),
             ]
         )
-        rate_suffix = emitter.param_array_suffix(
-            self.rate_shape, emitter.dim_names_for(self.rate)
+        param_decls, rate, timestep, tensor_specs = _optimizer_kernel_params(
+            emitter,
+            self,
+            params,
+            (("input", "inputs"), ("grad", "gradients"), ("acc", "accumulators")),
+            (("output", "outputs"), ("acc_output", "accumulator_outputs")),
         )
-        timestep_suffix = emitter.param_array_suffix(
-            self.timestep_shape, emitter.dim_names_for(self.timestep)
-        )
-        param_specs = [
-            (params["rate"], self.rate_dtype.c_type, rate_suffix, True),
-            (
-                params["timestep"],
-                self.timestep_dtype.c_type,
-                timestep_suffix,
-                True,
-            ),
-        ]
-        tensor_specs = []
-        for idx, shape in enumerate(self.output_shapes):
-            input_suffix = emitter.param_array_suffix(
-                self.tensor_shapes[idx], emitter.dim_names_for(self.inputs[idx])
-            )
-            grad_suffix = emitter.param_array_suffix(
-                self.tensor_shapes[idx], emitter.dim_names_for(self.gradients[idx])
-            )
-            acc_suffix = emitter.param_array_suffix(
-                self.tensor_shapes[idx], emitter.dim_names_for(self.accumulators[idx])
-            )
-            output_suffix = emitter.param_array_suffix(
-                self.output_shapes[idx], emitter.dim_names_for(self.outputs[idx])
-            )
-            acc_output_suffix = emitter.param_array_suffix(
-                self.output_shapes[idx],
-                emitter.dim_names_for(self.accumulator_outputs[idx]),
-            )
-            param_specs.extend(
-                [
-                    (params[f"input{idx}"], c_type, input_suffix, True),
-                    (params[f"grad{idx}"], c_type, grad_suffix, True),
-                    (params[f"acc{idx}"], c_type, acc_suffix, True),
-                    (params[f"output{idx}"], c_type, output_suffix, False),
-                    (
-                        params[f"acc_output{idx}"],
-                        c_type,
-                        acc_output_suffix,
-                        False,
-                    ),
-                ]
-            )
-            output_dim_names = emitter.dim_names_for(self.outputs[idx])
-            shape_exprs = CEmitterCompat.shape_dim_exprs(shape, output_dim_names)
-            loop_vars = CEmitterCompat.loop_vars(shape)
-            index_suffix = "".join(f"[{var}]" for var in loop_vars)
-            tensor_specs.append(
-                {
-                    "shape": shape_exprs,
-                    "loop_vars": loop_vars,
-                    "input_expr": f"{params[f'input{idx}']}{index_suffix}",
-                    "grad_expr": f"{params[f'grad{idx}']}{index_suffix}",
-                    "acc_expr": f"{params[f'acc{idx}']}{index_suffix}",
-                    "output_expr": f"{params[f'output{idx}']}{index_suffix}",
-                    "acc_output_expr": f"{params[f'acc_output{idx}']}{index_suffix}",
-                }
-            )
-        param_decls = emitter.build_param_decls(param_specs)
         rendered = (
             state.templates["adagrad"]
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                rate=params["rate"],
-                timestep=params["timestep"],
+                rate=rate,
+                timestep=timestep,
                 params=param_decls,
                 c_type=c_type,
                 one_literal=emitter.format_literal(self.dtype, 1),
@@ -10056,6 +10020,7 @@ class AdagradOp(RenderableOpBase):
 
 @dataclass(frozen=True)
 class MomentumOp(RenderableOpBase):
+    __scalar_rank0__ = True
     __io_inputs__ = ("rate", "timestep", "inputs", "gradients", "velocities")
     __io_outputs__ = ("outputs", "velocity_outputs")
     rate: str
@@ -10098,8 +10063,7 @@ class MomentumOp(RenderableOpBase):
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
-        output_dtype = emitter.ctx_dtype(self.outputs[0])
-        c_type = output_dtype.c_type
+        c_type = emitter.ctx_dtype(self.outputs[0]).c_type
         params = emitter.shared_param_map(
             [
                 ("rate", self.rate),
@@ -10114,76 +10078,20 @@ class MomentumOp(RenderableOpBase):
                 ),
             ]
         )
-        rate_suffix = emitter.param_array_suffix(
-            self.rate_shape, emitter.dim_names_for(self.rate)
+        param_decls, rate, timestep, tensor_specs = _optimizer_kernel_params(
+            emitter,
+            self,
+            params,
+            (("input", "inputs"), ("grad", "gradients"), ("vel", "velocities")),
+            (("output", "outputs"), ("vel_output", "velocity_outputs")),
         )
-        timestep_suffix = emitter.param_array_suffix(
-            self.timestep_shape, emitter.dim_names_for(self.timestep)
-        )
-        param_specs = [
-            (params["rate"], self.rate_dtype.c_type, rate_suffix, True),
-            (
-                params["timestep"],
-                self.timestep_dtype.c_type,
-                timestep_suffix,
-                True,
-            ),
-        ]
-        tensor_specs = []
-        for idx, shape in enumerate(self.output_shapes):
-            input_suffix = emitter.param_array_suffix(
-                self.tensor_shapes[idx], emitter.dim_names_for(self.inputs[idx])
-            )
-            grad_suffix = emitter.param_array_suffix(
-                self.tensor_shapes[idx], emitter.dim_names_for(self.gradients[idx])
-            )
-            vel_suffix = emitter.param_array_suffix(
-                self.tensor_shapes[idx], emitter.dim_names_for(self.velocities[idx])
-            )
-            output_suffix = emitter.param_array_suffix(
-                self.output_shapes[idx], emitter.dim_names_for(self.outputs[idx])
-            )
-            vel_output_suffix = emitter.param_array_suffix(
-                self.output_shapes[idx],
-                emitter.dim_names_for(self.velocity_outputs[idx]),
-            )
-            param_specs.extend(
-                [
-                    (params[f"input{idx}"], c_type, input_suffix, True),
-                    (params[f"grad{idx}"], c_type, grad_suffix, True),
-                    (params[f"vel{idx}"], c_type, vel_suffix, True),
-                    (params[f"output{idx}"], c_type, output_suffix, False),
-                    (
-                        params[f"vel_output{idx}"],
-                        c_type,
-                        vel_output_suffix,
-                        False,
-                    ),
-                ]
-            )
-            output_dim_names = emitter.dim_names_for(self.outputs[idx])
-            shape_exprs = CEmitterCompat.shape_dim_exprs(shape, output_dim_names)
-            loop_vars = CEmitterCompat.loop_vars(shape)
-            index_suffix = "".join(f"[{var}]" for var in loop_vars)
-            tensor_specs.append(
-                {
-                    "shape": shape_exprs,
-                    "loop_vars": loop_vars,
-                    "input_expr": f"{params[f'input{idx}']}{index_suffix}",
-                    "grad_expr": f"{params[f'grad{idx}']}{index_suffix}",
-                    "vel_expr": f"{params[f'vel{idx}']}{index_suffix}",
-                    "output_expr": f"{params[f'output{idx}']}{index_suffix}",
-                    "vel_output_expr": f"{params[f'vel_output{idx}']}{index_suffix}",
-                }
-            )
-        param_decls = emitter.build_param_decls(param_specs)
         rendered = (
             state.templates["momentum"]
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                rate=params["rate"],
-                timestep=params["timestep"],
+                rate=rate,
+                timestep=timestep,
                 params=param_decls,
                 c_type=c_type,
                 one_literal=emitter.format_literal(self.dtype, 1),

@@ -69,9 +69,9 @@
  *   mode: standard
  *   norm_coefficient: 0.0010000000474974513
  */
-EMX_NODE_FN void node0_momentum(const float rate[restrict 1], const int64_t timestep[restrict 1], const float input0[restrict 2], const float grad0[restrict 2], const float vel0[restrict 2], float output0[restrict 2], float vel_output0[restrict 2]) {
-    const float r = rate[0];
-    const int64_t t = timestep[0];
+EMX_NODE_FN void node0_momentum(const float rate, const int64_t timestep, const float input0[restrict 2], const float grad0[restrict 2], const float vel0[restrict 2], float output0[restrict 2], float vel_output0[restrict 2]) {
+    const float r = rate;
+    const int64_t t = timestep;
     const float beta_adjusted = (t > 0) ? 0.100000001f : 1.0f;
     for (idx_t i0 = 0; i0 < 2; ++i0) {
         float g_reg = 0.00100000005f * input0[i0] + grad0[i0];
@@ -90,5 +90,5 @@ void model_unload(void) {
 }
 
 void model(const float R[restrict 1], const int64_t T[restrict 1], const float X[restrict 2], const float G[restrict 2], const float V[restrict 2], float X_new[restrict 2], float V_new[restrict 2]) {
-    node0_momentum(R, T, X, G, V, X_new, V_new);
+    node0_momentum(R[0], T[0], X, G, V, X_new, V_new);
 }
