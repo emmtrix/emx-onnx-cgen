@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import gc
+import weakref
 from pathlib import Path
 
 import onnx
@@ -451,3 +453,21 @@ def test_compile_official_sequence_model_without_shape_inputs(
     generated = Compiler(CompilerOptions()).compile(onnx.load(model_path))
 
     assert "OpType: SequenceLength" in generated
+
+
+def test_op_context_keeps_ops_with_derived_values_alive() -> None:
+    # Derived values are stored by id(op): a dropped op would free its id, and a
+    # new op with the same id would inherit them (stale input views did that).
+    graph = Graph(inputs=(), outputs=(), nodes=(), initializers=())
+    op_ctx = OpContext(GraphContext(graph))
+
+    class _Op:
+        pass
+
+    op, copy = _Op(), _Op()
+    op_ctx.set_derived(op, "key", 1)
+    op_ctx.copy_derived(op, copy)
+    refs = [weakref.ref(op), weakref.ref(copy)]
+    del op, copy
+    gc.collect()
+    assert all(ref() is not None for ref in refs)

@@ -16,6 +16,10 @@ class OpContext:
     _dtype_overrides: dict[str, ScalarType] = field(default_factory=dict)
     _shape_overrides: dict[str, tuple[int, ...]] = field(default_factory=dict)
     _derived: dict[int, dict[str, object]] = field(default_factory=dict)
+    # The ops behind the ids in `_derived`: they stay alive with the context, so
+    # that no new op reuses the id of a dropped one and inherits its values
+    # (e.g. the input views of a replaced consumer).
+    _derived_ops: dict[int, object] = field(default_factory=dict)
 
     def dtype(self, name: str) -> ScalarType:
         if name in self._dtype_overrides:
@@ -36,6 +40,7 @@ class OpContext:
         self.graph.set_shape(name, shape)
 
     def set_derived(self, op: object, key: str, value: object) -> None:
+        self._derived_ops[id(op)] = op
         self._derived.setdefault(id(op), {})[key] = value
 
     def get_derived(self, op: object, key: str, default: object = _MISSING) -> object:
@@ -55,6 +60,7 @@ class OpContext:
     def copy_derived(self, source_op: object, target_op: object) -> None:
         derived = self._derived.get(id(source_op))
         if derived:
+            self._derived_ops[id(target_op)] = target_op
             self._derived[id(target_op)] = derived.copy()
 
     def __getattr__(self, name: str):
