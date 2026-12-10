@@ -3232,6 +3232,73 @@ def test_transpose_folds_into_kernel(case: str, tmp_path: Path) -> None:
     assert result.result is not None and result.result.startswith("OK")
 
 
+# Models that also fail without views once an Expand feeds the kernel.
+_BROADCAST_FAILS_WITHOUT_VIEWS = frozenset({"conv", "gru", "qlinear_average_pool"})
+
+
+def _broadcast_cases() -> list[str]:
+    """View cases whose kernel reads the graph input `x` only through `t`, in an
+    opset with Expand."""
+    cases = []
+    for case, (nodes, inputs, _, _, opsets) in sorted(_VIEW_CASES.items()):
+        if (
+            inputs[0].name == "x"
+            and 8 <= opsets[""] <= onnx.defs.onnx_opset_version()
+            and case not in _FIXED_INPUTS
+            and case not in _BROADCAST_FAILS_WITHOUT_VIEWS
+            and not any("x" in node.input for node in nodes)
+        ):
+            cases.append(case)
+    return cases
+
+
+def _broadcast_case_model(case: str) -> onnx.ModelProto:
+    """The model of `case` with `t` an Expand of an `x` that has extent 1 on
+    the first axis where `t` has more."""
+    nodes, inputs, outputs, initializers, opsets = _VIEW_CASES[case]
+    dims = [dim.dim_value for dim in inputs[0].type.tensor_type.shape.dim]
+    t_shape = dims[::-1]
+    axis = next(axis for axis, dim in enumerate(t_shape) if dim > 1)
+    x = helper.make_tensor_value_info(
+        "x",
+        inputs[0].type.tensor_type.elem_type,
+        [1 if index == axis else dim for index, dim in enumerate(t_shape)],
+    )
+    graph = helper.make_graph(
+        [helper.make_node("Expand", ["x", "t_shape"], ["t"]), *nodes],
+        "broadcast_views",
+        [x, *inputs[1:]],
+        outputs,
+        initializer=[*initializers, _const("t_shape", np.array(t_shape, np.int64))],
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid(domain, version)
+            for domain, version in opsets.items()
+        ],
+    )
+    model.ir_version = 10
+    return model
+
+
+@pytest.mark.parametrize("case", _broadcast_cases())
+def test_expand_folds_into_kernel(case: str, tmp_path: Path) -> None:
+    """A broadcast view leaves an axis without subscript: the kernel must not
+    declare an index it no longer uses, and an op that counts elements (Size)
+    counts those of the view."""
+    model = onnx.shape_inference.infer_shapes(_broadcast_case_model(case))
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert "(Expand folded into this node)" in generated
+    onnx.save(model, tmp_path / "model.onnx")
+    args = ["--runtime", "onnxruntime"] if case in _ORT_REFERENCE_CASES else []
+    result = cli.run_cli_command(
+        ["verify", *args, "--model-base-dir", str(tmp_path), "model.onnx"]
+    )
+    assert result.exit_code == 0, result.result
+    assert result.result is not None and result.result.startswith("OK")
+
+
 def _write_inputs(
     inputs: list[onnx.ValueInfoProto], fixed: dict[str, np.ndarray], data_dir: Path
 ) -> None:
@@ -4057,6 +4124,24 @@ def test_op_that_moves_data_into_a_graph_output_stays() -> None:
         (_i64("s0", [1]), _i64("s1", [4])),
     )
     assert "Slice" in _kernel_op_types(Compiler(CompilerOptions()).compile(model))
+
+
+def test_identity_between_different_runtime_dims_stays() -> None:
+    """A reader of the source would see the dim `N` in place of `M`."""
+    graph = helper.make_graph(
+        [
+            helper.make_node("Identity", ["x"], ["t"]),
+            helper.make_node("Add", ["t", "c"], ["y"]),
+        ],
+        "identity_dims",
+        [_info("x", FLOAT, ["N"]), _info("c", FLOAT, ["M"])],
+        [_info("y", FLOAT, ["M"])],
+        value_info=[_info("t", FLOAT, ["M"])],
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 13)])
+    model.ir_version = 10
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert "node0_identity(" in generated
 
 
 def test_split_stays_if_one_output_cannot_be_viewed() -> None:
