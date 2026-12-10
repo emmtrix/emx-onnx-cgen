@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import json
 import os
@@ -19,6 +20,7 @@ from onnx import TensorProto, helper, numpy_helper
 
 from dynamic_dim_verify import verify_for_dims
 from emx_onnx_cgen import cli
+from emx_onnx_cgen.binding_manifest import FoldedNode
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
 import emx_onnx_cgen.ir.ops as ops_package
 from emx_onnx_cgen.ir.op_base import OpBase
@@ -31,6 +33,7 @@ from emx_onnx_cgen.ir.tensor_view import (
     input_views,
 )
 from emx_onnx_cgen.testbench import decode_testbench_array
+from emx_onnx_cgen.view_folding import fold_views
 
 FLOAT = TensorProto.FLOAT
 INT64 = TensorProto.INT64
@@ -124,14 +127,33 @@ def test_shared_folded_consumers_note_the_view_per_call() -> None:
     ) in generated
 
 
-def test_folded_consumer_has_no_origin_and_a_view() -> None:
+def test_folded_consumer_keeps_its_origin_and_gets_a_view() -> None:
     lowered = Compiler(CompilerOptions()).lower(_transpose_add_model()).lowered
     assert not any(isinstance(op, TransposeOp) for op in lowered.ops)
     (add,) = lowered.ops
     assert add.input0 == "x"
     views = lowered.op_context.maybe_derived(add, INPUT_VIEWS_KEY)
     assert views == {"input0": TensorView.permutation((1, 0))}
-    assert lowered.node_infos[0].origin is None
+    (info,) = lowered.node_infos
+    assert info.origin == "Add#1"
+    assert info.read_inputs() == ("x", "y")
+    assert info.folded_nodes(0) == (FoldedNode("Transpose#0", 0, 0),)
+
+
+def test_folded_op_without_onnx_node_drops_the_consumer_origin() -> None:
+    lowered = (
+        Compiler(CompilerOptions(tensor_views="off"))
+        .lower(_transpose_add_model())
+        .lowered
+    )
+    transpose_info, add_info = lowered.node_infos
+    infos = [dataclasses.replace(transpose_info, origin=None), add_info]
+    ops, folded_infos = fold_views(
+        lowered.ops, infos, lowered.op_context, kept_names=frozenset({"z"})
+    )
+    (info,) = folded_infos
+    assert info.origin is None
+    assert info.notes
 
 
 def test_transpose_of_a_constant_folds_into_matmul(

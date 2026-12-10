@@ -29,6 +29,7 @@ EXTRA_FIELDS = (
     "onnx_attributes",
     "onnx_inputs",
     "onnx_outputs",
+    "onnx_folded_inputs",
     "onnx_tensor",
     "semantics_source",
     "source_model",

@@ -80,7 +80,9 @@ When making architectural decisions, prefer clean and maintainable design even i
   as `origin`. A rewrite that copies a node keeps the path; a rewrite that
   changes what a node computes in place calls `clear_node_path`, because the
   unit specification (`--spec-out`, `docs/unit-spec.md`) states the ONNX
-  semantics of the node behind each function.
+  semantics of the node behind each function. A kernel that computes other
+  ONNX nodes as it reads an input (view folding) keeps the path and records
+  those nodes (`NodeInfo.folded_inputs`).
 
 ## How to Run
 

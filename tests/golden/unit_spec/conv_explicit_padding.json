@@ -19,6 +19,7 @@
             "REQ-CONV_EXPLICIT_PADDING-API-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -50,6 +51,7 @@
             "REQ-CONV_EXPLICIT_PADDING-LOAD-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -81,6 +83,7 @@
             "REQ-CONV_EXPLICIT_PADDING-NODE0-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -112,6 +115,7 @@
             "REQ-CONV_EXPLICIT_PADDING-NODE1-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -143,6 +147,7 @@
             "REQ-CONV_EXPLICIT_PADDING-NODE1-001"
           ],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -172,6 +177,7 @@
           "id": "REQ-CONV_EXPLICIT_PADDING-API-001",
           "links": [],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -201,6 +207,7 @@
           "id": "REQ-CONV_EXPLICIT_PADDING-LOAD-001",
           "links": [],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -230,6 +237,7 @@
           "id": "REQ-CONV_EXPLICIT_PADDING-NODE0-001",
           "links": [],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": "Pad",
@@ -260,6 +268,7 @@
           "id": "REQ-CONV_EXPLICIT_PADDING-NODE1-001",
           "links": [],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": "Conv",
@@ -290,6 +299,7 @@
           "id": "REQ-CONV_EXPLICIT_PADDING-UNLOAD-001",
           "links": [],
           "onnx_attributes": null,
+          "onnx_folded_inputs": null,
           "onnx_inputs": null,
           "onnx_node": null,
           "onnx_op": null,
@@ -372,6 +382,15 @@
             "type": "array"
           },
           "onnx_attributes": {
+            "default": null,
+            "description": "Added by needs_fields config",
+            "field_type": "extra",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "onnx_folded_inputs": {
             "default": null,
             "description": "Added by needs_fields config",
             "field_type": "extra",

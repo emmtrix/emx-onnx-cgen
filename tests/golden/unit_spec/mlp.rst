@@ -167,17 +167,28 @@ node1__relu_relu
 node2__fc2_matmul
 -----------------
 
-.. req:: MatMul (no ONNX node)
+.. req:: MatMul /fc2/MatMul
    :id: REQ-MLP-NODE2-001
    :function: node2__fc2_matmul
+   :onnx_node: /fc2/MatMul
    :onnx_op: MatMul
-   :semantics_source: lowering
+   :onnx_attributes: {}
+   :onnx_inputs: input0, input1
+   :onnx_outputs: output
+   :onnx_folded_inputs: {"1": ["/fc2/T"]}
+   :semantics_source: onnx
    :source_model: mlp.onnx
-   :tags: generated, emx-onnx-cgen, generic-template
+   :tags: generated, emx-onnx-cgen
 
-   node2__fc2_matmul computes MatMul for a node that emx-onnx-cgen created while importing or lowering the model (for example a Pad of --explicit-padding or a step of an unrolled loop). The model has no such node, so this requirement comes from the lowering and is not independent of the generated code.
+   node2__fc2_matmul shall compute the ONNX operator MatMul-17 as node /fc2/MatMul of the model does, with the attributes in onnx_attributes.
 
-   Parameters: input0 = r (input 0), output = logits (output 0).
+   For every element of output (shape [1, 2]), that is for 0 <= i < 1 and 0 <= j < 2: ``output[i, j] = sum(k = 0 .. 3) input0[i, k] * "w2t"[k, j]``.
+
+   Shapes: input0 [1, 4] (float), "w2t" [4, 2] (float), output [1, 2] (float).
+
+   Parameters: input0 = r (input 0), input1 = fc2.weight (input 1 through folded nodes), output = logits (output 0).
+
+   Input 1 (w2t) is no parameter: input1 carries fc2.weight, and node2__fc2_matmul computes the input from it as the ONNX node Transpose /fc2/T does, with the attributes and other inputs of the model.
 
    Generated code: node2__fc2_matmul declares its accumulators as float (--fp32-accumulation-strategy, --fp16-accumulation-strategy); adds up its sums in ascending order of k; writes every output element once and does not read it; does not allocate memory.
 
@@ -199,11 +210,15 @@ node2__fc2_matmul
    :id: IF-MLP-NODE2-INPUT1
    :function: node2__fc2_matmul
    :element: input1
+   :constraint: Range: [-2.45..1.80] Units: weight
+   :onnx_tensor: fc2.weight
+   :range_source: initializer
    :source_model: mlp.onnx
    :links: REQ-MLP-NODE2-001
    :tags: generated, emx-onnx-cgen
 
-   Array of the generated code that the binding does not match to an input or output of the node (e.g. a tensor of an enclosing graph or a sequence element); no constraint.
+   Constant initializer fc2.weight of the model; in the integrated model node2__fc2_matmul always receives these values.
+   Range: min/max of the 8 values of fc2.weight.
 
 node3__softmax
 --------------

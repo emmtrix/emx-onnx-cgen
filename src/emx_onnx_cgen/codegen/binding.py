@@ -10,13 +10,14 @@ function calls and whether it allocates are read from the function bodies.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Mapping, Sequence
 
 from ..binding_manifest import (
     BindingManifest,
     CodeGuarantees,
     DimBinding,
+    FoldedNode,
     FunctionBinding,
     HelperArguments,
     NodeCall,
@@ -69,7 +70,8 @@ class NodeCallFacts:
     op_type: str
     name: str | None
     origin: str | None
-    # Tensor names of the lowered node, in input/output order.
+    # Tensor names of the lowered node, in input/output order; for an input
+    # that the kernel reads through folded ops, the tensor it reads.
     inputs: tuple[str, ...]
     outputs: tuple[str, ...]
     # Per argument of the call (dims first): the lowered tensor it passes,
@@ -81,6 +83,9 @@ class NodeCallFacts:
     accumulation_order: str | None = None
     writes_outputs_once: bool = True
     helper_arguments: tuple[HelperArguments, ...] = ()
+    # Per input index: the ONNX nodes that compute the input from the tensor
+    # in ``inputs`` (``ParamBinding.folded``); absent if there are none.
+    folded: Mapping[int, tuple[FoldedNode, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -377,6 +382,7 @@ def _node_call(
                 role=role,  # type: ignore[arg-type]
                 index=index,
                 tensor=tensor,
+                folded=call.folded.get(index, ()) if role == "input" else (),
             )
         )
     return NodeCall(

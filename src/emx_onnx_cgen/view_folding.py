@@ -14,7 +14,8 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Mapping, Sequence
 
-from .codegen.c_emitter import NodeInfo
+from .binding_manifest import FoldedNode
+from .codegen.c_emitter import FoldedInput, NodeInfo
 from .ir.op_base import OpBase
 from .ir.op_context import OpContext
 from .ir.ops import TransposeOp
@@ -59,11 +60,14 @@ def fold_views(
     they read `x` through the composed view. A Transpose that reads another
     Transpose's output becomes one Transpose with the composed permutation.
 
-    A consumer that takes a view computes the folded op too, so it no longer
-    implements its ONNX node alone: its node info loses the origin (as
-    `clear_node_path` does for rewrites in the import) and gets a note for the
-    kernel comment. A consumer whose view is the identity (Identity, or a view
-    composed back to the source) only reads another name and keeps both.
+    A consumer that takes a view computes the folded op too. Its node info
+    keeps the origin and records, per input, the tensor the kernel reads and
+    the ONNX nodes that compute the input from it (`NodeInfo.folded_inputs`),
+    so that the unit specification can state the input in terms of the
+    parameter; it gets a note for the kernel comment. If a folded op has no
+    ONNX node (the import created it), the consumer loses the origin, as
+    `clear_node_path` does for rewrites in the import, unless the op only
+    renames (Identity).
     """
     ops = list(ops)
     node_infos = list(node_infos)
@@ -90,11 +94,12 @@ def fold_views(
             source_readers = readers.setdefault(fold.source, [])
             if fold.index not in source_readers:
                 source_readers.append(fold.index)
-            if fold.note:
-                info = node_infos[fold.index]
-                node_infos[fold.index] = dataclasses.replace(
-                    info, origin=None, notes=(*info.notes, fold.note)
-                )
+            node_infos[fold.index] = _folded_info(
+                node_infos[fold.index],
+                node_infos[index],
+                fold,
+                renames=views[fold.name][1].is_identity,
+            )
         folded.add(index)
     return (
         [op for index, op in enumerate(ops) if index not in folded],
@@ -190,3 +195,44 @@ def _read_through_views(consumer: OpBase, fold: _Fold, op_ctx: OpContext) -> OpB
     op_ctx.copy_derived(consumer, rewritten)
     op_ctx.set_derived(rewritten, INPUT_VIEWS_KEY, views)
     return rewritten
+
+
+def _folded_info(
+    consumer: NodeInfo, producer: NodeInfo, fold: _Fold, *, renames: bool
+) -> NodeInfo:
+    """The node info of `consumer` once it reads `fold.source` where it read
+    `fold.name`, the output of `producer`."""
+    notes = (*consumer.notes, fold.note) if fold.note else consumer.notes
+    step = _folded_node(producer, fold)
+    if step is None and not renames:
+        return dataclasses.replace(consumer, origin=None, notes=notes)
+    prefix: tuple[FoldedNode, ...] = ()
+    if step is not None:
+        prefix = (*producer.folded_nodes(step.input_index), step)
+    reads = consumer.read_inputs()
+    folded = {item.index: item for item in consumer.folded_inputs}
+    for index, name in enumerate(reads):
+        if name != fold.name:
+            continue
+        nodes = folded[index].nodes if index in folded else ()
+        folded[index] = FoldedInput(index, fold.source, (*prefix, *nodes))
+    return dataclasses.replace(
+        consumer,
+        notes=notes,
+        folded_inputs=tuple(folded[index] for index in sorted(folded)),
+    )
+
+
+def _folded_node(producer: NodeInfo, fold: _Fold) -> FoldedNode | None:
+    """The ONNX node of `producer` as a step from `fold.source` to
+    `fold.name`, or None if the import created the op."""
+    reads = producer.read_inputs()
+    if (
+        producer.origin is None
+        or fold.source not in reads
+        or fold.name not in producer.outputs
+    ):
+        return None
+    return FoldedNode(
+        producer.origin, reads.index(fold.source), producer.outputs.index(fold.name)
+    )
