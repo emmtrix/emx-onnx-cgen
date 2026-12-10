@@ -1,3 +1,4 @@
+{% set input_ref = input_at(channel_subscripts) %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% for dim in shape[:1] %}
 for (idx_t {{ loop_vars[0] }} = 0; {{ loop_vars[0] }} < {{ dim }}; ++{{ loop_vars[0] }}) {
@@ -5,7 +6,9 @@ for (idx_t {{ loop_vars[0] }} = 0; {{ loop_vars[0] }} < {{ dim }}; ++{{ loop_var
     for (idx_t g = 0; g < {{ num_groups }}; ++g) {
         {{ c_type }} sum = {{ zero_literal }};
         for (idx_t c_in_group = 0; c_in_group < {{ group_size }}; ++c_in_group) {
+{% if mentions(input_ref, "c") %}
             idx_t c = g * {{ group_size }} + c_in_group;
+{% endif %}
 {% for dim in shape[2:] %}
             for (idx_t {{ loop_vars[loop.index0 + 2] }} = 0; {{ loop_vars[loop.index0 + 2] }} < {{ dim }}; ++{{ loop_vars[loop.index0 + 2] }}) {
 {% endfor %}
@@ -17,7 +20,9 @@ for (idx_t {{ loop_vars[0] }} = 0; {{ loop_vars[0] }} < {{ dim }}; ++{{ loop_var
         {{ c_type }} mean = sum / ({{ group_size }} * {{ spatial_size }});
         {{ c_type }} var = {{ zero_literal }};
         for (idx_t c_in_group = 0; c_in_group < {{ group_size }}; ++c_in_group) {
+{% if mentions(input_ref, "c") %}
             idx_t c = g * {{ group_size }} + c_in_group;
+{% endif %}
 {% for dim in shape[2:] %}
             for (idx_t {{ loop_vars[loop.index0 + 2] }} = 0; {{ loop_vars[loop.index0 + 2] }} < {{ dim }}; ++{{ loop_vars[loop.index0 + 2] }}) {
 {% endfor %}

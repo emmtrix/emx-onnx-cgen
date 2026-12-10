@@ -18,7 +18,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                         if ({% for dim in range(spatial_rank) %}{{ in_indices[dim] }} >= 0{% if strides[dim] != 1 %} && {{ in_indices[dim] }} % {{ strides[dim] }} == 0{% endif %} && {{ in_index(dim) }} < {{ in_spatial[dim] }}{% if not loop.last %} && {% endif %}{% endfor %}) {
                             {{ c_type }} acc = {{ zero_literal }};
                             for (idx_t ic = 0; ic < {{ group_in_channels }}; ++ic) {
+{% if mentions(input_ref, "ic_global") or mentions(weight_ref, "ic_global") %}
                                 const idx_t ic_global = g * {{ group_in_channels }} + ic;
+{% endif %}
                                 acc += {{ input_ref }} * {{ weight_ref }};
                             }
                             sum += acc;

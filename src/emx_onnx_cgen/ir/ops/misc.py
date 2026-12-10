@@ -4154,16 +4154,14 @@ class SizeOp(RenderableOpBase):
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
-        input_shape = emitter.ctx_shape(self.input0)
+        view = input_views(emitter, self).get("input0")
+        # The size of the tensor the op sees: a view can broadcast (Expand).
+        input_shape = seen_shape(emitter.ctx_shape(self.input0), view)
         output_shape = emitter.ctx_shape(self.output)
         input_dtype = emitter.ctx_dtype(self.input0)
         output_dtype = emitter.ctx_dtype(self.output)
         input_param = emitter.tensor_param(
-            self,
-            self.input0,
-            params["input0"],
-            is_output=False,
-            view=input_views(emitter, self).get("input0"),
+            self, self.input0, params["input0"], is_output=False, view=view
         )
         output_suffix = emitter.param_array_suffix(output_shape)
         param_decls = emitter.build_param_decls(

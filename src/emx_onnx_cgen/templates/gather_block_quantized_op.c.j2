@@ -11,7 +11,9 @@ if (gather_index < 0) {
     gather_index = (idx_t)({{ axis_dim }}) - 1;
 }
 {% if packed %}
+{% if mentions(data_ref, "packed_idx") %}
 idx_t packed_idx = {{ qaxis_var }} * {{ bits }} / 8;
+{% endif %}
 idx_t bit_shift = ({{ qaxis_var }} * {{ bits }}) % 8;
 int quant_val = ((int)(unsigned char){{ data_ref }} >> bit_shift) & {{ bit_mask }};
 {% else %}

@@ -34,7 +34,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                             score += q[d] * {{ past_at(["0", "b", "h", "ki", "d"]) }};
                         }
                     } else {
+{% if mentions(input_at(["b", "k_idx", "j"]), "k_idx") %}
                         int k_idx = ki - {{ past_seq }};
+{% endif %}
                         for (int d = 0; d < {{ qk_head_size }}; ++d) {
                             int k_col = {{ q_hidden_size }} + h * {{ qk_head_size }} + d;
                             {% if weight_scale_per_column %}
@@ -114,7 +116,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                         if (ki < {{ past_seq }}) {
                             acc += attn_weight * {{ past_at(["1", "b", "h", "ki", "vd"]) }};
                         } else {
+{% if mentions(input_at(["b", "v_idx", "j"]), "v_idx") %}
                             int v_idx = ki - {{ past_seq }};
+{% endif %}
                             int v_col = {{ q_hidden_size }} + {{ k_hidden_size }} + h * {{ v_head_size }} + vd;
                             {% if weight_scale_per_column %}
                             {{ c_type }} ws = {{ input_scale_ref }} * {{ weight_scale_at(["v_col"]) }};
@@ -159,7 +163,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                         {{ present }}[1][b][h][ki][d] = {{ past_at(["1", "b", "h", "ki", "d"]) }};
                     }
                 } else {
+{% if mentions(input_at(["b", "s_idx", "j"]), "s_idx") %}
                     int s_idx = ki - {{ past_seq }};
+{% endif %}
                     for (int d = 0; d < {{ qk_head_size }}; ++d) {
                         int k_col = {{ q_hidden_size }} + h * {{ qk_head_size }} + d;
                         {% if weight_scale_per_column %}

@@ -1,4 +1,5 @@
 {% macro col_index(dim) %}{% if strides[dim] == 1 %}{{ im_indices[dim] }}{% else %}({{ im_indices[dim] }} / {{ strides[dim] }}){% endif %}{% endmacro %}
+{% set input_ref = input_at(("n", "c * " ~ kernel_total ~ " + k_flat", "col_flat")) %}
 EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     for (idx_t n = 0; n < {{ batch }}; ++n) {
         for (idx_t c = 0; c < {{ channels }}; ++c) {
@@ -14,9 +15,13 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     const idx_t {{ im_indices[dim] }} = {{ out_indices[dim] }} + {{ pads_begin[dim] }} - {{ kernel_indices[dim] }} * {{ dilations[dim] }};
                     {% endfor %}
                     if ({% for dim in range(spatial_rank) %}{{ im_indices[dim] }} >= 0{% if strides[dim] != 1 %} && {{ im_indices[dim] }} % {{ strides[dim] }} == 0{% endif %} && {{ col_index(dim) }} < {{ col_dims[dim] }}{% if not loop.last %} && {% endif %}{% endfor %}) {
+{% if mentions(input_ref, "k_flat") %}
                         const idx_t k_flat = {% for dim in range(spatial_rank) %}{{ kernel_indices[dim] }}{% if not loop.last %} * {{ kernel_multipliers[dim] }} + {% endif %}{% endfor %};
+{% endif %}
+{% if mentions(input_ref, "col_flat") %}
                         const idx_t col_flat = {% for dim in range(spatial_rank) %}{{ col_index(dim) }}{% if not loop.last %} * {{ col_multipliers[dim] }} + {% endif %}{% endfor %};
-                        sum += {{ input_at(("n", "c * " ~ kernel_total ~ " + k_flat", "col_flat")) }};
+{% endif %}
+                        sum += {{ input_ref }};
                     }
                 {% for dim in range(spatial_rank) %}
                 }
