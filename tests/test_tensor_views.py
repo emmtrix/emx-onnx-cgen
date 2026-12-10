@@ -3780,8 +3780,10 @@ def _op_classes() -> set[type[OpBase]]:
     pending = [OpBase]
     while pending:
         for subclass in pending.pop().__subclasses__():
-            classes.add(subclass)
             pending.append(subclass)
+            # Other test modules define op classes of their own.
+            if subclass.__module__.startswith(ops_package.__name__):
+                classes.add(subclass)
     return classes
 
 
