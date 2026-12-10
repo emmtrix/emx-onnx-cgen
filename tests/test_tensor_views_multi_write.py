@@ -1,0 +1,308 @@
+"""`--tensor-views multi-write`: the ops that compute the parts of a Concat
+write them into its output (docs/tensor-views.md)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import onnx
+import pytest
+from onnx import TensorProto, helper, numpy_helper
+
+from dynamic_dim_verify import verify_for_dims
+from emx_onnx_cgen import cli
+from emx_onnx_cgen.compiler import Compiler, CompilerOptions
+from emx_onnx_cgen.ir.op_base import OpBase
+from emx_onnx_cgen.ir.ops import ConcatOp
+from emx_onnx_cgen.ir.tensor_view import output_views
+from emx_onnx_cgen.unit_spec import SpecOptions, build_unit_spec
+from test_tensor_views import _op_classes
+
+FLOAT = TensorProto.FLOAT
+MULTI_WRITE = ("--tensor-views", "multi-write")
+
+
+def _model(
+    nodes: list[onnx.NodeProto],
+    inputs: list[onnx.ValueInfoProto],
+    outputs: list[onnx.ValueInfoProto],
+    initializers: tuple[onnx.TensorProto, ...] = (),
+) -> onnx.ModelProto:
+    graph = helper.make_graph(
+        nodes, "multi_write", inputs, outputs, initializer=list(initializers)
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_operatorsetid("", 18)])
+    model.ir_version = 8
+    onnx.checker.check_model(model)
+    return onnx.shape_inference.infer_shapes(model)
+
+
+def _info(name: str, shape: list[int | str]) -> onnx.ValueInfoProto:
+    return helper.make_tensor_value_info(name, FLOAT, shape)
+
+
+def _lowered(model: onnx.ModelProto, mode: str = "multi-write"):
+    return Compiler(CompilerOptions(tensor_views=mode)).lower(model).lowered
+
+
+def _compile(model: onnx.ModelProto) -> str:
+    return Compiler(CompilerOptions(tensor_views="multi-write")).compile(model)
+
+
+def _written_through_views(model: onnx.ModelProto) -> dict[str, str]:
+    """Op class -> the tensor it writes through a view."""
+    lowered = _lowered(model)
+    return {
+        type(op).__name__: getattr(op, field)
+        for op in lowered.ops
+        for field in output_views(lowered.op_context, op)
+    }
+
+
+# Op class -> nodes that compute part "p" ([2, 3]) from x and y ([2, 3]).
+_WRITE_CASES: dict[str, tuple[list[onnx.NodeProto], tuple[onnx.TensorProto, ...]]] = {
+    "BinaryOp": ([helper.make_node("Add", ["x", "y"], ["p"])], ()),
+    "PowOp": (
+        [helper.make_node("Pow", ["x", "two"], ["p"])],
+        (numpy_helper.from_array(np.array([2.0], np.float32), "two"),),
+    ),
+    "UnaryOp": ([helper.make_node("Neg", ["x"], ["p"])], ()),
+    "WhereOp": (
+        [
+            helper.make_node("Greater", ["x", "y"], ["g"]),
+            helper.make_node("Where", ["g", "x", "y"], ["p"]),
+        ],
+        (),
+    ),
+}
+
+
+def _write_case_model(case: str) -> onnx.ModelProto:
+    nodes, initializers = _WRITE_CASES[case]
+    return _model(
+        [
+            *nodes,
+            helper.make_node("Concat", ["x", "p"], ["c"], axis=1),
+            helper.make_node("Relu", ["c"], ["out"]),
+        ],
+        [_info("x", [2, 3]), _info("y", [2, 3])],
+        [_info("out", [2, 6])],
+        initializers,
+    )
+
+
+@pytest.mark.parametrize("case", sorted(_WRITE_CASES))
+def test_producer_writes_its_part_into_the_concat_output(
+    case: str, tmp_path: Path
+) -> None:
+    model = _write_case_model(case)
+    assert _written_through_views(model) == {case: "c"}
+    generated = _compile(model)
+    # The second part starts at column 3 of the Concat output.
+    assert "output[i0][3 + i1] = " in generated
+    verify_for_dims(model, tmp_path, [{}], MULTI_WRITE)
+
+
+def test_every_kernel_that_writes_views_has_a_case() -> None:
+    covered = {
+        name
+        for case in _WRITE_CASES
+        for name in _written_through_views(_write_case_model(case))
+    }
+    writing = {
+        cls.__name__
+        for cls in _op_classes()
+        if cls.view_output_fields is not OpBase.view_output_fields
+    }
+    assert writing - covered == set()
+
+
+def test_concat_of_parts_that_are_all_written_in_place_disappears(
+    tmp_path: Path,
+) -> None:
+    model = _model(
+        [
+            helper.make_node("Neg", ["x"], ["a"]),
+            helper.make_node("Add", ["x", "y"], ["b"]),
+            helper.make_node("Concat", ["a", "b"], ["c"], axis=0),
+            helper.make_node("Relu", ["c"], ["out"]),
+        ],
+        [_info("x", [2, 3]), _info("y", [2, 3])],
+        [_info("out", [4, 3])],
+    )
+    lowered = _lowered(model)
+    assert not any(isinstance(op, ConcatOp) for op in lowered.ops)
+    generated = _compile(model)
+    assert "output[i0][i1] = ref_scalar_f32_neg(" in generated
+    assert "output[2 + i0][i1] = ref_scalar_f32_add(" in generated
+    verify_for_dims(model, tmp_path, [{}], MULTI_WRITE)
+
+
+def test_concat_copies_the_parts_that_stay(tmp_path: Path) -> None:
+    model = _model(
+        [
+            helper.make_node("Neg", ["x"], ["a"]),
+            helper.make_node("Add", ["x", "y"], ["b"]),
+            helper.make_node("Concat", ["a", "x", "b"], ["c"], axis=1),
+            helper.make_node("Relu", ["c"], ["out"]),
+        ],
+        [_info("x", [2, 3]), _info("y", [2, 3])],
+        [_info("out", [2, 9])],
+    )
+    concat = next(op for op in _lowered(model).ops if isinstance(op, ConcatOp))
+    assert concat.in_place_parts == (0, 2)
+    assert concat.call_args()[:-1] == ("x",)
+    generated = _compile(model)
+    assert "output[i0][i1 + 3] = input_1[i0][i1];" in generated
+    assert "Parts written in place by the ops that compute them: 0, 2" in generated
+    verify_for_dims(model, tmp_path, [{}], MULTI_WRITE)
+
+
+def _single_part_model(
+    extra_nodes: list[onnx.NodeProto], outputs: list[onnx.ValueInfoProto]
+) -> onnx.ModelProto:
+    return _model(
+        [
+            helper.make_node("Neg", ["x"], ["p"]),
+            helper.make_node("Concat", ["x", "p"], ["c"], axis=1),
+            *extra_nodes,
+        ],
+        [_info("x", [2, 3])],
+        outputs,
+    )
+
+
+@pytest.mark.parametrize(
+    ("extra_nodes", "outputs"),
+    [
+        # Another op reads the part.
+        (
+            [
+                helper.make_node("Relu", ["c"], ["out"]),
+                helper.make_node("Abs", ["p"], ["q"]),
+            ],
+            [_info("out", [2, 6]), _info("q", [2, 3])],
+        ),
+        # The caller owns the buffer of a graph output.
+        ([], [_info("c", [2, 6])]),
+        (
+            [helper.make_node("Relu", ["c"], ["out"])],
+            [_info("out", [2, 6]), _info("p", [2, 3])],
+        ),
+    ],
+    ids=["part_with_another_reader", "concat_is_output", "part_is_output"],
+)
+def test_part_that_cannot_be_written_in_place_is_copied(
+    extra_nodes: list[onnx.NodeProto], outputs: list[onnx.ValueInfoProto]
+) -> None:
+    model = _single_part_model(extra_nodes, outputs)
+    assert _written_through_views(model) == {}
+    concat = next(op for op in _lowered(model).ops if isinstance(op, ConcatOp))
+    assert concat.in_place_parts == ()
+
+
+def test_concat_with_a_runtime_dim_copies() -> None:
+    model = _model(
+        [
+            helper.make_node("Neg", ["x"], ["p"]),
+            helper.make_node("Concat", ["x", "p"], ["c"], axis=1),
+            helper.make_node("Relu", ["c"], ["out"]),
+        ],
+        [_info("x", ["n", 3])],
+        [_info("out", ["n", 6])],
+    )
+    assert _written_through_views(model) == {}
+
+
+def test_single_write_keeps_the_copy() -> None:
+    model = _write_case_model("UnaryOp")
+    lowered = _lowered(model, "single-write")
+    assert not any(output_views(lowered.op_context, op) for op in lowered.ops)
+    concat = next(op for op in lowered.ops if isinstance(op, ConcatOp))
+    assert concat.in_place_parts == ()
+
+
+def _spec_needs(model: onnx.ModelProto) -> dict[str, object]:
+    compiler = Compiler(CompilerOptions(model_name="m", tensor_views="multi-write"))
+    _, _, binding = compiler.compile_with_weight_data_and_binding(model)
+    spec = build_unit_spec(
+        model, binding, SpecOptions(model_name="m", source_model="m.onnx")
+    )
+    return {need.id: need for need in spec.content.needs}
+
+
+def test_unit_spec_states_the_part_and_the_copied_inputs() -> None:
+    model = _model(
+        [
+            helper.make_node("Neg", ["x"], ["a"], name="neg"),
+            helper.make_node("Concat", ["a", "x"], ["c"], name="cat", axis=1),
+            helper.make_node("Relu", ["c"], ["out"], name="relu"),
+        ],
+        [_info("x", [2, 3])],
+        [_info("out", [2, 6])],
+    )
+    needs = _spec_needs(model)
+    neg = needs["REQ-M-NODE0-001"]
+    assert neg.fields["onnx_outputs"] == "output"
+    assert "output = a (output 0; written into c[i0][i1])" in neg.content
+    assert (
+        "output holds c, a Concat output, and node0_neg writes output 0 (a) "
+        "into its elements c[i0][i1] only" in neg.content
+    )
+    # The formula names the part by its ONNX name.
+    assert '``"a"[i0, i1] = ' in neg.content
+    assert "writes every element of its part of the Concat output once" in (neg.content)
+    cat = needs["REQ-M-NODE1-001"]
+    assert (
+        "No parameter for input 0 (a): the function that computes it writes "
+        "it into output 0 before the call" in cat.content
+    )
+    assert "uses its constant value" not in cat.content
+    assert "writes every element of the parts of its output that it copies" in (
+        cat.content
+    )
+
+
+def test_cli_writes_the_spec_with_multi_write(tmp_path: Path) -> None:
+    model_path = tmp_path / "model.onnx"
+    onnx.save(_write_case_model("UnaryOp"), model_path)
+    exit_code = cli.main(
+        [
+            "compile",
+            str(model_path),
+            str(tmp_path / "model.c"),
+            "--spec-out",
+            str(tmp_path / "spec"),
+            *MULTI_WRITE,
+        ]
+    )
+    assert exit_code == 0
+    assert "written into c[i0][3 + i1]" in (tmp_path / "spec.rst").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_rotate_half_reads_and_writes_views(tmp_path: Path) -> None:
+    """RoPE's rotate_half, Concat(-x2, x1): Neg reads its half of x through a
+    Slice view and writes the first half of the Concat output."""
+    starts = [
+        numpy_helper.from_array(np.array([v], np.int64), f"s{v}") for v in (0, 2, 4)
+    ]
+    axes = numpy_helper.from_array(np.array([1], np.int64), "axis")
+    model = _model(
+        [
+            helper.make_node("Slice", ["x", "s0", "s2", "axis"], ["x1"]),
+            helper.make_node("Slice", ["x", "s2", "s4", "axis"], ["x2"]),
+            helper.make_node("Neg", ["x2"], ["n"]),
+            helper.make_node("Concat", ["n", "x1"], ["r"], axis=1),
+            helper.make_node("Mul", ["r", "y"], ["out"]),
+        ],
+        [_info("x", [3, 4]), _info("y", [3, 4])],
+        [_info("out", [3, 4])],
+        (*starts, axes),
+    )
+    generated = _compile(model)
+    assert "output[i0][i1] = ref_scalar_f32_neg(input0[i0][2 + i1]);" in generated
+    assert "output[i0][i1 + 2] = input_1[i0][i1];" in generated
+    verify_for_dims(model, tmp_path, [{}], MULTI_WRITE)

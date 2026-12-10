@@ -23,6 +23,10 @@ _T = TypeVar("_T")
 
 # Key of the `OpContext` derived value that maps an input field to its view.
 INPUT_VIEWS_KEY = "input_views"
+# Key of the derived value that maps an output field to the view it writes
+# (`--tensor-views multi-write`): the kernel writes its output into that part
+# of a larger tensor (a part of a Concat output).
+OUTPUT_VIEWS_KEY = "output_views"
 
 
 @dataclass(frozen=True)
@@ -101,6 +105,17 @@ class TensorView:
         """The view that reads every element of a source of rank `rank` in place."""
         return cls.permutation(range(rank))
 
+    @classmethod
+    def part_along(cls, rank: int, axis: int, start: int, extent: int) -> TensorView:
+        """The view of the part ``[start, start + extent)`` along ``axis`` of a
+        source of rank ``rank``, as Concat assembles its output from parts."""
+        return cls(
+            tuple(
+                ViewAxis(index, start if index == axis else 0) for index in range(rank)
+            ),
+            tuple(extent if index == axis else None for index in range(rank)),
+        )
+
     @property
     def rank(self) -> int:
         return len(self.extents)
@@ -122,6 +137,20 @@ class TensorView:
             f"[{subscript}]" for subscript in self.source_subscripts(variables)
         )
         return f"{seen} = {read}"
+
+    def written_elements(self, target: str) -> str:
+        """The elements of `target` that an op writes through the view
+        (`c[i0][6 + i1]`), in terms of the indices of the op's output."""
+        variables = tuple(f"i{axis}" for axis in range(self.rank))
+        return target + "".join(
+            f"[{subscript}]" for subscript in self.source_subscripts(variables)
+        )
+
+    def describe_write(self, target: str, name: str) -> str:
+        """Where an op writes `name` in `target`, for kernel comments."""
+        variables = tuple(f"i{axis}" for axis in range(self.rank))
+        seen = name + "".join(f"[{variable}]" for variable in variables)
+        return f"{self.written_elements(target)} = {seen}"
 
     def _full_source_axis(self, view_axis: int) -> int | None:
         for source_axis, axis in enumerate(self.source_axes):
@@ -219,6 +248,16 @@ def view_keys(op: object, fields: Sequence[str], name: str) -> tuple[str, ...]:
 def input_views(lookup: _DerivedLookup, op: object) -> Mapping[str, TensorView]:
     """The views of `op`'s inputs, by `view_key` (none for most ops)."""
     views = lookup.maybe_derived(op, INPUT_VIEWS_KEY)
+    if views is None:
+        return {}
+    assert isinstance(views, dict)
+    return views
+
+
+def output_views(lookup: _DerivedLookup, op: object) -> Mapping[str, TensorView]:
+    """The views that `op` writes its outputs through, by output field (none
+    unless `--tensor-views multi-write` placed an output in a larger tensor)."""
+    views = lookup.maybe_derived(op, OUTPUT_VIEWS_KEY)
     if views is None:
         return {}
     assert isinstance(views, dict)

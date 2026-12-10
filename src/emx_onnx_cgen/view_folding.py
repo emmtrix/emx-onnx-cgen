@@ -15,17 +15,26 @@ import dataclasses
 from collections.abc import Mapping, Sequence
 
 from .binding_manifest import FoldedNode
-from .codegen.c_emitter import FoldedInput, NodeInfo
+from .codegen.c_emitter import FoldedInput, NodeInfo, WrittenPart
 from .ir.op_base import OpBase
 from .ir.op_context import OpContext
-from .ir.ops import TransposeOp
-from .ir.tensor_view import INPUT_VIEWS_KEY, TensorView, input_views, view_keys
+from .ir.ops import ConcatOp, TransposeOp
+from .ir.tensor_view import (
+    INPUT_VIEWS_KEY,
+    OUTPUT_VIEWS_KEY,
+    TensorView,
+    input_views,
+    output_views,
+    view_key,
+    view_keys,
+)
 
 # `--tensor-views`: `single-write` folds the ops that only move data into the
 # kernels that read them, so that every variable keeps one writer;
 # `multi-write` also lets an elementwise op write its output into the variable
-# of an input that only it reads (in_place.py); `off` keeps every op that only
-# moves data as a copy.
+# of an input that only it reads (in_place.py) and the op that computes a
+# part of a Concat write it into the Concat output (`place_concat_parts`);
+# `off` keeps every op that only moves data as a copy.
 TENSOR_VIEWS_CHOICES = ("single-write", "multi-write", "off")
 DEFAULT_TENSOR_VIEWS = "multi-write"
 
@@ -239,3 +248,165 @@ def _folded_node(producer: NodeInfo, fold: _Fold) -> FoldedNode | None:
     return FoldedNode(
         producer.origin, reads.index(fold.source), producer.outputs.index(fold.name)
     )
+
+
+def place_concat_parts(
+    ops: Sequence[OpBase],
+    node_infos: Sequence[NodeInfo],
+    op_ctx: OpContext,
+    *,
+    kept_names: frozenset[str],
+) -> tuple[list[OpBase], list[NodeInfo]]:
+    """Let the op that computes a part of a Concat write it into the Concat
+    output (`--tensor-views multi-write`, the default; docs/tensor-views.md).
+
+    A part qualifies if the Concat is the only reader of its tensor (and reads
+    it once, without a view), one op writes it and that op's kernel can write
+    its output through a view (`OpBase.view_output_fields`). The producer then
+    writes the Concat output through the view of the part, and the Concat
+    copies only the other parts; one whose parts are all in place is dropped.
+    A Concat whose output is in `kept_names` (graph outputs, states) keeps its
+    copies, and so does one with a runtime dim.
+    """
+    ops = list(ops)
+    node_infos = list(node_infos)
+    writers: dict[str, list[int]] = {}
+    readers: dict[str, list[int]] = {}
+    for index, op in enumerate(ops):
+        for name in dict.fromkeys(op.output_names):
+            writers.setdefault(name, []).append(index)
+        for name in dict.fromkeys(op.input_names):
+            readers.setdefault(name, []).append(index)
+    dropped: set[int] = set()
+    for index, op in enumerate(ops):
+        if not isinstance(op, ConcatOp) or op.output in kept_names:
+            continue
+        shape = op_ctx.shape(op.output)
+        if any(dim < 0 for dim in shape):
+            continue
+        axis = op.axis % len(shape)
+        views = input_views(op_ctx, op)
+        placed: list[int] = []
+        offset = 0
+        for part, name in enumerate(op.inputs):
+            view = views.get(view_key("inputs", part))
+            extent = (
+                op_ctx.shape(name) if view is None else view.shape(op_ctx.shape(name))
+            )[axis]
+            writer = _part_writer(
+                ops, op, part, name, view, index, writers, readers, op_ctx, kept_names
+            )
+            if writer is not None:
+                field = _view_output_field(ops[writer], name, op_ctx)
+                assert field is not None
+                part_view = TensorView.part_along(len(shape), axis, offset, extent)
+                ops[writer] = _write_through_view(
+                    ops[writer], field, name, op.output, part_view, op_ctx
+                )
+                # The producer writes the Concat output now, not the part.
+                writers[name].remove(writer)
+                writers.setdefault(op.output, []).insert(0, writer)
+                info = node_infos[writer]
+                node_infos[writer] = dataclasses.replace(
+                    info,
+                    notes=(
+                        *info.notes,
+                        f"Writes {part_view.describe_write(op.output, name)} "
+                        f"(part {part} of the Concat, in place)",
+                    ),
+                    written_parts=(
+                        *info.written_parts,
+                        WrittenPart(
+                            info.outputs.index(name),
+                            op.output,
+                            part_view.written_elements(op.output),
+                        ),
+                    ),
+                )
+                placed.append(part)
+            offset += extent
+        if not placed:
+            continue
+        concat = op.with_parts_in_place(tuple(placed))
+        op_ctx.copy_derived(op, concat)
+        ops[index] = concat
+        copied = [
+            part for part in range(len(op.inputs)) if part not in concat.in_place_parts
+        ]
+        if not copied:
+            dropped.add(index)
+            continue
+        node_infos[index] = dataclasses.replace(
+            node_infos[index],
+            notes=(
+                *node_infos[index].notes,
+                "Parts written in place by the ops that compute them: "
+                + ", ".join(str(part) for part in placed),
+            ),
+            inputs_in_place=tuple(placed),
+        )
+    return (
+        [op for index, op in enumerate(ops) if index not in dropped],
+        [info for index, info in enumerate(node_infos) if index not in dropped],
+    )
+
+
+def _part_writer(
+    ops: Sequence[OpBase],
+    concat: ConcatOp,
+    part: int,
+    name: str,
+    view: TensorView | None,
+    concat_index: int,
+    writers: Mapping[str, list[int]],
+    readers: Mapping[str, list[int]],
+    op_ctx: OpContext,
+    kept_names: frozenset[str],
+) -> int | None:
+    """The index of the op that can write part `part` of `concat` in place."""
+    if (
+        view is not None
+        or part in concat.in_place_parts
+        or name in kept_names
+        or concat.inputs.count(name) != 1
+        or readers.get(name) != [concat_index]
+    ):
+        return None
+    candidates = writers.get(name, [])
+    if len(candidates) != 1 or candidates[0] >= concat_index:
+        return None
+    writer = ops[candidates[0]]
+    field = _view_output_field(writer, name, op_ctx)
+    if (
+        field is None
+        or field in output_views(op_ctx, writer)
+        or op_ctx.dtype(name) != op_ctx.dtype(concat.output)
+    ):
+        return None
+    return candidates[0]
+
+
+def _view_output_field(op: OpBase, name: str, op_ctx: OpContext) -> str | None:
+    """The output field of `op` that holds `name`, if its kernel can write it
+    through a view."""
+    for field in op.view_output_fields(op_ctx):
+        if getattr(op, field) == name:
+            return field
+    return None
+
+
+def _write_through_view(
+    producer: OpBase,
+    field: str,
+    name: str,
+    target: str,
+    view: TensorView,
+    op_ctx: OpContext,
+) -> OpBase:
+    """`producer` writing `target` through `view` where it wrote `name`."""
+    rewritten = producer.remap_names({name: target})
+    op_ctx.copy_derived(producer, rewritten)
+    op_ctx.set_derived(
+        rewritten, OUTPUT_VIEWS_KEY, {**output_views(op_ctx, producer), field: view}
+    )
+    return rewritten

@@ -68,7 +68,12 @@ from .sequence_shape_hints import (
 from .shape_inference_report import build_shape_inference_report
 from .testbench import StateTestbenchData
 from .in_place import plan_in_place
-from .view_folding import DEFAULT_TENSOR_VIEWS, TENSOR_VIEWS_CHOICES, fold_views
+from .view_folding import (
+    DEFAULT_TENSOR_VIEWS,
+    TENSOR_VIEWS_CHOICES,
+    fold_views,
+    place_concat_parts,
+)
 from .state_aliasing import apply_state_aliasing, resolve_state_pairs
 
 # Keep this env var near the lowering loop so future shape-debug work can find it fast.
@@ -768,6 +773,9 @@ class Compiler:
         if self._options.tensor_views != "off":
             ops, node_infos = fold_views(ops, node_infos, op_ctx, kept_names=kept_names)
         if self._options.tensor_views == "multi-write":
+            ops, node_infos = place_concat_parts(
+                ops, node_infos, op_ctx, kept_names=kept_names
+            )
             in_place = plan_in_place(ops, node_infos, op_ctx, kept_names=kept_names)
         constants = _live_constants(constants, ops, (*input_names, *output_names))
         refreshed_output_types: list[ValueType] = []

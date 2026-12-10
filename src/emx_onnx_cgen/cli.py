@@ -1167,7 +1167,8 @@ def _build_parser() -> argparse.ArgumentParser:
                 "readers all accept a view is dropped; every variable keeps one "
                 "writer), multi-write (also: an elementwise op writes its output "
                 "into the variable of an input that no other op reads and that is "
-                "not broadcast) or off (every such op copies) "
+                "not broadcast, and the op that computes a part of a Concat writes "
+                "it into the Concat output) or off (every such op copies) "
                 "(default: %(default)s)"
             ),
         )

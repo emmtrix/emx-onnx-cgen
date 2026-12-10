@@ -228,6 +228,58 @@ axis its inner loop runs over; the compiler does not weigh that.
 - Local and segmented verification are not affected: they expose every node
   output as a graph output, and an op whose output is a graph output stays.
 
+### `multi-write`: writing the parts of a Concat into its output
+
+A Concat copies each of its parts into its output. With `multi-write` the op
+that computes a part writes it into the Concat output instead
+(`place_concat_parts`, after `fold_views` and before the in-place planning,
+which leaves such an op alone):
+
+```
+NegOp(x -> a)                       NegOp(x -> c)  output_views = {"output": c[:, 0:3]}
+AddOp(x, y -> b)              ==>   AddOp(x, y -> c) output_views = {"output": c[:, 6:9]}
+ConcatOp(a, x, b -> c)              ConcatOp(a, x, b -> c, in_place_parts=(0, 2))
+```
+
+The producer refers to the Concat output, and its output field carries the
+view of the part (`TensorView.part_along`), stored as the derived value
+`output_views`. Its kernel declares the parameter with the shape of the
+Concat output, loops over the part and writes `output[i0][6 + i1]`. The
+Concat copies only the parts that are not in place (it already skipped the
+valid prefix of a growing state, `docs/state-aliasing.md`, which is the same
+mechanism); a Concat whose parts are all in place is dropped. Liveness and
+buffer planning follow from the call arguments: the buffer of the Concat
+output lives from the first producer on.
+
+A part is placed if:
+- the Concat is the only op that reads its tensor, reads it once and
+  without a view, and one op writes it, before the Concat;
+- that op can write the output through a view (`OpBase.view_output_fields`;
+  no kernel by default, so far the elementwise Binary, Pow, Unary and Where
+  kernels, which write through `TensorParam.ref_at`);
+- neither the part nor the Concat output is a graph output or a state
+  (the caller owns that buffer, and state aliasing finds one writer per
+  state), and the Concat output has no runtime dim.
+
+Several kernels then write one variable, each its own elements: a tool that
+reorders or parallelizes the kernels (TESSY, source-level optimizers) has to
+see that their writes are disjoint, as the views state; the Concat reads none
+of them, so the data flow still orders the producers before every reader of
+the Concat output. A kernel still writes each of its elements once; the
+Concat kernel no longer writes all of its output.
+
+The kernel comments say where a producer writes (`Writes c[i0][6 + i1] =
+b[i0][i1] (part 2 of the Concat, in place)`) and which parts the Concat leaves
+out. The node info records both (`NodeInfo.written_parts`,
+`NodeInfo.inputs_in_place`). The binding manifest binds the producer's output
+parameter to its ONNX output and names the elements of the Concat output it
+writes (`ParamBinding.part_of`); the Concat's call lists the inputs that have
+no parameter because they are in place (`NodeCall.inputs_in_place`). The unit
+specification states the producer's operator with its output under its ONNX
+name and says where the parameter holds it, and states that the Concat
+function writes only the other inputs. A Concat whose parts are all in place
+has no function of its own.
+
 ## Alternatives considered
 
 - **ONNX-level rewrite per pattern** (emmtrix/emx-onnx-cgen#867, closed): it

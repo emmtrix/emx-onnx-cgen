@@ -23,7 +23,14 @@ from ..op_base import (
 from ..axis_loops import ElementLoopNest
 from ..helper_calls import Constant, HelperCall, InputElement, Larger
 from ..tensor_param import TensorParam
-from ..tensor_view import TensorView, input_views, seen_shape, view_key
+from ..tensor_view import (
+    TensorView,
+    input_views,
+    output_views,
+    seen_dim_names,
+    seen_shape,
+    view_key,
+)
 from ..op_context import OpContext
 
 
@@ -85,6 +92,9 @@ class BinaryOp(ElementwiseOpBase):
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
         return ("input0", "input1")
 
+    def view_output_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("output",)
+
     def helper_calls(self, emitter: Emitter) -> tuple[HelperCall, ...]:
         if self.function in COMPARE_FUNCTIONS:
             return ()
@@ -128,7 +138,8 @@ class BinaryOp(ElementwiseOpBase):
         input1_view = views.get("input1")
         input0_shape = seen_shape(emitter.ctx_shape(self.input0), input0_view)
         input1_shape = seen_shape(emitter.ctx_shape(self.input1), input1_view)
-        output_shape = emitter.ctx_shape(self.output)
+        output_view = output_views(emitter, self).get("output")
+        output_shape = seen_shape(emitter.ctx_shape(self.output), output_view)
         input_dtype = emitter.ctx_dtype(self.input0)
         output_dtype = emitter.ctx_dtype(self.output)
         params = emitter.shared_param_map(
@@ -150,7 +161,9 @@ class BinaryOp(ElementwiseOpBase):
             raise CodegenError(
                 f"Unsupported binary operator for rendering: {self.function.value}"
             )
-        output_dim_names = emitter.dim_names_for(self.output)
+        output_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.output), output_view
+        )
         shape = CEmitterCompat.shape_dim_exprs(output_shape, output_dim_names)
         loop_nest = ElementLoopNest.over(shape)
         index_vars = loop_nest.index_vars
@@ -161,7 +174,7 @@ class BinaryOp(ElementwiseOpBase):
             self, self.input1, params["input1"], is_output=False, view=input1_view
         )
         output_param = emitter.tensor_param(
-            self, self.output, params["output"], is_output=True
+            self, self.output, params["output"], is_output=True, view=output_view
         )
         param_decls = emitter.build_param_decls(
             [
@@ -176,7 +189,7 @@ class BinaryOp(ElementwiseOpBase):
             "element_count": CEmitterCompat.element_count_expr(shape),
             "shape": shape,
             "loop_nest": loop_nest,
-            "output_expr": output_param.ref(loop_nest.index),
+            "output_expr": output_param.ref_at(index_vars),
             "input_c_type": input_dtype.c_type,
             "output_c_type": output_dtype.c_type,
             "zero_literal": zero_literal,
@@ -513,12 +526,16 @@ class WhereOp(ElementwiseOpBase):
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
         return ("condition", "input_x", "input_y")
 
+    def view_output_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("output",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
         dim_args = emitter.dim_args_str()
-        output_shape_raw = emitter.ctx_shape(self.output)
+        output_view = output_views(emitter, self).get("output")
+        output_shape_raw = seen_shape(emitter.ctx_shape(self.output), output_view)
         views = input_views(emitter, self)
         params = emitter.shared_param_map(
             [
@@ -528,7 +545,9 @@ class WhereOp(ElementwiseOpBase):
                 ("output", self.output),
             ]
         )
-        output_dim_names = emitter.dim_names_for(self.output)
+        output_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.output), output_view
+        )
         output_shape = CEmitterCompat.shape_dim_exprs(
             output_shape_raw, output_dim_names
         )
@@ -550,7 +569,7 @@ class WhereOp(ElementwiseOpBase):
         x_param = input_params["input_x"]
         y_param = input_params["input_y"]
         output_param = emitter.tensor_param(
-            self, self.output, params["output"], is_output=True
+            self, self.output, params["output"], is_output=True, view=output_view
         )
 
         def input_expr(field: str) -> str:
@@ -578,7 +597,7 @@ class WhereOp(ElementwiseOpBase):
                 condition_expr=input_expr("condition"),
                 x_expr=input_expr("input_x"),
                 y_expr=input_expr("input_y"),
-                output_expr=output_param.ref(loop_nest.index),
+                output_expr=output_param.ref_at(index_vars),
                 dim_args=dim_args,
                 params=param_decls,
             )
@@ -653,6 +672,9 @@ class UnaryOp(ElementwiseOpBase):
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
         return ("input0",)
 
+    def view_output_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("output",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -662,7 +684,8 @@ class UnaryOp(ElementwiseOpBase):
         zero_literal = output_dtype_obj.zero_literal
         input_dtype = emitter.ctx_dtype(self.input0)
         output_dtype = emitter.ctx_dtype(self.output)
-        output_shape_raw = emitter.ctx_shape(self.output)
+        output_view = output_views(emitter, self).get("output")
+        output_shape_raw = seen_shape(emitter.ctx_shape(self.output), output_view)
         params = emitter.shared_param_map(
             [("input0", self.input0), ("output", self.output)]
         )
@@ -670,7 +693,9 @@ class UnaryOp(ElementwiseOpBase):
         scalar_operator = emitter.scalar_fn(
             self.function, input_dtype, params=self.params
         )
-        output_dim_names = emitter.dim_names_for(self.output)
+        output_dim_names = seen_dim_names(
+            emitter.dim_names_for(self.output), output_view
+        )
         shape = CEmitterCompat.shape_dim_exprs(output_shape_raw, output_dim_names)
         loop_nest = ElementLoopNest.over(shape)
         input_param = emitter.tensor_param(
@@ -681,7 +706,7 @@ class UnaryOp(ElementwiseOpBase):
             view=input_views(emitter, self).get("input0"),
         )
         output_param = emitter.tensor_param(
-            self, self.output, params["output"], is_output=True
+            self, self.output, params["output"], is_output=True, view=output_view
         )
         param_decls = emitter.build_param_decls(
             [input_param.decl_spec(), output_param.decl_spec()]
@@ -724,7 +749,7 @@ class UnaryOp(ElementwiseOpBase):
             .render(
                 **common,
                 input_expr=input_param.ref_at(loop_nest.index_vars),
-                output_expr=output_param.ref(loop_nest.index),
+                output_expr=output_param.ref_at(loop_nest.index_vars),
                 operator=scalar_operator or operator_symbol,
             )
             .rstrip()

@@ -338,6 +338,9 @@ writes `output[i0][i1] = exp_values[i1] / sum`.
   variable of an input has one in/out parameter for both; it reads each element before
   it overwrites it. The emitter does this (`in_place.py`); a kernel needs no code of its
   own for it.
+* With `--tensor-views multi-write` the kernel that computes a part of a Concat writes
+  only its part of the Concat output, and the Concat kernel only the other parts
+  (`place_concat_parts`); each still writes its elements once and reads none of them.
 * Ops that scatter into the output (ConvTranspose, Col2Im) gather instead: per output
   element, loop over the contributing inputs in the original order so the sum is
   bit-identical.
@@ -574,7 +577,12 @@ When adding support for a new operator:
    some inputs through views overrides `view_input_fields`. An op that only
    moves data (every output element is one input element, as in Slice or
    Unsqueeze) implements `OpBase.output_views`, so that it folds into the
-   kernels that read it. A
+   kernels that read it. A kernel that writes its output only through
+   `TensorParam.ref_at` of a parameter declared with its output view, and
+   loops over the shape of that view (`output_views`), may override
+   `OpBase.view_output_fields`, so that `--tensor-views multi-write` places
+   its output in a Concat output; add a case to `_WRITE_CASES` in
+   `tests/test_tensor_views_multi_write.py`. A
    growing state (a KV cache appended with Concat) is a buffer declared with
    its capacity and read up to its length; only ops listed in
    `_CAPACITY_VIEW_READERS` (`state_aliasing.py`) may read it, so add a kernel
