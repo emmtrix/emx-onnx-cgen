@@ -8,7 +8,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 {{ c_type }} state[{{ qk_head_size }}];
                 for (int dk = 0; dk < {{ qk_head_size }}; ++dk) {
                     {% if has_past %}
-                    state[dk] = {{ past_state }}[b][h][dk][dv];
+                    state[dk] = {{ past_state_at(["b", "h", "dk", "dv"]) }};
                     {% else %}
                     state[dk] = {{ zero_literal }};
                     {% endif %}
@@ -17,11 +17,11 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     {% if has_decay %}
                     {% if decay_last_dim == kv_heads * qk_head_size %}
                     for (int dk = 0; dk < {{ qk_head_size }}; ++dk) {
-                        {{ c_type }} decay_factor = {{ scalar_fn(SF.EXP, dtype) }}({{ decay }}[b][ti][h * {{ qk_head_size }} + dk]);
+                        {{ c_type }} decay_factor = {{ scalar_fn(SF.EXP, dtype) }}({{ decay_at(["b", "ti", "h * " ~ qk_head_size ~ " + dk"]) }});
                         state[dk] *= decay_factor;
                     }
                     {% else %}
-                    {{ c_type }} decay_factor = {{ scalar_fn(SF.EXP, dtype) }}({{ decay }}[b][ti][{% if decay_last_dim == 1 %}0{% else %}h{% endif %}]);
+                    {{ c_type }} decay_factor = {{ scalar_fn(SF.EXP, dtype) }}({{ decay_at(["b", "ti", "0" if decay_last_dim == 1 else "h"]) }});
                     for (int dk = 0; dk < {{ qk_head_size }}; ++dk) {
                         state[dk] *= decay_factor;
                     }
@@ -30,18 +30,18 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     {% if update_rule in ["delta", "gated_delta"] %}
                     {{ c_type }} prev_value = {{ zero_literal }};
                     for (int dk = 0; dk < {{ qk_head_size }}; ++dk) {
-                        prev_value += state[dk] * {{ key }}[b][ti][k_head * {{ qk_head_size }} + dk];
+                        prev_value += state[dk] * {{ key_at(["b", "ti", "k_head * " ~ qk_head_size ~ " + dk"]) }};
                     }
-                    {{ c_type }} residual = {{ value }}[b][ti][h * {{ v_head_size }} + dv] - prev_value;
-                    {{ c_type }} beta_value = {{ beta }}[b][ti][{% if beta_last_dim == 1 %}0{% else %}h{% endif %}];
+                    {{ c_type }} residual = {{ value_at(["b", "ti", "h * " ~ v_head_size ~ " + dv"]) }} - prev_value;
+                    {{ c_type }} beta_value = {{ beta_at(["b", "ti", "0" if beta_last_dim == 1 else "h"]) }};
                     for (int dk = 0; dk < {{ qk_head_size }}; ++dk) {
-                        {{ c_type }} key_value = {{ key }}[b][ti][k_head * {{ qk_head_size }} + dk];
+                        {{ c_type }} key_value = {{ key_at(["b", "ti", "k_head * " ~ qk_head_size ~ " + dk"]) }};
                         state[dk] += beta_value * key_value * residual;
                     }
                     {% else %}
                     for (int dk = 0; dk < {{ qk_head_size }}; ++dk) {
-                        {{ c_type }} key_value = {{ key }}[b][ti][k_head * {{ qk_head_size }} + dk];
-                        state[dk] += key_value * {{ value }}[b][ti][h * {{ v_head_size }} + dv];
+                        {{ c_type }} key_value = {{ key_at(["b", "ti", "k_head * " ~ qk_head_size ~ " + dk"]) }};
+                        state[dk] += key_value * {{ value_at(["b", "ti", "h * " ~ v_head_size ~ " + dv"]) }};
                     }
                     {% endif %}
                     {% if head_group_size > 0 %}
@@ -49,7 +49,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                         int qh = h * {{ head_group_size }} + gh;
                         {{ c_type }} acc = {{ zero_literal }};
                         for (int dk = 0; dk < {{ qk_head_size }}; ++dk) {
-                            acc += {{ query }}[b][ti][qh * {{ qk_head_size }} + dk] * state[dk];
+                            acc += {{ query_at(["b", "ti", "qh * " ~ qk_head_size ~ " + dk"]) }} * state[dk];
                         }
                         {{ output }}[b][ti][qh * {{ v_head_size }} + dv] = scale * acc;
                     }
@@ -57,7 +57,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     int qh = h * {{ q_heads }} / {{ kv_heads }};
                     {{ c_type }} acc = {{ zero_literal }};
                     for (int dk = 0; dk < {{ qk_head_size }}; ++dk) {
-                        acc += {{ query }}[b][ti][qh * {{ qk_head_size }} + dk] * state[dk];
+                        acc += {{ query_at(["b", "ti", "qh * " ~ qk_head_size ~ " + dk"]) }} * state[dk];
                     }
                     {{ output }}[b][ti][h * {{ v_head_size }} + dv] = scale * acc;
                     {% endif %}

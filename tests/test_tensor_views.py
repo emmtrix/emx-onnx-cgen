@@ -1510,6 +1510,439 @@ _VIEW_CASES = {
         ],
         {"": 13},
     ),
+    # attn
+    # Every input with more than one axis is transposed: q [2,3,4,5] (4-D
+    # heads), k and v with 6 new positions, past key/value with one, an
+    # additive mask over the 7 positions.
+    "attention": (
+        [
+            helper.make_node("Transpose", ["k_src"], ["k"], perm=[3, 2, 1, 0]),
+            helper.make_node("Transpose", ["v_src"], ["v"], perm=[3, 2, 1, 0]),
+            helper.make_node("Transpose", ["m_src"], ["m"], perm=[1, 0]),
+            helper.make_node("Transpose", ["pk_src"], ["pk"], perm=[3, 2, 1, 0]),
+            helper.make_node("Transpose", ["pv_src"], ["pv"], perm=[3, 2, 1, 0]),
+            helper.make_node(
+                "Attention",
+                ["t", "k", "v", "m", "pk", "pv"],
+                ["y", "present_key", "present_value"],
+            ),
+        ],
+        [
+            _info("x", FLOAT, [5, 4, 3, 2]),
+            _info("k_src", FLOAT, [5, 6, 3, 2]),
+            _info("v_src", FLOAT, [7, 6, 3, 2]),
+            _info("m_src", FLOAT, [7, 4]),
+            _info("pk_src", FLOAT, [5, 1, 3, 2]),
+            _info("pv_src", FLOAT, [7, 1, 3, 2]),
+        ],
+        [
+            _info("y", FLOAT, [2, 3, 4, 7]),
+            _info("present_key", FLOAT, [2, 3, 7, 5]),
+            _info("present_value", FLOAT, [2, 3, 7, 7]),
+        ],
+        [],
+        {"": 23},
+    ),
+    # Rank-3 query, key and value: the heads are packed into the last axis.
+    "attention_3d": (
+        [
+            helper.make_node("Transpose", ["k_src"], ["k"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["v_src"], ["v"], perm=[2, 1, 0]),
+            helper.make_node(
+                "Attention",
+                ["t", "k", "v"],
+                ["y"],
+                q_num_heads=4,
+                kv_num_heads=2,
+                is_causal=1,
+            ),
+        ],
+        [
+            _info("x", FLOAT, [12, 5, 2]),
+            _info("k_src", FLOAT, [6, 5, 2]),
+            _info("v_src", FLOAT, [10, 5, 2]),
+        ],
+        [_info("y", FLOAT, [2, 5, 20])],
+        [],
+        {"": 23},
+    ),
+    # Fused QKV projection with a transposed weight, a 2-D mask over the
+    # 5 = 1 + 4 positions and past.
+    "ms_attention": (
+        [
+            helper.make_node("Transpose", ["w_src"], ["w"], perm=[1, 0]),
+            helper.make_node("Transpose", ["m_src"], ["m"], perm=[1, 0]),
+            helper.make_node("Transpose", ["p_src"], ["p"], perm=[4, 3, 2, 1, 0]),
+            helper.make_node(
+                "Attention",
+                ["t", "w", "bias", "m", "p"],
+                ["y", "present"],
+                domain=MS_DOMAIN,
+                num_heads=2,
+            ),
+        ],
+        [
+            _info("x", FLOAT, [10, 4, 3]),
+            _info("w_src", FLOAT, [30, 10]),
+            _info("p_src", FLOAT, [5, 1, 2, 3, 2]),
+        ],
+        [_info("y", FLOAT, [3, 4, 10]), _info("present", FLOAT, [2, 3, 2, 5, 5])],
+        [
+            _const("bias", _ramp((30,), np.float32)),
+            _const(
+                "m_src",
+                (np.arange(15) % 3 != 1).astype(np.int32).reshape(5, 3),
+            ),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # ORT rejects past together with an additive bias (extra_add_qk); a 3-D mask.
+    "ms_attention_bias": (
+        [
+            helper.make_node("Transpose", ["m_src"], ["m"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["e_src"], ["e"], perm=[3, 2, 1, 0]),
+            helper.make_node(
+                "Attention",
+                ["t", "w", "bias", "m", "", "e"],
+                ["y"],
+                domain=MS_DOMAIN,
+                num_heads=2,
+            ),
+        ],
+        [
+            _info("x", FLOAT, [10, 4, 3]),
+            _info("e_src", FLOAT, [4, 4, 2, 3]),
+        ],
+        [_info("y", FLOAT, [3, 4, 10])],
+        [
+            _const("w", _ramp((10, 30), np.float32)),
+            _const("bias", _ramp((30,), np.float32)),
+            _const(
+                "m_src",
+                (np.arange(48) % 3 != 1).astype(np.int32).reshape(4, 4, 3),
+            ),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # Key and value in the BNSH layout, a key padding mask and an attention bias.
+    "multihead_attention": (
+        [
+            helper.make_node("Transpose", ["k_src"], ["k"], perm=[3, 2, 1, 0]),
+            helper.make_node("Transpose", ["v_src"], ["v"], perm=[3, 2, 1, 0]),
+            helper.make_node("Transpose", ["m_src"], ["m"], perm=[1, 0]),
+            helper.make_node("Transpose", ["b_src"], ["b"], perm=[3, 2, 1, 0]),
+            helper.make_node(
+                "MultiHeadAttention",
+                ["t", "k", "v", "", "m", "b"],
+                ["y"],
+                domain=MS_DOMAIN,
+                num_heads=2,
+            ),
+        ],
+        [
+            _info("x", FLOAT, [8, 4, 3]),
+            _info("k_src", FLOAT, [4, 5, 2, 3]),
+            _info("v_src", FLOAT, [4, 5, 2, 3]),
+            _info("b_src", FLOAT, [5, 4, 2, 3]),
+        ],
+        [_info("y", FLOAT, [3, 4, 8])],
+        [
+            _const(
+                "m_src",
+                (np.arange(15) % 3 != 1).astype(np.int32).reshape(5, 3),
+            )
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # Packed key and value with a QKV bias and a past cache of one position.
+    "multihead_attention_past": (
+        [
+            helper.make_node("Transpose", ["k_src"], ["k"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["v_src"], ["v"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["pk_src"], ["pk"], perm=[3, 2, 1, 0]),
+            helper.make_node("Transpose", ["pv_src"], ["pv"], perm=[3, 2, 1, 0]),
+            helper.make_node(
+                "MultiHeadAttention",
+                ["t", "k", "v", "bias", "", "", "pk", "pv"],
+                ["y", "present_key", "present_value"],
+                domain=MS_DOMAIN,
+                num_heads=2,
+            ),
+        ],
+        [
+            _info("x", FLOAT, [8, 4, 3]),
+            _info("k_src", FLOAT, [8, 4, 3]),
+            _info("v_src", FLOAT, [8, 4, 3]),
+            _info("pk_src", FLOAT, [4, 1, 2, 3]),
+            _info("pv_src", FLOAT, [4, 1, 2, 3]),
+        ],
+        [
+            _info("y", FLOAT, [3, 4, 8]),
+            _info("present_key", FLOAT, [3, 2, 5, 4]),
+            _info("present_value", FLOAT, [3, 2, 5, 4]),
+        ],
+        [_const("bias", _ramp((24,), np.float32))],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # A decode step of batch 2 (ORT takes several new tokens with past only for
+    # batch 1): 6 query and 3 key/value heads of size 16, a past of 4 (5 and 4
+    # valid positions), seqlens_k [1, 2], rotary with position ids and an
+    # attention bias per head.
+    "group_query_attention": (
+        [
+            helper.make_node("Transpose", ["k_src"], ["k"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["v_src"], ["v"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["pk_src"], ["pk"], perm=[3, 2, 1, 0]),
+            helper.make_node("Transpose", ["pv_src"], ["pv"], perm=[3, 2, 1, 0]),
+            helper.make_node("Transpose", ["cos_src"], ["cos"], perm=[1, 0]),
+            helper.make_node("Transpose", ["sin_src"], ["sin"], perm=[1, 0]),
+            helper.make_node("Transpose", ["pos_src"], ["pos"], perm=[1, 0]),
+            helper.make_node("Transpose", ["b_src"], ["b"], perm=[3, 2, 1, 0]),
+            helper.make_node("Transpose", ["sl_src"], ["sl"], perm=[1, 0]),
+            helper.make_node(
+                "GroupQueryAttention",
+                ["t", "k", "v", "pk", "pv", "sl", "total_len"]
+                + ["cos", "sin", "pos", "b"],
+                ["y", "present_key", "present_value"],
+                domain=MS_DOMAIN,
+                num_heads=6,
+                kv_num_heads=3,
+                do_rotary=1,
+            ),
+        ],
+        [
+            _info("x", FLOAT, [96, 1, 2]),
+            _info("k_src", FLOAT, [48, 1, 2]),
+            _info("v_src", FLOAT, [48, 1, 2]),
+            _info("pk_src", FLOAT, [16, 4, 3, 2]),
+            _info("pv_src", FLOAT, [16, 4, 3, 2]),
+            _info("b_src", FLOAT, [5, 1, 6, 1]),
+        ],
+        [
+            _info("y", FLOAT, [2, 1, 96]),
+            _info("present_key", FLOAT, [2, 3, 5, 16]),
+            _info("present_value", FLOAT, [2, 3, 5, 16]),
+        ],
+        [
+            _const("sl_src", np.array([[4], [3]], dtype=np.int32)),
+            _const("total_len", np.array([5], dtype=np.int32)),
+            _const("cos_src", np.cos(_ramp((8, 9), np.float32))),
+            _const("sin_src", np.sin(_ramp((8, 9), np.float32))),
+            _const("pos_src", np.array([[4, 3]], dtype=np.int64)),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # Gated delta rule with a decay per key element and a beta per head; the
+    # decay is a log factor (negative), beta lies in [0, 1].
+    "linear_attention": (
+        [
+            helper.make_node("Transpose", ["k_src"], ["k"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["v_src"], ["v"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["s_src"], ["s"], perm=[3, 2, 1, 0]),
+            helper.make_node("Transpose", ["d_src"], ["d"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["b_src"], ["b"], perm=[2, 1, 0]),
+            helper.make_node(
+                "LinearAttention",
+                ["t", "k", "v", "s", "d", "b"],
+                ["y", "present_state"],
+                domain=MS_DOMAIN,
+                q_num_heads=4,
+                kv_num_heads=2,
+                update_rule="gated_delta",
+                chunk_size=64,
+                scale=0.5,
+            ),
+        ],
+        [
+            _info("x", FLOAT, [20, 4, 3]),
+            _info("k_src", FLOAT, [10, 4, 3]),
+            _info("v_src", FLOAT, [12, 4, 3]),
+            _info("s_src", FLOAT, [6, 5, 2, 3]),
+        ],
+        [
+            _info("y", FLOAT, [3, 4, 24]),
+            _info("present_state", FLOAT, [3, 2, 5, 6]),
+        ],
+        [
+            _const("d_src", -np.abs(_ramp((10, 4, 3), np.float32))),
+            _const("b_src", np.abs(_ramp((2, 4, 3), np.float32)) / 2),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # uint8 input and weight, a 2-D mask over the 7 = 1 + 6 positions, past.
+    "qattention": (
+        [
+            helper.make_node("Transpose", ["w_src"], ["w"], perm=[1, 0]),
+            helper.make_node("Transpose", ["m_src"], ["m"], perm=[1, 0]),
+            helper.make_node("Transpose", ["p_src"], ["p"], perm=[4, 3, 2, 1, 0]),
+            helper.make_node(
+                "QAttention",
+                [
+                    "t",
+                    "w",
+                    "bias",
+                    "input_scale",
+                    "weight_scale",
+                    "m",
+                    "input_zero_point",
+                    "weight_zero_point",
+                    "p",
+                ],
+                ["y", "present"],
+                domain=MS_DOMAIN,
+                num_heads=3,
+            ),
+        ],
+        [
+            _info("x", TensorProto.UINT8, [12, 6, 5]),
+            _info("w_src", TensorProto.UINT8, [36, 12]),
+            _info("p_src", FLOAT, [4, 1, 3, 5, 2]),
+        ],
+        [_info("y", FLOAT, [5, 6, 12]), _info("present", FLOAT, [2, 5, 3, 7, 4])],
+        [
+            _const("bias", _ramp((36,), np.float32)),
+            _const("input_scale", np.array(0.05, dtype=np.float32)),
+            _const("weight_scale", np.array(0.1, dtype=np.float32)),
+            _const("input_zero_point", np.array(3, dtype=np.uint8)),
+            _const("weight_zero_point", np.array(4, dtype=np.uint8)),
+            _const(
+                "m_src",
+                (np.arange(35) % 3 != 1).astype(np.int32).reshape(7, 5),
+            ),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # X [2,3,4,6] (batch, heads, positions, head size) with position ids into
+    # caches of 9 rows.
+    "rotary_embedding": (
+        [
+            helper.make_node("Transpose", ["cos_src"], ["cos"], perm=[1, 0]),
+            helper.make_node("Transpose", ["sin_src"], ["sin"], perm=[1, 0]),
+            helper.make_node("Transpose", ["pos_src"], ["pos"], perm=[1, 0]),
+            helper.make_node("RotaryEmbedding", ["t", "cos", "sin", "pos"], ["y"]),
+        ],
+        [_info("x", FLOAT, [6, 4, 3, 2])],
+        [_info("y", FLOAT, [2, 3, 4, 6])],
+        [
+            _const("cos_src", np.cos(_ramp((3, 9), np.float32))),
+            _const("sin_src", np.sin(_ramp((3, 9), np.float32))),
+            _const(
+                "pos_src", np.array([[0, 8], [3, 2], [7, 5], [1, 6]], dtype=np.int64)
+            ),
+        ],
+        {"": 23},
+    ),
+    # Without position ids the caches are [batch, positions, head size / 2].
+    "rotary_embedding_without_position_ids": (
+        [
+            helper.make_node("Transpose", ["cos_src"], ["cos"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["sin_src"], ["sin"], perm=[2, 1, 0]),
+            helper.make_node(
+                "RotaryEmbedding", ["t", "cos", "sin"], ["y"], interleaved=1
+            ),
+        ],
+        [_info("x", FLOAT, [6, 4, 3, 2])],
+        [_info("y", FLOAT, [2, 3, 4, 6])],
+        [
+            _const("cos_src", np.cos(_ramp((3, 4, 2), np.float32))),
+            _const("sin_src", np.sin(_ramp((3, 4, 2), np.float32))),
+        ],
+        {"": 23},
+    ),
+    # The contrib op on a rank-3 input [batch, positions, heads * head size].
+    "ms_rotary_embedding": (
+        [
+            helper.make_node("Transpose", ["pos_src"], ["pos"], perm=[1, 0]),
+            helper.make_node("Transpose", ["cos_src"], ["cos"], perm=[1, 0]),
+            helper.make_node("Transpose", ["sin_src"], ["sin"], perm=[1, 0]),
+            helper.make_node(
+                "RotaryEmbedding",
+                ["t", "pos", "cos", "sin"],
+                ["y"],
+                domain=MS_DOMAIN,
+                num_heads=2,
+            ),
+        ],
+        [_info("x", FLOAT, [12, 4, 3])],
+        [_info("y", FLOAT, [3, 4, 12])],
+        [
+            _const(
+                "pos_src",
+                np.array([[0, 8, 2], [3, 2, 4], [7, 5, 6], [1, 6, 8]], dtype=np.int64),
+            ),
+            _const("cos_src", np.cos(_ramp((3, 9), np.float32))),
+            _const("sin_src", np.sin(_ramp((3, 9), np.float32))),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # Cross attention: key and value [batch, heads, positions, head size].
+    "decoder_masked_mha_cross": (
+        [
+            helper.make_node("Transpose", ["k_src"], ["k"], perm=[3, 2, 1, 0]),
+            helper.make_node("Transpose", ["v_src"], ["v"], perm=[3, 2, 1, 0]),
+            helper.make_node("Transpose", ["m_src"], ["m"], perm=[1, 0]),
+            helper.make_node(
+                "DecoderMaskedMultiHeadAttention",
+                ["t", "k", "v", "m"],
+                ["y"],
+                domain=MS_DOMAIN,
+                num_heads=2,
+            ),
+        ],
+        [
+            _info("x", FLOAT, [8, 1, 3]),
+            _info("k_src", FLOAT, [4, 5, 2, 3]),
+            _info("v_src", FLOAT, [4, 5, 2, 3]),
+        ],
+        [_info("y", FLOAT, [3, 1, 8])],
+        [
+            _const(
+                "m_src",
+                (np.arange(15) % 3 != 1).astype(np.int32).reshape(5, 3),
+            )
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # Self attention on a shared cache of 6 rows after 3 past positions.
+    "decoder_masked_mha_self": (
+        [
+            helper.make_node("Transpose", ["k_src"], ["k"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["v_src"], ["v"], perm=[2, 1, 0]),
+            helper.make_node("Transpose", ["m_src"], ["m"], perm=[1, 0]),
+            helper.make_node("Transpose", ["b_src"], ["b"], perm=[3, 2, 1, 0]),
+            helper.make_node("Transpose", ["pk_src"], ["pk"], perm=[3, 2, 1, 0]),
+            helper.make_node("Transpose", ["pv_src"], ["pv"], perm=[3, 2, 1, 0]),
+            helper.make_node(
+                "DecoderMaskedMultiHeadAttention",
+                ["t", "k", "v", "m", "b", "pk", "pv", "past_len"],
+                ["y", "present_key", "present_value"],
+                domain=MS_DOMAIN,
+                num_heads=2,
+                past_present_share_buffer=1,
+            ),
+        ],
+        [
+            _info("x", FLOAT, [8, 1, 3]),
+            _info("k_src", FLOAT, [8, 1, 3]),
+            _info("v_src", FLOAT, [8, 1, 3]),
+            _info("b_src", FLOAT, [4, 1, 1, 1]),
+            _info("pk_src", FLOAT, [4, 6, 2, 3]),
+            _info("pv_src", FLOAT, [4, 6, 2, 3]),
+        ],
+        [
+            _info("y", FLOAT, [3, 1, 8]),
+            _info("present_key", FLOAT, [3, 2, 6, 4]),
+            _info("present_value", FLOAT, [3, 2, 6, 4]),
+        ],
+        [
+            _const("past_len", np.array([3], dtype=np.int32)),
+            _const(
+                "m_src",
+                (np.arange(12) % 3 != 1).astype(np.int32).reshape(4, 3),
+            ),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
 }
 
 # Inputs that cannot be drawn at random: the output shape depends on them.
@@ -1637,3 +2070,98 @@ def test_views_compose() -> None:
 def test_view_axis_without_extent_needs_a_whole_source_axis() -> None:
     with pytest.raises(ValueError):
         TensorView((ViewAxis(0, 1),), (None,))
+
+
+def test_rotary_embedding_reads_a_view_with_a_dynamic_sequence(
+    tmp_path: Path,
+) -> None:
+    # x[S][2][16] is read as [2][S][16]: S is axis 0 of the source and axis 1
+    # of the view, where the kernel takes its token count from.
+    angles = np.linspace(0.0, 2.0, 32, dtype=np.float32).reshape(8, 4)
+    graph = helper.make_graph(
+        [
+            helper.make_node("Transpose", ["x"], ["t"], perm=[1, 0, 2]),
+            helper.make_node(
+                "RotaryEmbedding",
+                ["t", "positions", "cos", "sin"],
+                ["y"],
+                domain=MS_DOMAIN,
+                num_heads=2,
+            ),
+        ],
+        "views",
+        [
+            helper.make_tensor_value_info("x", FLOAT, ["S", 2, 16]),
+            helper.make_tensor_value_info("positions", INT64, [2, "S"]),
+        ],
+        [helper.make_tensor_value_info("y", FLOAT, [2, "S", 16])],
+        initializer=[_const("cos", np.cos(angles)), _const("sin", np.sin(angles))],
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid("", 13),
+            helper.make_operatorsetid(MS_DOMAIN, 1),
+        ],
+    )
+    model.ir_version = 8
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert not _has_transpose_kernel(generated)
+    verify_for_dims(model, tmp_path, [{"S": 1}, {"S": 4}])
+
+
+def test_group_query_attention_reads_a_past_view_with_a_dynamic_length(
+    tmp_path: Path,
+) -> None:
+    # A decode step whose past caches are [1][past][2][8] and read as
+    # [1][2][past][8]: the past length is axis 1 of the source and axis 2 of
+    # the view. seqlens_k and total_sequence_length come from the mask.
+    one = _const("one", np.array(1, dtype=np.int64))
+    axes = _const("axes", np.array([0], dtype=np.int64))
+    nodes = [
+        helper.make_node("Shape", ["mask"], ["mask_shape"]),
+        helper.make_node("Gather", ["mask_shape", "one"], ["total64"], axis=0),
+        helper.make_node("Cast", ["total64"], ["total"], to=TensorProto.INT32),
+        helper.make_node("Sub", ["total64", "one"], ["last64"]),
+        helper.make_node("Unsqueeze", ["last64", "axes"], ["last64_1d"]),
+        helper.make_node("Cast", ["last64_1d"], ["seqlens"], to=TensorProto.INT32),
+        helper.make_node("Transpose", ["past_k_src"], ["past_k"], perm=[0, 2, 1, 3]),
+        helper.make_node("Transpose", ["past_v_src"], ["past_v"], perm=[0, 2, 1, 3]),
+        helper.make_node(
+            "GroupQueryAttention",
+            ["q", "k", "v", "past_k", "past_v", "seqlens", "total"],
+            ["out", "present_k", "present_v"],
+            domain=MS_DOMAIN,
+            num_heads=4,
+            kv_num_heads=2,
+        ),
+    ]
+    graph = helper.make_graph(
+        nodes,
+        "views",
+        [
+            helper.make_tensor_value_info("q", FLOAT, [1, 1, 32]),
+            helper.make_tensor_value_info("k", FLOAT, [1, 1, 16]),
+            helper.make_tensor_value_info("v", FLOAT, [1, 1, 16]),
+            helper.make_tensor_value_info("past_k_src", FLOAT, [1, "past", 2, 8]),
+            helper.make_tensor_value_info("past_v_src", FLOAT, [1, "past", 2, 8]),
+            helper.make_tensor_value_info("mask", INT64, [1, "total"]),
+        ],
+        [
+            helper.make_tensor_value_info("out", FLOAT, [1, 1, 32]),
+            helper.make_tensor_value_info("present_k", FLOAT, [1, 2, "total", 8]),
+            helper.make_tensor_value_info("present_v", FLOAT, [1, 2, "total", 8]),
+        ],
+        initializer=[one, axes],
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid("", 14),
+            helper.make_operatorsetid(MS_DOMAIN, 1),
+        ],
+    )
+    model.ir_version = 8
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert not _has_transpose_kernel(generated)
+    verify_for_dims(model, tmp_path, [{"past": 0, "total": 1}, {"past": 5, "total": 6}])

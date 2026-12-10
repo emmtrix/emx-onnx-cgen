@@ -14,23 +14,23 @@ for (idx_t b = 0; b < {{ batch }}; ++b) {
 {% endif %}
 {% if has_position_ids %}
 {% if position_ids_broadcast %}
-                idx_t pos = (idx_t){{ position_ids }}[0] + s;
+                idx_t pos = (idx_t){{ position_ids_at(["0"]) }} + s;
 {% else %}
-                idx_t pos = (idx_t){{ position_ids }}[b][s];
+                idx_t pos = (idx_t){{ position_ids_at(["b", "s"]) }};
 {% endif %}
-                {{ c_type }} cos_val = {{ cos_cache }}[pos][d];
-                {{ c_type }} sin_val = {{ sin_cache }}[pos][d];
+                {{ c_type }} cos_val = {{ cos_cache_at(["pos", "d"]) }};
+                {{ c_type }} sin_val = {{ sin_cache_at(["pos", "d"]) }};
 {% else %}
-                {{ c_type }} cos_val = {{ cos_cache }}[b][s][d];
-                {{ c_type }} sin_val = {{ sin_cache }}[b][s][d];
+                {{ c_type }} cos_val = {{ cos_cache_at(["b", "s", "d"]) }};
+                {{ c_type }} sin_val = {{ sin_cache_at(["b", "s", "d"]) }};
 {% endif %}
-                {{ c_type }} x1 = {{ input0 }}[b][s][head_offset + idx1];
-                {{ c_type }} x2 = {{ input0 }}[b][s][head_offset + idx2];
+                {{ c_type }} x1 = {{ input0_at(["b", "s", "head_offset + idx1"]) }};
+                {{ c_type }} x2 = {{ input0_at(["b", "s", "head_offset + idx2"]) }};
                 {{ output }}[b][s][head_offset + idx1] = (cos_val * x1) - (sin_val * x2);
                 {{ output }}[b][s][head_offset + idx2] = (sin_val * x1) + (cos_val * x2);
             }
             for (idx_t d = {{ rotary_dim }}; d < {{ head_size }}; ++d) {
-                {{ output }}[b][s][head_offset + d] = {{ input0 }}[b][s][head_offset + d];
+                {{ output }}[b][s][head_offset + d] = {{ input0_at(["b", "s", "head_offset + d"]) }};
             }
         }
     }
@@ -49,23 +49,23 @@ for (idx_t b = 0; b < {{ batch }}; ++b) {
 {% endif %}
 {% if has_position_ids %}
 {% if position_ids_broadcast %}
-                idx_t pos = (idx_t){{ position_ids }}[0] + s;
+                idx_t pos = (idx_t){{ position_ids_at(["0"]) }} + s;
 {% else %}
-                idx_t pos = (idx_t){{ position_ids }}[b][s];
+                idx_t pos = (idx_t){{ position_ids_at(["b", "s"]) }};
 {% endif %}
-                {{ c_type }} cos_val = {{ cos_cache }}[pos][d];
-                {{ c_type }} sin_val = {{ sin_cache }}[pos][d];
+                {{ c_type }} cos_val = {{ cos_cache_at(["pos", "d"]) }};
+                {{ c_type }} sin_val = {{ sin_cache_at(["pos", "d"]) }};
 {% else %}
-                {{ c_type }} cos_val = {{ cos_cache }}[b][s][d];
-                {{ c_type }} sin_val = {{ sin_cache }}[b][s][d];
+                {{ c_type }} cos_val = {{ cos_cache_at(["b", "s", "d"]) }};
+                {{ c_type }} sin_val = {{ sin_cache_at(["b", "s", "d"]) }};
 {% endif %}
-                {{ c_type }} x1 = {{ input0 }}[b][h][s][idx1];
-                {{ c_type }} x2 = {{ input0 }}[b][h][s][idx2];
+                {{ c_type }} x1 = {{ input0_at(["b", "h", "s", "idx1"]) }};
+                {{ c_type }} x2 = {{ input0_at(["b", "h", "s", "idx2"]) }};
                 {{ output }}[b][h][s][idx1] = (cos_val * x1) - (sin_val * x2);
                 {{ output }}[b][h][s][idx2] = (sin_val * x1) + (cos_val * x2);
             }
             for (idx_t d = {{ rotary_dim }}; d < {{ head_size }}; ++d) {
-                {{ output }}[b][h][s][d] = {{ input0 }}[b][h][s][d];
+                {{ output }}[b][h][s][d] = {{ input0_at(["b", "h", "s", "d"]) }};
             }
         }
     }

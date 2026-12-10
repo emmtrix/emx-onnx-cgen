@@ -2561,6 +2561,29 @@ class MatMulIntegerToFloatOp(GemmLikeOpBase):
         return (self.m, self.n)
 
 
+def _viewed_inputs(
+    emitter: Emitter,
+    op: RenderableOpBase,
+    params: dict[str, str],
+    viewed: dict[str, tuple[str, tuple[int, ...] | None]],
+) -> dict[str, TensorParam]:
+    """The inputs `field: (c_type, shape the op sees)` that `op` has, as
+    parameters that read a view where `op` has one (`_viewed_input`)."""
+    return {
+        field: _viewed_input(emitter, op, field, params[field], c_type, shape)
+        for field, (c_type, shape) in viewed.items()
+        if getattr(op, field) is not None
+    }
+
+
+def _viewed_decl(
+    viewed_params: dict[str, TensorParam], field: str
+) -> tuple[str | None, str, str, bool]:
+    """`build_param_decls` entry of a viewed input; none for an absent one."""
+    param = viewed_params.get(field)
+    return param.decl_spec() if param is not None else (None, "", "", True)
+
+
 @dataclass(frozen=True)
 class AttentionOp(RenderableOpBase):
     __io_inputs__ = (
@@ -2621,6 +2644,16 @@ class AttentionOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return (
+            "input_q",
+            "input_k",
+            "input_v",
+            "input_attn_mask",
+            "input_past_key",
+            "input_past_value",
+        )
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -2679,28 +2712,24 @@ class AttentionOp(RenderableOpBase):
             if self.output_qk_matmul is not None
             else None
         )
-        input_q_suffix = emitter.param_array_suffix(input_q_shape)
-        input_k_suffix = emitter.param_array_suffix(input_k_shape)
-        input_v_suffix = emitter.param_array_suffix(input_v_shape)
-        input_mask_suffix = (
-            emitter.param_array_suffix(self.mask_shape)
-            if self.input_attn_mask is not None
-            else ""
-        )
-        input_past_key_suffix = (
-            emitter.param_array_suffix(
-                (self.batch, self.kv_heads, self.past_seq, self.qk_head_size)
-            )
-            if self.input_past_key is not None
-            else ""
-        )
-        input_past_value_suffix = (
-            emitter.param_array_suffix(
-                (self.batch, self.kv_heads, self.past_seq, self.v_head_size)
-            )
-            if self.input_past_value is not None
-            else ""
-        )
+        viewed = {
+            "input_q": (c_type, input_q_shape),
+            "input_k": (c_type, input_k_shape),
+            "input_v": (c_type, input_v_shape),
+            "input_attn_mask": (
+                "bool" if self.mask_is_bool else c_type,
+                self.mask_shape,
+            ),
+            "input_past_key": (
+                c_type,
+                (self.batch, self.kv_heads, self.past_seq, self.qk_head_size),
+            ),
+            "input_past_value": (
+                c_type,
+                (self.batch, self.kv_heads, self.past_seq, self.v_head_size),
+            ),
+        }
+        viewed_params = _viewed_inputs(emitter, self, params, viewed)
         input_nonpad_suffix = (
             emitter.param_array_suffix((self.batch,))
             if self.input_nonpad_kv_seqlen is not None
@@ -2722,7 +2751,6 @@ class AttentionOp(RenderableOpBase):
             if qk_matmul_shape is not None
             else ""
         )
-        mask_c_type = "bool" if self.mask_is_bool else c_type
         # The reference (NumPy) accumulates 16-bit float matmuls in float32
         # and rounds each product matrix back to T1.
         acc_dtype = (
@@ -2736,39 +2764,12 @@ class AttentionOp(RenderableOpBase):
         sqrt_scale = float(self.dtype.np_dtype.type(np.sqrt(np.float64(self.scale))))
         param_decls = emitter.build_param_decls(
             [
-                (params["input_q"], c_type, input_q_suffix, True),
-                (params["input_k"], c_type, input_k_suffix, True),
-                (params["input_v"], c_type, input_v_suffix, True),
-                (
-                    (
-                        params["input_attn_mask"],
-                        mask_c_type,
-                        input_mask_suffix,
-                        True,
-                    )
-                    if params["input_attn_mask"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (
-                        params["input_past_key"],
-                        c_type,
-                        input_past_key_suffix,
-                        True,
-                    )
-                    if params["input_past_key"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (
-                        params["input_past_value"],
-                        c_type,
-                        input_past_value_suffix,
-                        True,
-                    )
-                    if params["input_past_value"]
-                    else (None, "", "", True)
-                ),
+                _viewed_decl(viewed_params, "input_q"),
+                _viewed_decl(viewed_params, "input_k"),
+                _viewed_decl(viewed_params, "input_v"),
+                _viewed_decl(viewed_params, "input_attn_mask"),
+                _viewed_decl(viewed_params, "input_past_key"),
+                _viewed_decl(viewed_params, "input_past_value"),
                 (
                     (
                         params["input_nonpad_kv_seqlen"],
@@ -2829,6 +2830,10 @@ class AttentionOp(RenderableOpBase):
                 output_present_value=params["output_present_value"],
                 output_qk_matmul=params["output_qk_matmul"],
                 params=param_decls,
+                **{
+                    f"{field}_at": param.ref_at
+                    for field, param in viewed_params.items()
+                },
                 c_type=c_type,
                 nonpad_c_type=ScalarType.I64.c_type,
                 zero_literal=zero_literal,
@@ -2857,7 +2862,7 @@ class AttentionOp(RenderableOpBase):
                 k_hidden_size=self.k_hidden_size,
                 v_hidden_size=self.v_hidden_size,
                 mask_is_bool=int(self.mask_is_bool),
-                mask_index=self._mask_index(),
+                mask_subscripts=self._mask_subscripts(),
                 mask_kv_seq=self.mask_kv_seq or 0,
                 left_window_size=self.left_window_size,
                 right_window_size=self.right_window_size,
@@ -2875,12 +2880,6 @@ class AttentionOp(RenderableOpBase):
                 probs_cast="" if self.softmax_dtype == self.dtype else f"({c_type})",
                 softmax_zero_literal=self.softmax_dtype.zero_literal,
                 softmax_one_literal=emitter.format_literal(self.softmax_dtype, 1),
-                input_q_suffix=input_q_suffix,
-                input_k_suffix=input_k_suffix,
-                input_v_suffix=input_v_suffix,
-                input_mask_suffix=input_mask_suffix,
-                input_past_key_suffix=input_past_key_suffix,
-                input_past_value_suffix=input_past_value_suffix,
                 input_nonpad_suffix=input_nonpad_suffix,
                 output_suffix=output_suffix,
                 output_present_key_suffix=output_present_key_suffix,
@@ -2891,16 +2890,16 @@ class AttentionOp(RenderableOpBase):
         )
         return emitter.with_node_comment(model, ctx.op_index, rendered)
 
-    def _mask_index(self) -> str:
-        """Right-aligned broadcast index of attn_mask into (b, h, qi, ki)."""
+    def _mask_subscripts(self) -> list[str]:
+        """Right-aligned broadcast subscripts of attn_mask into (b, h, qi, ki)."""
         if self.mask_shape is None:
-            return ""
+            return []
         loop_vars = ("b", "h", "qi")[4 - len(self.mask_shape) :]
         indices = [
             "0" if dim == 1 else var
             for dim, var in zip(self.mask_shape[:-1], loop_vars)
         ]
-        return "".join(f"[{index}]" for index in (*indices, "ki"))
+        return [*indices, "ki"]
 
     def computed_output_shape(self, emitter: "Emitter") -> tuple[int, ...]:
         if self.output_rank == 3:
@@ -2988,6 +2987,9 @@ class MsAttentionOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "weight", "mask_index", "past", "extra_add_qk")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -3040,31 +3042,8 @@ class MsAttentionOp(RenderableOpBase):
         )
         bias_shape = (self.q_hidden_size + self.k_hidden_size + self.v_hidden_size,)
         output_shape = (self.batch, self.seq_len, self.v_hidden_size)
-        input_suffix = emitter.param_array_suffix(input_shape)
-        weight_suffix = emitter.param_array_suffix(weight_shape)
         bias_suffix = emitter.param_array_suffix(bias_shape)
         output_suffix = emitter.param_array_suffix(output_shape)
-        mask_suffix = (
-            emitter.param_array_suffix(self.mask_shape)
-            if self.mask_index is not None
-            else ""
-        )
-        past_shape = (
-            (2, self.batch, self.num_heads, self.past_seq, self.qk_head_size)
-            if self.past is not None
-            else None
-        )
-        past_suffix = (
-            emitter.param_array_suffix(past_shape) if past_shape is not None else ""
-        )
-        extra_shape = (
-            (self.batch, self.num_heads, self.seq_len, self.total_seq)
-            if self.extra_add_qk is not None
-            else None
-        )
-        extra_suffix = (
-            emitter.param_array_suffix(extra_shape) if extra_shape is not None else ""
-        )
         present_shape = (
             (2, self.batch, self.num_heads, self.total_seq, self.qk_head_size)
             if self.present is not None
@@ -3075,27 +3054,28 @@ class MsAttentionOp(RenderableOpBase):
             if present_shape is not None
             else ""
         )
-        mask_c_type = ScalarType.I32.c_type
+        viewed = {
+            "input0": (c_type, input_shape),
+            "weight": (c_type, weight_shape),
+            "mask_index": (ScalarType.I32.c_type, self.mask_shape),
+            "past": (
+                c_type,
+                (2, self.batch, self.num_heads, self.past_seq, self.qk_head_size),
+            ),
+            "extra_add_qk": (
+                c_type,
+                (self.batch, self.num_heads, self.seq_len, self.total_seq),
+            ),
+        }
+        viewed_params = _viewed_inputs(emitter, self, params, viewed)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
-                (params["weight"], c_type, weight_suffix, True),
+                _viewed_decl(viewed_params, "input0"),
+                _viewed_decl(viewed_params, "weight"),
                 (params["bias"], c_type, bias_suffix, True),
-                (
-                    (params["mask_index"], mask_c_type, mask_suffix, True)
-                    if params["mask_index"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (params["past"], c_type, past_suffix, True)
-                    if params["past"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (params["extra_add_qk"], c_type, extra_suffix, True)
-                    if params["extra_add_qk"]
-                    else (None, "", "", True)
-                ),
+                _viewed_decl(viewed_params, "mask_index"),
+                _viewed_decl(viewed_params, "past"),
+                _viewed_decl(viewed_params, "extra_add_qk"),
                 (params["output"], c_type, output_suffix, False),
                 (
                     (params["present"], c_type, present_suffix, False)
@@ -3118,6 +3098,10 @@ class MsAttentionOp(RenderableOpBase):
                 output=params["output"],
                 present=params["present"],
                 params=param_decls,
+                **{
+                    f"{field}_at": param.ref_at
+                    for field, param in viewed_params.items()
+                },
                 c_type=c_type,
                 acc_type=acc_type,
                 acc_cast=acc_cast,
@@ -3229,6 +3213,17 @@ class MultiHeadAttentionOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return (
+            "query",
+            "key",
+            "value",
+            "key_padding_mask",
+            "attention_bias",
+            "past_key",
+            "past_value",
+        )
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -3278,9 +3273,7 @@ class MultiHeadAttentionOp(RenderableOpBase):
         )
         query_shape = (self.batch, self.q_seq, self.q_hidden_size)
         output_shape = (self.batch, self.q_seq, self.v_hidden_size)
-        query_suffix = emitter.param_array_suffix(query_shape)
         output_suffix = emitter.param_array_suffix(output_shape)
-
         if self.kv_3d:
             key_shape: tuple[int, ...] = (self.batch, self.kv_seq, self.k_hidden_size)
             value_shape: tuple[int, ...] = (
@@ -3301,52 +3294,38 @@ class MultiHeadAttentionOp(RenderableOpBase):
                 self.kv_seq,
                 self.v_head_size,
             )
-        key_suffix = emitter.param_array_suffix(key_shape)
-        value_suffix = emitter.param_array_suffix(value_shape)
-
-        bias_shape = (
-            (self.q_hidden_size + self.k_hidden_size + self.v_hidden_size,)
-            if self.bias is not None
-            else None
-        )
         bias_suffix = (
-            emitter.param_array_suffix(bias_shape) if bias_shape is not None else ""
-        )
-        mask_shape = (
-            (self.batch, self.kv_seq) if self.key_padding_mask is not None else None
-        )
-        mask_suffix = (
-            emitter.param_array_suffix(mask_shape) if mask_shape is not None else ""
-        )
-        attn_bias_shape = (
-            (self.batch, self.num_heads, self.q_seq, self.total_seq)
-            if self.attention_bias is not None
-            else None
-        )
-        attn_bias_suffix = (
-            emitter.param_array_suffix(attn_bias_shape)
-            if attn_bias_shape is not None
+            emitter.param_array_suffix(
+                (self.q_hidden_size + self.k_hidden_size + self.v_hidden_size,)
+            )
+            if self.bias is not None
             else ""
         )
-        past_key_shape = (
-            (self.batch, self.num_heads, self.past_seq, self.qk_head_size)
-            if self.past_key is not None
-            else None
-        )
-        past_key_suffix = (
-            emitter.param_array_suffix(past_key_shape)
-            if past_key_shape is not None
-            else ""
-        )
-        past_value_shape = (
-            (self.batch, self.num_heads, self.past_seq, self.v_head_size)
-            if self.past_value is not None
-            else None
-        )
-        past_value_suffix = (
-            emitter.param_array_suffix(past_value_shape)
-            if past_value_shape is not None
-            else ""
+        viewed_params = _viewed_inputs(
+            emitter,
+            self,
+            params,
+            {
+                "query": (c_type, query_shape),
+                "key": (c_type, key_shape),
+                "value": (c_type, value_shape),
+                "key_padding_mask": (
+                    ScalarType.I32.c_type,
+                    (self.batch, self.kv_seq),
+                ),
+                "attention_bias": (
+                    c_type,
+                    (self.batch, self.num_heads, self.q_seq, self.total_seq),
+                ),
+                "past_key": (
+                    c_type,
+                    (self.batch, self.num_heads, self.past_seq, self.qk_head_size),
+                ),
+                "past_value": (
+                    c_type,
+                    (self.batch, self.num_heads, self.past_seq, self.v_head_size),
+                ),
+            },
         )
         present_key_shape = (
             (self.batch, self.num_heads, self.total_seq, self.qk_head_size)
@@ -3368,37 +3347,20 @@ class MultiHeadAttentionOp(RenderableOpBase):
             if present_value_shape is not None
             else ""
         )
-        mask_c_type = ScalarType.I32.c_type
         param_decls = emitter.build_param_decls(
             [
-                (params["query"], c_type, query_suffix, True),
-                (params["key"], c_type, key_suffix, True),
-                (params["value"], c_type, value_suffix, True),
+                _viewed_decl(viewed_params, "query"),
+                _viewed_decl(viewed_params, "key"),
+                _viewed_decl(viewed_params, "value"),
                 (
                     (params["bias"], c_type, bias_suffix, True)
                     if params["bias"]
                     else (None, "", "", True)
                 ),
-                (
-                    (params["key_padding_mask"], mask_c_type, mask_suffix, True)
-                    if params["key_padding_mask"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (params["attention_bias"], c_type, attn_bias_suffix, True)
-                    if params["attention_bias"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (params["past_key"], c_type, past_key_suffix, True)
-                    if params["past_key"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (params["past_value"], c_type, past_value_suffix, True)
-                    if params["past_value"]
-                    else (None, "", "", True)
-                ),
+                _viewed_decl(viewed_params, "key_padding_mask"),
+                _viewed_decl(viewed_params, "attention_bias"),
+                _viewed_decl(viewed_params, "past_key"),
+                _viewed_decl(viewed_params, "past_value"),
                 (params["output"], c_type, output_suffix, False),
                 (
                     (params["present_key"], c_type, present_key_suffix, False)
@@ -3429,6 +3391,10 @@ class MultiHeadAttentionOp(RenderableOpBase):
                 present_key=params["present_key"],
                 present_value=params["present_value"],
                 params=param_decls,
+                **{
+                    f"{field}_at": param.ref_at
+                    for field, param in viewed_params.items()
+                },
                 c_type=c_type,
                 acc_type=acc_type,
                 acc_cast=acc_cast,
@@ -3598,6 +3564,22 @@ class GroupQueryAttentionOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        # past_key/past_value: a state input never takes a view (the fold
+        # keeps the Transpose of a state input), so a viewed past is read only.
+        return (
+            "query",
+            "key",
+            "value",
+            "past_key",
+            "past_value",
+            "seqlens_k",
+            "cos_cache",
+            "sin_cache",
+            "position_ids",
+            "attention_bias",
+        )
+
     def appends_to_state(
         self, state_input: str, state_output: str, axis: int, rank: int
     ) -> bool:
@@ -3686,54 +3668,45 @@ class GroupQueryAttentionOp(RenderableOpBase):
         scale_shape_k = (max(p.k_scale_size, 1),)
         scale_shape_v = (max(p.v_scale_size, 1),)
         i32, i64 = ScalarType.I32.c_type, ScalarType.I64.c_type
+        query_shape = (p.batch, p.q_seq, p.num_heads * p.head_size)
+        key_shape = (p.batch, p.kv_seq, p.kv_num_heads * p.head_size)
+        viewed = {
+            "query": (c_type, query_shape),
+            "key": (c_type, key_shape),
+            "value": (c_type, (p.batch, p.kv_seq, p.kv_num_heads * p.v_head_size)),
+            "seqlens_k": (i32, seqlens_shape),
+            "cos_cache": (c_type, (p.cos_cache_rows, p.rotary_half)),
+            "sin_cache": (c_type, (p.cos_cache_rows, p.rotary_half)),
+            "position_ids": (i64, (p.position_ids_rows, p.position_ids_cols)),
+            "attention_bias": (
+                c_type,
+                (p.bias_batch, p.bias_heads, p.q_seq, p.present_seq_len),
+            ),
+        }
+        # A past that shares the state buffer with present is no parameter.
+        if not self.in_place_key:
+            viewed["past_key"] = (cache_type, past_key_shape)
+        if not self.in_place_value:
+            viewed["past_value"] = (cache_type, past_value_shape)
+        viewed_params = _viewed_inputs(emitter, self, names, viewed)
         param_decls = emitter.build_param_decls(
             [
-                decl(
-                    "query", c_type, (p.batch, p.q_seq, p.num_heads * p.head_size), True
-                ),
-                decl(
-                    "key",
-                    c_type,
-                    (p.batch, p.kv_seq, p.kv_num_heads * p.head_size),
-                    True,
-                ),
-                decl(
-                    "value",
-                    c_type,
-                    (p.batch, p.kv_seq, p.kv_num_heads * p.v_head_size),
-                    True,
-                ),
-                (
-                    (None, "", "", True)
-                    if self.in_place_key
-                    else decl("past_key", cache_type, past_key_shape, True)
-                ),
-                (
-                    (None, "", "", True)
-                    if self.in_place_value
-                    else decl("past_value", cache_type, past_value_shape, True)
-                ),
-                decl("seqlens_k", i32, seqlens_shape, True),
+                _viewed_decl(viewed_params, "query"),
+                _viewed_decl(viewed_params, "key"),
+                _viewed_decl(viewed_params, "value"),
+                _viewed_decl(viewed_params, "past_key"),
+                _viewed_decl(viewed_params, "past_value"),
+                _viewed_decl(viewed_params, "seqlens_k"),
                 (
                     names["total_sequence_length"],
                     i32,
                     emitter.param_array_suffix((1,)),
                     True,
                 ),
-                decl("cos_cache", c_type, (p.cos_cache_rows, p.rotary_half), True),
-                decl("sin_cache", c_type, (p.cos_cache_rows, p.rotary_half), True),
-                decl(
-                    "position_ids",
-                    i64,
-                    (p.position_ids_rows, p.position_ids_cols),
-                    True,
-                ),
-                decl(
-                    "attention_bias",
-                    c_type,
-                    (p.bias_batch, p.bias_heads, p.q_seq, p.present_seq_len),
-                    True,
-                ),
+                _viewed_decl(viewed_params, "cos_cache"),
+                _viewed_decl(viewed_params, "sin_cache"),
+                _viewed_decl(viewed_params, "position_ids"),
+                _viewed_decl(viewed_params, "attention_bias"),
                 decl("k_scale", c_type, scale_shape_k, True),
                 decl("v_scale", c_type, scale_shape_v, True),
                 decl(
@@ -3746,13 +3719,14 @@ class GroupQueryAttentionOp(RenderableOpBase):
                 decl("present_value", cache_type, present_value_shape, False),
             ]
         )
+        views = input_views(emitter, self)
 
-        def axis_expr(name: str | None, shape: tuple[int, ...], axis: int) -> str:
-            dims = CEmitterCompat.shape_dim_exprs(shape, emitter.dim_names_for(name))
-            return str(dims[axis])
-
-        def seq_expr(name: str | None, shape: tuple[int, ...]) -> str:
-            return axis_expr(name, shape, 2)
+        def axis_expr(field: str, shape: tuple[int, ...], axis: int) -> str:
+            # The runtime dims of an input read through a view are the view's.
+            dim_names = seen_dim_names(
+                emitter.dim_names_for(getattr(self, field)), views.get(field)
+            )
+            return str(CEmitterCompat.shape_dim_exprs(shape, dim_names)[axis])
 
         acc_cast = "" if acc_dtype == self.dtype else f"({acc_type})"
         fn = emitter.scalar_fn
@@ -3766,18 +3740,15 @@ class GroupQueryAttentionOp(RenderableOpBase):
                 has_past=self.past_key is not None,
                 in_place_key=self.in_place_key,
                 in_place_value=self.in_place_value,
+                at={field: param.ref_at for field, param in viewed_params.items()},
                 past_len=(
-                    seq_expr(self.past_key, past_key_shape)
+                    axis_expr("past_key", past_key_shape, 2)
                     if self.past_key is not None
                     else "0"
                 ),
-                present_len=seq_expr(self.present_key, present_key_shape),
-                q_len=axis_expr(
-                    self.query, (p.batch, p.q_seq, p.num_heads * p.head_size), 1
-                ),
-                kv_len=axis_expr(
-                    self.key, (p.batch, p.kv_seq, p.kv_num_heads * p.head_size), 1
-                ),
+                present_len=axis_expr("present_key", present_key_shape, 2),
+                q_len=axis_expr("query", query_shape, 1),
+                kv_len=axis_expr("key", key_shape, 1),
                 acc_type=acc_type,
                 acc_cast=acc_cast,
                 out_cast="" if acc_dtype == self.dtype else f"({c_type})",
@@ -3856,6 +3827,9 @@ class LinearAttentionOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("query", "key", "value", "past_state", "decay", "beta")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -3875,51 +3849,35 @@ class LinearAttentionOp(RenderableOpBase):
                 ("present_state", self.present_state),
             ]
         )
-        query_shape = (self.batch, self.seq_len, self.q_hidden_size)
-        key_shape = (self.batch, self.seq_len, self.k_hidden_size)
-        value_shape = (self.batch, self.seq_len, self.v_hidden_size)
         state_shape = (self.batch, self.kv_heads, self.qk_head_size, self.v_head_size)
         output_shape = (self.batch, self.seq_len, self.output_hidden_size)
-        query_suffix = emitter.param_array_suffix(query_shape)
-        key_suffix = emitter.param_array_suffix(key_shape)
-        value_suffix = emitter.param_array_suffix(value_shape)
         state_suffix = emitter.param_array_suffix(state_shape)
         output_suffix = emitter.param_array_suffix(output_shape)
-        decay_shape = (
-            (self.batch, self.seq_len, self.decay_last_dim)
-            if self.decay is not None
-            else None
-        )
-        beta_shape = (
-            (self.batch, self.seq_len, self.beta_last_dim)
-            if self.beta is not None
-            else None
-        )
-        decay_suffix = (
-            emitter.param_array_suffix(decay_shape) if decay_shape is not None else ""
-        )
-        beta_suffix = (
-            emitter.param_array_suffix(beta_shape) if beta_shape is not None else ""
+        viewed_params = _viewed_inputs(
+            emitter,
+            self,
+            params,
+            {
+                "query": (c_type, (self.batch, self.seq_len, self.q_hidden_size)),
+                "key": (c_type, (self.batch, self.seq_len, self.k_hidden_size)),
+                "value": (c_type, (self.batch, self.seq_len, self.v_hidden_size)),
+                "past_state": (c_type, state_shape),
+                "decay": (c_type, (self.batch, self.seq_len, self.decay_last_dim)),
+                "beta": (c_type, (self.batch, self.seq_len, self.beta_last_dim)),
+            },
         )
         param_decls = emitter.build_param_decls(
             [
-                (params["query"], c_type, query_suffix, True),
-                (params["key"], c_type, key_suffix, True),
-                (params["value"], c_type, value_suffix, True),
-                (
-                    (params["past_state"], c_type, state_suffix, True)
-                    if params["past_state"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (params["decay"], c_type, decay_suffix, True)
-                    if params["decay"]
-                    else (None, "", "", True)
-                ),
-                (
-                    (params["beta"], c_type, beta_suffix, True)
-                    if params["beta"]
-                    else (None, "", "", True)
+                *(
+                    _viewed_decl(viewed_params, field)
+                    for field in (
+                        "query",
+                        "key",
+                        "value",
+                        "past_state",
+                        "decay",
+                        "beta",
+                    )
                 ),
                 (params["output"], c_type, output_suffix, False),
                 (params["present_state"], c_type, state_suffix, False),
@@ -3939,6 +3897,10 @@ class LinearAttentionOp(RenderableOpBase):
                 output=params["output"],
                 present_state=params["present_state"],
                 params=param_decls,
+                **{
+                    f"{field}_at": param.ref_at
+                    for field, param in viewed_params.items()
+                },
                 c_type=c_type,
                 zero_literal=zero_literal,
                 scale_literal=emitter.format_floating(self.scale, self.dtype),
@@ -4041,6 +4003,9 @@ class QAttentionOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input", "weight", "mask_index", "past")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -4073,27 +4038,12 @@ class QAttentionOp(RenderableOpBase):
         weight_scale_shape = (total_qkv,) if self.weight_scale_per_column else (1,)
         weight_zp_shape = (total_qkv,) if self.weight_scale_per_column else (1,)
         output_shape = (self.batch, self.seq_len, self.v_hidden_size)
-        input_suffix = emitter.param_array_suffix(input_shape)
-        weight_suffix = emitter.param_array_suffix(weight_shape)
         bias_suffix = emitter.param_array_suffix(bias_shape)
         input_scale_suffix = emitter.param_array_suffix(input_scale_shape)
         input_zp_suffix = emitter.param_array_suffix(input_zp_shape)
         weight_scale_suffix = emitter.param_array_suffix(weight_scale_shape)
         weight_zp_suffix = emitter.param_array_suffix(weight_zp_shape)
         output_suffix = emitter.param_array_suffix(output_shape)
-        mask_suffix = (
-            emitter.param_array_suffix(self.mask_shape)
-            if self.mask_index is not None
-            else ""
-        )
-        past_shape = (
-            (2, self.batch, self.num_heads, self.past_seq, self.qk_head_size)
-            if self.past is not None
-            else None
-        )
-        past_suffix = (
-            emitter.param_array_suffix(past_shape) if past_shape is not None else ""
-        )
         present_shape = (
             (2, self.batch, self.num_heads, self.total_seq, self.qk_head_size)
             if self.present is not None
@@ -4107,26 +4057,31 @@ class QAttentionOp(RenderableOpBase):
         float_c_type = self.dtype.c_type
         input_c_type = self.input_dtype.c_type
         weight_c_type = self.weight_dtype.c_type
-        mask_c_type = ScalarType.I32.c_type
+        viewed_params = _viewed_inputs(
+            emitter,
+            self,
+            params,
+            {
+                "input": (input_c_type, input_shape),
+                "weight": (weight_c_type, weight_shape),
+                "mask_index": (ScalarType.I32.c_type, self.mask_shape),
+                "past": (
+                    float_c_type,
+                    (2, self.batch, self.num_heads, self.past_seq, self.qk_head_size),
+                ),
+            },
+        )
         param_decls = emitter.build_param_decls(
             [
-                (params["input"], input_c_type, input_suffix, True),
-                (params["weight"], weight_c_type, weight_suffix, True),
+                _viewed_decl(viewed_params, "input"),
+                _viewed_decl(viewed_params, "weight"),
                 (params["bias"], float_c_type, bias_suffix, True),
                 (params["input_scale"], float_c_type, input_scale_suffix, True),
                 (params["weight_scale"], float_c_type, weight_scale_suffix, True),
-                (
-                    (params["mask_index"], mask_c_type, mask_suffix, True)
-                    if params["mask_index"]
-                    else (None, "", "", True)
-                ),
+                _viewed_decl(viewed_params, "mask_index"),
                 (params["input_zero_point"], input_c_type, input_zp_suffix, True),
                 (params["weight_zero_point"], weight_c_type, weight_zp_suffix, True),
-                (
-                    (params["past"], float_c_type, past_suffix, True)
-                    if params["past"]
-                    else (None, "", "", True)
-                ),
+                _viewed_decl(viewed_params, "past"),
                 (params["output"], float_c_type, output_suffix, False),
                 (
                     (params["present"], float_c_type, present_suffix, False)
@@ -4152,6 +4107,10 @@ class QAttentionOp(RenderableOpBase):
                 output=params["output"],
                 present=params["present"],
                 params=param_decls,
+                **{
+                    f"{field}_at": param.ref_at
+                    for field, param in viewed_params.items()
+                },
                 c_type=c_type,
                 zero_literal=zero_literal,
                 min_literal=min_literal,
@@ -4232,14 +4191,31 @@ class RotaryEmbeddingOp(RenderableOpBase):
     # True when position_ids has shape (1,) and is broadcast to all positions.
     position_ids_broadcast: bool
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "cos_cache", "sin_cache", "position_ids")
+
+    def index_input_bounds(self, ctx: OpContext) -> dict[str, int]:
+        # position_ids select rows of the caches without a bounds check.
+        if self.position_ids is None:
+            return {}
+        rows = self.cos_shape[0]
+        if not self.position_ids_broadcast:
+            return {self.position_ids: rows}
+        if self.seq_len < 0:
+            return {}
+        # A broadcast position is the first of seq_len consecutive rows.
+        return {self.position_ids: max(rows - self.seq_len + 1, 1)}
+
     def _seq_len_expr(self, emitter: Emitter) -> str | int:
         # The token axis may be a runtime dim (sequence_length of a prefill).
         if self.seq_len >= 0:
             return self.seq_len
         axis = 1 if self.input_rank == 3 else 2
-        dims = CEmitterCompat.shape_dim_exprs(
-            self.input_shape, emitter.dim_names_for(self.input0)
+        dim_names = seen_dim_names(
+            emitter.dim_names_for(self.input0),
+            input_views(emitter, self).get("input0"),
         )
+        dims = CEmitterCompat.shape_dim_exprs(self.input_shape, dim_names)
         return str(dims[axis])
 
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
@@ -4257,36 +4233,33 @@ class RotaryEmbeddingOp(RenderableOpBase):
                 ("output", self.output),
             ]
         )
-        input_suffix = emitter.param_array_suffix(
-            self.input_shape, emitter.dim_names_for(self.input0)
-        )
-        cos_suffix = emitter.param_array_suffix(self.cos_shape)
-        sin_suffix = emitter.param_array_suffix(self.sin_shape)
-        position_suffix = (
-            emitter.param_array_suffix(
-                self.position_ids_shape, emitter.dim_names_for(self.position_ids)
-            )
-            if self.position_ids_shape is not None
-            else ""
+        viewed_params = _viewed_inputs(
+            emitter,
+            self,
+            params,
+            {
+                "input0": (c_type, self.input_shape),
+                "cos_cache": (c_type, self.cos_shape),
+                "sin_cache": (c_type, self.sin_shape),
+                "position_ids": (
+                    (
+                        self.position_ids_dtype.c_type
+                        if self.position_ids_dtype is not None
+                        else ""
+                    ),
+                    self.position_ids_shape,
+                ),
+            },
         )
         output_suffix = emitter.param_array_suffix(
             self.input_shape, emitter.dim_names_for(self.output)
         )
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
-                (params["cos_cache"], c_type, cos_suffix, True),
-                (params["sin_cache"], c_type, sin_suffix, True),
-                (
-                    (
-                        params["position_ids"],
-                        self.position_ids_dtype.c_type,
-                        position_suffix,
-                        True,
-                    )
-                    if params["position_ids"]
-                    else (None, "", "", True)
-                ),
+                _viewed_decl(viewed_params, "input0"),
+                _viewed_decl(viewed_params, "cos_cache"),
+                _viewed_decl(viewed_params, "sin_cache"),
+                _viewed_decl(viewed_params, "position_ids"),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -4301,11 +4274,11 @@ class RotaryEmbeddingOp(RenderableOpBase):
                 position_ids=params["position_ids"],
                 output=params["output"],
                 params=param_decls,
+                **{
+                    f"{field}_at": param.ref_at
+                    for field, param in viewed_params.items()
+                },
                 c_type=c_type,
-                input_suffix=input_suffix,
-                cos_suffix=cos_suffix,
-                sin_suffix=sin_suffix,
-                position_suffix=position_suffix,
                 output_suffix=output_suffix,
                 batch=self.batch,
                 seq_len=self._seq_len_expr(emitter),
@@ -11052,6 +11025,27 @@ class DecoderMaskedMHAOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return (
+            "query",
+            "key",
+            "value",
+            "mask_index",
+            "attn_bias",
+            "past_key",
+            "past_value",
+        )
+
+    def index_input_bounds(self, ctx: OpContext) -> dict[str, int]:
+        # The past length is the cache row the new key and value go to; the
+        # mask and the bias are read up to it.
+        if self.past_seq_len_input is None or not self.is_self_attn:
+            return {}
+        rows = [self.total_seq, ctx.shape(self.mask_index)[-1]]
+        if self.attn_bias is not None:
+            rows.append(ctx.shape(self.attn_bias)[-1])
+        return {self.past_seq_len_input: min(rows)}
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -11087,13 +11081,26 @@ class DecoderMaskedMHAOp(RenderableOpBase):
                 else ""
             )
 
-        q_shape = emitter.ctx_shape(self.query)
-        key_shape = emitter.ctx_shape(self.key)
-        val_shape = emitter.ctx_shape(self.value)
-        mask_shape = emitter.ctx_shape(self.mask_index)
-        bias_shape = _shape(self.attn_bias)
-        past_key_shape = _shape(self.past_key)
-        past_val_shape = _shape(self.past_value)
+        viewed_params = _viewed_inputs(
+            emitter,
+            self,
+            params,
+            {
+                field: (
+                    "int32_t" if field == "mask_index" else c_type,
+                    _shape(getattr(self, field)),
+                )
+                for field in (
+                    "query",
+                    "key",
+                    "value",
+                    "mask_index",
+                    "attn_bias",
+                    "past_key",
+                    "past_value",
+                )
+            },
+        )
         psl_shape = _shape(self.past_seq_len_input)
         out_shape = emitter.ctx_shape(self.output)
         pk_shape = _shape(self.present_key)
@@ -11101,39 +11108,17 @@ class DecoderMaskedMHAOp(RenderableOpBase):
         qk_shape = _shape(self.qk_output)
 
         decls = [
-            (params["query"], c_type, _suffix(self.query, q_shape), True),
-            (params["key"], c_type, _suffix(self.key, key_shape), True),
-            (params["value"], c_type, _suffix(self.value, val_shape), True),
-            (
-                params["mask_index"],
-                "int32_t",
-                _suffix(self.mask_index, mask_shape),
-                True,
-            ),
-            (
-                (params["attn_bias"], c_type, _suffix(self.attn_bias, bias_shape), True)
-                if params["attn_bias"]
-                else (None, "", "", True)
-            ),
-            (
-                (
-                    params["past_key"],
-                    c_type,
-                    _suffix(self.past_key, past_key_shape),
-                    True,
+            *(
+                _viewed_decl(viewed_params, field)
+                for field in (
+                    "query",
+                    "key",
+                    "value",
+                    "mask_index",
+                    "attn_bias",
+                    "past_key",
+                    "past_value",
                 )
-                if params["past_key"]
-                else (None, "", "", True)
-            ),
-            (
-                (
-                    params["past_value"],
-                    c_type,
-                    _suffix(self.past_value, past_val_shape),
-                    True,
-                )
-                if params["past_value"]
-                else (None, "", "", True)
             ),
             (
                 (
@@ -11180,6 +11165,10 @@ class DecoderMaskedMHAOp(RenderableOpBase):
                 op_name=op_name,
                 dim_args=dim_args,
                 params=param_decls,
+                **{
+                    f"{field}_at": param.ref_at
+                    for field, param in viewed_params.items()
+                },
                 c_type=c_type,
                 zero_literal=zero_literal,
                 min_literal=min_literal,

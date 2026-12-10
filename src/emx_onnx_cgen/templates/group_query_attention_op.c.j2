@@ -9,8 +9,8 @@
     /* Positions beyond the cache use its last row (ORT reports an error). */
     int rpos_ = {{ imin }}({{ imax }}({{ pos_expr }}, 0), {{ p.cos_cache_rows - 1 }});
     for (idx_t r_ = 0; r_ < {{ p.rotary_half }}; ++r_) {
-        {{ acc_type }} c_ = {{ acc_cast }}{{ n.cos_cache }}[rpos_][r_];
-        {{ acc_type }} s_ = {{ acc_cast }}{{ n.sin_cache }}[rpos_][r_];
+        {{ acc_type }} c_ = {{ acc_cast }}{{ at.cos_cache(["rpos_", "r_"]) }};
+        {{ acc_type }} s_ = {{ acc_cast }}{{ at.sin_cache(["rpos_", "r_"]) }};
 {% if p.rotary_interleaved %}
         {{ acc_type }} x1_ = {{ vec }}[2 * r_];
         {{ acc_type }} x2_ = {{ vec }}[2 * r_ + 1];
@@ -27,9 +27,9 @@
 {% endif %}
 {%- endmacro %}
 {% macro token_pos(index, fallback) %}
-{%- if n.position_ids %}(int){{ n.position_ids }}[b_][{{ index }}]{% else %}{{ fallback }}{% endif -%}
+{%- if n.position_ids %}(int){{ at.position_ids(["b_", index]) }}{% else %}{{ fallback }}{% endif -%}
 {% endmacro %}
-{% macro fill(present, past, in_place, head) %}
+{% macro fill(present, past_at, in_place, head) %}
 {% if in_place %}
             /* present shares the state buffer with past: rows < past_len_ hold it. */
             for (idx_t s_ = past_len_; s_ < {{ present_len }}; ++s_) {
@@ -41,7 +41,7 @@
             for (idx_t s_ = 0; s_ < {{ present_len }}; ++s_) {
                 for (idx_t d_ = 0; d_ < {{ head }}; ++d_) {
 {% if has_past %}
-                    {{ present }}[b_][h_][s_][d_] = ((int)s_ < past_len_) ? {{ past }}[b_][h_][s_][d_] : {{ cache_zero }};
+                    {{ present }}[b_][h_][s_][d_] = ((int)s_ < past_len_) ? {{ past_at(["b_", "h_", "s_", "d_"]) }} : {{ cache_zero }};
 {% else %}
                     {{ present }}[b_][h_][s_][d_] = {{ cache_zero }};
 {% endif %}
@@ -108,26 +108,26 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
     }
     for (idx_t b_ = 0; b_ < {{ p.batch }}; ++b_) {
 {% if p.seqlens_rank == 1 %}
-        int total_ = (int){{ n.seqlens_k }}[b_] + 1;
+        int total_ = (int){{ at.seqlens_k(["b_"]) }} + 1;
 {% elif p.seqlens_rows == p.batch %}
-        int total_ = (int){{ n.seqlens_k }}[b_][0] + 1;
+        int total_ = (int){{ at.seqlens_k(["b_", "0"]) }} + 1;
 {% else %}
-        int total_ = (int){{ n.seqlens_k }}[0][b_] + 1;
+        int total_ = (int){{ at.seqlens_k(["0", "b_"]) }} + 1;
 {% endif %}
         /* seqlens_k is a runtime value: keep every cache access in bounds. */
         total_ = {{ imax }}({{ imin }}(total_, {{ present_len }}), 0);
         int past_len_ = {{ imin }}({{ imax }}(total_ - {{ kv_len }}, 0), {{ past_len }});
         for (idx_t h_ = 0; h_ < {{ p.kv_num_heads }}; ++h_) {
-{{ fill(n.present_key, n.past_key, in_place_key, p.cache_head) }}
-{{ fill(n.present_value, n.past_value, in_place_value, p.cache_v_head) }}
+{{ fill(n.present_key, at.past_key, in_place_key, p.cache_head) }}
+{{ fill(n.present_value, at.past_value, in_place_value, p.cache_v_head) }}
             for (idx_t i_ = 0; i_ < {{ kv_len }} && past_len_ + (int)i_ < {{ present_len }}; ++i_) {
                 {{ acc_type }} krow_[{{ p.head_size }}];
                 {{ acc_type }} vrow_[{{ p.v_head_size }}];
                 for (idx_t d_ = 0; d_ < {{ p.head_size }}; ++d_) {
-                    krow_[d_] = {{ acc_cast }}{{ n.key }}[b_][i_][h_ * {{ p.head_size }} + d_];
+                    krow_[d_] = {{ acc_cast }}{{ at.key(["b_", "i_", "h_ * " ~ p.head_size ~ " + d_"]) }};
                 }
                 for (idx_t d_ = 0; d_ < {{ p.v_head_size }}; ++d_) {
-                    vrow_[d_] = {{ acc_cast }}{{ n.value }}[b_][i_][h_ * {{ p.v_head_size }} + d_];
+                    vrow_[d_] = {{ acc_cast }}{{ at.value(["b_", "i_", "h_ * " ~ p.v_head_size ~ " + d_"]) }};
                 }
 {{ rotate("krow_", token_pos("i_", "past_len_ + (int)i_")) }}
 {{ store(n.present_key, "krow_", n.k_scale, p.head_size) }}
@@ -146,7 +146,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 idx_t kv_head_ = qh_ / {{ p.num_heads // p.kv_num_heads }};
                 {{ acc_type }} qrow_[{{ p.head_size }}];
                 for (idx_t d_ = 0; d_ < {{ p.head_size }}; ++d_) {
-                    qrow_[d_] = {{ acc_cast }}{{ n.query }}[b_][qi_][qh_ * {{ p.head_size }} + d_];
+                    qrow_[d_] = {{ acc_cast }}{{ at.query(["b_", "qi_", "qh_ * " ~ p.head_size ~ " + d_"]) }};
                 }
 {{ rotate("qrow_", token_pos("qi_", "pos_")) }}
                 {{ acc_type }} scores_[{{ present_len }}];
@@ -162,7 +162,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                     score_ = {{ acc_softcap }} * {{ tanh_fn }}(score_ / {{ acc_softcap }});
 {% endif %}
 {% if n.attention_bias %}
-                    score_ += {{ acc_cast }}{{ n.attention_bias }}[{{ 'b_' if p.bias_batch > 1 else '0' }}][{{ 'qh_' if p.bias_heads > 1 else '0' }}][qi_][ki_];
+                    score_ += {{ acc_cast }}{{ at.attention_bias([('b_' if p.bias_batch > 1 else '0'), ('qh_' if p.bias_heads > 1 else '0'), "qi_", "ki_"]) }};
 {% endif %}
                     scores_[ki_] = score_;
                     max_score_ = {{ max_fn }}(max_score_, score_);
