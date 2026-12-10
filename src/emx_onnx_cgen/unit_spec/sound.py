@@ -43,6 +43,7 @@ from shared.scalar_functions import onnx_scalar_functions
 from .attributes import elem_type_name
 from .coverage import EVERY_ATTRIBUTE, NodeAttributes, RuleRegistry
 from .boxes import FLOAT_MAX, FLOAT_TYPES, Bound, Box, NodeContext, node_evaluator
+from .normalized_bounds import normalized_bounds
 from .zonotope import Zonotope, ZonotopePropagation
 
 Result = Box | Sequence[Box | None] | None
@@ -131,16 +132,21 @@ def _propagate(
     elem_types: Mapping[str, str | None],
     subgraphs: Subgraphs,
     propagation: ZonotopePropagation | None = None,
+    outer_producers: Mapping[str, onnx.NodeProto] | None = None,
 ) -> None:
     """Adds the boxes of the outputs of the nodes of ``graph`` to ``boxes``."""
     opset = subgraphs.opset
+    producers = dict(outer_producers or {})
+    producers.update(
+        (name, node) for node in graph.node for name in node.output if name
+    )
     for node in graph.node:
         if not node.output or all(name in boxes for name in node.output if name):
             if propagation is not None:
                 propagation.release(node)
             continue
         context = NodeContext(
-            node, boxes, constants, shapes, elem_types, opset, subgraphs
+            node, boxes, constants, shapes, elem_types, opset, subgraphs, producers
         )
         with np.errstate(all="ignore"):
             rule = _RULES.lookup(
@@ -252,7 +258,15 @@ class Subgraphs:
         outer = set(ctx.boxes) - set(inputs) - set(constants)
         self._scopes.append({})
         try:
-            _propagate(graph, boxes, values, shapes, elem_types, self)
+            _propagate(
+                graph,
+                boxes,
+                values,
+                shapes,
+                elem_types,
+                self,
+                outer_producers=ctx.producers,
+            )
         finally:
             nested = self._scopes.pop()
         local = frozenset(name for name in boxes if name not in outer)
@@ -840,10 +854,28 @@ def _reaches(box: Box, phase: float) -> np.ndarray:
 
 @_rule("MatMul", attributes=())
 def _matmul(ctx: NodeContext) -> Result:
+    """The interval product; behind a Softmax over the last axis of ``a``,
+    a convex combination of the rows of ``b``."""
     a, b = ctx.full(0), ctx.full(1)
     if a is None or b is None or a.low.ndim == 0 or b.low.ndim == 0:
         return None
-    return _interval_matmul(a, b)
+    product = _interval_matmul(a, b)
+    if not ctx.rows_sum_to_one(0):
+        return product
+    return _intersection(product, _convex_combination(a, b, product.low.shape))
+
+
+def _convex_combination(a: Box, b: Box, shape: tuple[int, ...]) -> Box:
+    """``a @ b`` where the rows of ``a`` are weights that add up to 1: each
+    element within the hull of its column of ``b``."""
+    if b.low.ndim == 1:
+        low, high = b.low.min(), b.high.max()
+    else:
+        low = b.low.min(axis=-2, keepdims=True)
+        high = b.high.max(axis=-2, keepdims=True)
+        if a.low.ndim == 1:
+            low, high = low[..., 0, :], high[..., 0, :]
+    return Box(np.broadcast_to(low, shape), np.broadcast_to(high, shape))
 
 
 # broadcast (before opset 7): C broadcasts as numpy does, which the rule
@@ -1159,12 +1191,8 @@ def layer_normalized(
     x: Box, axis: int, epsilon: float, scale: Box, bias: Box | None
 ) -> list[Box] | None:
     """The bounds of LayerNormalization of ``x`` over the axes from ``axis``
-    on: Y, Mean and InvStdDev.
-
-    Per element, ``d = x_i - mean`` from the box exactly; since the
-    variance is at least ``d**2 / (n - 1)``, the normalized value is at most
-    ``g(|d|) = |d| / sqrt(d**2 / (n - 1) + epsilon)`` in magnitude, with the
-    sign of d (and below sqrt(n - 1))."""
+    on: Y, Mean and InvStdDev; the normalized values by
+    ``normalized_bounds``."""
     rank = x.low.ndim
     if rank == 0 or not -rank <= axis < rank:
         return None
@@ -1177,12 +1205,7 @@ def layer_normalized(
     low, high = x.low.reshape(rows), x.high.reshape(rows)
     sum_low = low.sum(axis=1, keepdims=True)
     sum_high = high.sum(axis=1, keepdims=True)
-    d_low, d_high = deviation_from_mean(low, high)
-    normalized = Box(
-        -_normalized_magnitude(np.maximum(-d_low, 0.0), count, epsilon),
-        _normalized_magnitude(np.maximum(d_high, 0.0), count, epsilon),
-    )
-    normalized = Box(normalized.low.reshape(shape), normalized.high.reshape(shape))
+    normalized = Box(*normalized_bounds(x.low, x.high, axis, epsilon))
     y = _product(normalized, scale)
     if bias is not None:
         y = Box(y.low + bias.low, y.high + bias.high)
@@ -1198,32 +1221,6 @@ def layer_normalized(
         np.full(stats_shape, 1.0 / np.sqrt(epsilon) if epsilon > 0 else np.inf),
     )
     return [y, mean, inverse]
-
-
-def deviation_from_mean(
-    low: np.ndarray, high: np.ndarray
-) -> tuple[np.ndarray, np.ndarray]:
-    """The exact bounds of ``x_i - mean`` per element of rows (the last
-    axis) with the bounds ``low`` and ``high``."""
-    count = low.shape[-1]
-    sum_low = low.sum(axis=-1, keepdims=True)
-    sum_high = high.sum(axis=-1, keepdims=True)
-    share = 1.0 - 1.0 / count
-    # x_i - mean = (1 - 1/n) x_i - (sum of the other elements) / n
-    return (
-        share * low - (sum_high - high) / count,
-        share * high - (sum_low - low) / count,
-    )
-
-
-def _normalized_magnitude(distance: np.ndarray, count: int, epsilon: float):
-    """The largest |x_i - mean| / sqrt(variance + epsilon) for a distance
-    from the mean of at most ``distance``."""
-    if count == 1:
-        return np.zeros_like(distance)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        value = distance / np.sqrt(distance**2 / (count - 1) + epsilon)
-    return np.where(distance > 0, np.minimum(value, np.sqrt(count - 1)), 0.0)
 
 
 # Inputs of Attention that can mask every key of a query row, whose output

@@ -318,7 +318,10 @@ rule (column `Range analysis`):
   them);
 - MatMul, Gemm, Conv and ConvTranspose in midpoint-radius form, exact per
   element where the weights are constants (padding adds zeros);
-  BatchNormalization in inference form;
+  BatchNormalization in inference form. Behind a Softmax over the last
+  axis of its first input, MatMul mixes the rows of its second input with
+  weights that add up to 1: each output element also lies within its
+  column of the second input (as in attention, `weights @ V`);
 - MatMulInteger and ConvInteger as the product of `x - zero_point` (the
   zero point may be computed, as by DynamicQuantizeLinear); QLinearMatMul
   and QLinearConv dequantize with constant positive scales (per row of `a`,
@@ -584,10 +587,21 @@ gets the intersection of both bounds (column `Range analysis`, value
 - Softmax and LogSoftmax as `1 / s_i` and `-log(s_i)` with
   `s_i = Σ_j exp(x_j - x_i)`: the differences are affine, exp gets its
   band, whose errors add up to one new symbol per `s_i`, and `1/s` and
-  `-log(s)` the band of their largest slope over the bounds of `s`.
+  `-log(s)` the band of their largest slope over the bounds of `s`;
+- LayerNormalization with a constant scale and bias: `d = x - mean` is
+  exact, the variance (the mean of `d²`) gets the relaxation of the square
+  and at most a quarter of the squared range of x, `1/√(variance + ε)` the
+  band of its largest slope, and Y the product of `d` with it. Where the
+  variance can be close to 0 this band is wide: if the normalized values
+  are not narrower in total than their interval bound, the rule gives no
+  zonotope, since a wide one would widen the bounds behind it.
 
 An op without a zonotope rule (MaxPool, Div by a non-constant, Attention, …)
-continues from its interval bound with a new symbol per element. The
+continues from its interval bound with a new symbol per element. For
+Attention and `weights @ V` the interval bound is the hull of the values:
+the affine form of a convex combination (the mean of the values over the
+keys plus their spread around it) was wider in the measurements, since
+values of different keys depend on different inputs. The
 relaxations take the tighter of the zonotope and the interval bound of
 their input. The generators of a tensor are limited to 4 million entries
 (symbols × elements): beyond, the smallest generators are merged into one
@@ -605,14 +619,17 @@ neuron from the second layer of a small MLP on. Compared with auto_LiRPA
 | 4-layer ReLU MLP, input `[-1..1]` | 166 | 46 | 47 | 31 |
 | 2 Conv + Relu, Gemm | 12.5 | 5.7 | 5.3 | 4.5 |
 | Gemm, Relu, MatMul, Softmax | 1.27 | 1.11 | 1.19 | 1.06 |
-| self-attention (`Q @ Kᵀ`, Softmax, `@ V`, `@ W`) | 17.5 | 13.2 | – | – |
+| self-attention (`Q @ Kᵀ`, Softmax, `@ V`, `@ W`) | 16.6 | 4.2 | – | – |
 
 For the self-attention block (4×8 inputs in `[-1..1]`), the scores
-`Q @ Kᵀ` are 3.5 times the sampled width with zonotopes and 9.1 with
+`Q @ Kᵀ` are 3.2 times the sampled width with zonotopes and 7.2 with
 intervals; auto_LiRPA gave no CROWN bound for it (a shape error in the
-product of two variables). Neither propagation knows that the softmax
-weights add up to 1, so `weights @ V` stays at the interval bound; the
-Attention op's rule uses it.
+product of two variables). The softmax weights add up to 1, so
+`weights @ V` is 2.0 times the sampled width (8.0 by the interval
+product). For LayerNormalization of inputs shifted by constants from -4
+to 4 (4×8, then MatMul, Relu, MatMul), the zonotope rule narrows the
+output from 7.1 times the sampled width (5.1 with zonotopes behind it) to
+2.8.
 
 ## Equivalence classes
 
@@ -648,6 +665,8 @@ spec's bound, the bounds of auto_LiRPA (IBP, CROWN, α-CROWN) and the
 min/max over sampled inputs (with every corner of the input box for up to
 12 input elements), and fails if a bound excludes a sampled value. It
 shows the interval bound alone next to the spec's: IBP is interval
-propagation per element, so it equals the interval bound. The tool
+propagation per element, so it equals the interval bound, except behind
+a Softmax, where the interval rule of MatMul uses that the weights add
+up to 1. The tool
 needs torch, onnx2torch and auto_LiRPA (Python 3.11) in an environment of
 its own (see its docstring); they are no dependencies of emx-onnx-cgen.

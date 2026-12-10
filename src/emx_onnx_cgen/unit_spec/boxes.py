@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Mapping
 
 import numpy as np
@@ -49,6 +50,9 @@ class Box:
         return bool(np.isfinite(self.low).all() and np.isfinite(self.high).all())
 
 
+_NO_PRODUCERS: Mapping[str, onnx.NodeProto] = MappingProxyType({})
+
+
 @dataclass(frozen=True)
 class NodeContext:
     node: onnx.NodeProto
@@ -59,6 +63,8 @@ class NodeContext:
     opset: int
     # Runs the subgraphs of If, Loop and Scan.
     subgraphs: Subgraphs | None = None
+    # The node that computes each tensor of the graph and its scopes.
+    producers: Mapping[str, onnx.NodeProto] = _NO_PRODUCERS
 
     def name(self, index: int) -> str:
         return self.node.input[index] if index < len(self.node.input) else ""
@@ -110,6 +116,23 @@ class NodeContext:
 
     def output_type(self) -> str | None:
         return self.elem_types.get(self.node.output[0])
+
+    def rows_sum_to_one(self, index: int) -> bool:
+        """Whether input ``index`` is the output of a Softmax over its last
+        axis: non-negative weights that add up to 1 along that axis."""
+        producer = self.producers.get(self.name(index))
+        if producer is None or producer.op_type != "Softmax":
+            return False
+        if producer.domain not in ("", "ai.onnx"):
+            return False
+        shape = self.static_shape(index)
+        if not shape:
+            return False
+        axis = -1 if self.opset >= 13 else 1
+        for attr in producer.attribute:
+            if attr.name == "axis":
+                axis = int(helper.get_attribute_value(attr))
+        return -len(shape) <= axis < len(shape) and axis % len(shape) == len(shape) - 1
 
 
 def node_evaluator(ctx: NodeContext, opset: int | None = None):
