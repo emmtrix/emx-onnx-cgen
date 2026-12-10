@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from types import MappingProxyType
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Mapping
 
 import numpy as np
@@ -50,9 +49,6 @@ class Box:
         return bool(np.isfinite(self.low).all() and np.isfinite(self.high).all())
 
 
-_NO_PRODUCERS: Mapping[str, onnx.NodeProto] = MappingProxyType({})
-
-
 @dataclass(frozen=True)
 class NodeContext:
     node: onnx.NodeProto
@@ -64,7 +60,7 @@ class NodeContext:
     # Runs the subgraphs of If, Loop and Scan.
     subgraphs: Subgraphs | None = None
     # The node that computes each tensor of the graph and its scopes.
-    producers: Mapping[str, onnx.NodeProto] = _NO_PRODUCERS
+    producers: Mapping[str, onnx.NodeProto] = field(default_factory=dict)
 
     def name(self, index: int) -> str:
         return self.node.input[index] if index < len(self.node.input) else ""
