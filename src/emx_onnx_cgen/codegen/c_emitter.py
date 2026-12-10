@@ -4939,33 +4939,56 @@ class CEmitter:
                     dim_names = tensor_dim_names.get(input_name)
                     if not dim_names:
                         continue
-                    slot_views = {
-                        input_views(self, op).get(key)
-                        for key in view_keys(
-                            op, op.input_fields_reading(input_name) or (), input_name
+                    for seen, seen_names in self._readings(
+                        op, input_name, input_shape, dim_names
+                    ):
+                        self._match_dim_names(
+                            seen, seen_names, output_shape, propagated
                         )
-                    }
-                    if len(slot_views) > 1:
-                        # Read with different axis orders: no single one to match.
-                        continue
-                    view = next(iter(slot_views), None)
-                    if view is not None:
-                        # Match the axes the op sees, not those of the source.
-                        dim_names = dict(seen_dim_names(dim_names, view))
-                        input_shape = seen_shape(self.ctx_shape(input_name), view)
-                    if input_shape == output_shape:
-                        for axis, dim_ref in dim_names.items():
-                            propagated.setdefault(axis, dim_ref)
-                        continue
-                    shared_rank = min(len(input_shape), len(output_shape))
-                    for axis in range(shared_rank):
-                        dim_ref = dim_names.get(axis)
-                        if dim_ref is None:
-                            continue
-                        if input_shape[axis] == output_shape[axis]:
-                            propagated.setdefault(axis, dim_ref)
                 if propagated:
                     tensor_dim_names[output_name] = propagated
+
+    def _readings(
+        self,
+        op: OpBase,
+        name: str,
+        shape: tuple[int, ...],
+        dim_names: Mapping[int, CodegenDim],
+    ) -> list[tuple[tuple[int, ...], Mapping[int, CodegenDim]]]:
+        """Shape and runtime dim names of `name` per distinct way `op` reads it:
+        directly, or through a view (then with the axes the op sees)."""
+        views: list[TensorView | None] = []
+        for key in view_keys(op, op.input_fields_reading(name) or (), name):
+            view = input_views(self, op).get(key)
+            if view not in views:
+                views.append(view)
+        return [
+            (shape, dim_names)
+            if view is None
+            else (
+                seen_shape(self.ctx_shape(name), view),
+                seen_dim_names(dim_names, view),
+            )
+            for view in views or [None]
+        ]
+
+    @staticmethod
+    def _match_dim_names(
+        input_shape: tuple[int, ...],
+        dim_names: Mapping[int, CodegenDim],
+        output_shape: tuple[int, ...],
+        propagated: dict[int, CodegenDim],
+    ) -> None:
+        """Give each output axis the dim name of the input axis at the same
+        position if both have the same size (all of them if the shapes agree)."""
+        if input_shape == output_shape:
+            for axis, dim_ref in dim_names.items():
+                propagated.setdefault(axis, dim_ref)
+            return
+        for axis in range(min(len(input_shape), len(output_shape))):
+            dim_ref = dim_names.get(axis)
+            if dim_ref is not None and input_shape[axis] == output_shape[axis]:
+                propagated.setdefault(axis, dim_ref)
 
     def _op_outputs(
         self,
