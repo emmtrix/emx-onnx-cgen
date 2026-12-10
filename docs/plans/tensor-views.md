@@ -28,7 +28,6 @@ Each step is one PR or a series of PRs, one per group of ops:
    of Reshape or Compress/Unique without `axis`; sequences and strings;
    arrays passed on to another function or library; state buffers). Groups
    left:
-   - `DynamicQuantizeLinear`, `BitCast`;
    - the other windowed kernels (`DeformConv`, `Col2Im`,
      `ConvTransposeWithDynamicPads`, `NhwcMaxPool`,
      `QLinearGlobalAveragePool`, `CausalConvWithState`);

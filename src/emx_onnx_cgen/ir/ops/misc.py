@@ -204,6 +204,9 @@ class BitCastOp(RenderableOpBase):
         shape = ctx.shape(self.input0)
         ctx.set_shape(self.output, shape)
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -219,9 +222,16 @@ class BitCastOp(RenderableOpBase):
         shape = CEmitterCompat.shape_dim_exprs(output_shape_raw, output_dim_names)
         loop_vars = CEmitterCompat.loop_vars(output_shape_raw)
         array_suffix = emitter.param_array_suffix(output_shape_raw, output_dim_names)
+        input_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=input_views(emitter, self).get("input0"),
+        )
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], input_dtype.c_type, array_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], output_dtype.c_type, array_suffix, False),
             ]
         )
@@ -230,7 +240,7 @@ class BitCastOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
+                input_ref=input_param.ref_at(loop_vars),
                 output=params["output"],
                 params=param_decls,
                 input_c_type=input_dtype.c_type,
@@ -487,6 +497,9 @@ class DynamicQuantizeLinearOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -500,28 +513,33 @@ class DynamicQuantizeLinearOp(RenderableOpBase):
                 ("zero_point", self.zero_point),
             ]
         )
-        input_shape = emitter.ctx_shape(self.input0)
+        output_shape = emitter.ctx_shape(self.output)
         input_dtype = emitter.ctx_dtype(self.input0)
         output_dtype = emitter.ctx_dtype(self.output)
         scale_dtype = emitter.ctx_dtype(self.scale)
         zero_point_dtype = emitter.ctx_dtype(self.zero_point)
         output_dim_names = emitter.dim_names_for(self.output)
         loop_nest = ElementLoopNest.over(
-            CEmitterCompat.shape_dim_exprs(input_shape, output_dim_names)
+            CEmitterCompat.shape_dim_exprs(output_shape, output_dim_names)
         )
-        input_suffix = emitter.param_array_suffix(
-            input_shape, emitter.dim_names_for(self.input0)
+        input_param = emitter.tensor_param(
+            self,
+            self.input0,
+            params["input0"],
+            is_output=False,
+            view=input_views(emitter, self).get("input0"),
         )
+        output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], input_dtype.c_type, input_suffix, True),
-                (params["output"], output_dtype.c_type, input_suffix, False),
+                input_param.decl_spec(),
+                (params["output"], output_dtype.c_type, output_suffix, False),
                 (params["scale"], scale_dtype.c_type, "[1]", False),
                 (params["zero_point"], zero_point_dtype.c_type, "[1]", False),
             ]
         )
         compute_type = "double" if input_dtype == ScalarType.F64 else "float"
-        input_expr = f"{params['input0']}{loop_nest.index}"
+        input_expr = input_param.ref_at(loop_nest.index_vars)
         output_expr = f"{params['output']}{loop_nest.index}"
         rendered = (
             state.templates["dynamic_quantize_linear"]
