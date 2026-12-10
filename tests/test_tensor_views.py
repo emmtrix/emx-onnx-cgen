@@ -322,6 +322,50 @@ def test_einsum_sums_over_a_dynamic_axis_of_a_view(tmp_path: Path) -> None:
     verify_for_dims(model, tmp_path, [{"N": 1}, {"N": 5}])
 
 
+@pytest.mark.parametrize("op_type", ["CausalConvWithState", "NhwcMaxPool"])
+def test_windowed_contrib_kernel_reads_a_view_with_a_dynamic_batch(
+    op_type: str, tmp_path: Path
+) -> None:
+    # The dynamic batch is the last axis of the source and the first of the view.
+    if op_type == "CausalConvWithState":
+        node = helper.make_node(
+            "CausalConvWithState", ["t", "w"], ["y", "present"], domain=MS_DOMAIN
+        )
+        source, seen = [5, 3, "B"], [2, 1, 0]
+        outputs = [
+            helper.make_tensor_value_info("y", FLOAT, ["B", 3, 5]),
+            helper.make_tensor_value_info("present", FLOAT, ["B", 3, 2]),
+        ]
+        initializers = (_const("w", _ramp((3, 1, 3), np.float32)),)
+    else:
+        node = helper.make_node(
+            "NhwcMaxPool", ["t"], ["y"], domain=MS_DOMAIN, kernel_shape=[2, 2]
+        )
+        source, seen = [4, 5, 2, "B"], [3, 0, 1, 2]
+        outputs = [helper.make_tensor_value_info("y", TensorProto.INT8, ["B", 3, 4, 2])]
+        initializers = ()
+    dtype = FLOAT if op_type == "CausalConvWithState" else TensorProto.INT8
+    graph = helper.make_graph(
+        [helper.make_node("Transpose", ["x"], ["t"], perm=seen), node],
+        "views",
+        [helper.make_tensor_value_info("x", dtype, source)],
+        outputs,
+        initializer=list(initializers),
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[
+            helper.make_operatorsetid("", 13),
+            helper.make_operatorsetid(MS_DOMAIN, 1),
+        ],
+    )
+    model.ir_version = 8
+    model = onnx.shape_inference.infer_shapes(model)
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert not _has_transpose_kernel(generated)
+    verify_for_dims(model, tmp_path, [{"B": 1}, {"B": 3}])
+
+
 def test_transpose_of_a_state_input_stays() -> None:
     model = _model(
         [
@@ -1018,6 +1062,120 @@ _VIEW_CASES = {
         [_info("y", FLOAT, [2, 3, 5])],
         [_const("w", _ramp((2, 4, 5), np.float32))],
         {"": 13},
+    ),
+    # The weights come in as [K, 1, C] and are transposed to [C, 1, K].
+    "causal_conv_with_state": (
+        [
+            helper.make_node("Transpose", ["w_k1c"], ["w"], perm=[2, 1, 0]),
+            helper.make_node(
+                "CausalConvWithState",
+                ["t", "w", "bias", "past"],
+                ["y", "present"],
+                domain=MS_DOMAIN,
+                ndim=1,
+            ),
+        ],
+        [_info("x", FLOAT, [5, 3, 2]), _info("past", FLOAT, [2, 3, 2])],
+        [_info("y", FLOAT, [2, 3, 5]), _info("present", FLOAT, [2, 3, 2])],
+        [
+            _const("w_k1c", _ramp((3, 1, 3), np.float32)),
+            _const("bias", np.array([0.5, -1.0, 2.0], dtype=np.float32)),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    "col2im": (
+        [helper.make_node("Col2Im", ["t", "image_shape", "block_shape"], ["y"])],
+        [_info("x", FLOAT, [4, 8, 1])],
+        [_info("y", FLOAT, [1, 2, 3, 3])],
+        [
+            _const("image_shape", np.array([3, 3], dtype=np.int64)),
+            _const("block_shape", np.array([2, 2], dtype=np.int64)),
+        ],
+        {"": 18},
+    ),
+    # Weights, offsets and mask come in other layouts and are transposed too.
+    "deform_conv": (
+        [
+            helper.make_node("Transpose", ["w_src"], ["w"], perm=[3, 2, 1, 0]),
+            helper.make_node(
+                "Transpose", ["offset_src"], ["offset"], perm=[3, 2, 0, 1]
+            ),
+            helper.make_node("Transpose", ["mask_src"], ["mask"], perm=[3, 2, 0, 1]),
+            helper.make_node("DeformConv", ["t", "w", "offset", "bias", "mask"], ["y"]),
+        ],
+        [
+            _info("x", FLOAT, [4, 4, 2, 1]),
+            _info("offset_src", FLOAT, [3, 3, 8, 1]),
+            _info("mask_src", FLOAT, [3, 3, 4, 1]),
+        ],
+        [_info("y", FLOAT, [1, 3, 3, 3])],
+        [
+            _const("w_src", _ramp((2, 2, 2, 3), np.float32)),
+            _const("bias", np.array([0.5, -1.0, 2.0], dtype=np.float32)),
+        ],
+        {"": 19},
+    ),
+    "nhwc_max_pool": (
+        [
+            helper.make_node(
+                "NhwcMaxPool", ["t"], ["y"], domain=MS_DOMAIN, kernel_shape=[2, 2]
+            )
+        ],
+        [_info("x", TensorProto.INT8, [2, 5, 4, 1])],
+        [_info("y", TensorProto.INT8, [1, 3, 4, 2])],
+        [],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    "qlinear_global_average_pool": (
+        [
+            helper.make_node(
+                "QLinearGlobalAveragePool",
+                ["t", "x_scale", "x_zero_point", "y_scale", "y_zero_point"],
+                ["y"],
+                domain=MS_DOMAIN,
+                channels_last=0,
+            )
+        ],
+        [_info("x", TensorProto.UINT8, [4, 3, 2, 1])],
+        [_info("y", TensorProto.UINT8, [1, 2, 1, 1])],
+        [*_scales("x", 0.25, 10, np.uint8), *_scales("y", 0.25, 12, np.uint8)],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    "qlinear_global_average_pool_channels_last": (
+        [
+            helper.make_node(
+                "QLinearGlobalAveragePool",
+                ["t", "x_scale", "x_zero_point", "y_scale", "y_zero_point"],
+                ["y"],
+                domain=MS_DOMAIN,
+                channels_last=1,
+            )
+        ],
+        [_info("x", TensorProto.UINT8, [2, 4, 3, 1])],
+        [_info("y", TensorProto.UINT8, [1, 1, 1, 2])],
+        [*_scales("x", 0.25, 10, np.uint8), *_scales("y", 0.25, 12, np.uint8)],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    "conv_transpose_with_dynamic_pads": (
+        [
+            helper.make_node("Transpose", ["w_src"], ["w"], perm=[3, 2, 1, 0]),
+            helper.make_node(
+                "ConvTransposeWithDynamicPads",
+                ["t", "w", "pads"],
+                ["y"],
+                domain=MS_DOMAIN,
+                kernel_shape=[3, 3],
+                strides=[2, 2],
+                output_padding=[1, 1],
+            ),
+        ],
+        [_info("x", FLOAT, [3, 3, 2, 1])],
+        [_info("y", FLOAT, [1, 1, 6, 6])],
+        [
+            _const("w_src", _ramp((3, 3, 1, 2), np.float32)),
+            _const("pads", np.array([1, 1, 1, 1], dtype=np.int64)),
+        ],
+        {"": 13, MS_DOMAIN: 1},
     ),
     # `axes`, `starts` and `ends` are graph inputs: the kernels for runtime
     # parameters (values in _FIXED_INPUTS).
