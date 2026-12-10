@@ -175,6 +175,23 @@ def view_key(field: str, index: int | None = None) -> str:
     return field if index is None else f"{field}[{index}]"
 
 
+def view_keys(op: object, fields: Sequence[str], name: str) -> tuple[str, ...]:
+    """The `view_key` of every input slot of `op` in `fields` that reads `name`:
+    the field, or each element of a tuple field."""
+    keys: list[str] = []
+    for field in fields:
+        value = getattr(op, field)
+        if isinstance(value, tuple):
+            keys.extend(
+                view_key(field, index)
+                for index, element in enumerate(value)
+                if element == name
+            )
+        else:
+            keys.append(view_key(field))
+    return tuple(keys)
+
+
 def input_views(lookup: _DerivedLookup, op: object) -> Mapping[str, TensorView]:
     """The views of `op`'s inputs, by `view_key` (none for most ops)."""
     views = lookup.maybe_derived(op, INPUT_VIEWS_KEY)

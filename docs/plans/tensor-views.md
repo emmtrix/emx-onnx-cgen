@@ -29,7 +29,6 @@ Each step is one PR or a series of PRs, one per group of ops:
    arrays passed on to another function or library; state buffers). Groups
    left:
    - `DynamicQuantizeLinear`, `BitCast`;
-   - the A input of `MatMulNBits` and `MatMulBnb4`, `QGemm`, `Einsum`;
    - the other windowed kernels (`DeformConv`, `Col2Im`,
      `ConvTransposeWithDynamicPads`, `NhwcMaxPool`,
      `QLinearGlobalAveragePool`, `CausalConvWithState`);

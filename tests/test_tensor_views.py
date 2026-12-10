@@ -303,6 +303,25 @@ def test_conv_reads_an_nhwc_input_with_a_dynamic_height(tmp_path: Path) -> None:
     verify_for_dims(model, tmp_path, [{"H": 1}, {"H": 4}])
 
 
+def test_einsum_sums_over_a_dynamic_axis_of_a_view(tmp_path: Path) -> None:
+    # The summed label `j` is axis 0 of the source and axis 1 of the view.
+    model = _model(
+        [
+            helper.make_node("Transpose", ["a"], ["at"], perm=[1, 0]),
+            helper.make_node("Einsum", ["at", "b"], ["y"], equation="ij,jk->ik"),
+        ],
+        [
+            helper.make_tensor_value_info("a", FLOAT, ["N", 2]),
+            helper.make_tensor_value_info("b", FLOAT, ["N", 3]),
+        ],
+        [helper.make_tensor_value_info("y", FLOAT, [2, 3])],
+    )
+    model.opset_import[0].version = 13
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert not _has_transpose_kernel(generated)
+    verify_for_dims(model, tmp_path, [{"N": 1}, {"N": 5}])
+
+
 def test_transpose_of_a_state_input_stays() -> None:
     model = _model(
         [
@@ -883,6 +902,122 @@ _VIEW_CASES = {
         [_info("y", TensorProto.UINT8, [1, 2, 3, 4])],
         [*_scales("a", 0.25, 10, np.uint8), *_scales("y", 0.25, 12, np.uint8)],
         {"": 13, MS_DOMAIN: 1},
+    ),
+    "matmul_nbits": (
+        [
+            helper.make_node(
+                "MatMulNBits",
+                ["t", "b", "scales"],
+                ["y"],
+                domain=MS_DOMAIN,
+                K=17,
+                N=3,
+                bits=4,
+                block_size=16,
+            )
+        ],
+        [_info("x", FLOAT, [17, 2, 2])],
+        [_info("y", FLOAT, [2, 2, 3])],
+        [
+            _const("b", (np.arange(48) * 37 % 256).astype(np.uint8).reshape(3, 2, 8)),
+            _const("scales", np.linspace(0.25, 1.0, 6, dtype=np.float32).reshape(3, 2)),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # accuracy_level 4 with float16 activations quantizes A to int8 per block.
+    "matmul_nbits_int8": (
+        [
+            helper.make_node(
+                "MatMulNBits",
+                ["t", "b", "scales"],
+                ["y"],
+                domain=MS_DOMAIN,
+                K=16,
+                N=3,
+                bits=4,
+                block_size=16,
+                accuracy_level=4,
+            )
+        ],
+        [_info("x", TensorProto.FLOAT16, [16, 2])],
+        [_info("y", TensorProto.FLOAT16, [2, 3])],
+        [
+            _const("b", (np.arange(24) * 37 % 256).astype(np.uint8).reshape(3, 1, 8)),
+            _const("scales", np.array([0.25, 0.5, 0.125], dtype=np.float16)),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    "matmul_bnb4": (
+        [
+            helper.make_node(
+                "MatMulBnb4",
+                ["t", "b", "absmax"],
+                ["y"],
+                domain=MS_DOMAIN,
+                K=16,
+                N=3,
+                block_size=16,
+                quant_type=1,
+            )
+        ],
+        [_info("x", FLOAT, [16, 2])],
+        [_info("y", FLOAT, [2, 3])],
+        [
+            _const("b", (np.arange(24) * 37 % 256).astype(np.uint8)),
+            _const("absmax", np.array([0.5, 1.0, 2.0], dtype=np.float32)),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # B is stored as [K, N] and transposed to the [N, K] that transB expects.
+    "qgemm": (
+        [
+            helper.make_node("Transpose", ["b_kn"], ["b"], perm=[1, 0]),
+            helper.make_node(
+                "QGemm",
+                ["t", "a_scale", "a_zero_point", "b", "b_scale", "b_zero_point"]
+                + ["", "y_scale", "y_zero_point"],
+                ["y"],
+                domain=MS_DOMAIN,
+                transB=1,
+            ),
+        ],
+        [_info("x", TensorProto.UINT8, [4, 2])],
+        [_info("y", TensorProto.UINT8, [2, 3])],
+        [
+            _const("b_kn", (np.arange(12) * 7 % 13).astype(np.uint8).reshape(4, 3)),
+            *_scales("a", 0.05, 10, np.uint8),
+            *_scales("b", 0.1, 3, np.uint8),
+            *_scales("y", 0.5, 20, np.uint8),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    "qgemm_trans_a": (
+        [
+            helper.make_node(
+                "QGemm",
+                ["t", "a_scale", "a_zero_point", "b", "b_scale", "b_zero_point"]
+                + ["", "", ""],
+                ["y"],
+                domain=MS_DOMAIN,
+                transA=1,
+                alpha=0.5,
+            )
+        ],
+        [_info("x", TensorProto.UINT8, [2, 4])],
+        [_info("y", FLOAT, [2, 3])],
+        [
+            _const("b", (np.arange(12) * 7 % 13).astype(np.uint8).reshape(4, 3)),
+            *_scales("a", 0.05, 10, np.uint8),
+            *_scales("b", 0.1, 3, np.uint8),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    "einsum": (
+        [helper.make_node("Einsum", ["t", "w"], ["y"], equation="bij,bjk->bik")],
+        [_info("x", FLOAT, [4, 3, 2])],
+        [_info("y", FLOAT, [2, 3, 5])],
+        [_const("w", _ramp((2, 4, 5), np.float32))],
+        {"": 13},
     ),
     # `axes`, `starts` and `ends` are graph inputs: the kernels for runtime
     # parameters (values in _FIXED_INPUTS).
