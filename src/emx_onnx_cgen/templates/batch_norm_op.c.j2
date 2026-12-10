@@ -11,7 +11,7 @@ for (idx_t c = 0; c < {{ channels }}; ++c) {
 for (idx_t {{ loop_vars[loop.index0] }} = 0; {{ loop_vars[loop.index0] }} < {{ dim }}; ++{{ loop_vars[loop.index0] }}) {
 {% endfor %}
 idx_t c = {{ loop_vars[1] }};
-channel_mean[c] += {{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %};
+channel_mean[c] += {{ input_at(loop_vars) }};
 {% for _ in shape %}
 }
 {% endfor %}
@@ -22,7 +22,7 @@ for (idx_t c = 0; c < {{ channels }}; ++c) {
 for (idx_t {{ loop_vars[loop.index0] }} = 0; {{ loop_vars[loop.index0] }} < {{ dim }}; ++{{ loop_vars[loop.index0] }}) {
 {% endfor %}
 idx_t c = {{ loop_vars[1] }};
-{{ c_type }} centered = {{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %} - channel_mean[c];
+{{ c_type }} centered = {{ input_at(loop_vars) }} - channel_mean[c];
 channel_var[c] += centered * centered;
 {% for _ in shape %}
 }
@@ -37,7 +37,7 @@ for (idx_t {{ loop_vars[loop.index0] }} = 0; {{ loop_vars[loop.index0] }} < {{ d
 {% endfor %}
 idx_t c = {{ loop_vars[1] }};
 {{ c_type }} denom = {{ scalar_fn(SF.SQRT, dtype) }}(channel_var[c] + {{ epsilon_literal }});
-{{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = ({{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %} - channel_mean[c]) / denom * {{ scale }}[c] + {{ bias }}[c];
+{{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = ({{ input_at(loop_vars) }} - channel_mean[c]) / denom * {{ scale }}[c] + {{ bias }}[c];
 {% for _ in shape %}
 }
 {% endfor %}
@@ -47,7 +47,7 @@ for (idx_t {{ loop_vars[loop.index0] }} = 0; {{ loop_vars[loop.index0] }} < {{ d
 {% endfor %}
 idx_t c = {{ loop_vars[1] }};
 {{ c_type }} denom = {{ scalar_fn(SF.SQRT, dtype) }}({{ variance }}[c] + {{ epsilon_literal }});
-{{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = ({{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %} - {{ mean }}[c]) / denom * {{ scale }}[c] + {{ bias }}[c];
+{{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = ({{ input_at(loop_vars) }} - {{ mean }}[c]) / denom * {{ scale }}[c] + {{ bias }}[c];
 {% for _ in shape %}
 }
 {% endfor %}

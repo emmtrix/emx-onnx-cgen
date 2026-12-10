@@ -80,7 +80,12 @@ blockwise scale and zero point), `DynamicQuantizeLinear`, `BitCast`,
 `Shape` reports the dims of the view), `QLinearAdd`, `QLinearMul`, `QLinearWhere`,
 `QLinearSigmoid`/`QLinearLeakyRelu`, the ops that reduce over an axis range
 and write every element (`Softmax`, `LogSoftmax`, `Hardmax`,
-`QLinearSoftmax`, `LpNormalization`), the reductions (`ReduceSum` and the
+`QLinearSoftmax`, `LpNormalization`), the normalizations (`BatchNormalization`,
+`InstanceNormalization`, `GroupNormalization`, `LayerNormalization` and
+`RMSNormalization` also with their scale and bias, `SkipLayerNormalization`
+also with its skip, `MeanVarianceNormalization`, `LRN`,
+`EmbedLayerNormalization` and `QEmbedLayerNormalization` with their ids,
+mask and tables), the reductions (`ReduceSum` and the
 other `Reduce*`, also with an `axes` input, `ArgMax`, `ArgMin`), the copy
 kernels (`Expand`, `Tile`, `Gather`, `GatherElements` and `GatherND` with
 data and indices, `ScatterND` and `ScatterElements` with data, indices and

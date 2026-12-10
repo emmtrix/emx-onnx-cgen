@@ -7093,6 +7093,9 @@ class BatchNormOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -7112,7 +7115,9 @@ class BatchNormOp(RenderableOpBase):
         )
         shape = CEmitterCompat.codegen_shape(self.shape)
         loop_vars = CEmitterCompat.loop_vars(shape)
-        input_suffix = emitter.param_array_suffix(shape)
+        input_param = _viewed_input(
+            emitter, self, "input0", params["input0"], c_type, shape
+        )
         output_suffix = emitter.param_array_suffix(shape)
         scale_suffix = emitter.param_array_suffix((self.channels,))
         bias_suffix = emitter.param_array_suffix((self.channels,))
@@ -7120,7 +7125,7 @@ class BatchNormOp(RenderableOpBase):
         variance_suffix = emitter.param_array_suffix((self.channels,))
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["scale"], c_type, scale_suffix, True),
                 (params["bias"], c_type, bias_suffix, True),
                 (params["mean"], c_type, mean_suffix, True),
@@ -7138,7 +7143,7 @@ class BatchNormOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
+                input_at=input_param.ref_at,
                 scale=params["scale"],
                 bias=params["bias"],
                 mean=params["mean"],
@@ -7148,7 +7153,6 @@ class BatchNormOp(RenderableOpBase):
                 running_variance=params.get("running_variance"),
                 params=param_decls,
                 c_type=c_type,
-                input_suffix=input_suffix,
                 output_suffix=output_suffix,
                 scale_suffix=scale_suffix,
                 bias_suffix=bias_suffix,
@@ -7265,6 +7269,9 @@ class InstanceNormalizationOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -7281,13 +7288,15 @@ class InstanceNormalizationOp(RenderableOpBase):
         )
         shape = CEmitterCompat.codegen_shape(self.shape)
         loop_vars = CEmitterCompat.loop_vars(shape)
-        input_suffix = emitter.param_array_suffix(shape)
+        input_param = _viewed_input(
+            emitter, self, "input0", params["input0"], c_type, shape
+        )
         output_suffix = emitter.param_array_suffix(shape)
         scale_suffix = emitter.param_array_suffix((self.channels,))
         bias_suffix = emitter.param_array_suffix((self.channels,))
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["scale"], c_type, scale_suffix, True),
                 (params["bias"], c_type, bias_suffix, True),
                 (params["output"], c_type, output_suffix, False),
@@ -7298,14 +7307,13 @@ class InstanceNormalizationOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
+                input_at=input_param.ref_at,
                 scale=params["scale"],
                 bias=params["bias"],
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
                 zero_literal=zero_literal,
-                input_suffix=input_suffix,
                 output_suffix=output_suffix,
                 scale_suffix=scale_suffix,
                 bias_suffix=bias_suffix,
@@ -7351,6 +7359,9 @@ class GroupNormalizationOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -7367,13 +7378,15 @@ class GroupNormalizationOp(RenderableOpBase):
         )
         shape = CEmitterCompat.codegen_shape(self.shape)
         loop_vars = CEmitterCompat.loop_vars(shape)
-        input_suffix = emitter.param_array_suffix(shape)
+        input_param = _viewed_input(
+            emitter, self, "input0", params["input0"], c_type, shape
+        )
         output_suffix = emitter.param_array_suffix(shape)
         scale_suffix = emitter.param_array_suffix((self.channels,))
         bias_suffix = emitter.param_array_suffix((self.channels,))
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["scale"], c_type, scale_suffix, True),
                 (params["bias"], c_type, bias_suffix, True),
                 (params["output"], c_type, output_suffix, False),
@@ -7384,19 +7397,19 @@ class GroupNormalizationOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
+                input_at=input_param.ref_at,
                 scale=params["scale"],
                 bias=params["bias"],
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
                 zero_literal=zero_literal,
-                input_suffix=input_suffix,
                 output_suffix=output_suffix,
                 scale_suffix=scale_suffix,
                 bias_suffix=bias_suffix,
                 shape=shape,
                 loop_vars=loop_vars,
+                channel_subscripts=(loop_vars[0], "c", *loop_vars[2:]),
                 num_groups=self.num_groups,
                 group_size=self.group_size,
                 spatial_size=self.spatial_size,
@@ -7442,6 +7455,9 @@ class LayerNormalizationOp(RenderableOpBase):
 
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
+
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "scale", "bias")
 
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
@@ -7494,14 +7510,20 @@ class LayerNormalizationOp(RenderableOpBase):
             *prefix_loop_vars,
             *("0" for _ in norm_loop_vars),
         ]
-        input_suffix = emitter.param_array_suffix(shape)
-        output_suffix = emitter.param_array_suffix(shape)
-        scale_suffix = emitter.param_array_suffix(self.scale_shape)
-        bias_suffix = (
-            emitter.param_array_suffix(self.bias_shape)
-            if self.bias_shape is not None
-            else ""
+        input_param = _viewed_input(
+            emitter, self, "input0", params["input0"], c_type, shape
         )
+        scale_param = _viewed_input(
+            emitter, self, "scale", params["scale"], c_type, self.scale_shape
+        )
+        bias_param = (
+            _viewed_input(
+                emitter, self, "bias", params["bias"], c_type, self.bias_shape
+            )
+            if self.bias is not None and self.bias_shape is not None
+            else None
+        )
+        output_suffix = emitter.param_array_suffix(shape)
         mean_suffix = (
             emitter.param_array_suffix(
                 self.shape[: self.axis] + (1,) * len(self.normalized_shape)
@@ -7518,16 +7540,11 @@ class LayerNormalizationOp(RenderableOpBase):
         )
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
-                (params["scale"], c_type, scale_suffix, True),
+                input_param.decl_spec(),
+                scale_param.decl_spec(),
                 (
-                    (
-                        params["bias"],
-                        c_type,
-                        bias_suffix,
-                        True,
-                    )
-                    if params["bias"]
+                    bias_param.decl_spec()
+                    if bias_param is not None
                     else (None, "", "", True)
                 ),
                 (params["output"], c_type, output_suffix, False),
@@ -7558,25 +7575,23 @@ class LayerNormalizationOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
-                scale=params["scale"],
-                bias=params["bias"],
+                input_at=input_param.ref_at,
+                scale_at=scale_param.ref_at,
+                bias_at=bias_param.ref_at if bias_param is not None else None,
                 output=params["output"],
                 mean_output=params["mean_output"],
                 invstd_output=params["invstd_output"],
                 params=param_decls,
                 c_type=c_type,
                 zero_literal=zero_literal,
-                input_suffix=input_suffix,
                 output_suffix=output_suffix,
-                scale_suffix=scale_suffix,
-                bias_suffix=bias_suffix,
                 mean_suffix=mean_suffix,
                 invstd_suffix=invstd_suffix,
                 prefix_shape=shape[: self.axis],
                 norm_shape=shape[self.axis :],
                 prefix_loop_vars=prefix_loop_vars,
                 norm_loop_vars=norm_loop_vars,
+                all_loop_vars=all_loop_vars,
                 scale_index_vars=scale_index_vars,
                 bias_index_vars=bias_index_vars,
                 mean_index_vars=mean_index_vars,
@@ -7647,6 +7662,9 @@ class SkipLayerNormalizationOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "skip")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -7670,7 +7688,7 @@ class SkipLayerNormalizationOp(RenderableOpBase):
             ]
         )
         # Leading axes may be runtime dims (sequence_length of a prefill).
-        dim_names = emitter.dim_names_for(self.input0)
+        dim_names = emitter.dim_names_for(self.output)
         shape = tuple(
             str(dim) if not isinstance(dim, int) else max(dim, 1)
             for dim in CEmitterCompat.shape_dim_exprs(self.shape, dim_names)
@@ -7694,12 +7712,14 @@ class SkipLayerNormalizationOp(RenderableOpBase):
         beta_index_var = norm_loop_var
         bias_index_var = norm_loop_var
 
-        input_suffix = emitter.param_array_suffix(self.shape, dim_names)
+        input_param = _viewed_input(
+            emitter, self, "input0", params["input0"], c_type, self.shape
+        )
         output_suffix = emitter.param_array_suffix(
             self.shape, emitter.dim_names_for(self.output)
         )
-        skip_suffix = emitter.param_array_suffix(
-            self.skip_shape, emitter.dim_names_for(self.skip)
+        skip_param = _viewed_input(
+            emitter, self, "skip", params["skip"], c_type, self.skip_shape
         )
         gamma_suffix = emitter.param_array_suffix(
             CEmitterCompat.codegen_shape(self.gamma_shape)
@@ -7718,8 +7738,8 @@ class SkipLayerNormalizationOp(RenderableOpBase):
 
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
-                (params["skip"], c_type, skip_suffix, True),
+                input_param.decl_spec(),
+                skip_param.decl_spec(),
                 (params["gamma"], c_type, gamma_suffix, True),
                 (
                     (params["beta"], c_type, beta_suffix, True)
@@ -7750,8 +7770,8 @@ class SkipLayerNormalizationOp(RenderableOpBase):
                 model_name=model.name,
                 op_name=op_name,
                 simplified=self.simplified,
-                input0=params["input0"],
-                skip=params["skip"],
+                input_at=input_param.ref_at,
+                skip_at=skip_param.ref_at,
                 gamma=params["gamma"],
                 beta=params["beta"],
                 bias=params["bias"],
@@ -7763,6 +7783,7 @@ class SkipLayerNormalizationOp(RenderableOpBase):
                 norm_dim=shape[-1],
                 prefix_loop_vars=prefix_loop_vars,
                 norm_loop_var=norm_loop_var,
+                loop_vars=loop_vars,
                 skip_index_vars=skip_index_vars,
                 gamma_index_var=gamma_index_var,
                 beta_index_var=beta_index_var,
@@ -7849,6 +7870,26 @@ class EmbedLayerNormOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return (
+            "input_ids",
+            "segment_ids",
+            "word_embedding",
+            "position_embedding",
+            "segment_embedding",
+            "mask",
+            "position_ids",
+        )
+
+    def index_input_bounds(self, ctx: OpContext) -> dict[str, int]:
+        # The ids select rows of the embedding tables without a bounds check.
+        bounds = {self.input_ids: self.vocab_size}
+        if self.segment_ids is not None and self.segment_embedding is not None:
+            bounds[self.segment_ids] = ctx.shape(self.segment_embedding)[0]
+        if self.position_ids is not None:
+            bounds[self.position_ids] = self.max_pos
+        return bounds
+
     def extra_model_dtypes(self, ctx: OpContext) -> set["ScalarType"]:
         dtypes: set[ScalarType] = {self.ids_dtype}
         dtypes.add(ScalarType.I32)
@@ -7884,17 +7925,8 @@ class EmbedLayerNormOp(RenderableOpBase):
                 ("embedding_sum", self.embedding_sum),
             ]
         )
-        ids_suffix = emitter.param_array_suffix((self.batch, self.seq))
-        seg_ids_suffix = emitter.param_array_suffix((self.batch, self.seq))
-        word_emb_suffix = emitter.param_array_suffix(
-            (self.vocab_size, self.hidden_size)
-        )
-        pos_emb_suffix = emitter.param_array_suffix((self.max_pos, self.hidden_size))
-        seg_emb_suffix = emitter.param_array_suffix((2, self.hidden_size))
         gamma_suffix = emitter.param_array_suffix((self.hidden_size,))
         beta_suffix = emitter.param_array_suffix((self.hidden_size,))
-        mask_suffix = emitter.param_array_suffix((self.batch, self.seq))
-        pos_ids_suffix = emitter.param_array_suffix((self.pos_ids_batch, self.seq))
         output_suffix = emitter.param_array_suffix(
             (self.batch, self.seq, self.hidden_size)
         )
@@ -7902,30 +7934,52 @@ class EmbedLayerNormOp(RenderableOpBase):
         emb_sum_suffix = emitter.param_array_suffix(
             (self.batch, self.seq, self.hidden_size)
         )
+        # The two-dimensional inputs, read through a view if they have one.
+        viewed = {
+            "input_ids": (ids_c_type, (self.batch, self.seq)),
+            "segment_ids": (ids_c_type, (self.batch, self.seq)),
+            "word_embedding": (c_type, (self.vocab_size, self.hidden_size)),
+            "position_embedding": (c_type, (self.max_pos, self.hidden_size)),
+            "segment_embedding": (
+                c_type,
+                (
+                    emitter.ctx_shape(self.segment_embedding)
+                    if self.segment_embedding is not None
+                    else ()
+                ),
+            ),
+            "mask": (mask_c_type, (self.batch, self.seq)),
+            "position_ids": (ids_c_type, (self.pos_ids_batch, self.seq)),
+        }
+        viewed_params = {
+            field: _viewed_input(emitter, self, field, params[field], c_type_, shape)
+            for field, (c_type_, shape) in viewed.items()
+            if getattr(self, field) is not None
+        }
         param_decls = emitter.build_param_decls(
             [
-                (params["input_ids"], ids_c_type, ids_suffix, True),
+                viewed_params["input_ids"].decl_spec(),
                 (
-                    (params["segment_ids"], ids_c_type, seg_ids_suffix, True)
+                    viewed_params["segment_ids"].decl_spec()
                     if params["segment_ids"]
                     else (None, "", "", True)
                 ),
-                (params["word_embedding"], c_type, word_emb_suffix, True),
-                (params["position_embedding"], c_type, pos_emb_suffix, True),
+                viewed_params["word_embedding"].decl_spec(),
+                viewed_params["position_embedding"].decl_spec(),
                 (
-                    (params["segment_embedding"], c_type, seg_emb_suffix, True)
+                    viewed_params["segment_embedding"].decl_spec()
                     if params["segment_embedding"]
                     else (None, "", "", True)
                 ),
                 (params["gamma"], c_type, gamma_suffix, True),
                 (params["beta"], c_type, beta_suffix, True),
                 (
-                    (params["mask"], mask_c_type, mask_suffix, True)
+                    viewed_params["mask"].decl_spec()
                     if params["mask"]
                     else (None, "", "", True)
                 ),
                 (
-                    (params["position_ids"], ids_c_type, pos_ids_suffix, True)
+                    viewed_params["position_ids"].decl_spec()
                     if params["position_ids"]
                     else (None, "", "", True)
                 ),
@@ -7947,19 +8001,16 @@ class EmbedLayerNormOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input_ids=params["input_ids"],
-                segment_ids=params["segment_ids"],
-                word_embedding=params["word_embedding"],
-                position_embedding=params["position_embedding"],
-                segment_embedding=params["segment_embedding"],
                 gamma=params["gamma"],
                 beta=params["beta"],
-                mask=params["mask"],
-                position_ids=params["position_ids"],
                 output=params["output"],
                 mask_index=params["mask_index"],
                 embedding_sum=params["embedding_sum"],
                 params=param_decls,
+                **{
+                    f"{field}_at": param.ref_at
+                    for field, param in viewed_params.items()
+                },
                 c_type=c_type,
                 batch=self.batch,
                 seq=self.seq,
@@ -8079,6 +8130,23 @@ class QEmbedLayerNormOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return (
+            "input_ids",
+            "segment_ids",
+            "word_embedding_data",
+            "position_embedding_data",
+            "segment_embedding_data",
+            "mask",
+        )
+
+    def index_input_bounds(self, ctx: OpContext) -> dict[str, int]:
+        # The ids select rows of the embedding tables without a bounds check.
+        bounds = {self.input_ids: self.vocab_size}
+        if self.segment_ids is not None and self.segment_embedding_data is not None:
+            bounds[self.segment_ids] = ctx.shape(self.segment_embedding_data)[0]
+        return bounds
+
     def extra_model_dtypes(self, ctx: OpContext) -> set["ScalarType"]:
         return {self.ids_dtype, self.data_dtype, ScalarType.I32}
 
@@ -8103,43 +8171,52 @@ class QEmbedLayerNormOp(RenderableOpBase):
                 ("mask_index", self.mask_index),
             ]
         )
-        ids_suffix = emitter.param_array_suffix((self.batch, self.seq))
-        word_emb_suffix = emitter.param_array_suffix(
-            (self.vocab_size, self.hidden_size)
-        )
-        pos_emb_suffix = emitter.param_array_suffix((self.max_pos, self.hidden_size))
-        seg_emb_suffix = emitter.param_array_suffix((2, self.hidden_size))
         gamma_suffix = emitter.param_array_suffix((self.hidden_size,))
         beta_suffix = emitter.param_array_suffix((self.hidden_size,))
-        mask_suffix = emitter.param_array_suffix((self.batch, self.seq))
         output_suffix = emitter.param_array_suffix(
             (self.batch, self.seq, self.hidden_size)
         )
         mask_index_suffix = emitter.param_array_suffix((self.batch,))
+        # The two-dimensional inputs, read through a view if they have one.
+        viewed = {
+            "input_ids": (ids_c_type, (self.batch, self.seq)),
+            "segment_ids": (ids_c_type, (self.batch, self.seq)),
+            "word_embedding_data": (data_c_type, (self.vocab_size, self.hidden_size)),
+            "position_embedding_data": (data_c_type, (self.max_pos, self.hidden_size)),
+            "segment_embedding_data": (
+                data_c_type,
+                (
+                    emitter.ctx_shape(self.segment_embedding_data)
+                    if self.segment_embedding_data is not None
+                    else ()
+                ),
+            ),
+            "mask": (mask_c_type, (self.batch, self.seq)),
+        }
+        viewed_params = {
+            field: _viewed_input(emitter, self, field, params[field], c_type_, shape)
+            for field, (c_type_, shape) in viewed.items()
+            if getattr(self, field) is not None
+        }
         param_decls = emitter.build_param_decls(
             [
-                (params["input_ids"], ids_c_type, ids_suffix, True),
+                viewed_params["input_ids"].decl_spec(),
                 (
-                    (params["segment_ids"], ids_c_type, ids_suffix, True)
+                    viewed_params["segment_ids"].decl_spec()
                     if params["segment_ids"]
                     else (None, "", "", True)
                 ),
-                (params["word_embedding_data"], data_c_type, word_emb_suffix, True),
-                (params["position_embedding_data"], data_c_type, pos_emb_suffix, True),
+                viewed_params["word_embedding_data"].decl_spec(),
+                viewed_params["position_embedding_data"].decl_spec(),
                 (
-                    (
-                        params["segment_embedding_data"],
-                        data_c_type,
-                        seg_emb_suffix,
-                        True,
-                    )
+                    viewed_params["segment_embedding_data"].decl_spec()
                     if params["segment_embedding_data"]
                     else (None, "", "", True)
                 ),
                 (params["gamma"], data_c_type, gamma_suffix, True),
                 (params["beta"], data_c_type, beta_suffix, True),
                 (
-                    (params["mask"], mask_c_type, mask_suffix, True)
+                    viewed_params["mask"].decl_spec()
                     if params["mask"]
                     else (None, "", "", True)
                 ),
@@ -8159,14 +8236,12 @@ class QEmbedLayerNormOp(RenderableOpBase):
                 model_name=model.name,
                 op_name=op_name,
                 params=param_decls,
-                input_ids=params["input_ids"],
-                segment_ids=params["segment_ids"],
-                word_embedding_data=params["word_embedding_data"],
-                position_embedding_data=params["position_embedding_data"],
-                segment_embedding_data=params["segment_embedding_data"],
+                **{
+                    f"{field}_at": param.ref_at
+                    for field, param in viewed_params.items()
+                },
                 gamma=params["gamma"],
                 beta=params["beta"],
-                mask=params["mask"],
                 output=params["output"],
                 mask_index=params["mask_index"],
                 batch=self.batch,
@@ -8249,6 +8324,9 @@ class MeanVarianceNormalizationOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -8261,11 +8339,13 @@ class MeanVarianceNormalizationOp(RenderableOpBase):
         )
         shape = CEmitterCompat.codegen_shape(self.shape)
         loop_vars = CEmitterCompat.loop_vars(shape)
-        input_suffix = emitter.param_array_suffix(shape)
+        input_param = _viewed_input(
+            emitter, self, "input0", params["input0"], c_type, shape
+        )
         output_suffix = emitter.param_array_suffix(shape)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -8274,12 +8354,11 @@ class MeanVarianceNormalizationOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
+                input_at=input_param.ref_at,
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
                 zero_literal=zero_literal,
-                input_suffix=input_suffix,
                 output_suffix=output_suffix,
                 shape=shape,
                 loop_vars=loop_vars,
@@ -8322,6 +8401,9 @@ class RMSNormalizationOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0", "scale")
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -8340,7 +8422,7 @@ class RMSNormalizationOp(RenderableOpBase):
             ]
         )
         # Leading (non-normalized) axes may be runtime dims, e.g. sequence_length.
-        dim_names = emitter.dim_names_for(self.input0)
+        dim_names = emitter.dim_names_for(self.output)
         shape = tuple(
             str(dim) if not isinstance(dim, int) else max(dim, 1)
             for dim in CEmitterCompat.shape_dim_exprs(self.shape, dim_names)
@@ -8352,15 +8434,19 @@ class RMSNormalizationOp(RenderableOpBase):
             "0" if dim == 1 else var
             for dim, var in zip(self.scale_shape, norm_loop_vars)
         ]
-        input_suffix = emitter.param_array_suffix(self.shape, dim_names)
+        input_param = _viewed_input(
+            emitter, self, "input0", params["input0"], c_type, self.shape
+        )
         output_suffix = emitter.param_array_suffix(
             self.shape, emitter.dim_names_for(self.output)
         )
-        scale_suffix = emitter.param_array_suffix(self.scale_shape)
+        scale_param = _viewed_input(
+            emitter, self, "scale", params["scale"], c_type, self.scale_shape
+        )
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
-                (params["scale"], c_type, scale_suffix, True),
+                input_param.decl_spec(),
+                scale_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -8369,19 +8455,18 @@ class RMSNormalizationOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
-                scale=params["scale"],
+                input_at=input_param.ref_at,
+                scale_at=scale_param.ref_at,
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
                 zero_literal=zero_literal,
-                input_suffix=input_suffix,
                 output_suffix=output_suffix,
-                scale_suffix=scale_suffix,
                 prefix_shape=shape[: self.axis],
                 norm_shape=shape[self.axis :],
                 prefix_loop_vars=prefix_loop_vars,
                 norm_loop_vars=norm_loop_vars,
+                all_loop_vars=loop_vars,
                 scale_index_vars=scale_index_vars,
                 inner=self.inner,
                 epsilon_literal=emitter.format_floating(self.epsilon, acc_dtype),
@@ -8422,6 +8507,9 @@ class LrnOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <math.h>"}
 
+    def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("input0",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -8434,11 +8522,13 @@ class LrnOp(RenderableOpBase):
         )
         shape = CEmitterCompat.codegen_shape(self.shape)
         loop_vars = CEmitterCompat.loop_vars(shape)
-        input_suffix = emitter.param_array_suffix(shape)
+        input_param = _viewed_input(
+            emitter, self, "input0", params["input0"], c_type, shape
+        )
         output_suffix = emitter.param_array_suffix(shape)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input_suffix, True),
+                input_param.decl_spec(),
                 (params["output"], c_type, output_suffix, False),
             ]
         )
@@ -8447,16 +8537,16 @@ class LrnOp(RenderableOpBase):
             .render(
                 model_name=model.name,
                 op_name=op_name,
-                input0=params["input0"],
+                input_at=input_param.ref_at,
                 output=params["output"],
                 params=param_decls,
                 c_type=c_type,
-                input_suffix=input_suffix,
                 output_suffix=output_suffix,
                 shape=shape,
                 channels=self.channels,
                 half=self.half,
                 loop_vars=loop_vars,
+                channel_subscripts=(loop_vars[0], "c", *loop_vars[2:]),
                 zero_literal=zero_literal,
                 alpha_div_size_literal=emitter.format_floating(
                     self.alpha / self.size, self.dtype

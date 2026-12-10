@@ -6,7 +6,7 @@ for (idx_t {{ loop_vars[axis] }} = 0; {{ loop_vars[axis] }} < {{ shape[axis] }};
 {% for axis in axes %}
     for (idx_t {{ loop_vars[axis] }} = 0; {{ loop_vars[axis] }} < {{ shape[axis] }}; ++{{ loop_vars[axis] }}) {
 {% endfor %}
-        sum += {{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %};
+        sum += {{ input_at(loop_vars) }};
 {% for _ in axes %}
     }
 {% endfor %}
@@ -16,7 +16,7 @@ for (idx_t {{ loop_vars[axis] }} = 0; {{ loop_vars[axis] }} < {{ shape[axis] }};
 {% for axis in axes %}
     for (idx_t {{ loop_vars[axis] }} = 0; {{ loop_vars[axis] }} < {{ shape[axis] }}; ++{{ loop_vars[axis] }}) {
 {% endfor %}
-        {{ c_type }} diff = {{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %} - mean;
+        {{ c_type }} diff = {{ input_at(loop_vars) }} - mean;
         var += diff * diff;
 {% for _ in axes %}
     }
@@ -27,9 +27,9 @@ for (idx_t {{ loop_vars[axis] }} = 0; {{ loop_vars[axis] }} < {{ shape[axis] }};
     for (idx_t {{ loop_vars[axis] }} = 0; {{ loop_vars[axis] }} < {{ shape[axis] }}; ++{{ loop_vars[axis] }}) {
 {% endfor %}
 {% if normalize_variance %}
-        {{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = ({{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %} - mean) / denom;
+        {{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = ({{ input_at(loop_vars) }} - mean) / denom;
 {% else %}
-        {{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = {{ input0 }}{% for var in loop_vars %}[{{ var }}]{% endfor %} - mean;
+        {{ output }}{% for var in loop_vars %}[{{ var }}]{% endfor %} = {{ input_at(loop_vars) }} - mean;
 {% endif %}
 {% for _ in axes %}
     }

@@ -348,6 +348,46 @@ def test_dynamic_quantize_linear_loops_over_the_axes_of_the_view(
     verify_for_dims(model, tmp_path, [{"N": 1}, {"N": 5}])
 
 
+@pytest.mark.parametrize(
+    "op_type", ["RMSNormalization", "SkipSimplifiedLayerNormalization"]
+)
+def test_normalization_reads_a_view_with_a_dynamic_dim(
+    op_type: str, tmp_path: Path
+) -> None:
+    # x[4][N] is read as t[N][4], normalized over the last axis; N is axis 1 of
+    # the source and axis 0 of the view.
+    if op_type == "RMSNormalization":
+        node = helper.make_node(op_type, ["t", "gamma"], ["y"], axis=-1)
+        inputs = [helper.make_tensor_value_info("x", FLOAT, [4, "N"])]
+        opsets = {"": 23}
+    else:
+        node = helper.make_node(
+            op_type, ["t", "skip", "gamma"], ["y"], domain=MS_DOMAIN
+        )
+        inputs = [
+            helper.make_tensor_value_info("x", FLOAT, [4, "N"]),
+            helper.make_tensor_value_info("skip", FLOAT, ["N", 4]),
+        ]
+        opsets = {"": 13, MS_DOMAIN: 1}
+    graph = helper.make_graph(
+        [helper.make_node("Transpose", ["x"], ["t"], perm=[1, 0]), node],
+        "views",
+        inputs,
+        [helper.make_tensor_value_info("y", FLOAT, ["N", 4])],
+        initializer=[
+            _const("gamma", np.array([0.5, 1.0, 2.0, -1.0], dtype=np.float32))
+        ],
+    )
+    model = helper.make_model(
+        graph,
+        opset_imports=[helper.make_operatorsetid(d, v) for d, v in opsets.items()],
+    )
+    model.ir_version = 10
+    generated = Compiler(CompilerOptions()).compile(model)
+    assert not _has_transpose_kernel(generated)
+    verify_for_dims(model, tmp_path, [{"N": 1}, {"N": 5}])
+
+
 @pytest.mark.parametrize("op_type", ["CausalConvWithState", "NhwcMaxPool"])
 def test_windowed_contrib_kernel_reads_a_view_with_a_dynamic_batch(
     op_type: str, tmp_path: Path
@@ -1254,6 +1294,178 @@ _VIEW_CASES = {
         ],
         {"": 13, MS_DOMAIN: 1},
     ),
+    "batch_normalization": (
+        [
+            helper.make_node(
+                "BatchNormalization", ["t", "scale", "bias", "mean", "var"], ["y"]
+            )
+        ],
+        [_info("x", FLOAT, [5, 3, 2])],
+        [_info("y", FLOAT, [2, 3, 5])],
+        [
+            _const("scale", np.array([0.5, 1.0, 2.0], dtype=np.float32)),
+            _const("bias", np.array([0.25, -0.5, 1.0], dtype=np.float32)),
+            _const("mean", np.array([0.1, -0.2, 0.3], dtype=np.float32)),
+            _const("var", np.array([1.0, 2.0, 0.5], dtype=np.float32)),
+        ],
+        {"": 15},
+    ),
+    "instance_normalization": (
+        [helper.make_node("InstanceNormalization", ["t", "scale", "bias"], ["y"])],
+        [_info("x", FLOAT, [4, 3, 2])],
+        [_info("y", FLOAT, [2, 3, 4])],
+        [
+            _const("scale", np.array([0.5, 1.0, 2.0], dtype=np.float32)),
+            _const("bias", np.array([0.25, -0.5, 1.0], dtype=np.float32)),
+        ],
+        {"": 13},
+    ),
+    "group_normalization": (
+        [
+            helper.make_node(
+                "GroupNormalization", ["t", "scale", "bias"], ["y"], num_groups=2
+            )
+        ],
+        [_info("x", FLOAT, [3, 4, 2])],
+        [_info("y", FLOAT, [2, 4, 3])],
+        [
+            _const("scale", np.array([0.5, 1.0, 2.0, -1.0], dtype=np.float32)),
+            _const("bias", np.array([0.25, -0.5, 1.0, 0.0], dtype=np.float32)),
+        ],
+        {"": 21},
+    ),
+    # The scale is a graph input, transposed as well.
+    "layer_normalization": (
+        [
+            helper.make_node("Transpose", ["s_src"], ["s"], perm=[1, 0]),
+            helper.make_node("LayerNormalization", ["t", "s", "bias"], ["y"], axis=1),
+        ],
+        [_info("x", FLOAT, [4, 3, 2]), _info("s_src", FLOAT, [4, 3])],
+        [_info("y", FLOAT, [2, 3, 4])],
+        [_const("bias", _ramp((3, 4), np.float32))],
+        {"": 17},
+    ),
+    "rms_normalization": (
+        [
+            helper.make_node("Transpose", ["s_src"], ["s"], perm=[1, 0]),
+            helper.make_node("RMSNormalization", ["t", "s"], ["y"], axis=1),
+        ],
+        [_info("x", FLOAT, [4, 3, 2]), _info("s_src", FLOAT, [4, 3])],
+        [_info("y", FLOAT, [2, 3, 4])],
+        [],
+        {"": 23},
+    ),
+    "mean_variance_normalization": (
+        [helper.make_node("MeanVarianceNormalization", ["t"], ["y"], axes=[0, 2])],
+        [_info("x", FLOAT, [4, 3, 2])],
+        [_info("y", FLOAT, [2, 3, 4])],
+        [],
+        {"": 13},
+    ),
+    "lrn": (
+        [helper.make_node("LRN", ["t"], ["y"], size=3)],
+        [_info("x", FLOAT, [3, 2, 4, 1])],
+        [_info("y", FLOAT, [1, 4, 2, 3])],
+        [],
+        {"": 13},
+    ),
+    # The skip is a graph input, transposed as well.
+    "skip_layer_normalization": (
+        [
+            helper.make_node("Transpose", ["k_src"], ["k"], perm=[2, 1, 0]),
+            helper.make_node(
+                "SkipLayerNormalization",
+                ["t", "k", "gamma", "beta"],
+                ["y"],
+                domain=MS_DOMAIN,
+            ),
+        ],
+        [_info("x", FLOAT, [4, 3, 2]), _info("k_src", FLOAT, [4, 3, 2])],
+        [_info("y", FLOAT, [2, 3, 4])],
+        [
+            _const("gamma", np.array([0.5, 1.0, 2.0, -1.0], dtype=np.float32)),
+            _const("beta", np.array([0.25, -0.5, 1.0, 0.0], dtype=np.float32)),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    # input_ids [batch=3, seq=2] and segment_ids are both transposed; the
+    # segment table has three rows.
+    "embed_layer_normalization": (
+        [
+            helper.make_node("Transpose", ["g_src"], ["g"], perm=[1, 0]),
+            helper.make_node(
+                "EmbedLayerNormalization",
+                ["t", "g", "word", "pos", "seg", "gamma", "beta"],
+                ["y", "mask_index"],
+                domain=MS_DOMAIN,
+            ),
+        ],
+        [
+            _info("x", TensorProto.INT32, [2, 3]),
+            _info("g_src", TensorProto.INT32, [2, 3]),
+        ],
+        [_info("y", FLOAT, [3, 2, 4]), _info("mask_index", TensorProto.INT32, [3])],
+        [
+            _const("word", _ramp((6, 4), np.float32)),
+            _const("pos", _ramp((3, 4), np.float32)[::-1].copy()),
+            _const(
+                "seg", np.array([[0.5] * 4, [-0.5] * 4, [0.25] * 4], dtype=np.float32)
+            ),
+            _const("gamma", np.array([0.5, 1.0, 2.0, -1.0], dtype=np.float32)),
+            _const("beta", np.array([0.25, -0.5, 1.0, 0.0], dtype=np.float32)),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
+    "qembed_layer_normalization": (
+        [
+            helper.make_node("Transpose", ["g_src"], ["g"], perm=[1, 0]),
+            helper.make_node("Transpose", ["m_src"], ["m"], perm=[1, 0]),
+            helper.make_node(
+                "QEmbedLayerNormalization",
+                [
+                    "t",
+                    "g",
+                    "word",
+                    "pos",
+                    "seg",
+                    "gamma",
+                    "beta",
+                    "m",
+                    "word_scale",
+                    "pos_scale",
+                    "seg_scale",
+                    "gamma_scale",
+                    "beta_scale",
+                    "word_zero_point",
+                    "pos_zero_point",
+                    "seg_zero_point",
+                    "gamma_zero_point",
+                    "beta_zero_point",
+                ],
+                ["y", "mask_index"],
+                domain=MS_DOMAIN,
+            ),
+        ],
+        [
+            _info("x", TensorProto.INT32, [2, 3]),
+            _info("g_src", TensorProto.INT32, [2, 3]),
+            _info("m_src", TensorProto.INT32, [2, 3]),
+        ],
+        [_info("y", FLOAT, [3, 2, 4]), _info("mask_index", TensorProto.INT32, [3])],
+        [
+            _const("word", (np.arange(24) * 7 % 256).astype(np.uint8).reshape(6, 4)),
+            _const("pos", (np.arange(12) * 13 % 256).astype(np.uint8).reshape(3, 4)),
+            _const("seg", np.array([[100] * 4, [200] * 4, [50] * 4], dtype=np.uint8)),
+            _const("gamma", np.array([130, 140, 150, 160], dtype=np.uint8)),
+            _const("beta", np.array([120, 128, 136, 144], dtype=np.uint8)),
+            *_scales("word", 0.02, 128, np.uint8),
+            *_scales("pos", 0.03, 120, np.uint8),
+            *_scales("seg", 0.01, 150, np.uint8),
+            *_scales("gamma", 0.05, 128, np.uint8),
+            *_scales("beta", 0.04, 128, np.uint8),
+        ],
+        {"": 13, MS_DOMAIN: 1},
+    ),
     # Relu keeps the transposed tensor alive next to the ops that read no element.
     "size": (
         [
@@ -1301,8 +1513,19 @@ _VIEW_CASES = {
 }
 
 # Inputs that cannot be drawn at random: the output shape depends on them.
+# verify draws integer inputs of a model without state from [-4, 4), whatever
+# the ops index with them; the embedding ids need values in range.
+_EMBED_IDS = {
+    "x": np.array([[0, 5, 2], [3, 1, 4]], dtype=np.int32),
+    "g_src": np.array([[0, 1, 2], [2, 0, 1]], dtype=np.int32),
+}
 _FIXED_INPUTS = {
     "reduce_runtime_axes": {"axes": np.array([0, 2], dtype=np.int64)},
+    "embed_layer_normalization": _EMBED_IDS,
+    "qembed_layer_normalization": {
+        **_EMBED_IDS,
+        "m_src": np.array([[1, 1, 0], [1, 0, 0]], dtype=np.int32),
+    },
     "slice_runtime_starts": {
         "starts": np.array([1, 2], dtype=np.int64),
         "ends": np.array([5, -4], dtype=np.int64),
@@ -1312,8 +1535,10 @@ _FIXED_INPUTS = {
 
 # onnx.reference computes Softmax-11 over `axis` only (the opset-13 semantics)
 # instead of over all axes from `axis` on, and leaves the batch and channel
-# offset out of the MaxPool indices (the spec flattens the whole input).
-_ORT_REFERENCE_CASES = frozenset({"softmax_legacy", "max_pool_with_indices"})
+# offset out of the MaxPool indices (the spec flattens the whole input). Its LRN
+# loops over the batch instead of the channels, so with N < C only the first
+# channels get their square sum.
+_ORT_REFERENCE_CASES = frozenset({"softmax_legacy", "max_pool_with_indices", "lrn"})
 
 
 @pytest.mark.parametrize("case", sorted(_VIEW_CASES))

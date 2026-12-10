@@ -5,7 +5,7 @@ for (idx_t {{ prefix_loop_vars[loop.index0] }} = 0; {{ prefix_loop_vars[loop.ind
 {% if not simplified %}
     {{ acc_type }} sum = {{ acc_zero_literal }};
     for (idx_t {{ norm_loop_var }} = 0; {{ norm_loop_var }} < {{ norm_dim }}; ++{{ norm_loop_var }}) {
-        {{ acc_type }} val = ({{ acc_type }}){{ input0 }}{% for var in prefix_loop_vars %}[{{ var }}]{% endfor %}[{{ norm_loop_var }}] + ({{ acc_type }}){{ skip }}{% for var in skip_index_vars %}[{{ var }}]{% endfor %};
+        {{ acc_type }} val = ({{ acc_type }}){{ input_at(loop_vars) }} + ({{ acc_type }}){{ skip_at(skip_index_vars) }};
 {% if bias %}
         val += ({{ acc_type }}){{ bias }}[{{ bias_index_var }}];
 {% endif %}
@@ -15,7 +15,7 @@ for (idx_t {{ prefix_loop_vars[loop.index0] }} = 0; {{ prefix_loop_vars[loop.ind
 {% endif %}
     {{ acc_type }} var = {{ acc_zero_literal }};
     for (idx_t {{ norm_loop_var }} = 0; {{ norm_loop_var }} < {{ norm_dim }}; ++{{ norm_loop_var }}) {
-        {{ acc_type }} val = ({{ acc_type }}){{ input0 }}{% for var in prefix_loop_vars %}[{{ var }}]{% endfor %}[{{ norm_loop_var }}] + ({{ acc_type }}){{ skip }}{% for var in skip_index_vars %}[{{ var }}]{% endfor %};
+        {{ acc_type }} val = ({{ acc_type }}){{ input_at(loop_vars) }} + ({{ acc_type }}){{ skip_at(skip_index_vars) }};
 {% if bias %}
         val += ({{ acc_type }}){{ bias }}[{{ bias_index_var }}];
 {% endif %}
@@ -30,7 +30,7 @@ for (idx_t {{ prefix_loop_vars[loop.index0] }} = 0; {{ prefix_loop_vars[loop.ind
     var = var / {{ hidden_size }};
     {{ acc_type }} inv_std = {{ acc_one_literal }} / {{ scalar_fn(SF.SQRT, acc_dtype) }}(var + {{ acc_epsilon_literal }});
     for (idx_t {{ norm_loop_var }} = 0; {{ norm_loop_var }} < {{ norm_dim }}; ++{{ norm_loop_var }}) {
-        {{ acc_type }} val = ({{ acc_type }}){{ input0 }}{% for var in prefix_loop_vars %}[{{ var }}]{% endfor %}[{{ norm_loop_var }}] + ({{ acc_type }}){{ skip }}{% for var in skip_index_vars %}[{{ var }}]{% endfor %};
+        {{ acc_type }} val = ({{ acc_type }}){{ input_at(loop_vars) }} + ({{ acc_type }}){{ skip_at(skip_index_vars) }};
 {% if bias %}
         val += ({{ acc_type }}){{ bias }}[{{ bias_index_var }}];
 {% endif %}

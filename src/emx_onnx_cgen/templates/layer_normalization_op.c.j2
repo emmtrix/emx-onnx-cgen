@@ -10,13 +10,13 @@ for (idx_t {{ prefix_loop_vars[loop.index0] }} = 0; {{ prefix_loop_vars[loop.ind
     for (idx_t {{ norm_loop_vars[loop.index0] }} = 0; {{ norm_loop_vars[loop.index0] }} < {{ dim }}; ++{{ norm_loop_vars[loop.index0] }}) {
 {% endfor %}
 {% if use_kahan %}
-        {{ acc_type }} kahan_value = ({{ acc_type }}){{ input0 }}{% for var in prefix_loop_vars %}[{{ var }}]{% endfor %}{% for var in norm_loop_vars %}[{{ var }}]{% endfor %};
+        {{ acc_type }} kahan_value = ({{ acc_type }}){{ input_at(all_loop_vars) }};
         {{ acc_type }} kahan_y = kahan_value - sum_comp;
         {{ acc_type }} kahan_t = sum + kahan_y;
         sum_comp = (kahan_t - sum) - kahan_y;
         sum = kahan_t;
 {% else %}
-        sum += ({{ acc_type }}){{ input0 }}{% for var in prefix_loop_vars %}[{{ var }}]{% endfor %}{% for var in norm_loop_vars %}[{{ var }}]{% endfor %};
+        sum += ({{ acc_type }}){{ input_at(all_loop_vars) }};
 {% endif %}
 {% for _ in norm_shape %}
     }
@@ -29,7 +29,7 @@ for (idx_t {{ prefix_loop_vars[loop.index0] }} = 0; {{ prefix_loop_vars[loop.ind
 {% for dim in norm_shape %}
     for (idx_t {{ norm_loop_vars[loop.index0] }} = 0; {{ norm_loop_vars[loop.index0] }} < {{ dim }}; ++{{ norm_loop_vars[loop.index0] }}) {
 {% endfor %}
-        {{ acc_type }} diff = ({{ acc_type }}){{ input0 }}{% for var in prefix_loop_vars %}[{{ var }}]{% endfor %}{% for var in norm_loop_vars %}[{{ var }}]{% endfor %} - mean;
+        {{ acc_type }} diff = ({{ acc_type }}){{ input_at(all_loop_vars) }} - mean;
 {% if use_kahan %}
         {{ acc_type }} kahan_value = diff * diff;
         {{ acc_type }} kahan_y = kahan_value - var_comp;
@@ -53,8 +53,8 @@ for (idx_t {{ prefix_loop_vars[loop.index0] }} = 0; {{ prefix_loop_vars[loop.ind
 {% for dim in norm_shape %}
     for (idx_t {{ norm_loop_vars[loop.index0] }} = 0; {{ norm_loop_vars[loop.index0] }} < {{ dim }}; ++{{ norm_loop_vars[loop.index0] }}) {
 {% endfor %}
-        {{ acc_type }} value = (({{ acc_type }}){{ input0 }}{% for var in prefix_loop_vars %}[{{ var }}]{% endfor %}{% for var in norm_loop_vars %}[{{ var }}]{% endfor %} - mean) * inv_std;
-        value = value * {{ scale }}{% for var in scale_index_vars %}[{{ var }}]{% endfor %}{% if bias %} + {{ bias }}{% for var in bias_index_vars %}[{{ var }}]{% endfor %}{% endif %};
+        {{ acc_type }} value = (({{ acc_type }}){{ input_at(all_loop_vars) }} - mean) * inv_std;
+        value = value * {{ scale_at(scale_index_vars) }}{% if bias_at %} + {{ bias_at(bias_index_vars) }}{% endif %};
         {{ output }}{% for var in prefix_loop_vars %}[{{ var }}]{% endfor %}{% for var in norm_loop_vars %}[{{ var }}]{% endfor %} = value;
 {% for _ in norm_shape %}
     }
