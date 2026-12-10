@@ -24,6 +24,7 @@ from .sound import (
     _square,
     layer_normalized,
 )
+from .sound_activations import Valley
 
 _MICROSOFT = "com.microsoft"
 
@@ -41,54 +42,13 @@ def _tanh_gelu(linear: float, cubic: float) -> Callable[[np.ndarray], np.ndarray
     return lambda x: 0.5 * x * (1.0 + np.tanh(linear * x + cubic * x**3))
 
 
-class _Valley:
-    """A function that falls down to its minimum and rises after it (the
-    Gelu variants): on an interval, its values at the bounds give the upper
-    bound, and the lower one too unless the minimum lies within."""
-
-    # Width around the computed minimum within which the rule takes the
-    # minimum itself, and how much below it the bound lies, for the error of
-    # the search.
-    _NEAR = 1e-6
-    _MARGIN = 1e-12
-
-    def __init__(self, function: Callable[[np.ndarray], np.ndarray]) -> None:
-        self.function = function
-        self.argmin = self._argmin(function)
-        self.minimum = float(function(np.float64(self.argmin))) - self._MARGIN
-
-    @staticmethod
-    def _argmin(function: Callable[[np.ndarray], np.ndarray]) -> float:
-        """Golden-section search on [-2, 0], where the Gelu variants have
-        their minimum."""
-        ratio = (math.sqrt(5.0) - 1.0) / 2.0
-        low, high = -2.0, 0.0
-        for _ in range(100):
-            left = high - ratio * (high - low)
-            right = low + ratio * (high - low)
-            if function(np.float64(left)) < function(np.float64(right)):
-                high = right
-            else:
-                low = left
-        return (low + high) / 2.0
-
-    def box(self, x: Box) -> Box:
-        at_low, at_high = self.function(x.low), self.function(x.high)
-        low = np.where(
-            x.high < self.argmin - self._NEAR,
-            at_high,
-            np.where(x.low > self.argmin + self._NEAR, at_low, self.minimum),
-        )
-        return Box(low, np.maximum(at_low, at_high))
-
-
-_GELU = _Valley(_erf_gelu)
-_GELU_TANH = _Valley(
+_GELU = Valley(_erf_gelu)
+_GELU_TANH = Valley(
     _tanh_gelu(math.sqrt(2.0 / math.pi), 0.044715 * math.sqrt(2.0 / math.pi))
 )
 # The constants of the FastGelu documentation, sqrt(2 / pi) and
 # 0.044715 sqrt(2 / pi) rounded.
-_FAST_GELU = _Valley(_tanh_gelu(0.797885, 0.035677))
+_FAST_GELU = Valley(_tanh_gelu(0.797885, 0.035677))
 
 
 @_rule("Gelu", attributes=("approximate",))

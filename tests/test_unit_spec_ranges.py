@@ -90,7 +90,7 @@ def test_spec_names_the_op_where_propagation_stops() -> None:
     x = helper.make_tensor_value_info("x", TensorProto.FLOAT, [2, 3])
     model = _model(
         [
-            helper.make_node("Tan", ["x"], ["s"], name="tan"),
+            helper.make_node("Hardmax", ["x"], ["s"], name="hardmax"),
             helper.make_node("Relu", ["s"], ["r"], name="relu"),
             helper.make_node("Exp", ["r"], ["y"], name="exp"),
         ],
@@ -98,12 +98,14 @@ def test_spec_names_the_op_where_propagation_stops() -> None:
         [helper.make_tensor_value_info("y", TensorProto.FLOAT, [2, 3])],
     )
     _meta(model.graph.input[0], range="[-1.0..1.0]")
-    _, _, spec = _unit_spec(model, "tan")
+    _, _, spec = _unit_spec(model, "hardmax")
     needs = _needs(spec)
-    relu_input = needs["IF-TAN-NODE1-INPUT0"]
+    relu_input = needs["IF-HARDMAX-NODE1-INPUT0"]
     assert relu_input["constraint"] is None
-    assert "interval propagation has no rule for Tan tan" in relu_input["content"]
-    second = needs["IF-TAN-NODE2-INPUT0"]
+    assert (
+        "interval propagation has no rule for Hardmax hardmax" in relu_input["content"]
+    )
+    second = needs["IF-HARDMAX-NODE2-INPUT0"]
     assert "an input of Relu relu has no range" in second["content"]
 
 
@@ -245,6 +247,17 @@ def _bounds(
     return sound_bounds(graph, inputs, constants, shapes or {}, types, opset, **options)
 
 
+# The domain of the functions that are not defined on all reals.
+_DOMAINS = {
+    "Log": (0.05, 4.0),
+    "Sqrt": (0.05, 4.0),
+    "Asin": (-1.0, 1.0),
+    "Acos": (-1.0, 1.0),
+    "Atanh": (-0.95, 0.95),
+    "Acosh": (1.0, 4.0),
+}
+
+
 @pytest.mark.parametrize(
     ("op_type", "function"),
     [
@@ -257,7 +270,7 @@ def test_scalar_monotonicity_holds_for_the_onnx_op(op_type, function) -> None:
     """ScalarFunction.monotonicity, which the interval rules use for the
     elementwise ops, against the ONNX reference of the op."""
     arity = len(function.monotonicity)
-    grid = np.linspace(0.05 if op_type in ("Log", "Sqrt") else -4.0, 4.0, 81)
+    grid = np.linspace(*_DOMAINS.get(op_type, (-4.0, 4.0)), 81)
     others = np.array([-1.5, 0.25, 2.0])
     model = _op_model(op_type, arity)
     evaluator = ReferenceEvaluator(model)
@@ -816,7 +829,7 @@ def test_attention_output_needs_only_the_values() -> None:
     q = np.zeros((1, 1, 2, 2), np.float32)
     bounds = _bounds(
         [
-            helper.make_node("Tan", ["k_in"], ["k"]),
+            helper.make_node("Hardmax", ["k_in"], ["k"]),
             helper.make_node("Attention", ["q", "k", "v"], ["y", "pk", "pv"]),
         ],
         {"k_in": (0.0, 1.0), "v": (-2.0, 3.0)},

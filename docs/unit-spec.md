@@ -299,13 +299,16 @@ rule (column `Range analysis`):
   (Neg and the subtrahend of Sub swap them). The op is evaluated with
   `onnx.reference`, so the data movement ops (Reshape, Transpose, Gather,
   Slice, Concat, Pad, …), the reductions and pools, Relu, Clip and the
-  monotone unary ops (Exp, Tanh, Sigmoid, Erf, Sqrt, Log, …) share one
-  rule. For the elementwise ops of one scalar function, the direction in
+  monotone unary ops (Exp, Tanh, Sigmoid, Erf, Sqrt, Log, Asin, Acos,
+  Sign, …) share one rule; an input interval beyond the domain of the
+  function (Sqrt, Log, Asin, Acos, Atanh, Acosh) gives no bound. For the elementwise ops of one scalar function, the direction in
   each input comes from the scalar function library
   (`ScalarFunction.monotonicity` in `shared/scalar_functions.py`). With
   non-constant indices, the ops that select values (Gather, Slice,
   ReduceMax, …) still give the hull of their data inputs. QuantizeLinear
   and DequantizeLinear are monotone for a constant positive scale;
+  LeakyRelu, Elu, Celu, HardSigmoid, Selu and ThresholdedRelu for
+  non-negative attributes, Shrink for a bias up to lambd;
 - Mul, Div (not for integers, and not for a divisor interval that contains
   0), Reciprocal and Abs per element;
 - Pow with a constant exponent (the extremes lie at the bounds or at 0; a
@@ -334,6 +337,16 @@ rule (column `Range analysis`):
   element lies within the values of V of its head and column over all
   keys (and 0, where a mask can hide every key of a query row); the
   present key and value are concatenations.
+
+The activations that are not monotone (`unit_spec/sound_activations.py`):
+HardSwish, Mish and Swish (and Gelu) fall to one minimum and rise after
+it, so the values at the bounds give the upper bound and the lower one
+too, unless the minimum lies between them; PRelu is linear on either side
+of 0, Cosh has its minimum at 0, and Tan rises between its poles (no bound
+across one). InstanceNormalization and GroupNormalization
+(`unit_spec/sound_normalization.py`) are LayerNormalization over the
+spatial elements of a channel or of a group of channels, then scaled and
+shifted per channel.
 
 Comparisons, logic and the ops that build masks and indices have rules in
 `unit_spec/sound_logic.py`. A bool tensor gets `[0..1]` per element, or
