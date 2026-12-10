@@ -1432,11 +1432,8 @@ class ArrayFeatureExtractorOp(RenderableOpBase):
                 "ArrayFeatureExtractor requires indices to have rank >= 1"
             )
         num_indices = _shape_product(indices_shape)
-        if len(data_shape) == 1:
-            output_shape = (num_indices,)
-        else:
-            output_shape = (*data_shape[:-1], num_indices)
-        ctx.set_shape(self.output, output_shape)
+        # A vector gives one row, as in onnxruntime and onnx.reference.
+        ctx.set_shape(self.output, (*(data_shape[:-1] or (1,)), num_indices))
 
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
@@ -1492,7 +1489,9 @@ class ArrayFeatureExtractorOp(RenderableOpBase):
                 indices_loop_vars=indices_loop_vars,
                 index_components=tuple(zip(indices_loop_vars, indices_strides)),
                 index_expr=indices_param.ref_at(indices_loop_vars),
-                data_expr=data_param.ref_at([*prefix_loop_vars, "feature_index"]),
+                data_expr=data_param.ref_at(
+                    [*prefix_loop_vars[: len(data_shape) - 1], "feature_index"]
+                ),
                 num_indices=num_indices,
                 last_axis_dim=data_shape[-1],
             )
