@@ -432,3 +432,39 @@ def test_qattention_without_zero_points() -> None:
     ranges = {"x": ((2, 3, 4), np.uint8, 0.0, 40.0)}
     bounds = checked_bounds([node], ranges, _qattention_constants(False))
     assert np.isfinite(bounds["y"]).all()
+
+
+def test_qembed_layer_normalization() -> None:
+    rng = np.random.default_rng(4)
+    hidden = 6
+    tables = {
+        "word": (10, hidden),
+        "position": (8, hidden),
+        "segment": (2, hidden),
+        "gamma": (hidden,),
+        "beta": (hidden,),
+    }
+    constants: dict[str, np.ndarray] = {}
+    for name, shape in tables.items():
+        constants[name] = rng.integers(0, 255, shape).astype(np.uint8)
+        constants[f"{name}_scale"] = np.asarray(0.01, np.float32)
+        constants[f"{name}_zero"] = np.asarray(128, np.uint8)
+    names = list(tables)
+    node = helper.make_node(
+        "QEmbedLayerNormalization",
+        ["ids", "segments", *names, "mask"]
+        + [f"{name}_scale" for name in names]
+        + [f"{name}_zero" for name in names],
+        ["y", "mask_index"],
+        domain="com.microsoft",
+        epsilon=1e-5,
+    )
+    ranges = {
+        "ids": ((2, 5), np.int32, 0, 9),
+        "segments": ((2, 5), np.int32, 0, 1),
+        "mask": ((2, 5), np.int32, 0, 1),
+    }
+    bounds = checked_bounds(
+        [node], ranges, constants, types={"mask_index": np.int32}, samples=40
+    )
+    assert set(bounds) == {"y", "mask_index"}

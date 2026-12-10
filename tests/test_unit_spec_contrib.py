@@ -8,6 +8,8 @@ import onnx
 import pytest
 from onnx import TensorProto, helper, numpy_helper
 
+from unit_spec_bounds import checked_bounds
+
 from emx_onnx_cgen.unit_spec.sound import sound_bounds
 
 ort = pytest.importorskip("onnxruntime")
@@ -418,3 +420,266 @@ def test_multi_head_attention_with_packed_inputs_has_no_bound() -> None:
         21,
     )
     assert "y" not in bounds
+
+
+# -- simple and fused contrib ops -------------------------------------------------
+
+
+def test_contrib_trilu() -> None:
+    node = helper.make_node("Trilu", ["x", "k"], ["y"], domain=_MICROSOFT, upper=0)
+    ranges = {"x": ((3, 4), np.float32, 1.0, 2.0)}
+    constants = {"k": np.asarray(1, np.int64)}
+    assert checked_bounds([node], ranges, constants)["y"] == (0.0, 2.0)
+
+
+@pytest.mark.parametrize("axis", [0, -1, 2])
+def test_expand_dims(axis) -> None:
+    node = helper.make_node("ExpandDims", ["x", "axis"], ["y"], domain=_MICROSOFT)
+    # ONNX Runtime crashes on a constant axis.
+    ranges = {
+        "x": ((2, 3), np.float32, -2.0, 3.0),
+        "axis": ((), np.int32, axis, axis),
+    }
+    assert checked_bounds([node], ranges)["y"] == (-2.0, 3.0)
+
+
+def test_matmul_integer16() -> None:
+    node = helper.make_node("MatMulInteger16", ["a", "b"], ["y"], domain=_MICROSOFT)
+    ranges = {
+        "a": ((2, 3), np.int16, -100, 50),
+        "b": ((3, 4), np.int16, -20, 30),
+    }
+    # Midpoint-radius form: exact only where one factor is a constant.
+    bound = checked_bounds([node], ranges, types={"y": np.int32})["y"]
+    assert bound == (-9000.0, 8250.0)
+
+
+@pytest.mark.parametrize(("trans_a", "trans_b"), [(0, 0), (1, 0), (0, 1), (1, 1)])
+@pytest.mark.parametrize("alpha", [1.0, -0.5])
+def test_fused_matmul(trans_a, trans_b, alpha) -> None:
+    node = helper.make_node(
+        "FusedMatMul",
+        ["a", "b"],
+        ["y"],
+        domain=_MICROSOFT,
+        alpha=alpha,
+        transA=trans_a,
+        transB=trans_b,
+    )
+    a_shape = (2, 3, 4) if trans_a else (2, 4, 3)
+    b_shape = (5, 3) if trans_b else (3, 5)
+    ranges = {
+        "a": (a_shape, np.float32, -1.0, 2.0),
+        "b": (b_shape, np.float32, 0.5, 1.0),
+    }
+    assert checked_bounds([node], ranges)["y"] is not None
+
+
+@pytest.mark.parametrize(
+    ("activation", "params"),
+    [
+        ("Relu", None),
+        ("Tanh", None),
+        ("Sigmoid", None),
+        ("LeakyRelu", [0.1]),
+        ("HardSigmoid", [0.3, 0.4]),
+        ("Clip", [-0.5, 1.5]),
+    ],
+)
+@pytest.mark.parametrize("with_z", [False, True])
+def test_fused_conv(activation, params, with_z) -> None:
+    attributes = {"activation": activation, "kernel_shape": [3, 3], "pads": [1] * 4}
+    if params is not None:
+        attributes["activation_params"] = params
+    inputs = ["x", "w", "b", "z" if with_z else ""]
+    node = helper.make_node("FusedConv", inputs, ["y"], domain=_MICROSOFT, **attributes)
+    rng = np.random.default_rng(1)
+    constants = {
+        "w": rng.uniform(-0.5, 0.5, (2, 3, 3, 3)).astype(np.float32),
+        "b": np.asarray([0.1, -0.2], np.float32),
+    }
+    ranges = {"x": ((1, 3, 5, 5), np.float32, -1.0, 2.0)}
+    if with_z:
+        ranges["z"] = ((1, 2, 5, 5), np.float32, -0.5, 0.5)
+    assert checked_bounds([node], ranges, constants)["y"] is not None
+
+
+@pytest.mark.parametrize("masked", [False, True])
+def test_maxpool_with_mask(masked) -> None:
+    node = helper.make_node(
+        "MaxpoolWithMask",
+        ["x", "mask"],
+        ["y"],
+        domain=_MICROSOFT,
+        kernel_shape=[2, 2],
+        strides=[2, 2],
+    )
+    ranges = {"x": ((1, 2, 4, 4), np.float32, -2.0, 3.0)}
+    mask = np.ones((1, 2, 4, 4), np.int32)
+    if masked:
+        mask[0, 0, :2, :2] = 0
+    bounds = checked_bounds([node], ranges, {"mask": mask})
+    assert bounds == ({} if masked else {"y": (-2.0, 3.0)})
+
+
+def test_nhwc_max_pool() -> None:
+    node = helper.make_node(
+        "NhwcMaxPool", ["x"], ["y"], domain=_MICROSOFT, kernel_shape=[2, 2]
+    )
+    ranges = {"x": ((1, 4, 4, 3), np.uint8, 10, 200)}
+    assert checked_bounds([node], ranges, types={"y": np.uint8})["y"] == (10, 200)
+
+
+@pytest.mark.parametrize("past", [False, True])
+@pytest.mark.parametrize("unidirectional", [0, 1])
+@pytest.mark.parametrize("mask", [False, True])
+def test_contrib_attention(past, unidirectional, mask) -> None:
+    batch, length, hidden, heads, past_length = 2, 3, 8, 2, 4
+    rng = np.random.default_rng(2)
+    constants = {
+        "w": rng.uniform(-0.5, 0.5, (hidden, 3 * hidden)).astype(np.float32),
+        "bias": rng.uniform(-0.1, 0.1, (3 * hidden,)).astype(np.float32),
+    }
+    ranges = {"x": ((batch, length, hidden), np.float32, -1.0, 1.0)}
+    total = length + (past_length if past else 0)
+    if past:
+        size = hidden // heads
+        ranges["past"] = ((2, batch, heads, past_length, size), np.float32, -2.0, 2.0)
+    if mask:
+        constants["mask"] = np.asarray([[1] * total, [1] * (total - 1) + [0]], np.int32)
+    node = helper.make_node(
+        "Attention",
+        ["x", "w", "bias", "mask" if mask else "", "past" if past else ""],
+        ["y", "present"] if past else ["y"],
+        domain=_MICROSOFT,
+        num_heads=heads,
+        unidirectional=unidirectional,
+    )
+    bounds = checked_bounds([node], ranges, constants, samples=40)
+    assert set(bounds) == ({"y", "present"} if past else {"y"})
+
+
+def _embedding_tables(hidden: int = 6) -> dict[str, np.ndarray]:
+    rng = np.random.default_rng(3)
+    return {
+        "word": rng.uniform(-1.0, 1.0, (10, hidden)).astype(np.float32),
+        "position": rng.uniform(-0.5, 0.5, (8, hidden)).astype(np.float32),
+        "segment": rng.uniform(-0.2, 0.2, (2, hidden)).astype(np.float32),
+        "gamma": rng.uniform(0.5, 1.5, (hidden,)).astype(np.float32),
+        "beta": rng.uniform(-0.1, 0.1, (hidden,)).astype(np.float32),
+    }
+
+
+@pytest.mark.parametrize("position_ids", [False, True])
+def test_embed_layer_normalization(position_ids) -> None:
+    inputs = ["ids", "segments", "word", "position", "segment", "gamma", "beta"]
+    inputs += ["mask", "position_ids" if position_ids else ""]
+    node = helper.make_node(
+        "EmbedLayerNormalization",
+        inputs,
+        ["y", "mask_index", "sum"],
+        domain=_MICROSOFT,
+        epsilon=1e-5,
+        mask_index_type=1,
+    )
+    ranges = {
+        "ids": ((2, 5), np.int32, 0, 9),
+        "segments": ((2, 5), np.int32, 0, 1),
+        "mask": ((2, 5), np.int32, 0, 1),
+    }
+    if position_ids:
+        ranges["position_ids"] = ((2, 5), np.int32, 0, 7)
+    types = {"mask_index": np.int32}
+    bounds = checked_bounds([node], ranges, _embedding_tables(), types=types)
+    assert set(bounds) == {"y", "mask_index", "sum"}
+    assert bounds["mask_index"] == (0.0, 5.0)
+
+
+@pytest.mark.parametrize("bits", [8, 4])
+def test_group_query_attention_with_a_quantized_cache(bits) -> None:
+    """With a past: ONNX Runtime types the present by it."""
+    batch, length, heads, kv_heads, size, past_length = 1, 3, 4, 2, 16, 5
+    total = past_length + length
+    cache_size = size if bits == 8 else size // 2
+    cache_type = np.int8 if bits == 8 else np.uint8
+    constants = {
+        "seqlens_k": np.array([total - 1], np.int32),
+        "total": np.array(total, np.int32),
+        "k_scale": np.array([0.05], np.float32),
+        "v_scale": np.array([0.3], np.float32),
+    }
+    ranges = {
+        "q": ((batch, length, heads * size), np.float32, -1.0, 1.0),
+        "k": ((batch, length, kv_heads * size), np.float32, -2.0, 1.0),
+        "v": ((batch, length, kv_heads * size), np.float32, 0.5, 2.0),
+    }
+    shape = (batch, kv_heads, past_length, cache_size)
+    low, high = (-20, 30) if bits == 8 else (0, 255)
+    ranges["past_k"] = (shape, cache_type, low, high)
+    ranges["past_v"] = (shape, cache_type, low, high)
+    inputs = ["q", "k", "v", "past_k", "past_v"]
+    inputs += ["seqlens_k", "total", "", "", "", "", "", "k_scale", "v_scale"]
+    node = helper.make_node(
+        "GroupQueryAttention",
+        inputs,
+        ["y", "present_k", "present_v"],
+        domain=_MICROSOFT,
+        num_heads=heads,
+        kv_num_heads=kv_heads,
+        k_quant_type="PER_TENSOR",
+        v_quant_type="PER_TENSOR",
+        kv_cache_bit_width=bits,
+    )
+    types = {"present_k": cache_type, "present_v": cache_type}
+    bounds = checked_bounds([node], ranges, constants, types=types, samples=40)
+    assert set(bounds) == {"y", "present_k", "present_v"}
+
+
+@pytest.mark.parametrize(("batch_a", "batch_b"), [(1, 0), (0, 1), (1, 1)])
+def test_fused_matmul_transposes_the_batch(batch_a, batch_b) -> None:
+    node = helper.make_node(
+        "FusedMatMul",
+        ["a", "b"],
+        ["y"],
+        domain=_MICROSOFT,
+        transBatchA=batch_a,
+        transBatchB=batch_b,
+    )
+    # op(A) is (3, 4, 2, 5), op(B) is (3, 4, 5, 6); the batches differ in
+    # their ranges, so a wrong order of the axes misses the outputs.
+    a_shape = (2, 3, 4, 5) if batch_a else (3, 4, 2, 5)
+    b_shape = (5, 3, 4, 6) if batch_b else (3, 4, 5, 6)
+    rng = np.random.default_rng(5)
+    constants = {"b": rng.uniform(-1.0, 1.0, b_shape).astype(np.float32)}
+    ranges = {"a": (a_shape, np.float32, -1.0, 2.0)}
+    assert checked_bounds([node], ranges, constants)["y"] is not None
+
+
+def test_fused_matmul_of_vectors_ignores_the_transposes() -> None:
+    node = helper.make_node(
+        "FusedMatMul", ["a", "b"], ["y"], domain=_MICROSOFT, transA=1, transB=1
+    )
+    ranges = {
+        "a": ((3,), np.float32, -1.0, 2.0),
+        "b": ((3,), np.float32, 0.5, 1.0),
+    }
+    # Midpoint-radius form: exact only where one factor is a constant.
+    assert checked_bounds([node], ranges)["y"] == (-3.75, 6.0)
+
+
+def test_embed_layer_normalization_counts_the_ones_of_the_mask() -> None:
+    inputs = ["ids", "segments", "word", "position", "segment", "gamma", "beta"]
+    node = helper.make_node(
+        "EmbedLayerNormalization",
+        [*inputs, "mask"],
+        ["y", "mask_index"],
+        domain=_MICROSOFT,
+    )
+    ranges = {
+        "ids": ((2, 5), np.int32, 0, 9),
+        "segments": ((2, 5), np.int32, 0, 1),
+        "mask": ((2, 5), np.int32, 2, 3),
+    }
+    types = {"mask_index": np.int32}
+    bounds = checked_bounds([node], ranges, _embedding_tables(), types=types)
+    assert bounds["mask_index"] == (0.0, 0.0)

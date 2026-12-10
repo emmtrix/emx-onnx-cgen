@@ -305,7 +305,8 @@ rule (column `Range analysis`):
   each input comes from the scalar function library
   (`ScalarFunction.monotonicity` in `shared/scalar_functions.py`). With
   non-constant indices, the ops that select values (Gather, Slice,
-  ReduceMax, …) still give the hull of their data inputs. QuantizeLinear
+  ReduceMax, ReverseSequence, Compress, OneHot, …) still give the hull of
+  their data inputs. QuantizeLinear
   and DequantizeLinear are monotone for a constant positive scale;
   LeakyRelu, Elu, Celu, HardSigmoid, Selu and ThresholdedRelu for
   non-negative attributes, Shrink for a bias up to lambd;
@@ -341,7 +342,8 @@ rule (column `Range analysis`):
 The activations that are not monotone (`unit_spec/sound_activations.py`):
 HardSwish, Mish and Swish (and Gelu) fall to one minimum and rise after
 it, so the values at the bounds give the upper bound and the lower one
-too, unless the minimum lies between them; PRelu is linear on either side
+too, unless the minimum lies between them; SwiGLU is the interval product
+of Swish of the gate and the value half; PRelu is linear on either side
 of 0, Cosh has its minimum at 0, and Tan rises between its poles (no bound
 across one). InstanceNormalization and GroupNormalization
 (`unit_spec/sound_normalization.py`) are LayerNormalization over the
@@ -408,7 +410,21 @@ Comparisons, logic and the ops that build masks and indices have rules in
   values between start and limit (no bound for 16-bit floats, whose sum
   can round beyond them); ConstantOfShape its value; ArgMax and ArgMin the
   indices of the reduced axis; Shape and Size the dims they read, where
-  they are known; CastLike as Cast.
+  they are known; CastLike as Cast;
+- Scatter as ScatterElements, TensorScatter the cache and the update rows;
+  TopK the values of its input (per element for a constant K) and the
+  indices of the axis; IsInf and IsNaN 0 for the finite bounds; EyeLike 0
+  and 1, or exactly 0 where the diagonal lies outside the shape;
+- BitwiseAnd, BitwiseOr and BitwiseXor from the sign and the bit length
+  of the operands (And of a non-negative operand is between 0 and it, Or
+  of negative operands negative, Xor of operands of the same sign
+  non-negative); BitwiseNot is `-1 - x` (`max - x` unsigned); BitShift
+  the corners of `x * 2^s` and `floor(x / 2^s)`, no bound for a shift
+  beyond the bits of the type.
+
+The experimental ops that ONNX Runtime still runs (Affine, Scale,
+ImageScaler, Crop; `unit_spec/sound_experimental.py`) are affine per
+channel, or the hull for Crop.
 
 The ops of ONNX Runtime exports have rules of their own
 (`unit_spec/sound_contrib.py`):
@@ -428,7 +444,13 @@ The ops of ONNX Runtime exports have rules of their own
   values over the past and new keys and 0 (smooth softmax and a head sink
   make the weights add up to less than 1), the present key (rotated with
   `do_rotary`) and value within the past and the new rows and 0 (the rows
-  beyond them). A quantized KV cache is not covered;
+  beyond them). A quantized KV cache (8 or 4 bits, the same type for keys
+  and values) holds `round(v / scale)` clamped to the integers, the 4-bit
+  values plus 8 packed two per byte; the output lies within these
+  integers times the scale;
+- Attention: Q, K and V from the input times the weights plus the bias,
+  then as QAttention below; the present gets no bound with
+  `do_rotary` or `past_present_share_buffer`;
 - MultiHeadAttention: each output element within the values of its batch
   and column over the past and the new keys, with their part of the bias
   (over all batches with `cache_indirection`, and 0 with a key padding
@@ -438,7 +460,15 @@ The ops of ONNX Runtime exports have rules of their own
   not covered; a shared buffer (`past_sequence_length`) gives no bound of
   the present;
 - MatMulNBits with constant weights, scales and zero points of 2, 4 or 8
-  bits: dequantized, then as MatMul.
+  bits: dequantized, then as MatMul;
+- FusedMatMul as MatMul with transposes and `alpha`; MatMulInteger16 as
+  MatMulInteger; FusedConv as Conv plus `Z`, then its activation (Relu,
+  Tanh, Sigmoid, LeakyRelu, HardSigmoid, Clip); MaxpoolWithMask as
+  MaxPool where the mask is non-zero everywhere; NhwcMaxPool and
+  ExpandDims the hull; Trilu as the onnx op;
+- EmbedLayerNormalization: LayerNormalization of the sum of the selected
+  rows of the word, position and segment tables; the mask index counts
+  the ones of the mask, the embedding sum is the sum itself.
 
 The quantized ops of ONNX Runtime have their rules in
 `unit_spec/sound_quantized.py`. They need constant scales, positive
@@ -466,6 +496,8 @@ except where noted:
   the past and the new keys, and 0 with `mask_index`. The present is the
   past key and value followed by the new rows; it gets no bound with
   `do_rotary` or `past_present_share_buffer`.
+- QEmbedLayerNormalization as EmbedLayerNormalization of the dequantized
+  tables, gamma and beta.
 - GatherBlockQuantized with constant data, scales and zero points: a
   Gather of the dequantized table (packed 2- and 4-bit values in uint8
   unpacked, lowest bits first, the default zero point in the middle of an

@@ -29,14 +29,19 @@ from .sound import (
     Result,
     _apply,
     _dequantized,
-    _heads,
     _interval_matmul,
-    _merge_heads,
     _monotone,
     _positive,
     _requantized,
     _rule,
     _shifted,
+    layer_normalized,
+)
+from .sound_contrib import (
+    attention_output,
+    attention_rows,
+    embedding_sum,
+    mask_count,
 )
 
 _MICROSOFT = "com.microsoft"
@@ -364,50 +369,15 @@ def _qattention(ctx: NodeContext) -> Result:
     product = _interval_matmul(x, weight)
     qkv = Box(product.low + bias.low, product.high + bias.high)
     hidden = qkv.low.shape[2] // 3
-    keys = _qattention_rows(ctx, qkv, 1, hidden, heads)
-    values = _qattention_rows(ctx, qkv, 2, hidden, heads)
-    output = _qattention_output(ctx, values)
+    keys = attention_rows(ctx, qkv, 1, hidden, heads, past=8)
+    values = attention_rows(ctx, qkv, 2, hidden, heads, past=8)
+    output = attention_output(ctx, values, masks=(5,))
     if keys is None or values is None or ctx.attribute("past_present_share_buffer", 0):
         return [output, None]
     if ctx.attribute("do_rotary", 0):
         return [output, None]
     present = Box(np.stack([keys.low, values.low]), np.stack([keys.high, values.high]))
     return [output, present]
-
-
-def _qattention_rows(
-    ctx: NodeContext, qkv: Box, part: int, hidden: int, heads: int
-) -> Box | None:
-    """The keys (``part`` 1) or values (2) as (batch, heads, length, size):
-    the past followed by the new rows."""
-    columns = slice(part * hidden, (part + 1) * hidden)
-    new = _heads(Box(qkv.low[..., columns], qkv.high[..., columns]), heads)
-    if new is None or not ctx.name(8):
-        return new
-    past = ctx.full(8)
-    if past is None or past.low.ndim != 5 or past.low.shape[0] != 2:
-        return None
-    past_low, past_high = past.low[part - 1], past.high[part - 1]
-    if past_low.shape[:2] != new.low.shape[:2] or past_low.shape[3] != new.low.shape[3]:
-        return None
-    return Box(
-        np.concatenate([past_low, new.low], axis=2),
-        np.concatenate([past_high, new.high], axis=2),
-    )
-
-
-def _qattention_output(ctx: NodeContext, values: Box | None) -> Box | None:
-    shape = ctx.static_shape(0)
-    if values is None or shape is None:
-        return None
-    low = values.low.min(axis=2, keepdims=True)
-    high = values.high.max(axis=2, keepdims=True)
-    if ctx.name(5):
-        low, high = np.minimum(low, 0.0), np.maximum(high, 0.0)
-    batch, heads, _, size = values.low.shape
-    rows = (batch, heads, shape[1], size)
-    low, high = np.broadcast_to(low, rows), np.broadcast_to(high, rows)
-    return Box(_merge_heads(low), _merge_heads(high))
 
 
 # -- GatherBlockQuantized --------------------------------------------------------
@@ -529,3 +499,30 @@ def _unpacked(packed: np.ndarray, bits: int, axis: int) -> np.ndarray:
     values = (moved[..., None] >> shifts) & ((1 << bits) - 1)
     values = values.reshape(moved.shape[:-1] + (moved.shape[-1] * count,))
     return np.moveaxis(values.astype(np.float64), -1, axis)
+
+
+# -- QEmbedLayerNormalization ----------------------------------------------------
+
+
+@_rule("QEmbedLayerNormalization", domain=_MICROSOFT, attributes=("epsilon",))
+def _qembed_layer_normalization(ctx: NodeContext) -> Result:
+    """EmbedLayerNormalization of the dequantized tables, gamma and beta
+    (each with a constant scale and a zero point)."""
+    segment = _scaled(ctx, 4, 10, 15) if ctx.name(4) else None
+    embedding = embedding_sum(
+        ctx,
+        word=_scaled(ctx, 2, 8, 13),
+        position=_scaled(ctx, 3, 9, 14),
+        segment=segment,
+        position_ids=None,
+    )
+    gamma = _scaled(ctx, 5, 11, 16)
+    beta = _scaled(ctx, 6, 12, 17)
+    if embedding is None or gamma is None or beta is None:
+        return None
+    if ctx.name(4) and segment is None:
+        return None
+    epsilon = float(ctx.attribute("epsilon", 1e-12))  # type: ignore[arg-type]
+    normalized = layer_normalized(embedding, -1, epsilon, gamma, beta)
+    output = None if normalized is None else normalized[0]
+    return [output, mask_count(ctx, 7)]

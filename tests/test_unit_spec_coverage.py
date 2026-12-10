@@ -103,10 +103,12 @@ def _runtime_schemas() -> dict:
 
     if ort.__version__ != "1.27.0":
         pytest.skip(f"RUNTIME_SCHEMAS follow onnxruntime 1.27.0, not {ort.__version__}")
-    return {
-        (schema.domain, schema.name): schema
-        for schema in state.get_all_operator_schema()
-    }
+    latest: dict = {}
+    for schema in state.get_all_operator_schema():
+        key = (schema.domain, schema.name)
+        if key not in latest or schema.since_version > latest[key].since_version:
+            latest[key] = schema
+    return latest
 
 
 def _runtime_defaults(schema) -> dict[str, object]:
@@ -127,7 +129,7 @@ def test_rules_follow_the_installed_onnxruntime(key: tuple[str, str]) -> None:
     assert schema is not None, f"onnxruntime has no op {key}"
     assert coverage.schema_of(key[1], key[0], None) is None
     reviewed = RUNTIME_SCHEMAS[key]
-    assert schema.since_version == 1
+    assert schema.since_version == reviewed.since_version
     assert len(schema.inputs) == reviewed.inputs
     variadic = str(schema.inputs[-1].option).endswith("Variadic")
     assert variadic == reviewed.variadic

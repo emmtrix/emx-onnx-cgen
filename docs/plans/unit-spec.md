@@ -28,50 +28,31 @@ only the generic requirement.
 
 ## Steps
 
-Each step is one PR and usable on its own; 14 remain. Ops that are not
+Each step is one PR and usable on its own; 6 remain. Ops that are not
 listed (strings, sequences, random numbers, training, tokenizers and hashes,
 ImageDecoder, MoE, DFT and STFT, Det and Inverse, the loss functions, and
 QLinearConv and QLinearReduceMean of `com.microsoft`, which emx does not
 lower yet) get a rule only when a model needs one, as a new step.
 
-Range rules:
-
-1. Simple ops: Affine, Scale, ImageScaler, Crop, CenterCropPad,
-   ReverseSequence, EyeLike, OneHot, IsInf, IsNaN, the bitwise ops and
-   BitShift, Compress, TopK, Scatter, TensorScatter, and Trilu and
-   ExpandDims of `com.microsoft`.
-2. Sampling: Resize with cubic interpolation, GridSample (both domains),
-   RoiAlign, AffineGrid, CropAndResize, Col2Im, DeformConv.
-3. Fused ops: SwiGLU, and FusedConv, FusedMatMul, MatMulInteger16,
-   MaxpoolWithMask, NhwcMaxPool, Attention, EmbedLayerNormalization and
-   QEmbedLayerNormalization of `com.microsoft`.
-4. GroupQueryAttention with a quantized KV cache.
-5. The subgraphs of If, Loop and Scan.
-6. Zonotope rules for LayerNormalization and Attention, and for a MatMul
+1. Range rules for sampling: Resize with cubic interpolation, GridSample
+   (both domains), RoiAlign, AffineGrid, CropAndResize, Col2Im, DeformConv.
+2. Range rules for the subgraphs of If, Loop and Scan.
+3. Zonotope rules for LayerNormalization and Attention, and for a MatMul
    behind Softmax, that the weights add up to 1 (the decomposed attention
    stays at the interval bound of `weights @ V`).
-
-Requirement templates, each with the class rules and the derivation rules
-for the helper arguments of its ops once their kernels are checked:
-
-7. Conv, and the coverage of the templates in `SUPPORT_OPS.md` from the
-   template registry.
-8. Pooling.
-9. Reductions.
-10. Reshape, Transpose and Concat.
-11. The quantization ops, and the class rules for the saturation of Sigmoid
-    and Tanh and the domain limits of Log and Sqrt, and the helper
-    arguments of Clip.
-
-Smaller gaps:
-
-12. `--spec-out` and `--header-out` with `--emit-data-file`, and the hashes
-    of external data files in `source_model`.
-13. Graph inputs and outputs of the float8/float4 types in the header (the
-    C file declares the types itself), and the definitions of the scalar
-    helpers of the other types (float16, integers, bool).
-14. Values of constant tensors inside subgraphs (only the main graph is
-    evaluated).
+4. Requirement templates for Conv, pooling and the reductions, with the
+   derivation rules for the helper arguments of pooling and the reductions
+   once their kernels are checked, and the coverage of the templates in
+   `SUPPORT_OPS.md` from the template registry.
+5. Requirement templates for Reshape, Transpose, Concat and the
+   quantization ops, the class rules for the saturation of Sigmoid and Tanh
+   and the domain limits of Log and Sqrt, and the helper arguments of Clip.
+6. Smaller gaps: `--spec-out` and `--header-out` with `--emit-data-file`,
+   and the hashes of external data files in `source_model`; graph inputs
+   and outputs of the float8/float4 types in the header (the C file
+   declares the types itself); the definitions of the scalar helpers of the
+   other types (float16, integers, bool); values of constant tensors inside
+   subgraphs (only the main graph is evaluated).
 
 ## Open questions
 
