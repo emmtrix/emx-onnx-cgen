@@ -563,7 +563,10 @@ When adding support for a new operator:
    or `CEmitterCompat.matmul_index_exprs`, take its shape from `input_views`,
    and add a case to `_VIEW_CASES` in `tests/test_tensor_views.py`. An op
    whose kernel cannot sets `__reads_views__ = False`; one that reads only
-   some inputs through views overrides `view_input_fields`. A
+   some inputs through views overrides `view_input_fields`. An op that only
+   moves data (every output element is one input element, as in Slice or
+   Unsqueeze) implements `OpBase.output_views`, so that it folds into the
+   kernels that read it. A
    growing state (a KV cache appended with Concat) is a buffer declared with
    its capacity and read up to its length; only ops listed in
    `_CAPACITY_VIEW_READERS` (`state_aliasing.py`) may read it, so add a kernel
