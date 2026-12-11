@@ -15,9 +15,76 @@ A Reshape that merges or splits axes still copies (its mapping needs `/` and
 Qwen2.5-0.5B the attention transposes stay because they feed such a `Reshape`
 or a state.
 
+A view ends at an op that computes. The LM head of Qwen2.5-0.5B is
+`MatMul(x, DequantizeLinear(Transpose(W_q)))` with the tied embedding `W_q`
+(`[151936, 896]` uint8, scalar constant scale and zero point). The Transpose
+folds into the DequantizeLinear kernel, which reads `W_q[i1][i0]` with a
+stride of 896 bytes and writes the dequantized matrix as a float temporary
+`[896][151936]` (545 MB) in every decode step; the MatMul then reads it. With
+gcc 14 (`-O3 -march=native`) the chat runs at about 2.6 tokens/s: about 385 ms
+per token, of which the DequantizeLinear kernel takes about 317 ms, the LM head
+MatMul about 42 ms and the 24 layers together about 26 ms (measured by leaving
+out the calls).
+
 ## Steps
 
-1. **Views on the write side (`--tensor-views multi-write`).** If the
+1. **Fold DequantizeLinear into its readers (a value map on views).** A
+   `TensorView` gets an optional value map besides the subscripts: how the
+   element the op sees is computed from the source element. DequantizeLinear
+   with a constant scalar scale and zero point states such a view of its
+   output (`OpBase.output_views`): `((float)src[...] - zp) * scale`. Views
+   compose as before, so `DequantizeLinear(Transpose(W_q))` becomes one view
+   on `W_q`, and the LM head kernel reads the weight itself:
+
+   ```c
+   void node_lm_head_matmul(const float input0[1][1][896],
+                            const uint8_t input1[restrict 151936][896], ...) {
+       for (idx_t i2 = 0; i2 < 151936; ++i2) {
+           float acc = 0.0f;
+           for (idx_t k = 0; k < 896; ++k)
+               acc += input0[0][0][k] * (((float)input1[i2][k] - zp) * scale);
+           output[0][0][i2] = acc;
+       }
+   }
+   ```
+
+   The float temporary and the DequantizeLinear kernel disappear, the inner
+   loop reads `W_q` contiguously, and every element and the order of the sum
+   are the same as today, so the output does not change. Without the
+   DequantizeLinear call the chat ran at about 14.8 tokens/s, an upper bound
+   for this step (the MatMul then converts the uint8 values itself).
+
+   What changes:
+   - `TensorView` carries the value map and the dtype of the source, so that
+     the parameter is declared with the source's type (`uint8_t`), and
+     `TensorView.then` composes value maps.
+   - `TensorParam.ref_at` and `CEmitterCompat.matmul_index_exprs` wrap the
+     element access in the value map. Scale and zero point are rendered as
+     literals or passed as extra scalar parameters of the reader.
+   - The reader recomputes the value map at every read. That is free for an
+     elementwise reader and for a MatMul with few rows (decode), but a MatMul
+     with many rows (prefill) dequantizes every element once per row: there
+     the reader declines the view (a row limit in `view_input_fields`) and
+     the temporary stays.
+   - `fold_views` and the unit specification (`NodeInfo.folded_inputs`)
+     already record the folded ONNX nodes; the spec states the input as
+     `DequantizeLinear` of the parameter.
+   - Per-axis scales (a scale vector indexed by the subscript of the quantized
+     axis) and Cast fit the same value map; they can follow when a model
+     needs them.
+
+   Alternatives considered:
+   - Moving only the Transpose view through DequantizeLinear (transpose
+     sinking, see the open questions): the kernel then writes `[151936][896]`
+     contiguously and the MatMul reads a transposed view of it. The strided
+     read goes away, the 545 MB temporary written and read per step stays.
+   - Rewriting to `scale * (x · W_q - zp * sum(x))`: one multiply less per
+     element, but the rounding changes, so the output is no longer the same
+     as the reference's.
+   - Constant folding the dequantized weight: 545 MB of float weights in
+     place of 136 MB.
+
+2. **Views on the write side (`--tensor-views multi-write`).** If the
    ops that compute the parts of a `Concat` write into views of its output
    (offsets along the concat axis), the copy disappears. The same holds for a
    `Pad` with constant pads (as `--explicit-padding` inserts them in front of
