@@ -74,7 +74,11 @@ from .view_folding import (
     fold_views,
     place_concat_parts,
 )
-from .state_aliasing import apply_state_aliasing, resolve_state_pairs
+from .state_aliasing import (
+    apply_state_aliasing,
+    growing_state_view_sources,
+    resolve_state_pairs,
+)
 
 # Keep this env var near the lowering loop so future shape-debug work can find it fast.
 _DEBUG_LOWERING_FAILURES_ENV = "EMX_DEBUG_LOWERING_FAILURES"
@@ -771,7 +775,13 @@ class Compiler:
         )
         in_place: tuple[tuple[str, str], ...] = ()
         if self._options.tensor_views != "off":
-            ops, node_infos = fold_views(ops, node_infos, op_ctx, kept_names=kept_names)
+            ops, node_infos = fold_views(
+                ops,
+                node_infos,
+                op_ctx,
+                kept_names=kept_names,
+                view_sources=growing_state_view_sources(state_pairs, ops, op_ctx),
+            )
         if self._options.tensor_views == "multi-write":
             ops, node_infos = place_concat_parts(
                 ops, node_infos, op_ctx, kept_names=kept_names

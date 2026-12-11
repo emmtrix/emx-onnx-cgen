@@ -365,6 +365,44 @@ _C_KEYWORDS = {
 }
 
 
+def check_growing_state_params(
+    text: str, name: str, args: Sequence[str], growing: Mapping[str, StateBinding]
+) -> None:
+    """Reject a node function ``name`` (code ``text``, called with ``args``)
+    that declares a parameter for a growing state without its capacity on
+    the growing axis (``growing``: the bindings by state input name).
+
+    The kernel would index the buffer with the strides of the logical length.
+    C does not see that, because the length is a runtime extent.
+    """
+    match = re.search(
+        rf"^[^\n]*\bvoid {re.escape(name)}\((?P<params>[^\n]*)\) \{{$",
+        text,
+        re.MULTILINE,
+    )
+    if match is None:
+        return
+    params = split_params(match["params"])
+    if len(params) != len(args):
+        return
+    for param, arg in zip(params, args):
+        binding = growing.get(arg)
+        if binding is None or binding.growth_axis is None:
+            continue
+        axis = binding.growth_axis
+        capacity = str(binding.shape[axis])
+        dims = re.findall(r"\[(?:restrict\s+)?([^\]]+)\]", param)
+        if len(dims) != len(binding.shape) or dims[axis].strip() != capacity:
+            raise CodegenError(
+                f"Node function {name} declares the growing state "
+                f"{binding.input_name!r} as {param.strip()!r}, without its "
+                f"capacity {capacity} on axis {axis}; it would index the "
+                "buffer with the wrong strides. Hint: declare the parameter "
+                "with Emitter.param_array_suffix and the CodegenDim of the "
+                "state (dim_names_for), or remove the state pair."
+            )
+
+
 @dataclass(frozen=True)
 class NodeInfo:
     op_type: str
@@ -4183,6 +4221,16 @@ class CEmitter:
                 self._in_place_variables = frozenset()
         indices = range(len(rendered_ops))
         names = tuple(self._op_function_name(model, index) for index in indices)
+        growing = {
+            binding.input_name: binding
+            for binding in model.state_bindings
+            if binding.is_growing
+        }
+        if growing:
+            for index, text in enumerate(rendered_ops):
+                check_growing_state_params(
+                    text, names[index], call_args[index], growing
+                )
         # Before sharing: nodes with other aliasing get other (variant) code.
         rendered_ops = [
             self._with_restrict_params(text, names[index], call_args[index])

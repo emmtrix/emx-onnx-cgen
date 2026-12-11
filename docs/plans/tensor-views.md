@@ -12,7 +12,8 @@ computes a part of a Concat write it into the Concat output if its kernel
 writes through a view (elementwise ops, Cast, Softmax, MatMul, Gemm, Conv,
 AveragePool, MaxPool, BatchNormalization, Concat) and the other readers of
 the part read it through a view; nested Concats share the outermost output.
-Left: the steps below.
+Ops that only move data fold into the readers of a growing state (KV cache)
+too. Left: the steps below.
 
 ## Problem
 
@@ -20,17 +21,11 @@ A Reshape that merges or splits axes still copies (its mapping needs `/` and
 `%`), and so does `Pad`. In Qwen2.5-0.5B the attention transposes stay
 because they feed such a `Reshape` or a state.
 
-The KV cache (a growing state, `docs/state-aliasing.md`) has optimizations
-of its own that do the same as the tensor views, with separate code:
-
-- Only the kernels in `_CAPACITY_VIEW_READERS` (`state_aliasing.py`: Shape,
-  Transpose, Expand, MatMul, Reshape of axes of extent 1) may read a buffer
-  that is declared with its capacity and read up to its length, and
-  `fold_views` keeps every op whose source is a state or a graph output.
-  So a Transpose of the cache copies the whole cache on every call.
-- `Concat(past, new)` skips the valid prefix with `with_state_prefix`, the
-  same `ConcatOp.in_place_parts` as `place_concat_parts`, but still copies
-  the new rows, because their offset in the buffer is the runtime length.
+The KV cache (a growing state, `docs/state-aliasing.md`) is read through
+views, but `Concat(past, new)` skips the valid prefix with a case of its own
+(`with_state_prefix`, the same `ConcatOp.in_place_parts` as
+`place_concat_parts`) and still copies the new rows, because their offset in
+the buffer is the runtime length.
 
 ## Steps
 
@@ -40,19 +35,7 @@ of its own that do the same as the tensor views, with separate code:
    kernel only writes the border. Folding a Pad on the read side instead
    would bring back the bounds checks that explicit padding removes. It uses
    the same mechanism as the Concat parts (`place_concat_parts`).
-2. **Growing states read through views.** A kernel that reads its inputs
-   through views indexes them with one subscript per axis and takes the
-   extents from the view, so it can read a buffer declared with its
-   capacity: state aliasing accepts every reader whose field is in
-   `OpBase.view_input_fields` instead of `_CAPACITY_VIEW_READERS`, and
-   `fold_views` folds an op whose source is a growing state (a view of the
-   cache keeps its runtime length as the extent, `TensorView.dim_names`).
-   Then a Transpose of the cache folds into the kernel that reads it; where
-   a Reshape that merges axes reads it (the head repeat of grouped-query
-   attention), that Reshape still copies.
-   Check first that `fold_views` keeps nothing else it no longer needs to
-   (a source that is a graph output only).
-3. **New rows of a growing state in place.** The op that computes the new
+2. **New rows of a growing state in place.** The op that computes the new
    rows of `Concat(past, new)` writes them into the state at the runtime
    offset `n`: a `ViewAxis` start with a runtime term, which the deferred
    Slice with runtime starts needs as well. `place_concat_parts` then
@@ -64,7 +47,7 @@ of its own that do the same as the tensor views, with separate code:
 - **Concat as a graph output.** The producers of its parts could write into
   the caller's buffer. No model in `tests/onnx`, the ONNX backend tests
   (without `node/`) and the ORT artifacts (4706 models) has a graph output
-  Concat with a computed part, except the KV caches of step 3.
+  Concat with a computed part, except the KV caches of step 2.
 - **Further kernels that write Concat parts** (LogSoftmax,
   LayerNormalization, InstanceNormalization, the quantized kernels): opt in
   with `OpBase.view_output_fields` when a model has such a part.
@@ -73,7 +56,7 @@ of its own that do the same as the tensor views, with separate code:
   that reads such a view gets the start (with the clamping of `Slice`) as an
   extra parameter. No model outside the ONNX backend tests has such a Slice
   (Qwen2.5-0.5B, `tests/onnx` and the ORT artifacts have constant starts);
-  take it up when a model needs it, or with step 3, which brings the
+  take it up when a model needs it, or with step 2, which brings the
   runtime term.
 
 ## Open questions
