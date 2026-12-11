@@ -425,6 +425,10 @@ class FoldedInput:
     index: int
     source: str
     nodes: tuple[FoldedNode, ...]
+    # Set if ``source`` is a Concat output and the tensor that the nodes
+    # start from (the input itself, without nodes) is a part of it: its
+    # elements (``c[i0][6 + i1]``; --tensor-views multi-write).
+    part: str | None = None
 
 
 @dataclass(frozen=True)
@@ -2249,6 +2253,11 @@ class CEmitter:
                     in_place=in_place,
                     output_parts={
                         item.index: item.elements for item in info.written_parts
+                    },
+                    input_parts={
+                        item.index: item.part
+                        for item in info.folded_inputs
+                        if item.part is not None
                     },
                     inputs_in_place=info.inputs_in_place,
                 )

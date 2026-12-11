@@ -252,22 +252,35 @@ buffer planning follow from the call arguments: the buffer of the Concat
 output lives from the first producer on.
 
 A part is placed if:
-- the Concat is the only op that reads its tensor, reads it once and
-  without a view, and one op writes it, before the Concat;
+- the Concat reads its tensor once and without a view, and one op writes
+  it, before the Concat;
 - that op can write the output through a view (`OpBase.view_output_fields`;
   no kernel by default; so far the elementwise Binary, Pow, Unary and Where
-  kernels, Cast, Softmax, MatMul, Gemm, Conv, AveragePool, MaxPool and
-  BatchNormalization, which write through `TensorParam.ref_at`);
+  kernels, Cast, Softmax, MatMul, Gemm, Conv, AveragePool, MaxPool,
+  BatchNormalization and Concat, which write through `TensorParam.ref_at`);
+- every other op that reads the tensor can read it through a view
+  (`OpBase.view_input_fields`): it reads the part from the Concat output
+  then, through the view of the part composed with its own;
 - neither the part nor the Concat output is a graph output or a state
   (the caller owns that buffer, and state aliasing finds one writer per
-  state), and the Concat output has no runtime dim.
+  state), no subgraph reads the part, and the Concat output has no runtime
+  dim.
+
+The Concats are placed from the last to the first. A Concat that computes a
+part of a later Concat writes into that one's output, and its own parts
+then go there too, through the composed views. In DenseNet's dense blocks
+every Concat appends the output of a layer to the previous Concat, which
+the next layer reads as well: the whole block becomes one buffer, the layers
+read their input from its first channels and write their output behind
+them, and no Concat is left (58 Concat kernels in `light_densenet121`).
 
 Several kernels then write one variable, each its own elements: a tool that
 reorders or parallelizes the kernels (TESSY, source-level optimizers) has to
-see that their writes are disjoint, as the views state; the Concat reads none
-of them, so the data flow still orders the producers before every reader of
-the Concat output. A kernel still writes each of its elements once; the
-Concat kernel no longer writes all of its output.
+see that their writes are disjoint, as the views state. An op that reads a
+part reads only the elements its producer wrote, after it; the Concat reads
+none of them, so the data flow still orders the producers before every
+reader of the Concat output. A kernel still writes each of its elements
+once; the Concat kernel no longer writes all of its output.
 
 The kernel comments say where a producer writes (`Writes c[i0][6 + i1] =
 b[i0][i1] (part 2 of the Concat, in place)`) and which parts the Concat leaves
@@ -279,7 +292,10 @@ no parameter because they are in place (`NodeCall.inputs_in_place`). The unit
 specification states the producer's operator with its output under its ONNX
 name and says where the parameter holds it, and states that the Concat
 function writes only the other inputs. A Concat whose parts are all in place
-has no function of its own.
+has no function of its own. An op that reads a part from the Concat output
+records it like a folded input (`FoldedInput.part`, `ParamBinding.read_part`):
+its parameter holds the Concat output, and the unit specification names the
+elements that hold the input.
 
 ## Alternatives considered
 

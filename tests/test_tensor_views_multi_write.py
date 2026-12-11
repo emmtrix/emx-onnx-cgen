@@ -142,6 +142,10 @@ _WRITE_CASES: dict[str, _WriteCase] = {
         _IMAGE,
         (1, 4, 4, 4),
     ),
+    # A Concat that is a part of another one copies its own parts into it.
+    "ConcatOp": _WriteCase(
+        [helper.make_node("Concat", ["x", "y"], ["p"], axis=1)], out=(2, 9)
+    ),
 }
 
 
@@ -258,19 +262,85 @@ def _single_part_model(
         ],
         [_info("x", [2, 3])],
         outputs,
+        (numpy_helper.from_array(np.array([6], np.int64), "flat"),),
     )
+
+
+def test_other_readers_read_the_part_from_the_concat_output(tmp_path: Path) -> None:
+    model = _single_part_model(
+        [
+            helper.make_node("Relu", ["c"], ["out"]),
+            helper.make_node("Abs", ["p"], ["q"]),
+        ],
+        [_info("out", [2, 6]), _info("q", [2, 3])],
+    )
+    assert _written_through_views(model) == {"UnaryOp": "c"}
+    generated = _compile(model)
+    assert "output[i0][3 + i1] = ref_scalar_f32_neg(input0[i0][i1]);" in generated
+    assert "output[i0][i1] = ref_scalar_f32_abs(input0[i0][3 + i1]);" in generated
+    assert "Reads p[i0][i1] = c[i0][3 + i1] (part 1 of a Concat" in generated
+    verify_for_dims(model, tmp_path, [{}], MULTI_WRITE)
+
+
+def _dense_block() -> onnx.ModelProto:
+    """Two layers of a DenseNet block: each Concat appends what a layer
+    computes from the previous Concat, which the next Concat and the next
+    layer read."""
+    return _model(
+        [
+            helper.make_node("Neg", ["x"], ["a"], name="neg"),
+            helper.make_node("Abs", ["a"], ["b"], name="abs"),
+            helper.make_node("Concat", ["a", "b"], ["c1"], name="cat1", axis=1),
+            helper.make_node("Sigmoid", ["c1"], ["d"], name="sigmoid"),
+            helper.make_node("Concat", ["c1", "d"], ["c2"], name="cat2", axis=1),
+            helper.make_node("Relu", ["c2"], ["out"], name="relu"),
+        ],
+        [_info("x", [2, 3])],
+        [_info("out", [2, 12])],
+    )
+
+
+def test_nested_concats_share_the_outer_output(tmp_path: Path) -> None:
+    model = _dense_block()
+    assert not any(isinstance(op, ConcatOp) for op in _lowered(model).ops)
+    generated = _compile(model)
+    assert "output[i0][i1] = ref_scalar_f32_neg(input0[i0][i1]);" in generated
+    assert "output[i0][3 + i1] = ref_scalar_f32_abs(input0[i0][i1]);" in generated
+    assert "output[i0][6 + i1] = ref_scalar_f32_sigmoid(input0[i0][i1]);" in generated
+    assert re.search(r"float tmp\d+_c2\[2\]\[12\];", generated), generated
+    verify_for_dims(model, tmp_path, [{}], MULTI_WRITE)
+
+
+def test_nested_concat_copies_its_other_parts_into_the_outer_output(
+    tmp_path: Path,
+) -> None:
+    model = _model(
+        [
+            helper.make_node("Neg", ["x"], ["a"]),
+            helper.make_node("Concat", ["a", "x"], ["c1"], axis=1),
+            helper.make_node("Concat", ["x", "c1"], ["c2"], axis=1),
+            helper.make_node("Relu", ["c2"], ["out"]),
+        ],
+        [_info("x", [2, 3])],
+        [_info("out", [2, 9])],
+    )
+    generated = _compile(model)
+    assert "output[i0][3 + i1] = ref_scalar_f32_neg(input0[i0][i1]);" in generated
+    # c1 copies x behind a, at 3 + 3 in c2.
+    assert "output[i0][3 + (i1 + 3)] = input_1[i0][i1];" in generated
+    verify_for_dims(model, tmp_path, [{}], MULTI_WRITE)
 
 
 @pytest.mark.parametrize(
     ("extra_nodes", "outputs"),
     [
-        # Another op reads the part.
+        # Reshape reads the part flat, not through a view.
         (
             [
                 helper.make_node("Relu", ["c"], ["out"]),
-                helper.make_node("Abs", ["p"], ["q"]),
+                helper.make_node("Reshape", ["p", "flat"], ["q"]),
             ],
-            [_info("out", [2, 6]), _info("q", [2, 3])],
+            [_info("out", [2, 6]), _info("q", [6])],
         ),
         # The caller owns the buffer of a graph output.
         ([], [_info("c", [2, 6])]),
@@ -279,7 +349,7 @@ def _single_part_model(
             [_info("out", [2, 6]), _info("p", [2, 3])],
         ),
     ],
-    ids=["part_with_another_reader", "concat_is_output", "part_is_output"],
+    ids=["part_read_flat", "concat_is_output", "part_is_output"],
 )
 def test_part_that_cannot_be_written_in_place_is_copied(
     extra_nodes: list[onnx.NodeProto], outputs: list[onnx.ValueInfoProto]
@@ -350,6 +420,15 @@ def test_unit_spec_states_the_part_and_the_copied_inputs() -> None:
     assert "writes every element of the parts of its output that it copies" in (
         cat.content
     )
+
+
+def test_unit_spec_states_the_part_an_input_is_read_from() -> None:
+    needs = _spec_needs(_dense_block())
+    content = "\n".join(
+        need.content for need in needs.values() if "node1_abs" in need.content
+    )
+    assert "Input 0 (a) is a part of a Concat output" in content, content
+    assert "reads the input from its elements c2[i0][i1] only" in content, content
 
 
 def test_cli_writes_the_spec_with_multi_write(tmp_path: Path) -> None:
