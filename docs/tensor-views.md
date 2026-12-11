@@ -303,6 +303,30 @@ records it like a folded input (`FoldedInput.part`, `ParamBinding.read_part`):
 its parameter holds the Concat output, and the unit specification names the
 elements that hold the input.
 
+### `multi-write`: writing the input of a Pad into its interior
+
+A `Pad` with constant padding, static non-negative pads and static shapes
+(`PadOp.interior_view`; `--explicit-padding` inserts such Pads in front of
+Conv) places its input the same way: the op that computes the input writes
+it into the interior of the Pad output, through the view of the interior
+(`TensorView.inside`), and the Pad kernel writes only the padding
+(`PadOp.input_in_place`). It writes the border as disjoint boxes, per axis
+the padding before and after the input, within the input's range on the
+axes before it and whole on the axes after it, so that every element is
+written once and no loop has a bounds check:
+
+```
+UnaryOp(x -> r)              ==>   UnaryOp(x -> p) output_views = {"output": p[:, :, 1:5, 1:5]}
+PadOp(r -> p, pads 1)              PadOp(r -> p, input_in_place=True)
+```
+
+The conditions on the input are those of a Concat part (one writer that
+writes through a view, other readers read through a view); a Concat as the
+input of a Pad writes into its interior, and its parts follow. A Pad of
+another mode (edge, reflect, wrap) or with pads from a runtime input keeps
+its copy. The unit specification states that the Pad function writes only
+the other elements of its output.
+
 ## Alternatives considered
 
 - **ONNX-level rewrite per pattern** (emmtrix/emx-onnx-cgen#867, closed): it

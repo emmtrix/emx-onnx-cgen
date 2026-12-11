@@ -170,6 +170,21 @@ class ConcatPart:
             )
         return tuple(parts)
 
+    @staticmethod
+    def box(starts: Sequence[int], extents: Sequence[int]) -> "ConcatPart":
+        """The box of extents `extents` at `starts` of a static tensor, such as
+        a slab of the border that Pad writes around its input."""
+        nest = ElementLoopNest.over(extents)
+        return ConcatPart(
+            loop_vars=nest.loop_vars,
+            loop_sizes=nest.loop_sizes,
+            part_subscripts=nest.index_vars,
+            whole_subscripts=tuple(
+                _offset_expr(var, str(start))
+                for var, start in zip(nest.index_vars, starts)
+            ),
+        )
+
     @property
     def part_index(self) -> str:
         return "".join(f"[{var}]" for var in self.part_subscripts)

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import itertools
 import math
 import re
+from collections.abc import Sequence
 
 import numpy as np
 
@@ -3189,6 +3190,10 @@ class PadOp(RenderableOpBase):
     mode: str
     value: float | int | bool
     value_input: str | None
+    # Set when the op that computes the input wrote it into the interior of
+    # the output already (`--tensor-views multi-write`): the kernel writes
+    # only the padding, and the input is no parameter.
+    input_in_place: bool = False
 
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
         return ("input0",)
@@ -3196,7 +3201,47 @@ class PadOp(RenderableOpBase):
     def required_includes(self, ctx: OpContext) -> set[str]:
         return {"#include <stddef.h>"}
 
+    def call_args(self) -> tuple[str, ...]:
+        args = super().call_args()
+        return args[1:] if self.input_in_place else args
+
+    def interior_view(self, ctx: OpContext) -> TensorView | None:
+        """Where the input lies in the output, if the input may be written
+        there by the op that computes it: constant padding with static,
+        non-negative pads and static shapes. Axes without padding are read
+        whole."""
+        if (
+            self.mode != "constant"
+            or self.pads_input is not None
+            or self.axes_input is not None
+            or self.value_input is not None
+            or self.pads_begin is None
+            or self.pads_end is None
+        ):
+            return None
+        shape = ctx.shape(self.input0)
+        if (
+            not shape
+            or any(dim <= 0 for dim in (*shape, *ctx.shape(self.output)))
+            or any(pad < 0 for pad in (*self.pads_begin, *self.pads_end))
+        ):
+            return None
+        return TensorView.inside(
+            self.pads_begin,
+            tuple(
+                None if begin == end == 0 else dim
+                for dim, begin, end in zip(shape, self.pads_begin, self.pads_end)
+            ),
+        )
+
+    def with_input_in_place(self) -> "PadOp":
+        """The variant that writes only the padding: the input is in the
+        output buffer already."""
+        return dataclasses.replace(self, input_in_place=True)
+
     def emit(self, emitter: "Emitter", ctx: "EmitContext") -> str:
+        if self.input_in_place:
+            return self._emit_padding_only(emitter, ctx)
         state = emitter.require_emit_state()
         model = state.model
         op_name = emitter.op_function_name(model, ctx.op_index)
@@ -3321,6 +3366,68 @@ class PadOp(RenderableOpBase):
             .rstrip()
         )
         return emitter.with_node_comment(model, ctx.op_index, rendered)
+
+    def _emit_padding_only(self, emitter: "Emitter", ctx: "EmitContext") -> str:
+        """The kernel that writes the border around the input, which is in
+        place: one loop nest per slab, each element once."""
+        assert self.pads_begin is not None and self.pads_end is not None
+        state = emitter.require_emit_state()
+        model = state.model
+        c_type = emitter.op_output_dtype(self).c_type
+        shape = emitter.ctx_shape(self.output)
+        params = emitter.shared_param_map([("output", self.output)])
+        value = emitter.format_literal(emitter.ctx_dtype(self.output), self.value)
+        copies = tuple(
+            {
+                "part": slab,
+                "target": f"{params['output']}{slab.whole_index}",
+                "source": value,
+            }
+            for slab in _border_slabs(self.pads_begin, self.pads_end, shape)
+        )
+        param_decls = emitter.build_param_decls(
+            [
+                (
+                    params["output"],
+                    c_type,
+                    emitter.param_array_suffix(
+                        shape, emitter.dim_names_for(self.output)
+                    ),
+                    False,
+                )
+            ]
+        )
+        rendered = (
+            state.templates["part_copy"]
+            .render(
+                op_name=emitter.op_function_name(model, ctx.op_index),
+                params=param_decls,
+                copies=copies,
+                dim_args=emitter.dim_args_str(),
+            )
+            .rstrip()
+        )
+        return emitter.with_node_comment(model, ctx.op_index, rendered)
+
+
+def _border_slabs(
+    begin: Sequence[int], end: Sequence[int], shape: Sequence[int]
+) -> tuple[ConcatPart, ...]:
+    """The border of a padded tensor of `shape`, as disjoint boxes: per axis,
+    the padding before and after the input along it, within the input's
+    range on the axes before it and whole on the axes after it."""
+    slabs: list[ConcatPart] = []
+    inner = [dim - first - last for dim, first, last in zip(shape, begin, end)]
+    for axis in range(len(shape)):
+        for start, extent in (
+            (0, begin[axis]),
+            (begin[axis] + inner[axis], end[axis]),
+        ):
+            starts = [*begin[:axis], start, *(0 for _ in shape[axis + 1 :])]
+            extents = [*inner[:axis], extent, *shape[axis + 1 :]]
+            if all(dim > 0 for dim in extents):
+                slabs.append(ConcatPart.box(starts, extents))
+    return tuple(slabs)
 
     def c_op_inputs(
         self, emitter: "Emitter"

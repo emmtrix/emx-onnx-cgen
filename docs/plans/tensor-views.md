@@ -12,13 +12,14 @@ computes a part of a Concat write it into the Concat output if its kernel
 writes through a view (elementwise ops, Cast, Softmax, MatMul, Gemm, Conv,
 AveragePool, MaxPool, BatchNormalization, Concat) and the other readers of
 the part read it through a view; nested Concats share the outermost output.
-Ops that only move data fold into the readers of a growing state (KV cache)
-too. Left: the steps below.
+The op that computes the input of a constant Pad writes it into the
+interior of the Pad output. Ops that only move data fold into the readers
+of a growing state (KV cache) too. Left: the steps below.
 
 ## Problem
 
 A Reshape that merges or splits axes still copies (its mapping needs `/` and
-`%`), and so does `Pad`. In Qwen2.5-0.5B the attention transposes stay
+`%`). In Qwen2.5-0.5B the attention transposes stay
 because they feed such a `Reshape` or a state.
 
 The KV cache (a growing state, `docs/state-aliasing.md`) is read through
@@ -29,13 +30,7 @@ the buffer is the runtime length.
 
 ## Steps
 
-1. **Pad on the write side.** A `Pad` with constant pads (as
-   `--explicit-padding` inserts them in front of Conv): the op that computes
-   its input writes into the interior of the padded buffer, and the Pad
-   kernel only writes the border. Folding a Pad on the read side instead
-   would bring back the bounds checks that explicit padding removes. It uses
-   the same mechanism as the Concat parts (`place_concat_parts`).
-2. **New rows of a growing state in place.** The op that computes the new
+1. **New rows of a growing state in place.** The op that computes the new
    rows of `Concat(past, new)` writes them into the state at the runtime
    offset `n`: a `ViewAxis` start with a runtime term, which the deferred
    Slice with runtime starts needs as well. `place_concat_parts` then
@@ -47,7 +42,7 @@ the buffer is the runtime length.
 - **Concat as a graph output.** The producers of its parts could write into
   the caller's buffer. No model in `tests/onnx`, the ONNX backend tests
   (without `node/`) and the ORT artifacts (4706 models) has a graph output
-  Concat with a computed part, except the KV caches of step 2.
+  Concat with a computed part, except the KV caches of step 1.
 - **Further kernels that write Concat parts** (LogSoftmax,
   LayerNormalization, InstanceNormalization, the quantized kernels): opt in
   with `OpBase.view_output_fields` when a model has such a part.
@@ -56,7 +51,7 @@ the buffer is the runtime length.
   that reads such a view gets the start (with the clamping of `Slice`) as an
   extra parameter. No model outside the ONNX backend tests has such a Slice
   (Qwen2.5-0.5B, `tests/onnx` and the ORT artifacts have constant starts);
-  take it up when a model needs it, or with step 2, which brings the
+  take it up when a model needs it, or with step 1, which brings the
   runtime term.
 
 ## Open questions

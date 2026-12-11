@@ -435,13 +435,14 @@ class SpecBuilder:
 
     def _folded_text(self, function: str, node: OnnxNode, param: ParamBinding) -> str:
         """How ``function`` gets an input that it computes through folded
-        nodes or reads from a part of a Concat output."""
+        nodes or reads from a part of a larger tensor (the output of a
+        Concat or Pad)."""
         assert param.index is not None
         name = rst_escape(node.inputs[param.index])
         if not param.folded:
             return (
-                f"Input {param.index} ({name}) is a part of a Concat output: "
-                f"{param.name} holds {rst_escape(param.tensor or '')}, and "
+                f"Input {param.index} ({name}) is a part of "
+                f"{rst_escape(param.tensor or '')}: {param.name} holds it, and "
                 f"{function} reads the input from its elements "
                 f"{rst_escape(param.read_part or '')} only "
                 "(--tensor-views multi-write)."
@@ -455,9 +456,9 @@ class SpecBuilder:
         carries = f"{param.name} carries {source}"
         if param.read_part:
             carries = (
-                f"{param.name} holds {rst_escape(param.tensor or '')}, a Concat "
-                f"output whose elements {rst_escape(param.read_part)} hold "
-                f"{source} (--tensor-views multi-write)"
+                f"{param.name} holds {rst_escape(param.tensor or '')}, whose "
+                f"elements {rst_escape(param.read_part)} hold {source} "
+                "(--tensor-views multi-write)"
             )
         return (
             f"Input {param.index} ({name}) is no parameter: {carries}, and "
@@ -480,8 +481,8 @@ class SpecBuilder:
         assert param.index is not None and param.part_of is not None
         output = rst_escape(node.outputs[param.index])
         return (
-            f"{param.name} holds {rst_escape(param.tensor or '')}, a Concat "
-            f"output, and {function} writes output {param.index} ({output}) into "
+            f"{param.name} holds {rst_escape(param.tensor or '')}, and "
+            f"{function} writes output {param.index} ({output}) into "
             f"its elements {rst_escape(param.part_of)} only "
             "(--tensor-views multi-write)."
         )
@@ -500,8 +501,8 @@ class SpecBuilder:
         )
         return (
             f"No parameter for {parts}: {writers} into output 0 before the "
-            f"call, and {function} writes only the elements of the other "
-            "inputs (--tensor-views multi-write)."
+            f"call, and {function} writes only the other elements of output 0 "
+            "(--tensor-views multi-write)."
         )
 
     def _folded_node_text(self, step: FoldedNode) -> str:
@@ -1160,15 +1161,15 @@ def _code_text(function: FunctionBinding) -> str:
         param.part_of for param in function.params
     ):
         parts.append(
-            "writes every element of its part of the Concat output once and "
+            "writes every element of its part of the larger tensor once and "
             "does not read it"
         )
     elif guarantees.writes_outputs_once and any(
         call.inputs_in_place for call in function.calls
     ):
         parts.append(
-            "writes every element of the parts of its output that it copies "
-            "once and does not read it"
+            "writes every element of its output that no input written in place "
+            "covers once and does not read it"
         )
     elif guarantees.writes_outputs_once:
         parts.append("writes every output element once and does not read it")

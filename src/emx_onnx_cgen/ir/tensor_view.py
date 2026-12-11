@@ -116,6 +116,16 @@ class TensorView:
             tuple(extent if index == axis else None for index in range(rank)),
         )
 
+    @classmethod
+    def inside(cls, starts: Sequence[int], extents: Sequence[int | None]) -> TensorView:
+        """The view of the box at `starts` of a source of the same rank, as Pad
+        places its input in its output; an extent of None (with start 0)
+        reads the source axis whole."""
+        return cls(
+            tuple(ViewAxis(index, start) for index, start in enumerate(starts)),
+            tuple(extents),
+        )
+
     @property
     def rank(self) -> int:
         return len(self.extents)

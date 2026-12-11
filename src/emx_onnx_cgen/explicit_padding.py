@@ -7,7 +7,8 @@ much better. The cost is one additional tensor per padded operator.
 
 Mode ``internal`` pads only tensors that the model computes. The padded copy of a graph
 input is a buffer of its own that no later step can avoid, since the caller owns the input;
-an internal tensor could instead be written into its padded buffer by its producer.
+an internal tensor is written into its padded buffer by its producer (``--tensor-views
+multi-write``, ``place_concat_parts``), and the Pad writes only the border.
 
 Pooling operators keep their padding: their padding value depends on the operator (the lowest
 value for MaxPool, none for AveragePool without ``count_include_pad``), ``ceil_mode`` can drop
