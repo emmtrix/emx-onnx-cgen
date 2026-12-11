@@ -722,11 +722,15 @@ def test_parameter_of_a_growing_state_must_declare_the_capacity() -> None:
             [2, 3],
         ),
         (
+            helper.make_node("ReduceMean", ["present"], ["read"], axes=[1]),
+            [2, 1, 3],
+        ),
+        (
             helper.make_node("Cast", ["present"], ["read"], to=TensorProto.DOUBLE),
             [2, "p + 1", 3],
         ),
     ],
-    ids=["unary", "binary", "softmax", "reduce", "cast"],
+    ids=["unary", "binary", "softmax", "reduce", "reduce_mean", "cast"],
 )
 def test_kernels_that_read_views_read_the_growing_state(
     node: onnx.NodeProto, shape: list
@@ -739,3 +743,7 @@ def test_kernels_that_read_views_read_the_growing_state(
     # (check_growing_state_params).
     generated = Compiler(_options()).compile(model)
     assert "[restrict 2][8][3]" in generated
+    # Every loop runs up to the length of the state, not its capacity; only
+    # the state reset clears the whole buffer.
+    kernels = generated[: generated.index("void model_state_reset(")]
+    assert "< 8;" not in kernels

@@ -4604,9 +4604,10 @@ class CEmitter:
                 reduce_dims = (1,)
             else:
                 reduce_loop_vars = tuple(f"r{idx}" for idx in range(len(axes)))
+                # The extent, not the declared size: a growing state is
+                # declared with its capacity and read up to its length.
                 reduce_dims = tuple(
-                    CEmitter._dim_expr(input_dim_names.get(axis, input_shape[axis]))
-                    for axis in axes
+                    str(input_dim_names.get(axis, input_shape[axis])) for axis in axes
                 )
             if not input_shape:
                 input_indices = [reduce_loop_vars[0]]
