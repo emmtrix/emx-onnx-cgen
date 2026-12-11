@@ -53,14 +53,22 @@ emmtrix/emx-onnx-cgen#935 by leaving out the calls).
    - `TensorView` carries the value map and the dtype of the source, so that
      the parameter is declared with the source's type (`uint8_t`), and
      `TensorView.then` composes value maps.
-   - `TensorParam.ref_at` and `CEmitterCompat.matmul_index_exprs` wrap the
-     element access in the value map. Scale and zero point are rendered as
-     literals or passed as extra scalar parameters of the reader.
+   - `TensorParam.ref_at` and the MatMul index helpers
+     (`CEmitterCompat.matmul_index_exprs`, `_fused_matmul_index_exprs`) wrap
+     the element access in the value map. Scale and zero point are constant
+     scalars and are rendered as literals, so the reader gets no extra
+     parameter that the binding would have to describe
+     (`ParamBinding.folded` follows one input chain per parameter).
+   - A kernel opts in to views with a value map separately from
+     `view_input_fields` (a hook that gets the view), because a reader that
+     renders subscripts on its own or declares the parameter with the type of
+     the ONNX input would silently compute with the raw codes. `fold_views`
+     folds a DequantizeLinear only if every reader opts in.
    - The reader recomputes the value map at every read. That is free for an
      elementwise reader and for a MatMul with few rows (decode), but a MatMul
      with many rows (prefill) dequantizes every element once per row: there
-     the reader declines the view (a row limit in `view_input_fields`) and
-     the temporary stays.
+     the opt-in hook declines the view and the temporary stays. A Transpose
+     view stays accepted at any row count.
    - `fold_views` and the unit specification (`NodeInfo.folded_inputs`)
      already record the folded ONNX nodes; the spec states the input as
      `DequantizeLinear` of the parameter.
