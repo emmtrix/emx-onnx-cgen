@@ -56,11 +56,11 @@ class ParamBinding:
     # parameter holds the input on entry and the output on return.
     in_place_output: int | None = None
     # role == "output" of a node function that writes the output into a part
-    # of a larger tensor, a Concat output (--tensor-views multi-write): the
+    # of a larger tensor, a Concat or Pad output (--tensor-views multi-write): the
     # elements it writes (``c[i0][6 + i1]``). The parameter holds ``tensor``.
     part_of: str | None = None
     # role == "input" of a node function that reads the input from a part of
-    # a larger tensor, a Concat output that the op computing the input wrote
+    # a larger tensor, a Concat or Pad output that the op computing the input wrote
     # it into (--tensor-views multi-write): the elements that hold it
     # (``c[i0][6 + i1]``), or the tensor that ``folded`` starts from. The
     # parameter holds ``tensor``.

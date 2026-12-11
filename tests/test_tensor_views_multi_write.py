@@ -16,7 +16,7 @@ from dynamic_dim_verify import verify_for_dims
 from emx_onnx_cgen import cli
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
 from emx_onnx_cgen.ir.op_base import OpBase
-from emx_onnx_cgen.ir.ops import ConcatOp
+from emx_onnx_cgen.ir.ops import ConcatOp, PadOp
 from emx_onnx_cgen.ir.tensor_view import output_views
 from emx_onnx_cgen.unit_spec import SpecOptions, build_unit_spec
 from test_tensor_views import _op_classes
@@ -278,7 +278,7 @@ def test_other_readers_read_the_part_from_the_concat_output(tmp_path: Path) -> N
     generated = _compile(model)
     assert "output[i0][3 + i1] = ref_scalar_f32_neg(input0[i0][i1]);" in generated
     assert "output[i0][i1] = ref_scalar_f32_abs(input0[i0][3 + i1]);" in generated
-    assert "Reads p[i0][i1] = c[i0][3 + i1] (part 1 of a Concat" in generated
+    assert "Reads p[i0][i1] = c[i0][3 + i1] (part 1 of the Concat" in generated
     verify_for_dims(model, tmp_path, [{}], MULTI_WRITE)
 
 
@@ -405,19 +405,19 @@ def test_unit_spec_states_the_part_and_the_copied_inputs() -> None:
     assert neg.fields["onnx_outputs"] == "output"
     assert "output = a (output 0; written into c[i0][i1])" in neg.content
     assert (
-        "output holds c, a Concat output, and node0_neg writes output 0 (a) "
+        "output holds c, and node0_neg writes output 0 (a) "
         "into its elements c[i0][i1] only" in neg.content
     )
     # The formula names the part by its ONNX name.
     assert '``"a"[i0, i1] = ' in neg.content
-    assert "writes every element of its part of the Concat output once" in (neg.content)
+    assert "writes every element of its part of the larger tensor once" in (neg.content)
     cat = needs["REQ-M-NODE1-001"]
     assert (
         "No parameter for input 0 (a): the function that computes it writes "
         "it into output 0 before the call" in cat.content
     )
     assert "uses its constant value" not in cat.content
-    assert "writes every element of the parts of its output that it copies" in (
+    assert "writes every element of its output that no input written in place" in (
         cat.content
     )
 
@@ -427,7 +427,7 @@ def test_unit_spec_states_the_part_an_input_is_read_from() -> None:
     content = "\n".join(
         need.content for need in needs.values() if "node1_abs" in need.content
     )
-    assert "Input 0 (a) is a part of a Concat output" in content, content
+    assert "Input 0 (a) is a part of c2: input0 holds it" in content, content
     assert "reads the input from its elements c2[i0][i1] only" in content, content
 
 
@@ -472,4 +472,86 @@ def test_rotate_half_reads_and_writes_views(tmp_path: Path) -> None:
     generated = _compile(model)
     assert "output[i0][i1] = ref_scalar_f32_neg(input0[i0][2 + i1]);" in generated
     assert "output[i0][i1 + 2] = input_1[i0][i1];" in generated
+    verify_for_dims(model, tmp_path, [{}], MULTI_WRITE)
+
+
+def _pad_model(mode: str = "constant") -> onnx.ModelProto:
+    """Neg -> Pad -> Relu; another op reads the input of the Pad too."""
+    return _model(
+        [
+            helper.make_node("Neg", ["x"], ["n"]),
+            helper.make_node("Pad", ["n", "pads"], ["p"], mode=mode),
+            helper.make_node("Relu", ["p"], ["out"]),
+            helper.make_node("Abs", ["n"], ["q"]),
+        ],
+        [_info("x", [2, 3])],
+        [_info("out", [3, 6]), _info("q", [2, 3])],
+        (numpy_helper.from_array(np.array([0, 1, 1, 2], np.int64), "pads"),),
+    )
+
+
+def test_producer_writes_the_input_of_a_pad_into_its_interior(tmp_path: Path) -> None:
+    model = _pad_model()
+    assert _written_through_views(model) == {"UnaryOp": "p"}
+    pad = next(op for op in _lowered(model).ops if isinstance(op, PadOp))
+    assert pad.input_in_place
+    assert pad.call_args() == ("p",)
+    generated = _compile(model)
+    assert "output[i0][1 + i1] = ref_scalar_f32_neg(input0[i0][i1]);" in generated
+    assert "output[i0][i1] = ref_scalar_f32_abs(input0[i0][1 + i1]);" in generated
+    # The Pad writes only the border: the column before and the two after.
+    assert "output[i0][0] = 0.0f;" in generated
+    assert "output[i0][i1 + 4] = 0.0f;" in generated
+    assert "writes only the padding" in generated
+    verify_for_dims(model, tmp_path, [{}], MULTI_WRITE)
+
+
+def test_pad_that_is_not_constant_copies_its_input() -> None:
+    pad = next(
+        op for op in _lowered(_pad_model("reflect")).ops if isinstance(op, PadOp)
+    )
+    assert not pad.input_in_place
+
+
+def test_explicit_padding_writes_the_conv_input_into_the_padded_buffer(
+    tmp_path: Path,
+) -> None:
+    """Relu -> Conv with pads: --explicit-padding puts a Pad in front of the
+    Conv, and Relu writes into its interior."""
+    model = _model(
+        [
+            helper.make_node("Relu", ["x"], ["r"]),
+            helper.make_node("Conv", ["r", "w"], ["out"], **_WINDOW),
+        ],
+        [_info("x", list(_IMAGE))],
+        [_info("out", [1, 3, 4, 4])],
+        (_weight("w", (3, 2, 3, 3)),),
+    )
+    generated = Compiler(
+        CompilerOptions(tensor_views="multi-write", explicit_padding="internal")
+    ).compile(model)
+    assert "output[0][i1][1 + i2][1 + i3] = ref_scalar_f32_relu(" in generated
+    assert "output[0][i1][0][i3] = 0.0f;" in generated
+    verify_for_dims(
+        model, tmp_path, [{}], (*MULTI_WRITE, "--explicit-padding", "internal")
+    )
+
+
+def test_concat_writes_its_parts_into_the_interior_of_a_pad(tmp_path: Path) -> None:
+    model = _model(
+        [
+            helper.make_node("Neg", ["x"], ["a"]),
+            helper.make_node("Abs", ["x"], ["b"]),
+            helper.make_node("Concat", ["a", "b"], ["c"], axis=1),
+            helper.make_node("Pad", ["c", "pads"], ["p"]),
+            helper.make_node("Relu", ["p"], ["out"]),
+        ],
+        [_info("x", [2, 3])],
+        [_info("out", [4, 6])],
+        (numpy_helper.from_array(np.array([1, 0, 1, 0], np.int64), "pads"),),
+    )
+    assert not any(isinstance(op, ConcatOp) for op in _lowered(model).ops)
+    generated = _compile(model)
+    assert "output[1 + i0][i1] = ref_scalar_f32_neg(" in generated
+    assert "output[1 + i0][3 + i1] = ref_scalar_f32_abs(" in generated
     verify_for_dims(model, tmp_path, [{}], MULTI_WRITE)

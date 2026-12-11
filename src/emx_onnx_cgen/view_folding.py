@@ -18,7 +18,7 @@ from .binding_manifest import FoldedNode
 from .codegen.c_emitter import FoldedInput, NodeInfo, WrittenPart
 from .ir.op_base import OpBase
 from .ir.op_context import OpContext
-from .ir.ops import ConcatOp, TransposeOp
+from .ir.ops import ConcatOp, PadOp, TransposeOp
 from .ir.tensor_view import (
     INPUT_VIEWS_KEY,
     OUTPUT_VIEWS_KEY,
@@ -34,7 +34,8 @@ from .state_aliasing import subgraph_references
 # kernels that read them, so that every variable keeps one writer;
 # `multi-write` also lets an elementwise op write its output into the variable
 # of an input that only it reads (in_place.py) and the op that computes a
-# part of a Concat write it into the Concat output (`place_concat_parts`);
+# part of a Concat or the input of a Pad write it into their output
+# (`place_concat_parts`);
 # `off` keeps every op that only moves data as a copy.
 TENSOR_VIEWS_CHOICES = ("single-write", "multi-write", "off")
 DEFAULT_TENSOR_VIEWS = "multi-write"
@@ -287,7 +288,9 @@ def place_concat_parts(
     kept_names: frozenset[str],
 ) -> tuple[list[OpBase], list[NodeInfo]]:
     """Let the op that computes a part of a Concat write it into the Concat
-    output (`--tensor-views multi-write`, the default; docs/tensor-views.md).
+    output, and the op that computes the input of a Pad write it into the
+    interior of the Pad output (`--tensor-views multi-write`, the default;
+    docs/tensor-views.md).
 
     A part qualifies if one op writes it and that op's kernel can write its
     output through a view (`OpBase.view_output_fields`), the Concat reads it
@@ -297,10 +300,14 @@ def place_concat_parts(
     the part, and the Concat copies only the other parts; one whose parts are
     all in place is dropped. A Concat whose output is in `kept_names` (graph
     outputs, states) keeps its copies, and so does one with a runtime dim.
+    The input of a Pad with constant, static padding (`PadOp.interior_view`,
+    as `--explicit-padding` inserts it in front of Conv) qualifies the same
+    way; the Pad then writes only the padding.
 
-    The Concats are visited from the last to the first: a Concat that
-    computes a part of a later one writes into that one's output, and its own
-    parts then go there too (the nested Concats of DenseNet's dense blocks).
+    The ops are visited from the last to the first: a Concat that computes a
+    part of a later Concat, or the input of a Pad, writes into that one's
+    output, and its own parts then go there too (the nested Concats of
+    DenseNet's dense blocks).
     """
     placer = _PartPlacer(list(ops), list(node_infos), op_ctx, kept_names)
     for index in reversed(range(len(placer.ops))):
@@ -346,15 +353,21 @@ class _PartPlacer:
         )
 
     def place(self, index: int) -> None:
-        """Place the parts of the op at `index`, if it is a Concat, that
-        qualify."""
+        """Place the parts of the op at `index` that qualify, if it is a
+        Concat or a Pad."""
         op = self.ops[index]
-        if not isinstance(op, ConcatOp) or op.output in self.kept_names:
+        if isinstance(op, ConcatOp):
+            self._place_concat_parts(index, op)
+        elif isinstance(op, PadOp):
+            self._place_pad_input(index, op)
+
+    def _place_concat_parts(self, index: int, op: ConcatOp) -> None:
+        if op.output in self.kept_names:
             return
         target_shape = self.op_ctx.shape(op.output)
         if any(dim < 0 for dim in target_shape):
             return
-        # Set if the Concat writes into the output of a later Concat.
+        # Set if the Concat writes into the output of a later Concat or Pad.
         outer = output_views(self.op_ctx, op).get("output")
         shape = target_shape if outer is None else outer.shape(target_shape)
         axis = op.axis % len(shape)
@@ -372,21 +385,53 @@ class _PartPlacer:
             offset += extent
             if outer is not None:
                 part_view = outer.then(part_view)
-            if view is None and self._place_part(index, part, name, part_view):
+            if (
+                view is None
+                and part not in op.in_place_parts
+                and op.inputs.count(name) == 1
+                and self._place_part(
+                    index, name, part_view, f"part {part} of the Concat"
+                )
+            ):
                 placed.append(part)
         if placed:
             self._copy_only_others(index, placed)
 
+    def _place_pad_input(self, index: int, op: PadOp) -> None:
+        interior = op.interior_view(self.op_ctx)
+        if (
+            interior is None
+            or op.input_in_place
+            or op.output in self.kept_names
+            or "input0" in input_views(self.op_ctx, op)
+            or not self._place_part(index, op.input0, interior, "input of the Pad")
+        ):
+            return
+        pad = op.with_input_in_place()
+        self.op_ctx.copy_derived(op, pad)
+        self.ops[index] = pad
+        info = self.node_infos[index]
+        self.node_infos[index] = dataclasses.replace(
+            info,
+            notes=(
+                *info.notes,
+                "Input written in place by the op that computes it: writes "
+                "only the padding",
+            ),
+            inputs_in_place=(0,),
+        )
+
     def _place_part(
-        self, concat_index: int, part: int, name: str, part_view: TensorView
+        self, consumer_index: int, name: str, part_view: TensorView, where: str
     ) -> bool:
-        """Let the op that computes part `part` (`name`) of the Concat at
-        `concat_index` write it through `part_view`, if it qualifies."""
-        target = self.ops[concat_index].output
-        writer = self._part_writer(concat_index, part, name)
+        """Let the op that computes `name`, which the op at `consumer_index`
+        reads as `where`, write it into that op's output through `part_view`,
+        if it qualifies."""
+        target = self.ops[consumer_index].output
+        writer = self._part_writer(consumer_index, name)
         if writer is None:
             return False
-        reads = self._other_reads(name, concat_index, part_view)
+        reads = self._other_reads(name, consumer_index, part_view)
         if reads is None:
             return False
         field = _view_output_field(self.ops[writer], name, self.op_ctx)
@@ -394,7 +439,7 @@ class _PartPlacer:
         self.ops[writer] = _write_through_view(
             self.ops[writer], field, name, target, part_view, self.op_ctx
         )
-        # The producer writes the Concat output now, not the part.
+        # The producer writes the output of the consumer now, not `name`.
         self.writers[name].remove(writer)
         self.writers.setdefault(target, []).insert(0, writer)
         info = self.node_infos[writer]
@@ -402,8 +447,7 @@ class _PartPlacer:
             info,
             notes=(
                 *info.notes,
-                f"Writes {part_view.describe_write(target, name)} "
-                f"(part {part} of the Concat, in place)",
+                f"Writes {part_view.describe_write(target, name)} ({where}, in place)",
             ),
             written_parts=(
                 *info.written_parts,
@@ -415,43 +459,37 @@ class _PartPlacer:
             ),
         )
         for reader, views in reads.items():
-            self._read_part(reader, part, name, target, part_view, views)
+            self._read_part(reader, name, target, part_view, views, where)
         return True
 
-    def _part_writer(self, concat_index: int, part: int, name: str) -> int | None:
-        """The index of the op that can write part `part` (`name`) of the
-        Concat at `concat_index` in place."""
-        concat = self.ops[concat_index]
-        assert isinstance(concat, ConcatOp)
-        if (
-            part in concat.in_place_parts
-            or name in self.kept_names
-            or name in self.subgraph_reads
-            or concat.inputs.count(name) != 1
-        ):
+    def _part_writer(self, consumer_index: int, name: str) -> int | None:
+        """The index of the op that can write `name` into the output of the
+        op at `consumer_index`."""
+        if name in self.kept_names or name in self.subgraph_reads:
             return None
         candidates = self.writers.get(name, [])
-        if len(candidates) != 1 or candidates[0] >= concat_index:
+        if len(candidates) != 1 or candidates[0] >= consumer_index:
             return None
         writer = self.ops[candidates[0]]
         field = _view_output_field(writer, name, self.op_ctx)
+        target = self.ops[consumer_index].output
         if (
             field is None
             or field in output_views(self.op_ctx, writer)
-            or self.op_ctx.dtype(name) != self.op_ctx.dtype(concat.output)
+            or self.op_ctx.dtype(name) != self.op_ctx.dtype(target)
         ):
             return None
         return candidates[0]
 
     def _other_reads(
-        self, name: str, concat_index: int, part_view: TensorView
+        self, name: str, consumer_index: int, part_view: TensorView
     ) -> dict[int, dict[str, TensorView]] | None:
-        """The views through which the ops other than the Concat that read
+        """The views through which the ops other than the consumer that read
         `name` read it once it is placed through `part_view`, or None if one
         of them cannot."""
         reads: dict[int, dict[str, TensorView]] = {}
         for reader in self.readers.get(name, ()):
-            if reader == concat_index:
+            if reader == consumer_index:
                 continue
             views = _views_through(self.ops[reader], name, part_view, self.op_ctx)
             if views is None:
@@ -462,18 +500,15 @@ class _PartPlacer:
     def _read_part(
         self,
         reader: int,
-        part: int,
         name: str,
         target: str,
         part_view: TensorView,
         views: Mapping[str, TensorView],
+        where: str,
     ) -> None:
         """Let the op at `reader` read `name` from `target`, which holds it
-        as part `part` of a Concat."""
-        note = (
-            f"Reads {part_view.describe(target, name)} "
-            f"(part {part} of a Concat, written in place)"
-        )
+        (as `where`)."""
+        note = f"Reads {part_view.describe(target, name)} ({where}, written in place)"
         self.ops[reader] = _read_through_views(
             self.ops[reader], _Fold(reader, name, target, views, note), self.op_ctx
         )
