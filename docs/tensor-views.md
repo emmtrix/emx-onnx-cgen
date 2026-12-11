@@ -327,6 +327,38 @@ another mode (edge, reflect, wrap) or with pads from a runtime input keeps
 its copy. The unit specification states that the Pad function writes only
 the other elements of its output.
 
+### `multi-write`: the new rows of a growing state
+
+`present = Concat(past, new)` appends to a growing state (a KV cache,
+`docs/state-aliasing.md`): `past` is the first rows of the state buffer
+already, so the Concat only copies `new`. With `multi-write` the op that
+computes `new` writes it behind them, at the runtime length of `past`. A
+`ViewAxis` start may have a runtime term for this, `DimOf(past, axis)`,
+which kernel comments spell with the dim param of the model and the
+kernel with the C name of the dim parameter (the emitter resolves it when
+it emits the kernels):
+
+```
+UnaryOp(x -> new)            ==>   UnaryOp(x -> present) output_views = {"output": present[:, p:p+1, :]}
+ConcatOp(past, new -> present)     (dropped)
+```
+
+```c
+EMX_NODE_FN void node0_relu(int p_dim, const float input0[restrict 2][1][3], float output[restrict 2][8][3]) {
+    ... output[i0][p_dim][i2] = ref_scalar_f32_relu(input0[i0][0][i2]);
+}
+```
+
+`place_concat_parts` treats part 0 of such a Concat as in place and places
+the parts behind it like other parts; other readers of `new` read it from
+the state (`input0[i0][p_dim][i2]`). State aliasing accepts an op that
+writes the state output through a view that starts at the length of the
+state input on the growth axis (`_writes_new_rows`), and drops the Concat
+once all its parts are in place (`ConcatOp.elides_in_place`). A part of a
+runtime extent (the `s` new rows of a prefill) is copied, together with the
+parts behind it, whose start would need a second runtime term. Without
+`multi-write` the Concat copies the new rows.
+
 ## Alternatives considered
 
 - **ONNX-level rewrite per pattern** (emmtrix/emx-onnx-cgen#867, closed): it

@@ -76,6 +76,7 @@ from .view_folding import (
 )
 from .state_aliasing import (
     apply_state_aliasing,
+    growing_state_ends,
     growing_state_view_sources,
     resolve_state_pairs,
 )
@@ -784,7 +785,11 @@ class Compiler:
             )
         if self._options.tensor_views == "multi-write":
             ops, node_infos = place_concat_parts(
-                ops, node_infos, op_ctx, kept_names=kept_names
+                ops,
+                node_infos,
+                op_ctx,
+                kept_names=kept_names,
+                growing_states=growing_state_ends(state_pairs, op_ctx),
             )
             in_place = plan_in_place(ops, node_infos, op_ctx, kept_names=kept_names)
         constants = _live_constants(constants, ops, (*input_names, *output_names))

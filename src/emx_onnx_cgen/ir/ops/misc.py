@@ -808,6 +808,10 @@ class ConcatOp(RenderableOpBase):
     def with_state_prefix(self, state_outputs: frozenset[str]) -> "ConcatOp":
         return self.with_parts_in_place((0,))
 
+    def elides_in_place(self) -> bool:
+        # The rows of a growing state and the new rows written behind them.
+        return set(self.in_place_parts) == set(range(len(self.inputs)))
+
     def with_parts_in_place(self, parts: tuple[int, ...]) -> "ConcatOp":
         """The variant that does not copy ``parts``: they are in the output
         buffer already."""

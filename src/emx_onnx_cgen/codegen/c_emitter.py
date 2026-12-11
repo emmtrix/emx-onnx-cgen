@@ -71,6 +71,9 @@ from ..ir.op_base import (
 from ..ir.axis_loops import ElementLoopNest
 from ..ir.tensor_param import TensorParam
 from ..ir.tensor_view import (
+    INPUT_VIEWS_KEY,
+    OUTPUT_VIEWS_KEY,
+    DimOf,
     TensorView,
     input_views,
     output_views,
@@ -706,6 +709,9 @@ class CEmitter:
         # (LoweredModel.in_place), and while one op emits, their variables.
         self._op_in_place_outputs: list[frozenset[int]] = []
         self._in_place_variables: frozenset[str] = frozenset()
+        # Set while kernels are emitted: views spell their runtime starts with
+        # the C names of the dim parameters (`_dim_spelling`).
+        self._spell_view_dims = False
         self._op_accumulation_types: list[tuple[str, ...]] = []
         self._op_helper_arguments: list[tuple[HelperArguments, ...]] = []
         if truncate_weights_after is not None and truncate_weights_after < 1:
@@ -1234,7 +1240,38 @@ class CEmitter:
         if self._emit_state is None:
             raise CodegenError("Emitter state not initialized")
         value = self._emit_state.op_context.get_derived(op, key, None)
+        if (
+            self._spell_view_dims
+            and key in (INPUT_VIEWS_KEY, OUTPUT_VIEWS_KEY)
+            and value
+        ):
+            assert isinstance(value, dict)
+            return {
+                field: view.with_dim_spellings(self._dim_spelling)
+                if view.runtime_starts
+                else view
+                for field, view in value.items()
+            }
         return value
+
+    def _dim_spelling(self, dim: DimOf) -> str:
+        """The C name of the dim parameter for a runtime start of a view."""
+        # The view names the ONNX tensor; the emitter knows it by its C name.
+        tensor = next(
+            (
+                c_name
+                for c_name, onnx_name in self._active_emit_state.value_name_map.items()
+                if onnx_name == dim.tensor
+            ),
+            dim.tensor,
+        )
+        name = self.dim_names_for(tensor).get(dim.axis)
+        if name is None:
+            raise CodegenError(
+                f"View starts at the runtime extent of axis {dim.axis} of "
+                f"{dim.tensor!r}, which has no dim parameter"
+            )
+        return name.name
 
     @staticmethod
     def _build_param_decls(
@@ -4203,6 +4240,8 @@ class CEmitter:
             self._in_place_variables = frozenset(
                 op.output_names[output] for output in self._op_in_place_outputs[index]
             )
+            # Kernels subscript with the C names of the dim parameters.
+            self._spell_view_dims = True
             try:
                 rendered_ops.append(op.emit(self, EmitContext(op_index=index)))
                 self._op_helper_arguments.append(self._helper_arguments(op))
@@ -4219,6 +4258,7 @@ class CEmitter:
                 )
                 self._accumulation_log = None
                 self._in_place_variables = frozenset()
+                self._spell_view_dims = False
         indices = range(len(rendered_ops))
         names = tuple(self._op_function_name(model, index) for index in indices)
         growing = {
@@ -4974,8 +5014,11 @@ class CEmitter:
         """Shape and runtime dim names of `name` per distinct way `op` reads it:
         directly, or through a view (then with the axes the op sees)."""
         views: list[TensorView | None] = []
+        # The dim names are not known yet, so the runtime starts stay unspelled;
+        # they do not change the shape.
+        op_context = self._active_emit_state.op_context
         for key in view_keys(op, op.input_fields_reading(name) or (), name):
-            view = input_views(self, op).get(key)
+            view = input_views(op_context, op).get(key)
             if view not in views:
                 views.append(view)
         return [

@@ -35,6 +35,7 @@ from .ir.op_base import OpBase
 from .ir.op_context import OpContext
 from .ir.ops import ReshapeOp, ShapeOp, TransposeOp
 from .ir.state import StateBinding, StatePair
+from .ir.tensor_view import output_views
 
 STATE_PAIRS_METADATA_KEY = "emx_onnx_cgen.state_pairs"
 _WILDCARD = "*"
@@ -413,7 +414,9 @@ def _check_growing_legality(model: LoweredModel, binding: StateBinding) -> int:
 
     The output must be written by an op that appends to the input
     (``OpBase.appends_to_state``: ``Concat(input, new..., axis=growth_axis)``,
-    or GroupQueryAttention's present cache), and nothing else may write it.
+    or GroupQueryAttention's present cache), and nothing else may write it,
+    except the ops that compute the new rows of such a Concat and write them
+    behind the rows of the input (``place_concat_parts``).
     The input stays readable everywhere: appending never changes its rows.
     """
 
@@ -422,6 +425,7 @@ def _check_growing_legality(model: LoweredModel, binding: StateBinding) -> int:
         index
         for index, op in enumerate(model.ops)
         if binding.output_name in op.output_names
+        and not _writes_new_rows(model.op_context, op, binding)
     ]
     if len(writers) != 1:
         raise StateAliasingError(
@@ -504,6 +508,37 @@ def growing_state_view_sources(
         ):
             names.add(pair.input_name)
     return frozenset(names)
+
+
+def _writes_new_rows(op_ctx: OpContext, op: OpBase, binding: StateBinding) -> bool:
+    """Whether ``op`` writes the state output only through a view behind the
+    rows of the state input: rows of the Concat that appends to it."""
+    views = [
+        view
+        for field, view in output_views(op_ctx, op).items()
+        if getattr(op, field) == binding.output_name
+    ]
+    if not views or binding.growth_axis is None:
+        return False
+    for view in views:
+        axis = view.source_axes[binding.growth_axis]
+        rows = axis.runtime_start
+        if (
+            rows is None
+            or rows.tensor != binding.input_name
+            or rows.axis != binding.growth_axis
+            or axis.start < 0
+            or axis.step != 1
+        ):
+            return False
+    return True
+
+
+def growing_state_ends(pairs: Sequence[StatePair], op_ctx: OpContext) -> dict[str, str]:
+    """The output of each growing pair among ``pairs``, mapped to its input."""
+    return {
+        pair.output_name: pair.input_name for pair in pairs if _may_grow(op_ctx, pair)
+    }
 
 
 def _may_grow(op_ctx: OpContext, pair: StatePair) -> bool:
