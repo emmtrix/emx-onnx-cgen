@@ -372,6 +372,7 @@ class SpecBuilder:
                 else ""
             )
             + (f"; written into {rst_escape(param.part_of)}" if param.part_of else "")
+            + (f"; read from {rst_escape(param.read_part)}" if param.read_part else "")
             + ")"
             for param in named.params
             if param.carries == "tensor"
@@ -381,7 +382,7 @@ class SpecBuilder:
         text.extend(
             self._folded_text(function.name, node, param)
             for param in named.params
-            if param.folded
+            if param.folded or param.read_part
         )
         text.extend(
             self._in_place_text(function.name, node, param)
@@ -433,18 +434,35 @@ class SpecBuilder:
         )
 
     def _folded_text(self, function: str, node: OnnxNode, param: ParamBinding) -> str:
+        """How ``function`` gets an input that it computes through folded
+        nodes or reads from a part of a Concat output."""
         assert param.index is not None
-        source = self._folded_source(param)
+        name = rst_escape(node.inputs[param.index])
+        if not param.folded:
+            return (
+                f"Input {param.index} ({name}) is a part of a Concat output: "
+                f"{param.name} holds {rst_escape(param.tensor or '')}, and "
+                f"{function} reads the input from its elements "
+                f"{rst_escape(param.read_part or '')} only "
+                "(--tensor-views multi-write)."
+            )
+        source = rst_escape(self._folded_source(param))
         nodes = ", ".join(self._folded_node_text(step) for step in param.folded)
         if len(param.folded) == 1:
             how = f"as the ONNX node {nodes} does"
         else:
             how = f"as the ONNX nodes {nodes} do in this order"
+        carries = f"{param.name} carries {source}"
+        if param.read_part:
+            carries = (
+                f"{param.name} holds {rst_escape(param.tensor or '')}, a Concat "
+                f"output whose elements {rst_escape(param.read_part)} hold "
+                f"{source} (--tensor-views multi-write)"
+            )
         return (
-            f"Input {param.index} ({rst_escape(node.inputs[param.index])}) is no "
-            f"parameter: {param.name} carries {rst_escape(source)}, and {function} "
-            f"computes the input from it {how}, with the attributes and other "
-            "inputs of the model."
+            f"Input {param.index} ({name}) is no parameter: {carries}, and "
+            f"{function} computes the input from it {how}, with the attributes "
+            "and other inputs of the model."
         )
 
     def _in_place_text(self, function: str, node: OnnxNode, param: ParamBinding) -> str:
@@ -537,11 +555,12 @@ class SpecBuilder:
             param.folded
             or (role == "input" and param.in_place_output is not None)
             or param.part_of
+            or param.read_part
         ):
             # The parameter holds the tensor the input is computed from, it
             # holds the input only on entry, or it holds a whole Concat
-            # output of which the output is a part: the formulas name the
-            # tensor.
+            # output of which the input or output is a part: the formulas
+            # name the tensor.
             param = None
         tensor = self._spec.tensor(name) if name else None
         shape: tuple[int | str, ...] | None = None

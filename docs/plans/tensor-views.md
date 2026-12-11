@@ -10,7 +10,9 @@ out (`--tensor-views`, `view_folding.py`; design and exceptions in
 also lets an elementwise op write in place of an input, and the op that
 computes a part of a Concat write it into the Concat output if its kernel
 writes through a view (elementwise ops, Cast, Softmax, MatMul, Gemm, Conv,
-AveragePool, MaxPool, BatchNormalization). Left: the steps below.
+AveragePool, MaxPool, BatchNormalization, Concat) and the other readers of
+the part read it through a view; nested Concats share the outermost output.
+Left: the steps below.
 
 ## Problem
 
@@ -21,14 +23,10 @@ In Qwen2.5-0.5B the attention transposes stay because they feed such a
 
 ## Steps
 
-1. **More Concat parts in place.** A nested Concat: its parts then write
-   into the outer Concat output, the views compose (DenseNet's dense blocks
-   chain Concats, but each one is also read by the next BatchNormalization,
-   so this needs the next point too). A part that other ops read too could
-   be placed if they read it through a view of the Concat output, and a
-   Concat that is a graph output if the parts are not. Further kernels that
-   compute parts in real models can opt in the same way
-   (`OpBase.view_output_fields`).
+1. **More Concat parts in place.** A Concat that is a graph output, if
+   the parts are not: the producers then write into the caller's buffer.
+   Further kernels that compute parts in real models can opt in the same
+   way (`OpBase.view_output_fields`).
 2. **Pad on the write side.** A `Pad` with constant pads (as
    `--explicit-padding` inserts them in front of Conv): the op that computes
    its input writes into the interior of the padded buffer, and the Pad

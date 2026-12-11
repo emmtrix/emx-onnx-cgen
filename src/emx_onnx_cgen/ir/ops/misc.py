@@ -817,6 +817,9 @@ class ConcatOp(RenderableOpBase):
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
         return ("inputs",)
 
+    def view_output_fields(self, ctx: OpContext) -> tuple[str, ...]:
+        return ("output",)
+
     def emit(self, emitter: Emitter, ctx: EmitContext) -> str:
         state = emitter.require_emit_state()
         model = state.model
@@ -829,11 +832,9 @@ class ConcatOp(RenderableOpBase):
         input_names = tuple(
             params[f"input_{index}"] for index in range(len(self.inputs))
         )
-        output_shape = emitter.ctx_shape(self.output)
         axis = self.axis
         if axis < 0:
-            axis += len(output_shape)
-        output_dim_names = emitter.dim_names_for(self.output)
+            axis += len(emitter.ctx_shape(self.output))
         views = input_views(emitter, self)
         part_params = [
             TensorParam(
@@ -862,20 +863,28 @@ class ConcatOp(RenderableOpBase):
             for index in range(len(self.inputs))
             if index not in self.in_place_parts
         ]
+        output_param = viewed_output(
+            emitter,
+            self,
+            params["output"],
+            c_type,
+            emitter.param_array_suffix(
+                emitter.ctx_shape(self.output), emitter.dim_names_for(self.output)
+            ),
+        )
         copies = tuple(
             {
                 "part": parts[index],
-                "target": f"{params['output']}{parts[index].whole_index}",
+                "target": output_param.ref_at(parts[index].whole_subscripts),
                 "source": part_params[index].ref_at(parts[index].part_subscripts),
             }
             for index in copied
             if parts[index] is not None
         )
-        output_suffix = emitter.param_array_suffix(output_shape, output_dim_names)
         param_decls = emitter.build_param_decls(
             [
                 *(part_params[index].decl_spec() for index in copied),
-                (params["output"], c_type, output_suffix, False),
+                output_param.decl_spec(),
             ]
         )
         rendered = (
