@@ -371,6 +371,8 @@ class SpecBuilder:
                 if param.in_place_output is not None
                 else ""
             )
+            + (f"; written into {rst_escape(param.part_of)}" if param.part_of else "")
+            + (f"; read from {rst_escape(param.read_part)}" if param.read_part else "")
             + ")"
             for param in named.params
             if param.carries == "tensor"
@@ -380,17 +382,26 @@ class SpecBuilder:
         text.extend(
             self._folded_text(function.name, node, param)
             for param in named.params
-            if param.folded
+            if param.folded or param.read_part
         )
         text.extend(
             self._in_place_text(function.name, node, param)
             for param in named.params
             if param.in_place_output is not None
         )
+        text.extend(
+            self._part_text(function.name, node, param)
+            for param in named.params
+            if param.part_of
+        )
+        if named.inputs_in_place:
+            text.append(self._inputs_in_place_text(function.name, node, named))
         unbound = [
             f"input {index} ({rst_escape(name)})"
             for index, name in enumerate(node.inputs)
-            if name and ("input", index) not in bound
+            if name
+            and ("input", index) not in bound
+            and index not in named.inputs_in_place
         ]
         if unbound:
             text.append(
@@ -423,18 +434,36 @@ class SpecBuilder:
         )
 
     def _folded_text(self, function: str, node: OnnxNode, param: ParamBinding) -> str:
+        """How ``function`` gets an input that it computes through folded
+        nodes or reads from a part of a larger tensor (the output of a
+        Concat or Pad)."""
         assert param.index is not None
-        source = self._folded_source(param)
+        name = rst_escape(node.inputs[param.index])
+        if not param.folded:
+            return (
+                f"Input {param.index} ({name}) is a part of "
+                f"{rst_escape(param.tensor or '')}: {param.name} holds it, and "
+                f"{function} reads the input from its elements "
+                f"{rst_escape(param.read_part or '')} only "
+                "(--tensor-views multi-write)."
+            )
+        source = rst_escape(self._folded_source(param))
         nodes = ", ".join(self._folded_node_text(step) for step in param.folded)
         if len(param.folded) == 1:
             how = f"as the ONNX node {nodes} does"
         else:
             how = f"as the ONNX nodes {nodes} do in this order"
+        carries = f"{param.name} carries {source}"
+        if param.read_part:
+            carries = (
+                f"{param.name} holds {rst_escape(param.tensor or '')}, whose "
+                f"elements {rst_escape(param.read_part)} hold {source} "
+                "(--tensor-views multi-write)"
+            )
         return (
-            f"Input {param.index} ({rst_escape(node.inputs[param.index])}) is no "
-            f"parameter: {param.name} carries {rst_escape(source)}, and {function} "
-            f"computes the input from it {how}, with the attributes and other "
-            "inputs of the model."
+            f"Input {param.index} ({name}) is no parameter: {carries}, and "
+            f"{function} computes the input from it {how}, with the attributes "
+            "and other inputs of the model."
         )
 
     def _in_place_text(self, function: str, node: OnnxNode, param: ParamBinding) -> str:
@@ -445,6 +474,34 @@ class SpecBuilder:
             f"{param.name} holds input {param.index} ({source}) on entry, and "
             f"{function} overwrites it with output {param.in_place_output} "
             f"({output}): the output has no parameter of its own "
+            "(--tensor-views multi-write)."
+        )
+
+    def _part_text(self, function: str, node: OnnxNode, param: ParamBinding) -> str:
+        assert param.index is not None and param.part_of is not None
+        output = rst_escape(node.outputs[param.index])
+        return (
+            f"{param.name} holds {rst_escape(param.tensor or '')}, and "
+            f"{function} writes output {param.index} ({output}) into "
+            f"its elements {rst_escape(param.part_of)} only "
+            "(--tensor-views multi-write)."
+        )
+
+    def _inputs_in_place_text(
+        self, function: str, node: OnnxNode, call: NodeCall
+    ) -> str:
+        parts = ", ".join(
+            f"input {index} ({rst_escape(node.inputs[index])})"
+            for index in call.inputs_in_place
+        )
+        writers = (
+            "the function that computes it writes it"
+            if len(call.inputs_in_place) == 1
+            else "the functions that compute them write them"
+        )
+        return (
+            f"No parameter for {parts}: {writers} into output 0 before the "
+            f"call, and {function} writes only the other elements of output 0 "
             "(--tensor-views multi-write)."
         )
 
@@ -496,10 +553,15 @@ class SpecBuilder:
             None,
         )
         if param is not None and (
-            param.folded or (role == "input" and param.in_place_output is not None)
+            param.folded
+            or (role == "input" and param.in_place_output is not None)
+            or param.part_of
+            or param.read_part
         ):
-            # The parameter holds the tensor the input is computed from, or
-            # it holds the input only on entry: the formulas name the input.
+            # The parameter holds the tensor the input is computed from, it
+            # holds the input only on entry, or it holds a whole Concat
+            # output of which the input or output is a part: the formulas
+            # name the tensor.
             param = None
         tensor = self._spec.tensor(name) if name else None
         shape: tuple[int | str, ...] | None = None
@@ -1094,6 +1156,20 @@ def _code_text(function: FunctionBinding) -> str:
             "writes every output element once; it reads an element of "
             + " and ".join(in_place)
             + " only before it writes the output element at the same index"
+        )
+    elif guarantees.writes_outputs_once and any(
+        param.part_of for param in function.params
+    ):
+        parts.append(
+            "writes every element of its part of the larger tensor once and "
+            "does not read it"
+        )
+    elif guarantees.writes_outputs_once and any(
+        call.inputs_in_place for call in function.calls
+    ):
+        parts.append(
+            "writes every element of its output that no input written in place "
+            "covers once and does not read it"
         )
     elif guarantees.writes_outputs_once:
         parts.append("writes every output element once and does not read it")

@@ -26,7 +26,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
 {% endif %}
                     }
                 }
-                {{ output }}[n][c][ox] = max_value;
+                {{ output_at(("n", "c", "ox")) }} = max_value;
 {% if indices %}
                 {{ indices }}[n][c][ox] = max_index;
 {% endif %}
@@ -68,7 +68,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                             }
                         }
                     }
-                    {{ output }}[n][c][oh][ow] = max_value;
+                    {{ output_at(("n", "c", "oh", "ow")) }} = max_value;
 {% if indices %}
                     {{ indices }}[n][c][oh][ow] = max_index;
 {% endif %}
@@ -117,7 +117,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                                 }
                             }
                         }
-                        {{ output }}[n][c][od][oh][ow] = max_value;
+                        {{ output_at(("n", "c", "od", "oh", "ow")) }} = max_value;
 {% if indices %}
                         {{ indices }}[n][c][od][oh][ow] = max_index;
 {% endif %}

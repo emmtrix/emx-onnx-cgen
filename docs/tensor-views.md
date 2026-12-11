@@ -204,9 +204,15 @@ axis its inner loop runs over; the compiler does not weigh that.
 - An op whose output is a graph output stays: the caller owns that buffer.
   So does an op with one consumer that does not take the view; a Split stays
   unless the readers of all its outputs take them.
-- An op that reads a state input stays: a growing state is declared with its
-  capacity and read up to its length (`docs/state-aliasing.md`), which a view
-  would have to follow.
+- An op that reads a state input stays if the state has one size: its
+  writer overwrites the input, and the folded read could move behind it. A
+  growing state (`docs/state-aliasing.md`) keeps its rows when it grows, so
+  an op that reads either end of it folds (`growing_state_view_sources`),
+  except the input of a GroupQueryAttention writer, which may rewrite rows
+  of it. The view follows the buffer's capacity: the kernel declares the
+  parameter with the capacity and loops to the length, which the view takes
+  from the dim names of the state. A Transpose of the KV cache in front of
+  the MatMul of the attention no longer copies the cache on every call.
 - `Transpose(Transpose(x, p), q)` becomes one transpose with the composed
   permutation when the outer one stays (a graph output).
 - A view can leave the loop variable of an axis without subscript (the axis
@@ -227,6 +233,131 @@ axis its inner loop runs over; the compiler does not weigh that.
   x[1 + i0][2 * i1] (Slice folded into this node)`).
 - Local and segmented verification are not affected: they expose every node
   output as a graph output, and an op whose output is a graph output stays.
+
+### `multi-write`: writing the parts of a Concat into its output
+
+A Concat copies each of its parts into its output. With `multi-write` the op
+that computes a part writes it into the Concat output instead
+(`place_concat_parts`, after `fold_views` and before the in-place planning,
+which leaves such an op alone):
+
+```
+NegOp(x -> a)                       NegOp(x -> c)  output_views = {"output": c[:, 0:3]}
+AddOp(x, y -> b)              ==>   AddOp(x, y -> c) output_views = {"output": c[:, 6:9]}
+ConcatOp(a, x, b -> c)              ConcatOp(a, x, b -> c, in_place_parts=(0, 2))
+```
+
+The producer refers to the Concat output, and its output field carries the
+view of the part (`TensorView.part_along`), stored as the derived value
+`output_views`. Its kernel declares the parameter with the shape of the
+Concat output, loops over the part and writes `output[i0][6 + i1]`. The
+Concat copies only the parts that are not in place (it already skipped the
+valid prefix of a growing state, `docs/state-aliasing.md`, which is the same
+mechanism); a Concat whose parts are all in place is dropped. Liveness and
+buffer planning follow from the call arguments: the buffer of the Concat
+output lives from the first producer on.
+
+A part is placed if:
+- the Concat reads its tensor once and without a view, and one op writes
+  it, before the Concat;
+- that op can write the output through a view (`OpBase.view_output_fields`;
+  no kernel by default; so far the elementwise Binary, Pow, Unary and Where
+  kernels, Cast, Softmax, MatMul, Gemm, Conv, AveragePool, MaxPool,
+  BatchNormalization and Concat, which write through `TensorParam.ref_at`);
+- every other op that reads the tensor can read it through a view
+  (`OpBase.view_input_fields`): it reads the part from the Concat output
+  then, through the view of the part composed with its own;
+- neither the part nor the Concat output is a graph output or a state
+  (the caller owns that buffer, and state aliasing finds one writer per
+  state), no subgraph reads the part, and the Concat output has no runtime
+  dim.
+
+The Concats are placed from the last to the first. A Concat that computes a
+part of a later Concat writes into that one's output, and its own parts
+then go there too, through the composed views. In DenseNet's dense blocks
+every Concat appends the output of a layer to the previous Concat, which
+the next layer reads as well: the whole block becomes one buffer, the layers
+read their input from its first channels and write their output behind
+them, and no Concat is left (58 Concat kernels in `light_densenet121`).
+
+Several kernels then write one variable, each its own elements: a tool that
+reorders or parallelizes the kernels (TESSY, source-level optimizers) has to
+see that their writes are disjoint, as the views state. An op that reads a
+part reads only the elements its producer wrote, after it; the Concat reads
+none of them, so the data flow still orders the producers before every
+reader of the Concat output. A kernel still writes each of its elements
+once; the Concat kernel no longer writes all of its output.
+
+The kernel comments say where a producer writes (`Writes c[i0][6 + i1] =
+b[i0][i1] (part 2 of the Concat, in place)`) and which parts the Concat leaves
+out. The node info records both (`NodeInfo.written_parts`,
+`NodeInfo.inputs_in_place`). The binding manifest binds the producer's output
+parameter to its ONNX output and names the elements of the Concat output it
+writes (`ParamBinding.part_of`); the Concat's call lists the inputs that have
+no parameter because they are in place (`NodeCall.inputs_in_place`). The unit
+specification states the producer's operator with its output under its ONNX
+name and says where the parameter holds it, and states that the Concat
+function writes only the other inputs. A Concat whose parts are all in place
+has no function of its own. An op that reads a part from the Concat output
+records it like a folded input (`FoldedInput.part`, `ParamBinding.read_part`):
+its parameter holds the Concat output, and the unit specification names the
+elements that hold the input.
+
+### `multi-write`: writing the input of a Pad into its interior
+
+A `Pad` with constant padding, static non-negative pads and static shapes
+(`PadOp.interior_view`; `--explicit-padding` inserts such Pads in front of
+Conv) places its input the same way: the op that computes the input writes
+it into the interior of the Pad output, through the view of the interior
+(`TensorView.inside`), and the Pad kernel writes only the padding
+(`PadOp.input_in_place`). It writes the border as disjoint boxes, per axis
+the padding before and after the input, within the input's range on the
+axes before it and whole on the axes after it, so that every element is
+written once and no loop has a bounds check:
+
+```
+UnaryOp(x -> r)              ==>   UnaryOp(x -> p) output_views = {"output": p[:, :, 1:5, 1:5]}
+PadOp(r -> p, pads 1)              PadOp(r -> p, input_in_place=True)
+```
+
+The conditions on the input are those of a Concat part (one writer that
+writes through a view, other readers read through a view); a Concat as the
+input of a Pad writes into its interior, and its parts follow. A Pad of
+another mode (edge, reflect, wrap) or with pads from a runtime input keeps
+its copy. The unit specification states that the Pad function writes only
+the other elements of its output.
+
+### `multi-write`: the new rows of a growing state
+
+`present = Concat(past, new)` appends to a growing state (a KV cache,
+`docs/state-aliasing.md`): `past` is the first rows of the state buffer
+already, so the Concat only copies `new`. With `multi-write` the op that
+computes `new` writes it behind them, at the runtime length of `past`. A
+`ViewAxis` start may have a runtime term for this, `DimOf(past, axis)`,
+which kernel comments spell with the dim param of the model and the
+kernel with the C name of the dim parameter (the emitter resolves it when
+it emits the kernels):
+
+```
+UnaryOp(x -> new)            ==>   UnaryOp(x -> present) output_views = {"output": present[:, p:p+1, :]}
+ConcatOp(past, new -> present)     (dropped)
+```
+
+```c
+EMX_NODE_FN void node0_relu(int p_dim, const float input0[restrict 2][1][3], float output[restrict 2][8][3]) {
+    ... output[i0][p_dim][i2] = ref_scalar_f32_relu(input0[i0][0][i2]);
+}
+```
+
+`place_concat_parts` treats part 0 of such a Concat as in place and places
+the parts behind it like other parts; other readers of `new` read it from
+the state (`input0[i0][p_dim][i2]`). State aliasing accepts an op that
+writes the state output through a view that starts at the length of the
+state input on the growth axis (`_writes_new_rows`), and drops the Concat
+once all its parts are in place (`ConcatOp.elides_in_place`). A part of a
+runtime extent (the `s` new rows of a prefill) is copied, together with the
+parts behind it, whose start would need a second runtime term. Without
+`multi-write` the Concat copies the new rows.
 
 ## Alternatives considered
 

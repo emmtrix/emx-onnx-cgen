@@ -15,17 +15,29 @@ import dataclasses
 from collections.abc import Mapping, Sequence
 
 from .binding_manifest import FoldedNode
-from .codegen.c_emitter import FoldedInput, NodeInfo
+from .codegen.c_emitter import FoldedInput, NodeInfo, WrittenPart
 from .ir.op_base import OpBase
 from .ir.op_context import OpContext
-from .ir.ops import TransposeOp
-from .ir.tensor_view import INPUT_VIEWS_KEY, TensorView, input_views, view_keys
+from .ir.ops import ConcatOp, PadOp, TransposeOp
+from .ir.tensor_view import (
+    INPUT_VIEWS_KEY,
+    OUTPUT_VIEWS_KEY,
+    DimOf,
+    TensorView,
+    input_views,
+    output_views,
+    view_key,
+    view_keys,
+)
+from .state_aliasing import subgraph_references
 
 # `--tensor-views`: `single-write` folds the ops that only move data into the
 # kernels that read them, so that every variable keeps one writer;
 # `multi-write` also lets an elementwise op write its output into the variable
-# of an input that only it reads (in_place.py); `off` keeps every op that only
-# moves data as a copy.
+# of an input that only it reads (in_place.py) and the op that computes a
+# part of a Concat or the input of a Pad write it into their output
+# (`place_concat_parts`);
+# `off` keeps every op that only moves data as a copy.
 TENSOR_VIEWS_CHOICES = ("single-write", "multi-write", "off")
 DEFAULT_TENSOR_VIEWS = "multi-write"
 
@@ -50,13 +62,17 @@ def fold_views(
     op_ctx: OpContext,
     *,
     kept_names: frozenset[str],
+    view_sources: frozenset[str] = frozenset(),
 ) -> tuple[list[OpBase], list[NodeInfo]]:
     """Drop every op that only moves data whose consumers all read its source
     through a view.
 
     An op stays if one of its outputs is in `kept_names` (graph outputs, whose
-    buffer the caller owns) or its input is (state inputs, read up to a length
-    that the view would have to follow; docs/state-aliasing.md).
+    buffer the caller owns) or its input is, unless the input is in
+    `view_sources`: the ends of a growing state (a KV cache,
+    docs/state-aliasing.md), which keep their rows when the state grows, so
+    that a later kernel may read them (`growing_state_view_sources`). The
+    input of a state of one size stays a copy: its writer overwrites it.
 
     The ops are visited from the last to the first, so a chain folds from its
     end: when `Unsqueeze(Transpose(x))` folds, its consumers read the Transpose
@@ -84,7 +100,11 @@ def fold_views(
         op = ops[index]
         views = op.output_views(op_ctx)
         if not views or any(
-            name in kept_names or getattr(op, field) in kept_names
+            name in kept_names
+            or (
+                getattr(op, field) in kept_names
+                and getattr(op, field) not in view_sources
+            )
             for name, (field, _) in views.items()
         ):
             continue
@@ -146,24 +166,44 @@ def _fold(
     view: TensorView,
     op_ctx: OpContext,
 ) -> _Fold | None:
-    fields = consumer.input_fields_reading(name)
-    if not fields:
-        return None
-    if isinstance(consumer, TransposeOp) and isinstance(producer, TransposeOp):
+    if (
+        isinstance(consumer, TransposeOp)
+        and isinstance(producer, TransposeOp)
+        and consumer.input_fields_reading(name)
+    ):
         return _Fold(index, name, source, {}, "", producer.perm)
-    existing = input_views(op_ctx, consumer)
-    keys = view_keys(consumer, fields, name)
-    composed = {
-        key: view.then(existing[key]) if key in existing else view for key in keys
-    }
-    viewed = {key: value for key, value in composed.items() if not value.is_identity}
-    if viewed and not set(fields) <= set(consumer.view_input_fields(op_ctx)):
+    composed = _views_through(consumer, name, view, op_ctx)
+    if composed is None:
         return None
-    if not viewed and not any(key in existing for key in keys):
+    existing = input_views(op_ctx, consumer)
+    if all(value.is_identity for value in composed.values()) and not any(
+        key in existing for key in composed
+    ):
         return _Fold(index, name, source, composed, "")
     return _Fold(
         index, name, source, composed, _note(producer, op_type, name, source, view)
     )
+
+
+def _views_through(
+    consumer: OpBase, name: str, view: TensorView, op_ctx: OpContext
+) -> dict[str, TensorView] | None:
+    """The views of the input slots of `consumer` that read `name` once it
+    reads `name` as `view` of another tensor, or None if its kernel cannot
+    read them through a view."""
+    fields = consumer.input_fields_reading(name)
+    if not fields:
+        return None
+    existing = input_views(op_ctx, consumer)
+    composed = {
+        key: view.then(existing[key]) if key in existing else view
+        for key in view_keys(consumer, fields, name)
+    }
+    if any(not value.is_identity for value in composed.values()) and not set(
+        fields
+    ) <= set(consumer.view_input_fields(op_ctx)):
+        return None
+    return composed
 
 
 def _note(
@@ -239,3 +279,342 @@ def _folded_node(producer: NodeInfo, fold: _Fold) -> FoldedNode | None:
     return FoldedNode(
         producer.origin, reads.index(fold.source), producer.outputs.index(fold.name)
     )
+
+
+def place_concat_parts(
+    ops: Sequence[OpBase],
+    node_infos: Sequence[NodeInfo],
+    op_ctx: OpContext,
+    *,
+    kept_names: frozenset[str],
+    growing_states: Mapping[str, str] | None = None,
+) -> tuple[list[OpBase], list[NodeInfo]]:
+    """Let the op that computes a part of a Concat write it into the Concat
+    output, and the op that computes the input of a Pad write it into the
+    interior of the Pad output (`--tensor-views multi-write`, the default;
+    docs/tensor-views.md).
+
+    A part qualifies if one op writes it and that op's kernel can write its
+    output through a view (`OpBase.view_output_fields`), the Concat reads it
+    once and without a view, and every other op that reads it can read it
+    through a view (`OpBase.view_input_fields`): they read it from the Concat
+    output then. The producer writes the Concat output through the view of
+    the part, and the Concat copies only the other parts; one whose parts are
+    all in place is dropped. A Concat whose output is in `kept_names` (graph
+    outputs, states) keeps its copies, and so does one with a runtime dim.
+    The input of a Pad with constant, static padding (`PadOp.interior_view`,
+    as `--explicit-padding` inserts it in front of Conv) qualifies the same
+    way; the Pad then writes only the padding.
+
+    `growing_states` maps the output of a growing state (a KV cache,
+    docs/state-aliasing.md) to its input. The Concat that appends to it,
+    `Concat(past, new)`, has the rows of `past` in place already; the op that
+    computes `new` writes it behind them, at the runtime length of `past`
+    (`DimOf`), and state aliasing drops the Concat.
+
+    The ops are visited from the last to the first: a Concat that computes a
+    part of a later Concat, or the input of a Pad, writes into that one's
+    output, and its own parts then go there too (the nested Concats of
+    DenseNet's dense blocks).
+    """
+    placer = _PartPlacer(
+        list(ops), list(node_infos), op_ctx, kept_names, dict(growing_states or {})
+    )
+    for index in reversed(range(len(placer.ops))):
+        placer.place(index)
+    return placer.result()
+
+
+class _PartPlacer:
+    """The state of `place_concat_parts`: the ops and their node infos, and
+    which ops write and read each tensor."""
+
+    def __init__(
+        self,
+        ops: list[OpBase],
+        node_infos: list[NodeInfo],
+        op_ctx: OpContext,
+        kept_names: frozenset[str],
+        growing_states: Mapping[str, str],
+    ) -> None:
+        self.ops = ops
+        self.node_infos = node_infos
+        self.op_ctx = op_ctx
+        self.kept_names = kept_names
+        self.growing_states = growing_states
+        self.writers: dict[str, list[int]] = {}
+        self.readers: dict[str, list[int]] = {}
+        for index, op in enumerate(ops):
+            for name in dict.fromkeys(op.output_names):
+                self.writers.setdefault(name, []).append(index)
+            for name in dict.fromkeys(op.input_names):
+                self.readers.setdefault(name, []).append(index)
+        self.subgraph_reads = subgraph_references(
+            value for info in node_infos for value in info.attrs.values()
+        )
+        self.dropped: set[int] = set()
+
+    def result(self) -> tuple[list[OpBase], list[NodeInfo]]:
+        return (
+            [op for index, op in enumerate(self.ops) if index not in self.dropped],
+            [
+                info
+                for index, info in enumerate(self.node_infos)
+                if index not in self.dropped
+            ],
+        )
+
+    def place(self, index: int) -> None:
+        """Place the parts of the op at `index` that qualify, if it is a
+        Concat or a Pad."""
+        op = self.ops[index]
+        if isinstance(op, ConcatOp):
+            self._place_concat_parts(index, op)
+        elif isinstance(op, PadOp):
+            self._place_pad_input(index, op)
+
+    def _place_concat_parts(self, index: int, op: ConcatOp) -> None:
+        target_shape = self.op_ctx.shape(op.output)
+        # The valid rows of a growing state: part 0, in place already. The
+        # parts behind it start at its runtime length.
+        state_rows: DimOf | None = None
+        if op.output in self.growing_states:
+            state_rows = self._state_rows(op, self.growing_states[op.output])
+            if state_rows is None:
+                return
+        elif op.output in self.kept_names or any(dim < 0 for dim in target_shape):
+            return
+        # Set if the Concat writes into the output of a later Concat or Pad.
+        outer = output_views(self.op_ctx, op).get("output")
+        shape = target_shape if outer is None else outer.shape(target_shape)
+        axis = op.axis % len(shape)
+        views = input_views(self.op_ctx, op)
+        placed: list[int] = []
+        offset = 0
+        for part, name in enumerate(op.inputs):
+            if state_rows is not None and part == 0:
+                continue
+            view = views.get(view_key("inputs", part))
+            extent = (
+                self.op_ctx.shape(name)
+                if view is None
+                else view.shape(self.op_ctx.shape(name))
+            )[axis]
+            if extent < 0:
+                # The parts behind it would start at a second runtime term.
+                break
+            part_view = TensorView.part_along(
+                len(shape), axis, offset, extent, state_rows
+            )
+            offset += extent
+            if outer is not None:
+                part_view = outer.then(part_view)
+            if (
+                view is None
+                and part not in op.in_place_parts
+                and op.inputs.count(name) == 1
+                and self._place_part(
+                    index, name, part_view, f"part {part} of the Concat"
+                )
+            ):
+                placed.append(part)
+        if placed:
+            self._copy_only_others(index, placed)
+
+    def _state_rows(self, op: ConcatOp, state_input: str) -> DimOf | None:
+        """The runtime length of the growing state `state_input`, if `op`
+        appends to it and its other axes are static."""
+        shape = self.op_ctx.shape(op.output)
+        axis = op.axis % len(shape)
+        if not op.appends_to_state(state_input, op.output, axis, len(shape)) or any(
+            dim < 0 for index, dim in enumerate(shape) if index != axis
+        ):
+            return None
+        value_type = self.op_ctx.graph.find_value(state_input).type
+        dim_params = getattr(value_type, "dim_params", ())
+        spelling = (
+            dim_params[axis]
+            if axis < len(dim_params) and dim_params[axis]
+            else f"{state_input}.shape[{axis}]"
+        )
+        return DimOf(state_input, axis, spelling)
+
+    def _place_pad_input(self, index: int, op: PadOp) -> None:
+        interior = op.interior_view(self.op_ctx)
+        if (
+            interior is None
+            or op.input_in_place
+            or op.output in self.kept_names
+            or "input0" in input_views(self.op_ctx, op)
+            or not self._place_part(index, op.input0, interior, "input of the Pad")
+        ):
+            return
+        pad = op.with_input_in_place()
+        self.op_ctx.copy_derived(op, pad)
+        self.ops[index] = pad
+        info = self.node_infos[index]
+        self.node_infos[index] = dataclasses.replace(
+            info,
+            notes=(
+                *info.notes,
+                "Input written in place by the op that computes it: writes "
+                "only the padding",
+            ),
+            inputs_in_place=(0,),
+        )
+
+    def _place_part(
+        self, consumer_index: int, name: str, part_view: TensorView, where: str
+    ) -> bool:
+        """Let the op that computes `name`, which the op at `consumer_index`
+        reads as `where`, write it into that op's output through `part_view`,
+        if it qualifies."""
+        target = self.ops[consumer_index].output
+        writer = self._part_writer(consumer_index, name)
+        if writer is None:
+            return False
+        reads = self._other_reads(name, consumer_index, part_view)
+        if reads is None:
+            return False
+        field = _view_output_field(self.ops[writer], name, self.op_ctx)
+        assert field is not None
+        self.ops[writer] = _write_through_view(
+            self.ops[writer], field, name, target, part_view, self.op_ctx
+        )
+        # The producer writes the output of the consumer now, not `name`.
+        self.writers[name].remove(writer)
+        self.writers.setdefault(target, []).insert(0, writer)
+        info = self.node_infos[writer]
+        self.node_infos[writer] = dataclasses.replace(
+            info,
+            notes=(
+                *info.notes,
+                f"Writes {part_view.describe_write(target, name)} ({where}, in place)",
+            ),
+            written_parts=(
+                *info.written_parts,
+                WrittenPart(
+                    info.outputs.index(name),
+                    target,
+                    part_view.written_elements(target),
+                ),
+            ),
+        )
+        for reader, views in reads.items():
+            self._read_part(reader, name, target, part_view, views, where)
+        return True
+
+    def _part_writer(self, consumer_index: int, name: str) -> int | None:
+        """The index of the op that can write `name` into the output of the
+        op at `consumer_index`."""
+        if name in self.kept_names or name in self.subgraph_reads:
+            return None
+        candidates = self.writers.get(name, [])
+        if len(candidates) != 1 or candidates[0] >= consumer_index:
+            return None
+        writer = self.ops[candidates[0]]
+        field = _view_output_field(writer, name, self.op_ctx)
+        target = self.ops[consumer_index].output
+        if (
+            field is None
+            or field in output_views(self.op_ctx, writer)
+            or self.op_ctx.dtype(name) != self.op_ctx.dtype(target)
+        ):
+            return None
+        return candidates[0]
+
+    def _other_reads(
+        self, name: str, consumer_index: int, part_view: TensorView
+    ) -> dict[int, dict[str, TensorView]] | None:
+        """The views through which the ops other than the consumer that read
+        `name` read it once it is placed through `part_view`, or None if one
+        of them cannot."""
+        reads: dict[int, dict[str, TensorView]] = {}
+        for reader in self.readers.get(name, ()):
+            if reader == consumer_index:
+                continue
+            views = _views_through(self.ops[reader], name, part_view, self.op_ctx)
+            if views is None:
+                return None
+            reads[reader] = views
+        return reads
+
+    def _read_part(
+        self,
+        reader: int,
+        name: str,
+        target: str,
+        part_view: TensorView,
+        views: Mapping[str, TensorView],
+        where: str,
+    ) -> None:
+        """Let the op at `reader` read `name` from `target`, which holds it
+        (as `where`)."""
+        note = f"Reads {part_view.describe(target, name)} ({where}, written in place)"
+        self.ops[reader] = _read_through_views(
+            self.ops[reader], _Fold(reader, name, target, views, note), self.op_ctx
+        )
+        self.readers[name].remove(reader)
+        target_readers = self.readers.setdefault(target, [])
+        if reader not in target_readers:
+            target_readers.append(reader)
+        info = self.node_infos[reader]
+        elements = part_view.written_elements(target)
+        folded = {item.index: item for item in info.folded_inputs}
+        for slot, read in enumerate(info.read_inputs()):
+            if read == name:
+                nodes = folded[slot].nodes if slot in folded else ()
+                folded[slot] = FoldedInput(slot, target, nodes, elements)
+        self.node_infos[reader] = dataclasses.replace(
+            info,
+            notes=(*info.notes, note),
+            folded_inputs=tuple(folded[slot] for slot in sorted(folded)),
+        )
+
+    def _copy_only_others(self, index: int, placed: Sequence[int]) -> None:
+        """Let the Concat at `index` copy only the parts not in `placed`, or
+        drop it if it copies none."""
+        op = self.ops[index]
+        assert isinstance(op, ConcatOp)
+        concat = op.with_parts_in_place(tuple(placed))
+        self.op_ctx.copy_derived(op, concat)
+        self.ops[index] = concat
+        if len(concat.in_place_parts) == len(concat.inputs):
+            self.dropped.add(index)
+            return
+        info = self.node_infos[index]
+        self.node_infos[index] = dataclasses.replace(
+            info,
+            notes=(
+                *info.notes,
+                "Parts written in place by the ops that compute them: "
+                + ", ".join(str(part) for part in placed),
+            ),
+            inputs_in_place=tuple(placed),
+        )
+
+
+def _view_output_field(op: OpBase, name: str, op_ctx: OpContext) -> str | None:
+    """The output field of `op` that holds `name`, if its kernel can write it
+    through a view."""
+    for field in op.view_output_fields(op_ctx):
+        if getattr(op, field) == name:
+            return field
+    return None
+
+
+def _write_through_view(
+    producer: OpBase,
+    field: str,
+    name: str,
+    target: str,
+    view: TensorView,
+    op_ctx: OpContext,
+) -> OpBase:
+    """`producer` writing `target` through `view` where it wrote `name`."""
+    rewritten = producer.remap_names({name: target})
+    op_ctx.copy_derived(producer, rewritten)
+    op_ctx.set_derived(
+        rewritten, OUTPUT_VIEWS_KEY, {**output_views(op_ctx, producer), field: view}
+    )
+    return rewritten

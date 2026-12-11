@@ -68,8 +68,18 @@ from .sequence_shape_hints import (
 from .shape_inference_report import build_shape_inference_report
 from .testbench import StateTestbenchData
 from .in_place import plan_in_place
-from .view_folding import DEFAULT_TENSOR_VIEWS, TENSOR_VIEWS_CHOICES, fold_views
-from .state_aliasing import apply_state_aliasing, resolve_state_pairs
+from .view_folding import (
+    DEFAULT_TENSOR_VIEWS,
+    TENSOR_VIEWS_CHOICES,
+    fold_views,
+    place_concat_parts,
+)
+from .state_aliasing import (
+    apply_state_aliasing,
+    growing_state_ends,
+    growing_state_view_sources,
+    resolve_state_pairs,
+)
 
 # Keep this env var near the lowering loop so future shape-debug work can find it fast.
 _DEBUG_LOWERING_FAILURES_ENV = "EMX_DEBUG_LOWERING_FAILURES"
@@ -766,8 +776,21 @@ class Compiler:
         )
         in_place: tuple[tuple[str, str], ...] = ()
         if self._options.tensor_views != "off":
-            ops, node_infos = fold_views(ops, node_infos, op_ctx, kept_names=kept_names)
+            ops, node_infos = fold_views(
+                ops,
+                node_infos,
+                op_ctx,
+                kept_names=kept_names,
+                view_sources=growing_state_view_sources(state_pairs, ops, op_ctx),
+            )
         if self._options.tensor_views == "multi-write":
+            ops, node_infos = place_concat_parts(
+                ops,
+                node_infos,
+                op_ctx,
+                kept_names=kept_names,
+                growing_states=growing_state_ends(state_pairs, op_ctx),
+            )
             in_place = plan_in_place(ops, node_infos, op_ctx, kept_names=kept_names)
         constants = _live_constants(constants, ops, (*input_names, *output_names))
         refreshed_output_types: list[ValueType] = []

@@ -28,7 +28,7 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                         }
                         {% endfor %}
                     }
-                    {{ output }}[n][oc_global]{% for dim in range(spatial_rank) %}[{{ out_indices[dim] }}]{% endfor %} = ({{ c_type }})acc;
+                    {{ output_ref }} = ({{ c_type }})acc;
                 {% for dim in range(spatial_rank) %}
                 }
                 {% endfor %}

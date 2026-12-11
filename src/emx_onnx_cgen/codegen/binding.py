@@ -89,6 +89,15 @@ class NodeCallFacts:
     # Per input index: the output that the kernel writes into the parameter
     # of that input (``ParamBinding.in_place_output``).
     in_place: Mapping[int, int] = field(default_factory=dict)
+    # Per output index: the elements of the tensor in ``outputs`` that the
+    # kernel writes the output into (``ParamBinding.part_of``).
+    output_parts: Mapping[int, str] = field(default_factory=dict)
+    # Per input index: the elements of the tensor in ``inputs`` that hold the
+    # input, or the tensor its folded nodes start from
+    # (``ParamBinding.read_part``).
+    input_parts: Mapping[int, str] = field(default_factory=dict)
+    # ``NodeCall.inputs_in_place``.
+    inputs_in_place: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -389,6 +398,8 @@ def _node_call(
                 tensor=tensor,
                 folded=call.folded.get(index, ()) if role == "input" else (),
                 in_place_output=call.in_place.get(index) if role == "input" else None,
+                part_of=call.output_parts.get(index) if role == "output" else None,
+                read_part=call.input_parts.get(index) if role == "input" else None,
             )
         )
     return NodeCall(
@@ -397,6 +408,7 @@ def _node_call(
         name=call.name,
         origin=call.origin,
         params=tuple(params),
+        inputs_in_place=call.inputs_in_place,
     )
 
 

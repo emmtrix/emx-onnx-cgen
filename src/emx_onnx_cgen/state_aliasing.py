@@ -31,8 +31,11 @@ from .codegen.c_emitter import LoweredModel
 from .dim_params import expression_symbols, parse_dim_param
 from .errors import CodegenError
 from .ir.model import TensorType, ValueType
-from .ir.ops import ExpandOp, MatMulOp, ReshapeOp, ShapeOp, TransposeOp
+from .ir.op_base import OpBase
+from .ir.op_context import OpContext
+from .ir.ops import ReshapeOp, ShapeOp, TransposeOp
 from .ir.state import StateBinding, StatePair
+from .ir.tensor_view import output_views
 
 STATE_PAIRS_METADATA_KEY = "emx_onnx_cgen.state_pairs"
 _WILDCARD = "*"
@@ -411,7 +414,9 @@ def _check_growing_legality(model: LoweredModel, binding: StateBinding) -> int:
 
     The output must be written by an op that appends to the input
     (``OpBase.appends_to_state``: ``Concat(input, new..., axis=growth_axis)``,
-    or GroupQueryAttention's present cache), and nothing else may write it.
+    or GroupQueryAttention's present cache), and nothing else may write it,
+    except the ops that compute the new rows of such a Concat and write them
+    behind the rows of the input (``place_concat_parts``).
     The input stays readable everywhere: appending never changes its rows.
     """
 
@@ -420,6 +425,7 @@ def _check_growing_legality(model: LoweredModel, binding: StateBinding) -> int:
         index
         for index, op in enumerate(model.ops)
         if binding.output_name in op.output_names
+        and not _writes_new_rows(model.op_context, op, binding)
     ]
     if len(writers) != 1:
         raise StateAliasingError(
@@ -459,7 +465,7 @@ def _check_growing_legality(model: LoweredModel, binding: StateBinding) -> int:
         if (
             index != writer_index
             and reads_state
-            and not _reads_capacity_view(model, op)
+            and not _reads_capacity_view(model, op, reads_state)
         ):
             raise StateAliasingError(
                 f"{label}: {_describe_node(model, index)} reads "
@@ -471,14 +477,94 @@ def _check_growing_legality(model: LoweredModel, binding: StateBinding) -> int:
     return writer_index
 
 
-# Kernels that index their inputs with one subscript per axis, so a growing
-# state (declared with its capacity, read up to its length) is safe to read.
-# ReshapeOp only qualifies when it adds or drops size-1 axes (its generic
-# kernel reads through a flat view with dense strides).
-_CAPACITY_VIEW_READERS = (ShapeOp, TransposeOp, ReshapeOp, ExpandOp, MatMulOp)
+# Kernels that do not read their inputs through views (`OpBase.
+# view_input_fields`) but still index them with one subscript per axis, so
+# a growing state (declared with its capacity, read up to its length) is
+# safe to read. ReshapeOp only qualifies when it adds or drops size-1 axes
+# (its generic kernel reads through a flat view with dense strides).
+_CAPACITY_VIEW_READERS = (ShapeOp, TransposeOp, ReshapeOp)
 
 
-def _reads_capacity_view(model: LoweredModel, op: object) -> bool:
+def growing_state_view_sources(
+    pairs: Sequence[StatePair], ops: Sequence[OpBase], op_ctx: OpContext
+) -> frozenset[str]:
+    """The ends of the growing pairs among ``pairs`` that a kernel may read
+    through a view, wherever it runs (``fold_views``).
+
+    Appending leaves the rows of a growing state unchanged, so a read may
+    move to a later kernel, and a kernel that reads through views indexes
+    the buffer with one subscript per axis, as its capacity needs. The input
+    of a pair whose writer rewrites rows of it
+    (``OpBase.keeps_state_input``) is left out; so are the ends of a pair of
+    one size, whose writer overwrites the input.
+    """
+    names: set[str] = set()
+    for pair in pairs:
+        if not _may_grow(op_ctx, pair):
+            continue
+        names.add(pair.output_name)
+        if all(
+            op.keeps_state_input() for op in ops if pair.output_name in op.output_names
+        ):
+            names.add(pair.input_name)
+    return frozenset(names)
+
+
+def _writes_new_rows(op_ctx: OpContext, op: OpBase, binding: StateBinding) -> bool:
+    """Whether ``op`` writes the state output only through a view behind the
+    rows of the state input: rows of the Concat that appends to it."""
+    views = [
+        view
+        for field, view in output_views(op_ctx, op).items()
+        if getattr(op, field) == binding.output_name
+    ]
+    if not views or binding.growth_axis is None:
+        return False
+    for view in views:
+        axis = view.source_axes[binding.growth_axis]
+        rows = axis.runtime_start
+        if (
+            rows is None
+            or rows.tensor != binding.input_name
+            or rows.axis != binding.growth_axis
+            or axis.start < 0
+            or axis.step != 1
+        ):
+            return False
+    return True
+
+
+def growing_state_ends(pairs: Sequence[StatePair], op_ctx: OpContext) -> dict[str, str]:
+    """The output of each growing pair among ``pairs``, mapped to its input."""
+    return {
+        pair.output_name: pair.input_name for pair in pairs if _may_grow(op_ctx, pair)
+    }
+
+
+def _may_grow(op_ctx: OpContext, pair: StatePair) -> bool:
+    """Whether the ends of ``pair`` differ in shape or named dims, as those
+    of a growing pair do (``_growing_binding``; others are rejected)."""
+    try:
+        values = [
+            op_ctx.graph.find_value(name).type
+            for name in (pair.input_name, pair.output_name)
+        ]
+    except KeyError:
+        return False
+    if not all(isinstance(value, TensorType) for value in values):
+        return False
+    first, second = values
+    return first.shape != second.shape or tuple(first.dim_params) != tuple(
+        second.dim_params
+    )
+
+
+def _reads_capacity_view(model: LoweredModel, op: OpBase, names: set[str]) -> bool:
+    fields = [op.input_fields_reading(name) for name in sorted(names)]
+    if all(item for item in fields) and {
+        field for item in fields if item for field in item
+    } <= set(op.view_input_fields(model.op_context)):
+        return True
     if not isinstance(op, _CAPACITY_VIEW_READERS):
         return False
     if not isinstance(op, ReshapeOp):

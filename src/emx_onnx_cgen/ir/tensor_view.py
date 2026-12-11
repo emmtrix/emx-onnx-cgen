@@ -15,48 +15,80 @@ output (`OpBase.output_views`).
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Protocol, TypeVar
 
 _T = TypeVar("_T")
 
 # Key of the `OpContext` derived value that maps an input field to its view.
 INPUT_VIEWS_KEY = "input_views"
+# Key of the derived value that maps an output field to the view it writes
+# (`--tensor-views multi-write`): the kernel writes its output into that part
+# of a larger tensor (a part of a Concat output).
+OUTPUT_VIEWS_KEY = "output_views"
+
+
+@dataclass(frozen=True)
+class DimOf:
+    """The runtime extent of axis `axis` of `tensor`, as a term of a start:
+    the length of a growing state, at which its new rows begin.
+
+    `spelling` is how a subscript spells it: the dim param of the ONNX model
+    in kernel comments, the C name of the dim parameter once the emitter
+    resolved it (`TensorView.with_dim_spellings`)."""
+
+    tensor: str
+    axis: int
+    spelling: str
 
 
 @dataclass(frozen=True)
 class ViewAxis:
     """The subscript of one source axis: `start + step * v` with the loop
-    variable `v` of view axis `view_axis`, or `start` if `view_axis` is None."""
+    variable `v` of view axis `view_axis`, or `start` if `view_axis` is None.
+    `runtime_start` adds a runtime extent to `start`."""
 
     view_axis: int | None
     start: int = 0
     step: int = 1
+    runtime_start: DimOf | None = None
 
     @property
     def is_full(self) -> bool:
         """Whether the source axis is read whole and in order."""
-        return self.view_axis is not None and self.start == 0 and self.step == 1
+        return (
+            self.view_axis is not None
+            and self.start == 0
+            and self.step == 1
+            and self.runtime_start is None
+        )
+
+    def _start_text(self) -> str:
+        if self.runtime_start is None:
+            return str(self.start)
+        if self.start == 0:
+            return self.runtime_start.spelling
+        return f"{self.runtime_start.spelling} + {self.start}"
 
     def subscript(self, subscripts: Sequence[str]) -> str:
         if self.view_axis is None:
-            return str(self.start)
+            return self._start_text()
         variable = subscripts[self.view_axis]
         if variable == "0":
-            return str(self.start)
+            return self._start_text()
         if self.step == 0:
-            return str(self.start)
-        if self.start == 0 and self.step == 1:
+            return self._start_text()
+        if self.start == 0 and self.step == 1 and self.runtime_start is None:
             return variable
         # A subscript expression of the kernel (`i0 % 3`) is one operand here.
         if not variable.isidentifier():
             variable = f"({variable})"
         term = variable if abs(self.step) == 1 else f"{abs(self.step)} * {variable}"
-        if self.start == 0 and self.step > 0:
+        if self.start == 0 and self.step > 0 and self.runtime_start is None:
             return term
         sign = "+" if self.step > 0 else "-"
-        return f"{self.start} {sign} {term}"
+        return f"{self._start_text()} {sign} {term}"
 
 
 @dataclass(frozen=True)
@@ -101,9 +133,66 @@ class TensorView:
         """The view that reads every element of a source of rank `rank` in place."""
         return cls.permutation(range(rank))
 
+    @classmethod
+    def part_along(
+        cls,
+        rank: int,
+        axis: int,
+        start: int,
+        extent: int,
+        runtime_start: DimOf | None = None,
+    ) -> TensorView:
+        """The view of the part ``[start, start + extent)`` along ``axis`` of a
+        source of rank ``rank``, as Concat assembles its output from parts;
+        ``runtime_start`` adds a runtime extent to ``start``."""
+        return cls(
+            tuple(
+                ViewAxis(index, start, runtime_start=runtime_start)
+                if index == axis
+                else ViewAxis(index)
+                for index in range(rank)
+            ),
+            tuple(extent if index == axis else None for index in range(rank)),
+        )
+
+    @classmethod
+    def inside(cls, starts: Sequence[int], extents: Sequence[int | None]) -> TensorView:
+        """The view of the box at `starts` of a source of the same rank, as Pad
+        places its input in its output; an extent of None (with start 0)
+        reads the source axis whole."""
+        return cls(
+            tuple(ViewAxis(index, start) for index, start in enumerate(starts)),
+            tuple(extents),
+        )
+
     @property
     def rank(self) -> int:
         return len(self.extents)
+
+    @property
+    def runtime_starts(self) -> tuple[DimOf, ...]:
+        return tuple(
+            axis.runtime_start
+            for axis in self.source_axes
+            if axis.runtime_start is not None
+        )
+
+    def with_dim_spellings(self, spell: Callable[[DimOf], str]) -> TensorView:
+        """The view with the runtime starts spelled by `spell`."""
+        return replace(
+            self,
+            source_axes=tuple(
+                axis
+                if axis.runtime_start is None
+                else replace(
+                    axis,
+                    runtime_start=replace(
+                        axis.runtime_start, spelling=spell(axis.runtime_start)
+                    ),
+                )
+                for axis in self.source_axes
+            ),
+        )
 
     @property
     def is_identity(self) -> bool:
@@ -122,6 +211,20 @@ class TensorView:
             f"[{subscript}]" for subscript in self.source_subscripts(variables)
         )
         return f"{seen} = {read}"
+
+    def written_elements(self, target: str) -> str:
+        """The elements of `target` that an op writes through the view
+        (`c[i0][6 + i1]`), in terms of the indices of the op's output."""
+        variables = tuple(f"i{axis}" for axis in range(self.rank))
+        return target + "".join(
+            f"[{subscript}]" for subscript in self.source_subscripts(variables)
+        )
+
+    def describe_write(self, target: str, name: str) -> str:
+        """Where an op writes `name` in `target`, for kernel comments."""
+        variables = tuple(f"i{axis}" for axis in range(self.rank))
+        seen = name + "".join(f"[{variable}]" for variable in variables)
+        return f"{self.written_elements(target)} = {seen}"
 
     def _full_source_axis(self, view_axis: int) -> int | None:
         for source_axis, axis in enumerate(self.source_axes):
@@ -162,11 +265,24 @@ class TensorView:
                 continue
             inner = view.source_axes[axis.view_axis]
             start = axis.start + axis.step * inner.start
+            runtime_start = axis.runtime_start
+            if inner.runtime_start is not None:
+                # One runtime term per subscript, not scaled by a step.
+                if runtime_start is not None or axis.step != 1:
+                    raise ValueError(
+                        "Cannot compose views with two runtime starts on one axis"
+                    )
+                runtime_start = inner.runtime_start
             if inner.view_axis is None:
-                composed.append(ViewAxis(None, start))
+                composed.append(ViewAxis(None, start, runtime_start=runtime_start))
             else:
                 composed.append(
-                    ViewAxis(inner.view_axis, start, axis.step * inner.step)
+                    ViewAxis(
+                        inner.view_axis,
+                        start,
+                        axis.step * inner.step,
+                        runtime_start,
+                    )
                 )
         extents = tuple(
             self.extents[view._full_source_axis(axis)] if extent is None else extent
@@ -219,6 +335,16 @@ def view_keys(op: object, fields: Sequence[str], name: str) -> tuple[str, ...]:
 def input_views(lookup: _DerivedLookup, op: object) -> Mapping[str, TensorView]:
     """The views of `op`'s inputs, by `view_key` (none for most ops)."""
     views = lookup.maybe_derived(op, INPUT_VIEWS_KEY)
+    if views is None:
+        return {}
+    assert isinstance(views, dict)
+    return views
+
+
+def output_views(lookup: _DerivedLookup, op: object) -> Mapping[str, TensorView]:
+    """The views that `op` writes its outputs through, by output field (none
+    unless `--tensor-views multi-write` placed an output in a larger tensor)."""
+    views = lookup.maybe_derived(op, OUTPUT_VIEWS_KEY)
     if views is None:
         return {}
     assert isinstance(views, dict)

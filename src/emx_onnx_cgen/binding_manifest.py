@@ -55,6 +55,16 @@ class ParamBinding:
     # the input (--tensor-views multi-write): the index of that output. The
     # parameter holds the input on entry and the output on return.
     in_place_output: int | None = None
+    # role == "output" of a node function that writes the output into a part
+    # of a larger tensor, a Concat or Pad output (--tensor-views multi-write): the
+    # elements it writes (``c[i0][6 + i1]``). The parameter holds ``tensor``.
+    part_of: str | None = None
+    # role == "input" of a node function that reads the input from a part of
+    # a larger tensor, a Concat or Pad output that the op computing the input wrote
+    # it into (--tensor-views multi-write): the elements that hold it
+    # (``c[i0][6 + i1]``), or the tensor that ``folded`` starts from. The
+    # parameter holds ``tensor``.
+    read_part: str | None = None
     # carries == "dim": the dim parameter.
     dim: str | None = None
 
@@ -69,6 +79,10 @@ class NodeCall:
     # Path of the ONNX node (see node_paths); None for a node emx created.
     origin: str | None
     params: tuple[ParamBinding, ...]
+    # A Concat's inputs that the functions computing them write into its
+    # output before the call (--tensor-views multi-write): they have no
+    # parameter, and the function copies only the other inputs.
+    inputs_in_place: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)

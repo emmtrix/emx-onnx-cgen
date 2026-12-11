@@ -31,9 +31,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
             {% else %}
             const {{ c_type }} bias = {{ input_c }}[0];
             {% endif %}
-            {{ output }}[i][j] = acc * {{ alpha_literal }} + bias * {{ beta_literal }};
+            {{ output_ref }} = acc * {{ alpha_literal }} + bias * {{ beta_literal }};
             {% else %}
-            {{ output }}[i][j] = acc * {{ alpha_literal }};
+            {{ output_ref }} = acc * {{ alpha_literal }};
             {% endif %}
         }
     }

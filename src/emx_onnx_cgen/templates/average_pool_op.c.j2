@@ -38,9 +38,9 @@ EMX_NODE_FN void {{ op_name }}({{ dim_args }}{{ params | join(', ') }}) {
                 }
                 {% endfor %}
 {% if runtime_count %}
-                {{ output }}[n][c]{% for dim in range(spatial_rank) %}[{{ out_indices[dim] }}]{% endfor %} = count ? acc / ({{ c_type }})count : {{ zero_literal }};
+                {{ output_ref }} = count ? acc / ({{ c_type }})count : {{ zero_literal }};
 {% else %}
-                {{ output }}[n][c]{% for dim in range(spatial_rank) %}[{{ out_indices[dim] }}]{% endfor %} = acc / ({{ c_type }}){{ kernel_size }};
+                {{ output_ref }} = acc / ({{ c_type }}){{ kernel_size }};
 {% endif %}
             {% for dim in range(spatial_rank) %}
             }

@@ -71,8 +71,12 @@ from ..ir.op_base import (
 from ..ir.axis_loops import ElementLoopNest
 from ..ir.tensor_param import TensorParam
 from ..ir.tensor_view import (
+    INPUT_VIEWS_KEY,
+    OUTPUT_VIEWS_KEY,
+    DimOf,
     TensorView,
     input_views,
+    output_views,
     seen_dim_names,
     seen_shape,
     view_keys,
@@ -364,6 +368,44 @@ _C_KEYWORDS = {
 }
 
 
+def check_growing_state_params(
+    text: str, name: str, args: Sequence[str], growing: Mapping[str, StateBinding]
+) -> None:
+    """Reject a node function ``name`` (code ``text``, called with ``args``)
+    that declares a parameter for a growing state without its capacity on
+    the growing axis (``growing``: the bindings by state input name).
+
+    The kernel would index the buffer with the strides of the logical length.
+    C does not see that, because the length is a runtime extent.
+    """
+    match = re.search(
+        rf"^[^\n]*\bvoid {re.escape(name)}\((?P<params>[^\n]*)\) \{{$",
+        text,
+        re.MULTILINE,
+    )
+    if match is None:
+        return
+    params = split_params(match["params"])
+    if len(params) != len(args):
+        return
+    for param, arg in zip(params, args):
+        binding = growing.get(arg)
+        if binding is None or binding.growth_axis is None:
+            continue
+        axis = binding.growth_axis
+        capacity = str(binding.shape[axis])
+        dims = re.findall(r"\[(?:restrict\s+)?([^\]]+)\]", param)
+        if len(dims) != len(binding.shape) or dims[axis].strip() != capacity:
+            raise CodegenError(
+                f"Node function {name} declares the growing state "
+                f"{binding.input_name!r} as {param.strip()!r}, without its "
+                f"capacity {capacity} on axis {axis}; it would index the "
+                "buffer with the wrong strides. Hint: declare the parameter "
+                "with Emitter.param_array_suffix and the CodegenDim of the "
+                "state (dim_names_for), or remove the state pair."
+            )
+
+
 @dataclass(frozen=True)
 class NodeInfo:
     op_type: str
@@ -378,6 +420,19 @@ class NodeInfo:
     # The inputs that the kernel reads from another tensor, through ops that
     # were folded into it (view_folding.py).
     folded_inputs: tuple[FoldedInput, ...] = ()
+    # The outputs that the kernel writes into a part of another tensor, a
+    # Concat output (--tensor-views multi-write, view_folding.py).
+    written_parts: tuple[WrittenPart, ...] = ()
+    # A Concat's inputs that the ops computing them wrote into its output
+    # already: the kernel copies only the others.
+    inputs_in_place: tuple[int, ...] = ()
+
+    def written_outputs(self) -> tuple[str, ...]:
+        """The tensor the kernel writes for each output."""
+        targets = {item.index: item.target for item in self.written_parts}
+        return tuple(
+            targets.get(index, name) for index, name in enumerate(self.outputs)
+        )
 
     def read_inputs(self) -> tuple[str, ...]:
         """The tensor the kernel reads for each input."""
@@ -394,6 +449,16 @@ class NodeInfo:
 
 
 @dataclass(frozen=True)
+class WrittenPart:
+    """Output ``index`` of a node, which its kernel writes into the elements
+    ``elements`` of ``target`` (``c[i0][6 + i1]``)."""
+
+    index: int
+    target: str
+    elements: str
+
+
+@dataclass(frozen=True)
 class FoldedInput:
     """Input ``index`` of a node, which its kernel computes from ``source``
     with the ONNX nodes ``nodes`` (first to last) as it reads it."""
@@ -401,6 +466,10 @@ class FoldedInput:
     index: int
     source: str
     nodes: tuple[FoldedNode, ...]
+    # Set if ``source`` is a Concat output and the tensor that the nodes
+    # start from (the input itself, without nodes) is a part of it: its
+    # elements (``c[i0][6 + i1]``; --tensor-views multi-write).
+    part: str | None = None
 
 
 @dataclass(frozen=True)
@@ -640,6 +709,9 @@ class CEmitter:
         # (LoweredModel.in_place), and while one op emits, their variables.
         self._op_in_place_outputs: list[frozenset[int]] = []
         self._in_place_variables: frozenset[str] = frozenset()
+        # Set while kernels are emitted: views spell their runtime starts with
+        # the C names of the dim parameters (`_dim_spelling`).
+        self._spell_view_dims = False
         self._op_accumulation_types: list[tuple[str, ...]] = []
         self._op_helper_arguments: list[tuple[HelperArguments, ...]] = []
         if truncate_weights_after is not None and truncate_weights_after < 1:
@@ -1168,7 +1240,38 @@ class CEmitter:
         if self._emit_state is None:
             raise CodegenError("Emitter state not initialized")
         value = self._emit_state.op_context.get_derived(op, key, None)
+        if (
+            self._spell_view_dims
+            and key in (INPUT_VIEWS_KEY, OUTPUT_VIEWS_KEY)
+            and value
+        ):
+            assert isinstance(value, dict)
+            return {
+                field: view.with_dim_spellings(self._dim_spelling)
+                if view.runtime_starts
+                else view
+                for field, view in value.items()
+            }
         return value
+
+    def _dim_spelling(self, dim: DimOf) -> str:
+        """The C name of the dim parameter for a runtime start of a view."""
+        # The view names the ONNX tensor; the emitter knows it by its C name.
+        tensor = next(
+            (
+                c_name
+                for c_name, onnx_name in self._active_emit_state.value_name_map.items()
+                if onnx_name == dim.tensor
+            ),
+            dim.tensor,
+        )
+        name = self.dim_names_for(tensor).get(dim.axis)
+        if name is None:
+            raise CodegenError(
+                f"View starts at the runtime extent of axis {dim.axis} of "
+                f"{dim.tensor!r}, which has no dim parameter"
+            )
+        return name.name
 
     @staticmethod
     def _build_param_decls(
@@ -2211,7 +2314,7 @@ class CEmitter:
                     name=info.name,
                     origin=info.origin,
                     inputs=info.read_inputs(),
-                    outputs=info.outputs,
+                    outputs=info.written_outputs(),
                     arg_tensors=arg_tensor_names(args, reverse_name_map),
                     accumulation_types=self._op_accumulation_types[index],
                     accumulation_order=op.accumulation_order(),
@@ -2223,6 +2326,15 @@ class CEmitter:
                         if item.nodes
                     },
                     in_place=in_place,
+                    output_parts={
+                        item.index: item.elements for item in info.written_parts
+                    },
+                    input_parts={
+                        item.index: item.part
+                        for item in info.folded_inputs
+                        if item.part is not None
+                    },
+                    inputs_in_place=info.inputs_in_place,
                 )
             )
         return BindingFacts(
@@ -4128,6 +4240,8 @@ class CEmitter:
             self._in_place_variables = frozenset(
                 op.output_names[output] for output in self._op_in_place_outputs[index]
             )
+            # Kernels subscript with the C names of the dim parameters.
+            self._spell_view_dims = True
             try:
                 rendered_ops.append(op.emit(self, EmitContext(op_index=index)))
                 self._op_helper_arguments.append(self._helper_arguments(op))
@@ -4144,8 +4258,19 @@ class CEmitter:
                 )
                 self._accumulation_log = None
                 self._in_place_variables = frozenset()
+                self._spell_view_dims = False
         indices = range(len(rendered_ops))
         names = tuple(self._op_function_name(model, index) for index in indices)
+        growing = {
+            binding.input_name: binding
+            for binding in model.state_bindings
+            if binding.is_growing
+        }
+        if growing:
+            for index, text in enumerate(rendered_ops):
+                check_growing_state_params(
+                    text, names[index], call_args[index], growing
+                )
         # Before sharing: nodes with other aliasing get other (variant) code.
         rendered_ops = [
             self._with_restrict_params(text, names[index], call_args[index])
@@ -4519,9 +4644,10 @@ class CEmitter:
                 reduce_dims = (1,)
             else:
                 reduce_loop_vars = tuple(f"r{idx}" for idx in range(len(axes)))
+                # The extent, not the declared size: a growing state is
+                # declared with its capacity and read up to its length.
                 reduce_dims = tuple(
-                    CEmitter._dim_expr(input_dim_names.get(axis, input_shape[axis]))
-                    for axis in axes
+                    str(input_dim_names.get(axis, input_shape[axis])) for axis in axes
                 )
             if not input_shape:
                 input_indices = [reduce_loop_vars[0]]
@@ -4888,8 +5014,11 @@ class CEmitter:
         """Shape and runtime dim names of `name` per distinct way `op` reads it:
         directly, or through a view (then with the axes the op sees)."""
         views: list[TensorView | None] = []
+        # The dim names are not known yet, so the runtime starts stay unspelled;
+        # they do not change the shape.
+        op_context = self._active_emit_state.op_context
         for key in view_keys(op, op.input_fields_reading(name) or (), name):
-            view = input_views(self, op).get(key)
+            view = input_views(op_context, op).get(key)
             if view not in views:
                 views.append(view)
         return [
@@ -4924,7 +5053,16 @@ class CEmitter:
         self,
         op: OpBase,
     ) -> tuple[tuple[str, tuple[int, ...], ScalarType], ...]:
-        return op.c_op_outputs(self)
+        outputs = op.c_op_outputs(self)
+        written = {getattr(op, field) for field in output_views(self, op)}
+        if not written:
+            return outputs
+        # An op that writes a part of a Concat output (--tensor-views
+        # multi-write) refers to the whole output, not to the part it computes.
+        return tuple(
+            (name, self._ctx_shape(name) if name in written else shape, dtype)
+            for name, shape, dtype in outputs
+        )
 
     def _op_output_shape(self, op: OpBase) -> tuple[int, ...]:
         return op.computed_output_shape(self)
