@@ -22,6 +22,7 @@ from .ir.ops import ConcatOp, PadOp, TransposeOp
 from .ir.tensor_view import (
     INPUT_VIEWS_KEY,
     OUTPUT_VIEWS_KEY,
+    DimOf,
     TensorView,
     input_views,
     output_views,
@@ -286,6 +287,7 @@ def place_concat_parts(
     op_ctx: OpContext,
     *,
     kept_names: frozenset[str],
+    growing_states: Mapping[str, str] | None = None,
 ) -> tuple[list[OpBase], list[NodeInfo]]:
     """Let the op that computes a part of a Concat write it into the Concat
     output, and the op that computes the input of a Pad write it into the
@@ -304,12 +306,20 @@ def place_concat_parts(
     as `--explicit-padding` inserts it in front of Conv) qualifies the same
     way; the Pad then writes only the padding.
 
+    `growing_states` maps the output of a growing state (a KV cache,
+    docs/state-aliasing.md) to its input. The Concat that appends to it,
+    `Concat(past, new)`, has the rows of `past` in place already; the op that
+    computes `new` writes it behind them, at the runtime length of `past`
+    (`DimOf`), and state aliasing drops the Concat.
+
     The ops are visited from the last to the first: a Concat that computes a
     part of a later Concat, or the input of a Pad, writes into that one's
     output, and its own parts then go there too (the nested Concats of
     DenseNet's dense blocks).
     """
-    placer = _PartPlacer(list(ops), list(node_infos), op_ctx, kept_names)
+    placer = _PartPlacer(
+        list(ops), list(node_infos), op_ctx, kept_names, dict(growing_states or {})
+    )
     for index in reversed(range(len(placer.ops))):
         placer.place(index)
     return placer.result()
@@ -325,11 +335,13 @@ class _PartPlacer:
         node_infos: list[NodeInfo],
         op_ctx: OpContext,
         kept_names: frozenset[str],
+        growing_states: Mapping[str, str],
     ) -> None:
         self.ops = ops
         self.node_infos = node_infos
         self.op_ctx = op_ctx
         self.kept_names = kept_names
+        self.growing_states = growing_states
         self.writers: dict[str, list[int]] = {}
         self.readers: dict[str, list[int]] = {}
         for index, op in enumerate(ops):
@@ -362,10 +374,15 @@ class _PartPlacer:
             self._place_pad_input(index, op)
 
     def _place_concat_parts(self, index: int, op: ConcatOp) -> None:
-        if op.output in self.kept_names:
-            return
         target_shape = self.op_ctx.shape(op.output)
-        if any(dim < 0 for dim in target_shape):
+        # The valid rows of a growing state: part 0, in place already. The
+        # parts behind it start at its runtime length.
+        state_rows: DimOf | None = None
+        if op.output in self.growing_states:
+            state_rows = self._state_rows(op, self.growing_states[op.output])
+            if state_rows is None:
+                return
+        elif op.output in self.kept_names or any(dim < 0 for dim in target_shape):
             return
         # Set if the Concat writes into the output of a later Concat or Pad.
         outer = output_views(self.op_ctx, op).get("output")
@@ -375,13 +392,20 @@ class _PartPlacer:
         placed: list[int] = []
         offset = 0
         for part, name in enumerate(op.inputs):
+            if state_rows is not None and part == 0:
+                continue
             view = views.get(view_key("inputs", part))
             extent = (
                 self.op_ctx.shape(name)
                 if view is None
                 else view.shape(self.op_ctx.shape(name))
             )[axis]
-            part_view = TensorView.part_along(len(shape), axis, offset, extent)
+            if extent < 0:
+                # The parts behind it would start at a second runtime term.
+                break
+            part_view = TensorView.part_along(
+                len(shape), axis, offset, extent, state_rows
+            )
             offset += extent
             if outer is not None:
                 part_view = outer.then(part_view)
@@ -396,6 +420,24 @@ class _PartPlacer:
                 placed.append(part)
         if placed:
             self._copy_only_others(index, placed)
+
+    def _state_rows(self, op: ConcatOp, state_input: str) -> DimOf | None:
+        """The runtime length of the growing state `state_input`, if `op`
+        appends to it and its other axes are static."""
+        shape = self.op_ctx.shape(op.output)
+        axis = op.axis % len(shape)
+        if not op.appends_to_state(state_input, op.output, axis, len(shape)) or any(
+            dim < 0 for index, dim in enumerate(shape) if index != axis
+        ):
+            return None
+        value_type = self.op_ctx.graph.find_value(state_input).type
+        dim_params = getattr(value_type, "dim_params", ())
+        spelling = (
+            dim_params[axis]
+            if axis < len(dim_params) and dim_params[axis]
+            else f"{state_input}.shape[{axis}]"
+        )
+        return DimOf(state_input, axis, spelling)
 
     def _place_pad_input(self, index: int, op: PadOp) -> None:
         interior = op.interior_view(self.op_ctx)

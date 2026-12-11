@@ -28,6 +28,7 @@ from emx_onnx_cgen.ir.ops import TransposeOp
 from emx_onnx_cgen.ir.state import StatePair
 from emx_onnx_cgen.ir.tensor_view import (
     INPUT_VIEWS_KEY,
+    DimOf,
     TensorView,
     ViewAxis,
     input_views,
@@ -4179,3 +4180,25 @@ def test_split_stays_if_one_output_cannot_be_viewed() -> None:
         (_i64("sizes", [2, 4]), _i64("shape", [8])),
     )
     assert "Split" in _kernel_op_types(Compiler(CompilerOptions()).compile(model))
+
+
+def test_view_with_a_runtime_start() -> None:
+    """The new rows of a growing state start at its runtime length."""
+    rows = DimOf("past", 1, "p")
+    view = TensorView.part_along(3, 1, 0, 2, rows)
+    assert view.source_subscripts(("i0", "i1", "i2")) == ("i0", "p + i1", "i2")
+    assert view.source_subscripts(("i0", "0", "i2")) == ("i0", "p", "i2")
+    assert not view.source_axes[1].is_full
+    behind = TensorView.part_along(3, 1, 1, 1, rows)
+    assert behind.source_subscripts(("i0", "0", "i2")) == ("i0", "p + 1", "i2")
+    spelled = view.with_dim_spellings(lambda dim: f"{dim.spelling}_dim")
+    assert spelled.source_subscripts(("i0", "i1", "i2")) == ("i0", "p_dim + i1", "i2")
+    # Composition keeps the runtime term and adds the constant starts.
+    sliced = TensorView((ViewAxis(0), ViewAxis(1, 1), ViewAxis(2)), (None, 1, None))
+    assert view.then(sliced).source_subscripts(("i0", "i1", "i2")) == (
+        "i0",
+        "p + 1 + i1",
+        "i2",
+    )
+    with pytest.raises(ValueError, match="two runtime starts"):
+        view.then(view)

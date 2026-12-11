@@ -15,8 +15,8 @@ output (`OpBase.output_views`).
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Protocol, TypeVar
 
 _T = TypeVar("_T")
@@ -30,37 +30,65 @@ OUTPUT_VIEWS_KEY = "output_views"
 
 
 @dataclass(frozen=True)
+class DimOf:
+    """The runtime extent of axis `axis` of `tensor`, as a term of a start:
+    the length of a growing state, at which its new rows begin.
+
+    `spelling` is how a subscript spells it: the dim param of the ONNX model
+    in kernel comments, the C name of the dim parameter once the emitter
+    resolved it (`TensorView.with_dim_spellings`)."""
+
+    tensor: str
+    axis: int
+    spelling: str
+
+
+@dataclass(frozen=True)
 class ViewAxis:
     """The subscript of one source axis: `start + step * v` with the loop
-    variable `v` of view axis `view_axis`, or `start` if `view_axis` is None."""
+    variable `v` of view axis `view_axis`, or `start` if `view_axis` is None.
+    `runtime_start` adds a runtime extent to `start`."""
 
     view_axis: int | None
     start: int = 0
     step: int = 1
+    runtime_start: DimOf | None = None
 
     @property
     def is_full(self) -> bool:
         """Whether the source axis is read whole and in order."""
-        return self.view_axis is not None and self.start == 0 and self.step == 1
+        return (
+            self.view_axis is not None
+            and self.start == 0
+            and self.step == 1
+            and self.runtime_start is None
+        )
+
+    def _start_text(self) -> str:
+        if self.runtime_start is None:
+            return str(self.start)
+        if self.start == 0:
+            return self.runtime_start.spelling
+        return f"{self.runtime_start.spelling} + {self.start}"
 
     def subscript(self, subscripts: Sequence[str]) -> str:
         if self.view_axis is None:
-            return str(self.start)
+            return self._start_text()
         variable = subscripts[self.view_axis]
         if variable == "0":
-            return str(self.start)
+            return self._start_text()
         if self.step == 0:
-            return str(self.start)
-        if self.start == 0 and self.step == 1:
+            return self._start_text()
+        if self.start == 0 and self.step == 1 and self.runtime_start is None:
             return variable
         # A subscript expression of the kernel (`i0 % 3`) is one operand here.
         if not variable.isidentifier():
             variable = f"({variable})"
         term = variable if abs(self.step) == 1 else f"{abs(self.step)} * {variable}"
-        if self.start == 0 and self.step > 0:
+        if self.start == 0 and self.step > 0 and self.runtime_start is None:
             return term
         sign = "+" if self.step > 0 else "-"
-        return f"{self.start} {sign} {term}"
+        return f"{self._start_text()} {sign} {term}"
 
 
 @dataclass(frozen=True)
@@ -106,12 +134,23 @@ class TensorView:
         return cls.permutation(range(rank))
 
     @classmethod
-    def part_along(cls, rank: int, axis: int, start: int, extent: int) -> TensorView:
+    def part_along(
+        cls,
+        rank: int,
+        axis: int,
+        start: int,
+        extent: int,
+        runtime_start: DimOf | None = None,
+    ) -> TensorView:
         """The view of the part ``[start, start + extent)`` along ``axis`` of a
-        source of rank ``rank``, as Concat assembles its output from parts."""
+        source of rank ``rank``, as Concat assembles its output from parts;
+        ``runtime_start`` adds a runtime extent to ``start``."""
         return cls(
             tuple(
-                ViewAxis(index, start if index == axis else 0) for index in range(rank)
+                ViewAxis(index, start, runtime_start=runtime_start)
+                if index == axis
+                else ViewAxis(index)
+                for index in range(rank)
             ),
             tuple(extent if index == axis else None for index in range(rank)),
         )
@@ -129,6 +168,31 @@ class TensorView:
     @property
     def rank(self) -> int:
         return len(self.extents)
+
+    @property
+    def runtime_starts(self) -> tuple[DimOf, ...]:
+        return tuple(
+            axis.runtime_start
+            for axis in self.source_axes
+            if axis.runtime_start is not None
+        )
+
+    def with_dim_spellings(self, spell: Callable[[DimOf], str]) -> TensorView:
+        """The view with the runtime starts spelled by `spell`."""
+        return replace(
+            self,
+            source_axes=tuple(
+                axis
+                if axis.runtime_start is None
+                else replace(
+                    axis,
+                    runtime_start=replace(
+                        axis.runtime_start, spelling=spell(axis.runtime_start)
+                    ),
+                )
+                for axis in self.source_axes
+            ),
+        )
 
     @property
     def is_identity(self) -> bool:
@@ -201,11 +265,24 @@ class TensorView:
                 continue
             inner = view.source_axes[axis.view_axis]
             start = axis.start + axis.step * inner.start
+            runtime_start = axis.runtime_start
+            if inner.runtime_start is not None:
+                # One runtime term per subscript, not scaled by a step.
+                if runtime_start is not None or axis.step != 1:
+                    raise ValueError(
+                        "Cannot compose views with two runtime starts on one axis"
+                    )
+                runtime_start = inner.runtime_start
             if inner.view_axis is None:
-                composed.append(ViewAxis(None, start))
+                composed.append(ViewAxis(None, start, runtime_start=runtime_start))
             else:
                 composed.append(
-                    ViewAxis(inner.view_axis, start, axis.step * inner.step)
+                    ViewAxis(
+                        inner.view_axis,
+                        start,
+                        axis.step * inner.step,
+                        runtime_start,
+                    )
                 )
         extents = tuple(
             self.extents[view._full_source_axis(axis)] if extent is None else extent

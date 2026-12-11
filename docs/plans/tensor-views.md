@@ -1,20 +1,8 @@
 # Tensor views: the remaining steps
 
-**Status**: in progress. A `TensorView` maps every source axis to one
-subscript (permutation, offset and step, fixed subscript). Transpose, Slice
-with constant starts, Split, Squeeze, Unsqueeze, Reshape of axes of extent 1,
-Expand, Identity and Gather with a constant scalar index fold into the kernels
-that read them, and every kernel reads its inputs through views unless it opts
-out (`--tensor-views`, `view_folding.py`; design and exceptions in
-[`docs/tensor-views.md`](../tensor-views.md)). `multi-write` (the default)
-also lets an elementwise op write in place of an input, and the op that
-computes a part of a Concat write it into the Concat output if its kernel
-writes through a view (elementwise ops, Cast, Softmax, MatMul, Gemm, Conv,
-AveragePool, MaxPool, BatchNormalization, Concat) and the other readers of
-the part read it through a view; nested Concats share the outermost output.
-The op that computes the input of a constant Pad writes it into the
-interior of the Pad output. Ops that only move data fold into the readers
-of a growing state (KV cache) too. Left: the steps below.
+**Status**: `idea`. The planned steps are implemented
+([`docs/tensor-views.md`](../tensor-views.md)); left are the deferred items
+and the open questions below.
 
 ## Problem
 
@@ -22,37 +10,25 @@ A Reshape that merges or splits axes still copies (its mapping needs `/` and
 `%`). In Qwen2.5-0.5B the attention transposes stay
 because they feed such a `Reshape` or a state.
 
-The KV cache (a growing state, `docs/state-aliasing.md`) is read through
-views, but `Concat(past, new)` skips the valid prefix with a case of its own
-(`with_state_prefix`, the same `ConcatOp.in_place_parts` as
-`place_concat_parts`) and still copies the new rows, because their offset in
-the buffer is the runtime length.
-
-## Steps
-
-1. **New rows of a growing state in place.** The op that computes the new
-   rows of `Concat(past, new)` writes them into the state at the runtime
-   offset `n`: a `ViewAxis` start with a runtime term, which the deferred
-   Slice with runtime starts needs as well. `place_concat_parts` then
-   places the new part like any other, and the state prefix of a Concat is
-   a part that is in place from the start, not a case of its own.
-
 ## Deferred
 
 - **Concat as a graph output.** The producers of its parts could write into
   the caller's buffer. No model in `tests/onnx`, the ONNX backend tests
   (without `node/`) and the ORT artifacts (4706 models) has a graph output
-  Concat with a computed part, except the KV caches of step 1.
+  Concat with a computed part, except KV caches, whose new rows are written
+  into the state.
 - **Further kernels that write Concat parts** (LogSoftmax,
   LayerNormalization, InstanceNormalization, the quantized kernels): opt in
   with `OpBase.view_output_fields` when a model has such a part.
-- **Slice with runtime starts.** A start known only at runtime needs a
-  subscript with a runtime term (an extension of `ViewAxis`), and every kernel
-  that reads such a view gets the start (with the clamping of `Slice`) as an
-  extra parameter. No model outside the ONNX backend tests has such a Slice
-  (Qwen2.5-0.5B, `tests/onnx` and the ORT artifacts have constant starts);
-  take it up when a model needs it, or with step 1, which brings the
-  runtime term.
+- **Slice with runtime starts.** A start known only at runtime is a
+  `ViewAxis` start with a runtime term (`DimOf`, the length of a growing
+  state today); every kernel that reads such a view gets the start (with the
+  clamping of `Slice`) as an extra parameter. No model outside the ONNX
+  backend tests has such a Slice (Qwen2.5-0.5B, `tests/onnx` and the ORT
+  artifacts have constant starts); take it up when a model needs it.
+- **New rows of a runtime extent.** The `s` rows of a prefill that a Concat
+  appends are copied: the parts behind them would start at a second runtime
+  term, and the view of the part would need a runtime extent.
 
 ## Open questions
 
