@@ -12,7 +12,7 @@
           "class_names": null,
           "constraint": null,
           "content": "Graph input flag.\nNo range: the model specifies none (com.emmtrix.spec.range of the graph input).",
-          "element": "flag",
+          "element": null,
           "function": "branches",
           "id": "IF-BRANCHES-API-FLAG",
           "links": [
@@ -44,7 +44,7 @@
           "class_names": null,
           "constraint": null,
           "content": "Graph input x.\nNo range: the model specifies none (com.emmtrix.spec.range of the graph input).",
-          "element": "x",
+          "element": null,
           "function": "branches",
           "id": "IF-BRANCHES-API-X",
           "links": [
@@ -76,7 +76,7 @@
           "class_names": null,
           "constraint": null,
           "content": "Path of the weight file; unused, the model has no weight file.",
-          "element": "path",
+          "element": null,
           "function": "branches_load",
           "id": "IF-BRANCHES-LOAD-PATH",
           "links": [
@@ -108,7 +108,7 @@
           "class_names": null,
           "constraint": null,
           "content": "Graph input x.\nNo range: the model specifies none (com.emmtrix.spec.range of the graph input).",
-          "element": "input0",
+          "element": null,
           "function": "node0_choose_then_double",
           "id": "IF-BRANCHES-NODE0-INPUT0",
           "links": [
@@ -140,7 +140,7 @@
           "class_names": null,
           "constraint": null,
           "content": "Graph input x.\nNo range: the model specifies none (com.emmtrix.spec.range of the graph input).",
-          "element": "input1",
+          "element": null,
           "function": "node0_choose_then_double",
           "id": "IF-BRANCHES-NODE0-INPUT1",
           "links": [
@@ -172,7 +172,7 @@
           "class_names": null,
           "constraint": null,
           "content": "Graph input x.\nNo range: the model specifies none (com.emmtrix.spec.range of the graph input).",
-          "element": "input0",
+          "element": null,
           "function": "node1_choose_else_node_0",
           "id": "IF-BRANCHES-NODE1-INPUT0",
           "links": [
@@ -204,7 +204,7 @@
           "class_names": null,
           "constraint": null,
           "content": "Graph input flag.\nNo range: the model specifies none (com.emmtrix.spec.range of the graph input).",
-          "element": "condition",
+          "element": null,
           "function": "node2_choose_select_0",
           "id": "IF-BRANCHES-NODE2-CONDITION",
           "links": [
@@ -236,7 +236,7 @@
           "class_names": null,
           "constraint": null,
           "content": "Intermediate tensor choose_then_value_0_0.\nNo range: no ONNX node computes it (emx-onnx-cgen created or renamed it), so interval propagation does not reach it.",
-          "element": "input_x",
+          "element": null,
           "function": "node2_choose_select_0",
           "id": "IF-BRANCHES-NODE2-INPUT_X",
           "links": [
@@ -268,7 +268,7 @@
           "class_names": null,
           "constraint": null,
           "content": "Intermediate tensor choose_else_value_0_0.\nNo range: no ONNX node computes it (emx-onnx-cgen created or renamed it), so interval propagation does not reach it.",
-          "element": "input_y",
+          "element": null,
           "function": "node2_choose_select_0",
           "id": "IF-BRANCHES-NODE2-INPUT_Y",
           "links": [
@@ -300,7 +300,7 @@
           "class_names": null,
           "constraint": null,
           "content": "No range: an input of Add choose/then_branch/double has no range (or its shape is unknown).",
-          "element": "a",
+          "element": null,
           "function": "ref_scalar_f32_add",
           "id": "IF-BRANCHES-REF_F32_ADD-A",
           "links": [
@@ -332,7 +332,7 @@
           "class_names": null,
           "constraint": null,
           "content": "No range: an input of Add choose/then_branch/double has no range (or its shape is unknown).",
-          "element": "b",
+          "element": null,
           "function": "ref_scalar_f32_add",
           "id": "IF-BRANCHES-REF_F32_ADD-B",
           "links": [
@@ -364,7 +364,7 @@
           "class_names": null,
           "constraint": null,
           "content": "No range: an input of Neg choose/else_branch/Neg#0 has no range (or its shape is unknown).",
-          "element": "a",
+          "element": null,
           "function": "ref_scalar_f32_neg",
           "id": "IF-BRANCHES-REF_F32_NEG-A",
           "links": [

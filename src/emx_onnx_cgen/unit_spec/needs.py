@@ -52,6 +52,10 @@ class Need:
     tags: tuple[str, ...] = TAGS
     links: tuple[str, ...] = ()
     satisfies: tuple[str, ...] = ()
+    # The C parameter a `spec` is about; not exported. The field `element`
+    # names it only together with a `constraint`: test tools read an element
+    # without a constraint as a parameter they cannot fill.
+    param: str | None = None
 
 
 @dataclass(frozen=True)
