@@ -44,7 +44,7 @@
           "class_names": null,
           "constraint": null,
           "content": "Graph input x.\nNo range: the model specifies none (com.emmtrix.spec.range of the graph input).",
-          "element": "x",
+          "element": null,
           "function": "dims",
           "id": "IF-DIMS-API-X",
           "links": [
@@ -76,7 +76,7 @@
           "class_names": null,
           "constraint": null,
           "content": "Path of the weight file; unused, the model has no weight file.",
-          "element": "path",
+          "element": null,
           "function": "dims_load",
           "id": "IF-DIMS-LOAD-PATH",
           "links": [
@@ -108,7 +108,7 @@
           "class_names": null,
           "constraint": null,
           "content": "Graph input x.\nNo range: the model specifies none (com.emmtrix.spec.range of the graph input).",
-          "element": "input0",
+          "element": null,
           "function": "node0_scale",
           "id": "IF-DIMS-NODE0-INPUT0",
           "links": [
@@ -204,7 +204,7 @@
           "class_names": null,
           "constraint": null,
           "content": "No range: an input of Mul scale has no range (or its shape is unknown).",
-          "element": "a",
+          "element": null,
           "function": "ref_scalar_f32_mul",
           "id": "IF-DIMS-REF_F32_MUL-A",
           "links": [
@@ -236,7 +236,7 @@
           "class_names": null,
           "constraint": null,
           "content": "No range: an input of Mul scale has no range (or its shape is unknown).",
-          "element": "b",
+          "element": null,
           "function": "ref_scalar_f32_mul",
           "id": "IF-DIMS-REF_F32_MUL-B",
           "links": [

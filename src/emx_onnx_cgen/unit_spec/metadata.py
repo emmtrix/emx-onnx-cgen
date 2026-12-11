@@ -26,6 +26,7 @@ VALUE_KEYS = frozenset(
         "range",
         "classes",
         "class_names",
+        "class_labels",
         "units",
         "precondition",
         "range_rationale",
@@ -125,6 +126,9 @@ class ValueMetadata:
     value_range: Interval | None = None
     classes: tuple[Interval, ...] = ()
     class_names: str | None = None
+    # The meaning of the indices of an output (`0=rest, 1=motion`), as the
+    # model key of the same name.
+    class_labels: str | None = None
     units: str | None = None
     precondition: str | None = None
     range_rationale: str | None = None
@@ -152,6 +156,7 @@ class ValueMetadata:
             value_range=value_range,
             classes=classes,
             class_names=props.get("class_names"),
+            class_labels=props.get("class_labels"),
             units=props.get("units"),
             precondition=props.get("precondition"),
             range_rationale=props.get("range_rationale"),

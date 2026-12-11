@@ -216,7 +216,6 @@ shared_load
 .. spec:: shared_load: path value domain
    :id: IF-SHARED-LOAD-PATH
    :function: shared_load
-   :element: path
    :source_model: shared.onnx
    :links: REQ-SHARED-LOAD-001
    :tags: generated, emx-onnx-cgen
