@@ -3409,6 +3409,20 @@ class PadOp(RenderableOpBase):
         )
         return emitter.with_node_comment(model, ctx.op_index, rendered)
 
+    def c_op_inputs(
+        self, emitter: "Emitter"
+    ) -> tuple[tuple[str, tuple[int, ...]], ...]:
+        inputs: list[tuple[str, tuple[int, ...]]] = [
+            (self.input0, emitter.ctx_shape(self.input0))
+        ]
+        if self.pads_input is not None:
+            inputs.append((self.pads_input, emitter.ctx_shape(self.pads_input)))
+        if self.axes_input is not None:
+            inputs.append((self.axes_input, emitter.ctx_shape(self.axes_input)))
+        if self.value_input is not None:
+            inputs.append((self.value_input, emitter.ctx_shape(self.value_input)))
+        return tuple(inputs)
+
 
 def _border_slabs(
     begin: Sequence[int], end: Sequence[int], shape: Sequence[int]
@@ -3428,20 +3442,6 @@ def _border_slabs(
             if all(dim > 0 for dim in extents):
                 slabs.append(ConcatPart.box(starts, extents))
     return tuple(slabs)
-
-    def c_op_inputs(
-        self, emitter: "Emitter"
-    ) -> tuple[tuple[str, tuple[int, ...]], ...]:
-        inputs: list[tuple[str, tuple[int, ...]]] = [
-            (self.input0, emitter.ctx_shape(self.input0))
-        ]
-        if self.pads_input is not None:
-            inputs.append((self.pads_input, emitter.ctx_shape(self.pads_input)))
-        if self.axes_input is not None:
-            inputs.append((self.axes_input, emitter.ctx_shape(self.axes_input)))
-        if self.value_input is not None:
-            inputs.append((self.value_input, emitter.ctx_shape(self.value_input)))
-        return tuple(inputs)
 
 
 @dataclass(frozen=True)
