@@ -218,11 +218,18 @@ largest value is at the bounds.
   inference, for `compile` and `verify` alike. For a prefill,
   `--input-dim total_sequence_length=past_sequence_length+sequence_length`
   with `--input-dim "sequence_length<=S"`.
-- Only kernels known to index their inputs directly may read the buffer
-  (Shape, Transpose, Expand, MatMul, and Reshape when it only adds or drops
-  size-1 axes, as Unsqueeze does; `_CAPACITY_VIEW_READERS`). The generic
-  Reshape kernel reads through a flat view with dense strides and would read
-  the wrong rows, so other readers are rejected with an error.
+- Only kernels that index their inputs with one subscript per axis may read
+  the buffer: every kernel that reads the input through views
+  (`OpBase.view_input_fields`, `docs/tensor-views.md`), and Shape, Transpose
+  and a Reshape that only adds or drops size-1 axes
+  (`_CAPACITY_VIEW_READERS`). The generic Reshape kernel reads through a flat
+  view with dense strides and would read the wrong rows, so other readers
+  are rejected with an error. An op that only moves data (Transpose,
+  Unsqueeze, Slice, ...) on the cache folds into the kernels that read it,
+  which then read the buffer through a view instead of a copy of the cache.
+  The emitter rejects a node function that declares the buffer without its
+  capacity on the growing axis (`check_growing_state_params`): C would not
+  see the wrong strides, because the length is a runtime extent.
 - The caller passes the current length `n` as before and increments it after
   each call; the model function rejects `n` above the bound.
 

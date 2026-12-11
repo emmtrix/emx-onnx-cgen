@@ -23,9 +23,12 @@ import onnx
 import onnxruntime as ort
 import pytest
 from onnx import TensorProto, helper, numpy_helper
+from shared.scalar_types import ScalarType
 
+from emx_onnx_cgen.codegen.c_emitter import check_growing_state_params
 from emx_onnx_cgen.compiler import Compiler, CompilerOptions
-from emx_onnx_cgen.ir.state import StatePair
+from emx_onnx_cgen.errors import CodegenError
+from emx_onnx_cgen.ir.state import StateBinding, StatePair
 from emx_onnx_cgen.state_aliasing import StateAliasingError
 from ort_utils import run_ort
 
@@ -101,11 +104,18 @@ def test_growing_state_is_one_buffer_with_capacity() -> None:
         in generated
     )
     assert "output[i0][p_dim][i2] = input_1[i0][0][i2];" in generated
-    # Readers declare the capacity and loop over the valid rows only.
+    # Readers declare the capacity and loop over the valid rows only. The
+    # Transpose of the cache folds into the MatMul, which reads the buffer
+    # through the view, and so does the Unsqueeze in front of the Expand.
+    assert "Transpose" not in {
+        line.split(": ")[1] for line in generated.splitlines() if "OpType: " in line
+    }
     assert (
-        "const float input0[restrict 2][8][3], float output[restrict 2][3][(p_dim + 1)]"
-        in generated
+        "const float input1[restrict 2][8][3], "
+        "float output[restrict 2][1][(p_dim + 1)]" in generated
     )
+    assert "acc += input0[i0][0][k] * input1[i0][i2][k];" in generated
+    assert "output[i0][i1][i2][i3] = input0[i0][i2][i3];" in generated
     assert "for (idx_t i2 = 0; i2 < (p_dim + 1); ++i2)" in generated
     assert "    if (p_dim < 0 || p_dim > 7) {" in generated
     assert "node1_concat(p_dim, tmp0_new, model_state_past);" in generated
@@ -500,6 +510,19 @@ def test_group_query_attention_can_append_to_the_key_cache_only() -> None:
     assert ", past_v, " in call
 
 
+def test_group_query_attention_state_input_is_copied_before_the_writer() -> None:
+    # A Transpose of past_k in front of GQA stays a copy: folded into the
+    # Relu, its read would move behind GQA, which may rewrite rows of past.
+    model = _gqa_kv_cache_model()
+    model.graph.node.insert(
+        0, helper.make_node("Transpose", ["past_k"], ["past_t"], perm=[0, 1, 3, 2])
+    )
+    model.graph.node.append(helper.make_node("Relu", ["past_t"], ["past_relu"]))
+    model.graph.output.append(_float("past_relu", [1, 2, 8, "p"]))
+    generated = Compiler(_gqa_options()).compile(model)
+    assert "OpType: Transpose" in generated
+
+
 def test_group_query_attention_state_input_not_read_after_the_writer() -> None:
     # GQA may rewrite rows of past from seqlens_k on, so a later reader of
     # past_k would see the new rows.
@@ -662,3 +685,57 @@ def test_group_query_attention_prefill_grows_state_by_sequence_length(
         np.testing.assert_allclose(
             np.array(got[step], dtype=np.float32), out.reshape(-1), rtol=1e-5, atol=1e-6
         )
+
+
+def test_parameter_of_a_growing_state_must_declare_the_capacity() -> None:
+    binding = StateBinding(
+        input_name="past",
+        output_name="present",
+        shape=(2, 8, 3),
+        dtype=ScalarType.F32,
+        growth_axis=1,
+        growth=1,
+    )
+    head = "EMX_NODE_FN void node2_matmul(int p_dim, const float input1"
+    body = ", float output[2][1][(p_dim + 1)]) {\n}\n"
+    args = ("p_dim", "past", "scores")
+    check_growing_state_params(
+        head + "[restrict 2][8][3]" + body, "node2_matmul", args, {"past": binding}
+    )
+    with pytest.raises(CodegenError, match="without its capacity 8 on axis 1"):
+        check_growing_state_params(
+            head + "[2][(p_dim + 1)][3]" + body,
+            "node2_matmul",
+            args,
+            {"past": binding},
+        )
+
+
+@pytest.mark.parametrize(
+    ("node", "shape"),
+    [
+        (helper.make_node("Relu", ["present"], ["read"]), [2, "p + 1", 3]),
+        (helper.make_node("Add", ["present", "present"], ["read"]), [2, "p + 1", 3]),
+        (helper.make_node("Softmax", ["present"], ["read"], axis=1), [2, "p + 1", 3]),
+        (
+            helper.make_node("ReduceSum", ["present", "axis1"], ["read"], keepdims=0),
+            [2, 3],
+        ),
+        (
+            helper.make_node("Cast", ["present"], ["read"], to=TensorProto.DOUBLE),
+            [2, "p + 1", 3],
+        ),
+    ],
+    ids=["unary", "binary", "softmax", "reduce", "cast"],
+)
+def test_kernels_that_read_views_read_the_growing_state(
+    node: onnx.NodeProto, shape: list
+) -> None:
+    model = _kv_cache_model()
+    model.graph.node.append(node)
+    dtype = TensorProto.DOUBLE if node.op_type == "Cast" else TensorProto.FLOAT
+    model.graph.output.append(helper.make_tensor_value_info("read", dtype, shape))
+    # Compiles only if the kernel declares the state with its capacity
+    # (check_growing_state_params).
+    generated = Compiler(_options()).compile(model)
+    assert "[restrict 2][8][3]" in generated

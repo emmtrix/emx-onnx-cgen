@@ -166,6 +166,21 @@ def _compile(model: onnx.ModelProto, *pairs: str, **options: Any) -> str:
     return compiler.compile(model)
 
 
+def test_state_input_read_through_a_transpose_stays_a_copy() -> None:
+    # The writer overwrites a state of one size: folded into the Relu, the
+    # read of past_k would move behind it.
+    model = _make_kv_cache_model()
+    model.graph.node.insert(
+        0, helper.make_node("Transpose", ["past_k"], ["past_t"], perm=[0, 2, 1])
+    )
+    model.graph.node.append(helper.make_node("Relu", ["past_t"], ["past_relu"]))
+    model.graph.output.append(
+        helper.make_tensor_value_info("past_relu", TensorProto.FLOAT, [BATCH, DIM, SEQ])
+    )
+    generated = _compile(model, "past_k=new_k")
+    assert "OpType: Transpose" in generated
+
+
 def _run_verify(model: onnx.ModelProto, tmp_path: Path, *args: str) -> cli.CliResult:
     model_path = tmp_path / "model.onnx"
     onnx.save_model(model, model_path)

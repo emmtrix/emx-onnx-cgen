@@ -584,9 +584,10 @@ When adding support for a new operator:
    its output in a Concat output; add a case to `_WRITE_CASES` in
    `tests/test_tensor_views_multi_write.py`. A
    growing state (a KV cache appended with Concat) is a buffer declared with
-   its capacity and read up to its length; only ops listed in
-   `_CAPACITY_VIEW_READERS` (`state_aliasing.py`) may read it, so add a kernel
-   there once it indexes that input with one subscript per axis. An op that
+   its capacity and read up to its length; a kernel reads it if it reads that
+   input through views, or if it is listed in `_CAPACITY_VIEW_READERS`
+   (`state_aliasing.py`: kernels that do not read views but index with one
+   subscript per axis). An op that
    appends to a growing state (Concat, GroupQueryAttention) implements
    `OpBase.appends_to_state` and `OpBase.with_state_prefix` (and
    `OpBase.keeps_state_input` if it may rewrite rows of the state input). If an

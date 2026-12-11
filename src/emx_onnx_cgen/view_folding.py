@@ -60,13 +60,17 @@ def fold_views(
     op_ctx: OpContext,
     *,
     kept_names: frozenset[str],
+    view_sources: frozenset[str] = frozenset(),
 ) -> tuple[list[OpBase], list[NodeInfo]]:
     """Drop every op that only moves data whose consumers all read its source
     through a view.
 
     An op stays if one of its outputs is in `kept_names` (graph outputs, whose
-    buffer the caller owns) or its input is (state inputs, read up to a length
-    that the view would have to follow; docs/state-aliasing.md).
+    buffer the caller owns) or its input is, unless the input is in
+    `view_sources`: the ends of a growing state (a KV cache,
+    docs/state-aliasing.md), which keep their rows when the state grows, so
+    that a later kernel may read them (`growing_state_view_sources`). The
+    input of a state of one size stays a copy: its writer overwrites it.
 
     The ops are visited from the last to the first, so a chain folds from its
     end: when `Unsqueeze(Transpose(x))` folds, its consumers read the Transpose
@@ -94,7 +98,11 @@ def fold_views(
         op = ops[index]
         views = op.output_views(op_ctx)
         if not views or any(
-            name in kept_names or getattr(op, field) in kept_names
+            name in kept_names
+            or (
+                getattr(op, field) in kept_names
+                and getattr(op, field) not in view_sources
+            )
             for name, (field, _) in views.items()
         ):
             continue

@@ -204,9 +204,15 @@ axis its inner loop runs over; the compiler does not weigh that.
 - An op whose output is a graph output stays: the caller owns that buffer.
   So does an op with one consumer that does not take the view; a Split stays
   unless the readers of all its outputs take them.
-- An op that reads a state input stays: a growing state is declared with its
-  capacity and read up to its length (`docs/state-aliasing.md`), which a view
-  would have to follow.
+- An op that reads a state input stays if the state has one size: its
+  writer overwrites the input, and the folded read could move behind it. A
+  growing state (`docs/state-aliasing.md`) keeps its rows when it grows, so
+  an op that reads either end of it folds (`growing_state_view_sources`),
+  except the input of a GroupQueryAttention writer, which may rewrite rows
+  of it. The view follows the buffer's capacity: the kernel declares the
+  parameter with the capacity and loops to the length, which the view takes
+  from the dim names of the state. A Transpose of the KV cache in front of
+  the MatMul of the attention no longer copies the cache on every call.
 - `Transpose(Transpose(x, p), q)` becomes one transpose with the composed
   permutation when the outer one stays (a graph output).
 - A view can leave the loop variable of an axis without subscript (the axis
