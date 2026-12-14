@@ -577,7 +577,11 @@ When adding support for a new operator:
    some inputs through views overrides `view_input_fields`. An op that only
    moves data (every output element is one input element, as in Slice or
    Unsqueeze) implements `OpBase.output_views`, so that it folds into the
-   kernels that read it. A kernel that writes its output only through
+   kernels that read it. A kernel that can read a dequantizing view
+   (`TensorView.value_map`, DequantizeLinear with a constant scalar scale)
+   overrides `OpBase.reads_value_view`, declares that parameter with the
+   type of the source and wraps every read in `TensorView.read`. A kernel
+   that writes its output only through
    `TensorParam.ref_at` of a parameter declared with its output view, and
    loops over the shape of that view (`output_views`), may override
    `OpBase.view_output_fields`, so that `--tensor-views multi-write` places

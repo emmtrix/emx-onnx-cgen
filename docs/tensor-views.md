@@ -199,6 +199,46 @@ permuted read can be slower than the read of a copy, e.g. when a MatMul reads
 the same input once per row of the other input and the permutation moves the
 axis its inner loop runs over; the compiler does not weigh that.
 
+### A view that dequantizes (DequantizeLinear)
+
+A view may also compute the element the op sees from the source element
+(`TensorView.value_map`, `ValueMap`). DequantizeLinear with a constant
+scalar scale and zero point, an integer input and a float output states
+such a view of its output: `((float)src - zp) * scale`, the arithmetic of
+its kernel, with scale and zero point as literals. The value map does not
+depend on the subscripts, so it composes with every index map, and
+`MatMul(x, DequantizeLinear(Transpose(W_q)))`, the LM head of a model with
+a quantized tied embedding, becomes one view on `W_q`:
+
+```c
+void node_lm_head(const float input0[1][1][896],
+                  const uint8_t input1[restrict 151936][896], ...) {
+    for (idx_t i2 = 0; i2 < 151936; ++i2) {
+        float acc = 0.0f;
+        for (idx_t k = 0; k < 896; ++k)
+            acc += input0[0][0][k] * (((float)input1[i2][k] - 128.0f) * 0.0123f);
+        output[0][0][i2] = acc;
+    }
+}
+```
+
+The float temporary of the dequantized weight and the DequantizeLinear
+kernel disappear, and every element and the order of the sum stay the
+same, so the output does not change. In a decode benchmark of an LM head
+alone (`[32768, 896]` uint8, gcc 14 `-O3 -march=native`, 50 calls) a call
+takes 12.7 ms instead of 92 ms, with bit-identical outputs. A kernel reads such a view only if it
+opts in (`OpBase.reads_value_view`, which gets the view): it declares the
+parameter with the type of the source and wraps every read in
+`TensorView.read`. A kernel that takes only `view_input_fields` would
+compute with the raw codes. The reader computes the value map at every
+read, so the hook may decline where it reads an element more than once:
+MatMul takes the view for its right matrix only with one row (decode) and
+for its left only with one column, and with more rows (prefill) the
+DequantizeLinear kernel stays, with a Transpose folded into it. The scale
+and zero point are no parameters of the reader; the unit specification
+states the input as the folded DequantizeLinear of the parameter, with the
+other inputs of the model.
+
 ### Constraints
 
 - An op whose output is a graph output stays: the caller owns that buffer.
