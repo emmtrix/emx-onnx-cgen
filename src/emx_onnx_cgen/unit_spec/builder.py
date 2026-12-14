@@ -261,7 +261,14 @@ class SpecBuilder:
         postconditions = []
         for param in outputs:
             tensor = self._spec.tensor(param.tensor or "")
-            if tensor is not None and tensor.metadata.invariant:
+            if tensor is None:
+                continue
+            labels = tensor.metadata.class_labels
+            if labels and labels != meta.get("class_labels"):
+                text.append(
+                    f"Class labels of {rst_escape(param.name)}: {rst_escape(labels)}."
+                )
+            if tensor.metadata.invariant:
                 postconditions.append(f"{param.name}: {tensor.metadata.invariant}")
         needs = [
             Need(
@@ -681,6 +688,7 @@ class SpecBuilder:
                     id=self._spec_id(subject, param.name),
                     title=f"{function.name}: {param.name} value domain",
                     content=content,
+                    param=param.name,
                     fields=self._fields(
                         function.name,
                         element=param.name,
@@ -880,6 +888,7 @@ class SpecBuilder:
             id=self._spec_id(subject, param.name),
             title=f"{function.name}: {param.name} value domain",
             content="\n".join(text),
+            param=param.name,
             fields=self._fields(
                 function.name,
                 element=param.name,
@@ -1062,6 +1071,7 @@ class SpecBuilder:
             id=self._spec_id(subject, param.name),
             title=f"{function.name}: {param.name} value domain",
             content=text,
+            param=param.name,
             fields=self._fields(
                 function.name,
                 element=param.name,
@@ -1109,6 +1119,10 @@ class SpecBuilder:
     def _fields(self, function: str, **values: str | None) -> dict[str, str]:
         fields = {"function": function}
         fields.update({key: value for key, value in values.items() if value})
+        # An element without a constraint is a parameter that a test tool
+        # cannot fill (`Need.param` keeps it for the header).
+        if "constraint" not in fields:
+            fields.pop("element", None)
         if self._options.source_model:
             fields["source_model"] = self._options.source_model
         return fields

@@ -312,7 +312,6 @@ weight_file_load
 .. spec:: weight_file_load: path value domain
    :id: IF-WEIGHT_FILE-LOAD-PATH
    :function: weight_file_load
-   :element: path
    :source_model: weight_file.onnx
    :links: REQ-WEIGHT_FILE-LOAD-001
    :tags: generated, emx-onnx-cgen

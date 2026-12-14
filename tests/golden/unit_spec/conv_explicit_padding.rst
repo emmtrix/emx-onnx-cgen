@@ -22,7 +22,6 @@ conv_explicit_padding
 .. spec:: conv_explicit_padding: x value domain
    :id: IF-CONV_EXPLICIT_PADDING-API-X
    :function: conv_explicit_padding
-   :element: x
    :onnx_tensor: x
    :source_model: conv_explicit_padding.onnx
    :links: REQ-CONV_EXPLICIT_PADDING-API-001
@@ -51,7 +50,6 @@ node0_conv_explicit_pad
 .. spec:: node0_conv_explicit_pad: x value domain
    :id: IF-CONV_EXPLICIT_PADDING-NODE0-X
    :function: node0_conv_explicit_pad
-   :element: x
    :onnx_tensor: x
    :source_model: conv_explicit_padding.onnx
    :links: REQ-CONV_EXPLICIT_PADDING-NODE0-001
@@ -80,7 +78,6 @@ node1_conv
 .. spec:: node1_conv: input0 value domain
    :id: IF-CONV_EXPLICIT_PADDING-NODE1-INPUT0
    :function: node1_conv
-   :element: input0
    :onnx_tensor: x_padded
    :source_model: conv_explicit_padding.onnx
    :links: REQ-CONV_EXPLICIT_PADDING-NODE1-001
@@ -119,7 +116,6 @@ conv_explicit_padding_load
 .. spec:: conv_explicit_padding_load: path value domain
    :id: IF-CONV_EXPLICIT_PADDING-LOAD-PATH
    :function: conv_explicit_padding_load
-   :element: path
    :source_model: conv_explicit_padding.onnx
    :links: REQ-CONV_EXPLICIT_PADDING-LOAD-001
    :tags: generated, emx-onnx-cgen

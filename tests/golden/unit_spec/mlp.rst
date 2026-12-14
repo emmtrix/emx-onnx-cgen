@@ -371,7 +371,6 @@ mlp_load
 .. spec:: mlp_load: path value domain
    :id: IF-MLP-LOAD-PATH
    :function: mlp_load
-   :element: path
    :source_model: mlp.onnx
    :links: REQ-MLP-LOAD-001
    :tags: generated, emx-onnx-cgen

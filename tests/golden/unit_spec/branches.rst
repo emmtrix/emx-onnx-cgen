@@ -22,7 +22,6 @@ branches
 .. spec:: branches: flag value domain
    :id: IF-BRANCHES-API-FLAG
    :function: branches
-   :element: flag
    :onnx_tensor: flag
    :source_model: branches.onnx
    :links: REQ-BRANCHES-API-001
@@ -34,7 +33,6 @@ branches
 .. spec:: branches: x value domain
    :id: IF-BRANCHES-API-X
    :function: branches
-   :element: x
    :onnx_tensor: x
    :source_model: branches.onnx
    :links: REQ-BRANCHES-API-001
@@ -73,7 +71,6 @@ node0_choose_then_double
 .. spec:: node0_choose_then_double: input0 value domain
    :id: IF-BRANCHES-NODE0-INPUT0
    :function: node0_choose_then_double
-   :element: input0
    :onnx_tensor: x
    :source_model: branches.onnx
    :links: REQ-BRANCHES-NODE0-001
@@ -85,7 +82,6 @@ node0_choose_then_double
 .. spec:: node0_choose_then_double: input1 value domain
    :id: IF-BRANCHES-NODE0-INPUT1
    :function: node0_choose_then_double
-   :element: input1
    :onnx_tensor: x
    :source_model: branches.onnx
    :links: REQ-BRANCHES-NODE0-001
@@ -122,7 +118,6 @@ node1_choose_else_node_0
 .. spec:: node1_choose_else_node_0: input0 value domain
    :id: IF-BRANCHES-NODE1-INPUT0
    :function: node1_choose_else_node_0
-   :element: input0
    :onnx_tensor: x
    :source_model: branches.onnx
    :links: REQ-BRANCHES-NODE1-001
@@ -151,7 +146,6 @@ node2_choose_select_0
 .. spec:: node2_choose_select_0: condition value domain
    :id: IF-BRANCHES-NODE2-CONDITION
    :function: node2_choose_select_0
-   :element: condition
    :onnx_tensor: flag
    :source_model: branches.onnx
    :links: REQ-BRANCHES-NODE2-001
@@ -163,7 +157,6 @@ node2_choose_select_0
 .. spec:: node2_choose_select_0: input_x value domain
    :id: IF-BRANCHES-NODE2-INPUT_X
    :function: node2_choose_select_0
-   :element: input_x
    :onnx_tensor: choose_then_value_0_0
    :source_model: branches.onnx
    :links: REQ-BRANCHES-NODE2-001
@@ -175,7 +168,6 @@ node2_choose_select_0
 .. spec:: node2_choose_select_0: input_y value domain
    :id: IF-BRANCHES-NODE2-INPUT_Y
    :function: node2_choose_select_0
-   :element: input_y
    :onnx_tensor: choose_else_value_0_0
    :source_model: branches.onnx
    :links: REQ-BRANCHES-NODE2-001
@@ -201,7 +193,6 @@ ref_scalar_f32_add
 .. spec:: ref_scalar_f32_add: a value domain
    :id: IF-BRANCHES-REF_F32_ADD-A
    :function: ref_scalar_f32_add
-   :element: a
    :source_model: branches.onnx
    :links: REQ-BRANCHES-REF_F32_ADD-001
    :tags: generated, emx-onnx-cgen
@@ -211,7 +202,6 @@ ref_scalar_f32_add
 .. spec:: ref_scalar_f32_add: b value domain
    :id: IF-BRANCHES-REF_F32_ADD-B
    :function: ref_scalar_f32_add
-   :element: b
    :source_model: branches.onnx
    :links: REQ-BRANCHES-REF_F32_ADD-001
    :tags: generated, emx-onnx-cgen
@@ -235,7 +225,6 @@ ref_scalar_f32_neg
 .. spec:: ref_scalar_f32_neg: a value domain
    :id: IF-BRANCHES-REF_F32_NEG-A
    :function: ref_scalar_f32_neg
-   :element: a
    :source_model: branches.onnx
    :links: REQ-BRANCHES-REF_F32_NEG-001
    :tags: generated, emx-onnx-cgen
@@ -258,7 +247,6 @@ branches_load
 .. spec:: branches_load: path value domain
    :id: IF-BRANCHES-LOAD-PATH
    :function: branches_load
-   :element: path
    :source_model: branches.onnx
    :links: REQ-BRANCHES-LOAD-001
    :tags: generated, emx-onnx-cgen

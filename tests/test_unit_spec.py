@@ -308,8 +308,11 @@ def test_functions_and_elements_exist_in_the_c_code(case: str) -> None:
         assert function in signatures, need.id
         if need.kind != "spec":
             continue
+        # Test tools read an element without a constraint as a parameter
+        # they cannot fill.
+        assert ("element" in need.fields) == ("constraint" in need.fields), need.id
         params = {param.name: param for param in signatures[function].params}
-        element = params[need.fields["element"]]
+        element = params[need.param]
         # Constraints describe test data: only for parameters the function
         # reads, also one it updates in place.
         assert (
@@ -706,7 +709,7 @@ def test_parameter_names_that_differ_in_case_get_unique_ids() -> None:
     api_specs = [
         need for need in spec.content.needs if need.id.startswith("IF-CASE-API-")
     ]
-    assert {need.fields["element"] for need in api_specs} >= {"x", "X"}
+    assert {need.param for need in api_specs} >= {"x", "X"}
 
 
 def test_a_constant_node_the_reference_cannot_run_keeps_the_others(

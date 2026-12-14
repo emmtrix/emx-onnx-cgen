@@ -26,6 +26,15 @@ constants). `verify --spec-out` rejects
 `--per-node-accuracy` and `--verification segmented|local`, which compile the
 model with its intermediate tensors as extra outputs.
 
+For a test tool that derives the direction of a parameter from the code
+(TESSY), compile with `--tensor-views single-write`: `multi-write` (the
+default) lets an elementwise kernel write its output into the variable of
+its input, so that one parameter is read and written (in/out), and the tool
+then wants input values for the output. With the default storage of large
+temporaries (`--large-temp-storage auto-pool`, a `static` pool for static
+shapes) the generated code allocates nothing; `static-pool` makes that
+explicit.
+
 ## Independence from the code
 
 The spec is only worth something if it is independent of the code. If emx
@@ -150,7 +159,9 @@ so that a typo does not silently drop a range.
   (`[lo..hi]`), `classes` (`[a..b], [c..d]`: ordered, disjoint, inside the
   range), `class_names`, `units`, `precondition`, `range_rationale`,
   `layout`, and on outputs `invariant` (the `postcondition` of the model
-  function). The value's `doc_string` is its description.
+  function) and `class_labels` (the labels of the output's indices, as the
+  model key; the model requirement names them if they differ from the
+  model's). The value's `doc_string` is its description.
 
 Values in the constraint notation are passed through unchanged after the
 syntax check; a malformed value raises an error naming the key and the
@@ -168,7 +179,9 @@ the graph changes; the ONNX node path stays in `onnx_node`, so two specs
 can be compared by node.
 
 **Fields** (declared in `needs_schema`, unset fields are `null` in the
-JSON): `function`, `element` (the parameter of a `spec`), `constraint`,
+JSON): `function`, `element` (the parameter of a `spec`; only together
+with a `constraint`, since test tools read an element without one as a
+parameter they cannot fill), `constraint`,
 `onnx_node`, `onnx_op`, `onnx_attributes` (JSON object), `onnx_inputs` and
 `onnx_outputs` (the C parameters in ONNX order, `-` for an input that is
 no parameter because the code uses its constant value),
@@ -291,7 +304,8 @@ stable number formatting. `creator.version` is the emx-onnx-cgen version.
   (`<MODEL>_X_SIZE(N)`);
 - the class labels of `com.emmtrix.spec.class_labels` (`0=rest, 1=motion`)
   as `<PREFIX><LABEL>`, prefix `--class-macro-prefix` (default
-  `<MODEL>_CLASS_`);
+  `<MODEL>_CLASS_`); without the model key, those of the graph outputs if
+  they agree;
 - a comment per function with what each parameter carries and, with
   `--spec-out`, the IDs of its `req` and `spec` needs. The constraints stay
   in the spec, so that there is one copy of them.

@@ -21,7 +21,7 @@ import onnx
 from ..binding_manifest import BindingManifest, FunctionBinding, ParamBinding
 from ..own_types import OWN_TYPE_RE, own_type_definition
 from ..errors import UnitSpecError
-from .metadata import MODEL_KEYS, SPEC_PREFIX, spec_props
+from .metadata import MODEL_KEYS, SPEC_PREFIX, VALUE_KEYS, spec_props
 from .needs import Need
 
 _DEFINITION_RE = re.compile(
@@ -153,7 +153,7 @@ def _function_comment(
                     for need in needs
                     if need.kind == "spec"
                     and need.fields.get("function") == name
-                    and need.fields.get("element") == param.name
+                    and need.param == param.name
                 ),
                 None,
             )
@@ -252,9 +252,7 @@ def _size_factor(dim: str, dim_names: set[str]) -> str:
 
 
 def _class_macros(model: onnx.ModelProto, prefix: str) -> list[str]:
-    labels = spec_props(model.metadata_props, MODEL_KEYS, "the model").get(
-        "class_labels"
-    )
+    labels = _class_labels(model)
     if not labels:
         return []
     lines = []
@@ -276,6 +274,32 @@ def _class_macros(model: onnx.ModelProto, prefix: str) -> list[str]:
         value = int(number)
         lines.append(f"#define {macro} {value if value >= 0 else f'({value})'}")
     return lines
+
+
+def _class_labels(model: onnx.ModelProto) -> str | None:
+    """The class labels of the model, else those of its graph outputs if
+    they agree."""
+    labels = spec_props(model.metadata_props, MODEL_KEYS, "the model").get(
+        "class_labels"
+    )
+    if labels:
+        return labels
+    by_output = {
+        output.name: value
+        for output in model.graph.output
+        if (
+            value := spec_props(
+                output.metadata_props, VALUE_KEYS, f"graph output {output.name!r}"
+            ).get("class_labels")
+        )
+    }
+    if len(set(by_output.values())) > 1:
+        raise UnitSpecError(
+            f"Spec metadata {SPEC_PREFIX}class_labels differs between the graph "
+            f"outputs {', '.join(sorted(by_output))}, so the header cannot define "
+            f"one set of macros. Hint: set {SPEC_PREFIX}class_labels on the model"
+        )
+    return next(iter(by_output.values()), None)
 
 
 def _portable(declaration: str) -> str:

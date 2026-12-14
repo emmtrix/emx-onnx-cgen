@@ -261,3 +261,43 @@ def test_cli_writes_header_and_spec_with_data_file(tmp_path: Path) -> None:
             text=True,
         )
         assert result.returncode == 0, result.stderr
+
+
+def _labels_on_outputs(model: onnx.ModelProto, labels: dict[str, str]) -> None:
+    """Move the class labels from the model to the graph outputs `labels`."""
+    keep = [
+        entry
+        for entry in model.metadata_props
+        if not entry.key.endswith("class_labels")
+    ]
+    del model.metadata_props[:]
+    model.metadata_props.extend(keep)
+    for output in model.graph.output:
+        if output.name in labels:
+            entry = output.metadata_props.add()
+            entry.key = "com.emmtrix.spec.class_labels"
+            entry.value = labels[output.name]
+
+
+def test_class_labels_of_a_graph_output() -> None:
+    """Labels on the output they describe, as exports also write them: the
+    header defines their macros and the model requirement names them."""
+    model = _mlp_model()
+    _labels_on_outputs(model, {"probabilities": "0=rest, 1=motion"})
+    _, header = _compile(model, "mlp", spec=True)
+    assert "#define MLP_CLASS_REST 0\n#define MLP_CLASS_MOTION 1\n" in header
+    compiler = Compiler(CompilerOptions(model_name="mlp"))
+    _, _, binding = compiler.compile_with_weight_data_and_binding(model)
+    needs = build_unit_spec(model, binding, SpecOptions(model_name="mlp")).content
+    api = next(need for need in needs.needs if need.id.endswith("-API-001"))
+    assert "Class labels of probabilities: 0=rest, 1=motion." in api.content
+
+
+def test_class_labels_that_differ_between_outputs_need_the_model_key() -> None:
+    model = _mlp_model()
+    model.graph.output.append(
+        onnx.helper.make_tensor_value_info("logits", TensorProto.FLOAT, [1, 2])
+    )
+    _labels_on_outputs(model, {"probabilities": "0=rest, 1=motion", "logits": "0=a"})
+    with pytest.raises(UnitSpecError, match="differs between the graph outputs"):
+        _compile(model, "mlp")

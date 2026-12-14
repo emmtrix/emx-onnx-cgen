@@ -12,7 +12,7 @@
           "class_names": null,
           "constraint": null,
           "content": "Graph input x.\nNo range: the model specifies none (com.emmtrix.spec.range of the graph input).",
-          "element": "x",
+          "element": null,
           "function": "conv_explicit_padding",
           "id": "IF-CONV_EXPLICIT_PADDING-API-X",
           "links": [
@@ -44,7 +44,7 @@
           "class_names": null,
           "constraint": null,
           "content": "Path of the weight file; unused, the model has no weight file.",
-          "element": "path",
+          "element": null,
           "function": "conv_explicit_padding_load",
           "id": "IF-CONV_EXPLICIT_PADDING-LOAD-PATH",
           "links": [
@@ -76,7 +76,7 @@
           "class_names": null,
           "constraint": null,
           "content": "Graph input x.\nNo range: the model specifies none (com.emmtrix.spec.range of the graph input).",
-          "element": "x",
+          "element": null,
           "function": "node0_conv_explicit_pad",
           "id": "IF-CONV_EXPLICIT_PADDING-NODE0-X",
           "links": [
@@ -108,7 +108,7 @@
           "class_names": null,
           "constraint": null,
           "content": "Intermediate tensor x_padded.\nNo range: no ONNX node computes it (emx-onnx-cgen created or renamed it), so interval propagation does not reach it.",
-          "element": "input0",
+          "element": null,
           "function": "node1_conv",
           "id": "IF-CONV_EXPLICIT_PADDING-NODE1-INPUT0",
           "links": [

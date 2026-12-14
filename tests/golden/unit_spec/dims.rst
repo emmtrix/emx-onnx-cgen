@@ -34,7 +34,6 @@ dims
 .. spec:: dims: x value domain
    :id: IF-DIMS-API-X
    :function: dims
-   :element: x
    :onnx_tensor: x
    :source_model: dims.onnx
    :links: REQ-DIMS-API-001
@@ -87,7 +86,6 @@ node0_scale
 .. spec:: node0_scale: input0 value domain
    :id: IF-DIMS-NODE0-INPUT0
    :function: node0_scale
-   :element: input0
    :onnx_tensor: x
    :source_model: dims.onnx
    :links: REQ-DIMS-NODE0-001
@@ -127,7 +125,6 @@ ref_scalar_f32_mul
 .. spec:: ref_scalar_f32_mul: a value domain
    :id: IF-DIMS-REF_F32_MUL-A
    :function: ref_scalar_f32_mul
-   :element: a
    :source_model: dims.onnx
    :links: REQ-DIMS-REF_F32_MUL-001
    :tags: generated, emx-onnx-cgen
@@ -137,7 +134,6 @@ ref_scalar_f32_mul
 .. spec:: ref_scalar_f32_mul: b value domain
    :id: IF-DIMS-REF_F32_MUL-B
    :function: ref_scalar_f32_mul
-   :element: b
    :source_model: dims.onnx
    :links: REQ-DIMS-REF_F32_MUL-001
    :tags: generated, emx-onnx-cgen
@@ -160,7 +156,6 @@ dims_load
 .. spec:: dims_load: path value domain
    :id: IF-DIMS-LOAD-PATH
    :function: dims_load
-   :element: path
    :source_model: dims.onnx
    :links: REQ-DIMS-LOAD-001
    :tags: generated, emx-onnx-cgen

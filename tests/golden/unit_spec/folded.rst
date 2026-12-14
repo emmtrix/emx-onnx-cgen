@@ -229,7 +229,6 @@ folded_load
 .. spec:: folded_load: path value domain
    :id: IF-FOLDED-LOAD-PATH
    :function: folded_load
-   :element: path
    :source_model: folded.onnx
    :links: REQ-FOLDED-LOAD-001
    :tags: generated, emx-onnx-cgen

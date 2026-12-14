@@ -44,7 +44,7 @@
           "class_names": null,
           "constraint": null,
           "content": "Path of the weight file; unused, the model has no weight file.",
-          "element": "path",
+          "element": null,
           "function": "shared_load",
           "id": "IF-SHARED-LOAD-PATH",
           "links": [

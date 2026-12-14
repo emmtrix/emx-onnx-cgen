@@ -298,7 +298,6 @@ cnn_load
 .. spec:: cnn_load: path value domain
    :id: IF-CNN-LOAD-PATH
    :function: cnn_load
-   :element: path
    :source_model: cnn.onnx
    :links: REQ-CNN-LOAD-001
    :tags: generated, emx-onnx-cgen
