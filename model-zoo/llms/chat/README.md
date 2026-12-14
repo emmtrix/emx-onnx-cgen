@@ -103,9 +103,10 @@ Unique prefixes work (`/r` is `/retry`); `//text` sends `/text`.
   Qwen2.5-0.5B switches to Chinese words now and then (ONNX Runtime
   predicts the same tokens); a system prompt such as `-s "Answer in
   English."` avoids it.
-- The Qwen2.5 int8 export transposes its 136 MB embedding matrix for the
-  LM head in every step, which emx-onnx-cgen does not fold yet: about 2.4
-  tokens/s on one core, 9 with the transpose folded in the ONNX file.
+- The Qwen2.5 int8 export dequantizes and transposes its 136 MB embedding
+  matrix for the LM head in every step. emx-onnx-cgen folds both into the
+  LM head MatMul (`docs/tensor-views.md`): about 10.8 tokens/s on one core
+  (gcc 14, `-O3 -march=native`), 2.9 before.
 
 ## Demo GIFs
 

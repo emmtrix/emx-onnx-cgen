@@ -16,9 +16,7 @@ because they feed such a `Reshape` or a state.
   that computes its elements (`OpBase.reads_value_view`), the LM head of
   Qwen2.5-0.5B in decode. Elementwise kernels, Gemm and the other MatMul
   kernels can opt in when a model reads a constant DequantizeLinear output
-  with them. The decode speed of Qwen2.5-0.5B (about 2.6 tokens/s before,
-  at most about 14.8 without the DequantizeLinear call) is not measured
-  again yet.
+  with them.
 - **Per-axis scales and Cast as value maps.** A scale vector indexed by the
   subscript of the quantized axis, and a Cast, fit the same value map; they
   can follow when a model needs them.

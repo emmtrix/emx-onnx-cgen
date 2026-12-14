@@ -226,7 +226,9 @@ The float temporary of the dequantized weight and the DequantizeLinear
 kernel disappear, and every element and the order of the sum stay the
 same, so the output does not change. In a decode benchmark of an LM head
 alone (`[32768, 896]` uint8, gcc 14 `-O3 -march=native`, 50 calls) a call
-takes 12.7 ms instead of 92 ms, with bit-identical outputs. A kernel reads such a view only if it
+takes 12.7 ms instead of 92 ms, with bit-identical outputs; Qwen2.5-0.5B
+(int8 export) decodes 10.8 instead of 2.9 tokens/s (93 instead of 338 ms
+per token, same logits over 64 greedy steps). A kernel reads such a view only if it
 opts in (`OpBase.reads_value_view`, which gets the view): it declares the
 parameter with the type of the source and wraps every read in
 `TensorView.read`. A kernel that takes only `view_input_fields` would
