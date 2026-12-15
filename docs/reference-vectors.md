@@ -19,7 +19,7 @@ Give `PATH` as the test tool resolves it, usually relative to the spec.
 ## Writing the file: `vectors`
 
 ```bash
-emx-onnx-cgen vectors model.onnx --model-name mlp --count 16 --seed 0
+emx-onnx-cgen vectors model.onnx --model-name mlp --count 64 --seed 0
 ```
 
 writes `model_vectors.json` (`-o` for another path) from the ONNX model
@@ -34,15 +34,55 @@ alone:
 3. Edge vectors, every element the same value: 0 (or the midpoint of a
    range without 0), the range bounds and the class bounds, each value
    once (the nearest `float32` inside the range).
-4. `--count` random vectors, seeded with `--seed`: in turn uniform over the
-   range, uniform over each class and per element over a random class.
+4. `--count` random candidates, seeded with `--seed`: in turn uniform over
+   the range, uniform over each class and per element over a random class.
 5. The expected outputs come from the reference runtime of `verify`
    (`--runtime`, default `auto`).
+6. It selects the vectors from the candidates by seeded faults (below);
+   `--max-faults 0` writes every candidate instead.
 
 For now the model needs one `float32` input with a static shape and
-`float32` outputs, and the vectors are not selected (`selection` is
-`null`). The selection and further model shapes are planned in
+`float32` outputs. Further model shapes are planned in
 [`plans/reference-vectors.md`](plans/reference-vectors.md).
+
+### Selection by seeded faults
+
+A vector is worth its test if it fails for wrong C code. The selection
+stands in for wrong C code with faults in the weights, which is how a
+wrong conversion or a wrong kernel shows:
+
+- **Faults.** Every element of every `float32` initializer of the main
+  graph, scaled by `1 + DELTA` (`--fault-delta`, default `0.01`), one at a
+  time; above `--max-faults` (default 2000) a sample seeded with `--seed`.
+  A fault that leaves the element unchanged (a zero weight) is none, and
+  one that the runtime cannot run or that changes an output shape is left
+  out (`failed`). Weights in `Constant` nodes and in subgraphs are not
+  faulted.
+- **Detection.** A candidate finds a fault if an output element of the
+  faulty model differs from the fault-free one by more than twice the
+  tolerance: the C code may deviate from the reference by the tolerance in
+  either direction, so only then does the test fail for the faulty C code
+  whatever the compiler rounds. A fault that no candidate finds is not
+  detectable within the tolerance.
+- **Relu states.** Both signs of every element at the input of a Relu are
+  further goals (at most `--max-faults` of them, the same way sampled):
+  a candidate reaches `h[0, 3] > 0` if that element is positive.
+- **Selection.** The edge vectors are always selected. Then the
+  candidate that finds most of the goals that are still open is taken,
+  until every goal that the candidates reach is reached by `--min-hits`
+  (default 1) selected vectors, or by all candidates that reach it if
+  fewer do. Finally every random vector is dropped whose goals the others
+  still cover, the last taken first; no selected random vector can be
+  removed then.
+- **Hold-out.** Faults of kinds that the selection did not use, the same
+  elements scaled by `1 + DELTA / 10` and negated, show how well the
+  selected vectors find other faults (`selection.hold_out`).
+
+The runtime loads the model once, with the initializers as graph inputs,
+and runs it once per fault on all candidates in one batch if the input has
+a leading dimension of 1 and the batch gives the outputs of the single
+runs (else once per candidate). A small MLP takes about a second, a
+small CNN with 20 000 weights a few seconds with `onnx.reference`.
 
 ## Checking the C code: `verify --vectors`
 
@@ -93,12 +133,27 @@ One JSON object (UTF-8):
   "reference": {"runtime": "onnx-reference", "version": "1.23.2"},
   "tolerance": {"abs": "1e-5", "requirement": "REQ-MLP-API-002"},
   "generator": {"program": "emx-onnx-cgen", "version": "…", "seed": 0,
-                "count": 16},
-  "selection": null,
+                "count": 64, "max_faults": 2000, "min_hits": 1,
+                "fault_delta": 0.01},
+  "selection": {
+    "candidates": 71, "selected": 8, "min_hits": 1,
+    "detection": "an output element differs from the fault-free output by more than twice the tolerance",
+    "faults": {"kind": "scaled by (1 + 0.01)", "positions": 26,
+               "seeded": 26, "unchanged": 0, "failed": 0,
+               "detectable": 22, "found": 22},
+    "relu_states": {"states": 8, "goals": 8, "reachable": 8, "reached": 8},
+    "hold_out": [
+      {"kind": "scaled by (1 + 0.001)", "positions": 26, "seeded": 26,
+       "unchanged": 0, "failed": 0, "detectable": 19, "found": 17},
+      {"kind": "negated", "positions": 26, "seeded": 26,
+       "unchanged": 0, "failed": 0, "detectable": 26, "found": 26}
+    ]
+  },
   "vectors": [
     {
       "id": "EDGE-001",
-      "selected_for": "edge: every input element 0",
+      "selected_for": "edge: every element 0; finds 2 seeded faults and 4 Relu states, 0 of them no other vector finds",
+      "finds": {"faults": 2, "relu_states": 4, "only": []},
       "inputs": {
         "features": {"hex": ["0x0p+0", "0x0p+0", "0x0p+0"],
                      "decimal": ["0", "0", "0"]}
@@ -130,16 +185,26 @@ One JSON object (UTF-8):
   its package.
 - `tolerance`: the absolute tolerance (`reference_tolerance_abs`, as the
   model metadata writes it) and the ID of the requirement that states it.
-- `generator`: the program, its version, the seed and the number of the
-  random vectors; the same program, model, options and seed give the same
-  file.
-- `selection`: the report of the selection of the vectors; `null` while
-  the vectors are not selected.
+- `generator`: the program, its version, the seed, the number of the
+  random candidates and the options of the selection; the same program,
+  model, options and seed give the same file.
+- `selection`: the report of the selection (`null` with `--max-faults
+  0`): the number of candidates and of selected vectors, `min_hits`, when a
+  vector finds a fault (`detection`), and per kind of fault (`faults` for
+  the kind the selection uses, `hold_out` for the others) the initializer
+  elements (`positions`), the faults run (`seeded`, the sample), those
+  left out (`unchanged`, `failed`), those that a candidate finds
+  (`detectable`) and those that a selected vector finds (`found`).
+  `relu_states` counts the states, the sampled ones (`goals`), those that
+  a candidate reaches and those that a selected vector reaches.
 - `vectors`: in a fixed order. `id` is unique in the file: `EDGE-<n>`
   (edges of the specified range), `GEN-<n>` (generated in the range),
   `REAL-<n>` (real inputs). `selected_for` is a sentence why the vector is
-  in the file. `inputs` holds every input parameter, `outputs` every output
-  parameter.
+  in the file; for a selected vector it ends with what the vector finds.
+  `finds` (`null` without a selection) counts the faults it finds and the
+  Relu states it reaches, and names in `only` those that no other vector
+  of the file finds (`w1[0, 2] scaled by (1 + 0.01)`, `h[0, 3] > 0`).
+  `inputs` holds every input parameter, `outputs` every output parameter.
 
 **Values.** Every tensor is a flat list of its elements in row-major
 (C) order, as the parameter's array holds them. Each value comes twice, as

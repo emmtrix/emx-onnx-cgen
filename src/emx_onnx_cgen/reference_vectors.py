@@ -13,7 +13,7 @@ import json
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, TypeVar
 
 import numpy as np
 import onnx
@@ -31,6 +31,13 @@ from .unit_spec.metadata import (
     parse_interval,
     spec_props,
 )
+from .vector_selection import (
+    Selection,
+    SelectionOptions,
+    VectorFinds,
+    check_selection_options,
+    select_vectors,
+)
 from .verification_runtime import (
     AUTO,
     reference_session,
@@ -46,6 +53,8 @@ except ImportError:  # a source checkout without setuptools-scm
 FORMAT = "emx-onnx-cgen-reference-vectors"
 FORMAT_VERSION = 1
 
+_T = TypeVar("_T")
+
 
 @dataclass(frozen=True)
 class VectorOptions:
@@ -55,9 +64,14 @@ class VectorOptions:
     # tolerance.
     id_prefix: str | None = None
     runtime: str = AUTO
-    # Number of random vectors besides the edge vectors.
-    count: int = 16
+    # Number of random candidates besides the edge vectors.
+    count: int = 64
     seed: int = 0
+    # The selection (vector_selection.py); max_faults 0 writes every
+    # candidate.
+    max_faults: int = 2000
+    min_hits: int = 1
+    fault_delta: float = 0.01
     # --range and --tolerance, for a model without the spec metadata.
     value_range: str | None = None
     tolerance: str | None = None
@@ -98,6 +112,7 @@ def build_reference_vectors(
 ) -> ReferenceVectors:
     if options.count < 0:
         raise ReferenceVectorError(f"--count {options.count} is negative")
+    check_selection_options(_selection_options(options, 0.0))
     model_bytes = model_path.read_bytes()
     # onnx.load reads external data relative to the model file.
     model = onnx.load(str(model_path))
@@ -111,10 +126,29 @@ def build_reference_vectors(
     ]
     _check_params(function, [input_param, *output_params])
     candidates = _candidates(graph_input, options)
-    runtime, notes, outputs = _reference_outputs(
-        model, graph_input.value.name, candidates, options.runtime
+    input_name = graph_input.value.name
+
+    def compute(runtime: str) -> tuple[list[list[np.ndarray]], Selection | None]:
+        outputs = _run(runtime, model, input_name, candidates)
+        if options.max_faults == 0:
+            return outputs, None
+        selection = select_vectors(
+            model,
+            input_name,
+            np.stack([candidate.values for candidate in candidates]),
+            sum(1 for candidate in candidates if candidate.id.startswith("EDGE-")),
+            lambda probe: reference_session(runtime, probe),
+            _selection_options(options, float(tolerance)),
+        )
+        return outputs, selection
+
+    runtime, notes, (outputs, selection) = _with_runtime(
+        model, options.runtime, compute
     )
     output_shapes = _output_shapes(outputs)
+    chosen = range(len(candidates)) if selection is None else selection.chosen
+    if selection is not None:
+        notes = (*notes, selection.note())
     document = {
         "format": FORMAT,
         "format_version": FORMAT_VERSION,
@@ -137,22 +171,53 @@ def build_reference_vectors(
             "version": __version__,
             "seed": options.seed,
             "count": options.count,
+            "max_faults": options.max_faults,
+            "min_hits": options.min_hits,
+            "fault_delta": options.fault_delta,
         },
-        "selection": None,
+        "selection": None if selection is None else selection.report,
         "vectors": [
-            {
-                "id": candidate.id,
-                "selected_for": candidate.reason,
-                "inputs": {input_param.name: _values(candidate.values)},
-                "outputs": {
-                    param.name: _values(output)
-                    for param, output in zip(output_params, vector_outputs)
+            _vector_entry(
+                candidates[index],
+                None if selection is None else selection.finds[index],
+                {input_param.name: candidates[index].values},
+                {
+                    param.name: output
+                    for param, output in zip(output_params, outputs[index])
                 },
-            }
-            for candidate, vector_outputs in zip(candidates, outputs)
+            )
+            for index in chosen
         ],
     }
     return ReferenceVectors(document, notes)
+
+
+def _selection_options(options: VectorOptions, tolerance: float) -> SelectionOptions:
+    return SelectionOptions(
+        tolerance=tolerance,
+        max_faults=options.max_faults,
+        min_hits=options.min_hits,
+        fault_delta=options.fault_delta,
+        seed=options.seed,
+    )
+
+
+def _vector_entry(
+    candidate: _Candidate,
+    finds: VectorFinds | None,
+    inputs: dict[str, np.ndarray],
+    outputs: dict[str, np.ndarray],
+) -> dict[str, Any]:
+    reason = candidate.reason
+    if finds is not None:
+        reason = f"{reason}; {finds.sentence()}"
+    return {
+        "id": candidate.id,
+        "selected_for": reason,
+        "finds": None if finds is None else finds.to_json(),
+        "inputs": {name: _values(values) for name, values in inputs.items()},
+        "outputs": {name: _values(values) for name, values in outputs.items()},
+    }
 
 
 # -- spec metadata ------------------------------------------------------------
@@ -394,17 +459,16 @@ def _mixed(rng: np.random.Generator, graph_input: _Input) -> np.ndarray:
 # -- reference outputs ----------------------------------------------------------
 
 
-def _reference_outputs(
-    model: onnx.ModelProto,
-    input_name: str,
-    candidates: list[_Candidate],
-    requested: str,
-) -> tuple[str, tuple[str, ...], list[list[np.ndarray]]]:
+def _with_runtime(
+    model: onnx.ModelProto, requested: str, compute: Callable[[str], _T]
+) -> tuple[str, tuple[str, ...], _T]:
+    """``compute(runtime)`` with the runtime of ``verify``, and with its
+    fallback if that fails."""
     choice = select_runtime(requested, model)
     notes = [choice.note] if choice.note else []
     runtime = choice.runtime
     try:
-        return runtime, tuple(notes), _run(runtime, model, input_name, candidates)
+        return runtime, tuple(notes), compute(runtime)
     except ReferenceVectorError:
         raise
     except Exception as exc:
@@ -413,7 +477,7 @@ def _reference_outputs(
         notes.append(f"Runtime: {runtime} failed, falling back to {choice.fallback}")
         runtime = choice.fallback
     try:
-        return runtime, tuple(notes), _run(runtime, model, input_name, candidates)
+        return runtime, tuple(notes), compute(runtime)
     except ReferenceVectorError:
         raise
     except Exception as exc:
