@@ -30,6 +30,7 @@ from shared.scalar_types import ScalarType
 from .codegen.c_emitter import LoweredModel
 from .dim_params import expression_symbols, parse_dim_param
 from .errors import CodegenError
+from .ir.axis_loops import ReshapeLoopNest
 from .ir.model import TensorType, ValueType
 from .ir.op_base import OpBase
 from .ir.op_context import OpContext
@@ -480,8 +481,9 @@ def _check_growing_legality(model: LoweredModel, binding: StateBinding) -> int:
 # Kernels that do not read their inputs through views (`OpBase.
 # view_input_fields`) but still index them with one subscript per axis, so
 # a growing state (declared with its capacity, read up to its length) is
-# safe to read. ReshapeOp only qualifies when it adds or drops size-1 axes
-# (its generic kernel reads through a flat view with dense strides).
+# safe to read. ReshapeOp only qualifies when it merges or splits axes
+# (`ReshapeLoopNest`; its fallback kernel reads through a flat view with
+# dense strides).
 _CAPACITY_VIEW_READERS = (ShapeOp, TransposeOp, ReshapeOp)
 
 
@@ -571,10 +573,7 @@ def _reads_capacity_view(model: LoweredModel, op: OpBase, names: set[str]) -> bo
         return True
     input_dims = _named_dims(model, op.input0)
     output_dims = _named_dims(model, op.output)
-    loop_vars = tuple(f"i{axis}" for axis in range(len(output_dims)))
-    return (
-        ReshapeOp.unit_axes_input_index(input_dims, output_dims, loop_vars) is not None
-    )
+    return ReshapeLoopNest.between(input_dims, output_dims) is not None
 
 
 def _dim_params(model: LoweredModel, name: str, rank: int) -> tuple[str | None, ...]:

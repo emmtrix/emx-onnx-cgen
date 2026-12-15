@@ -225,10 +225,10 @@ largest value is at the bounds.
 - Only kernels that index their inputs with one subscript per axis may read
   the buffer: every kernel that reads the input through views
   (`OpBase.view_input_fields`, `docs/tensor-views.md`), and Shape, Transpose
-  and a Reshape that only adds or drops size-1 axes
-  (`_CAPACITY_VIEW_READERS`). The generic Reshape kernel reads through a flat
-  view with dense strides and would read the wrong rows, so other readers
-  are rejected with an error. An op that only moves data (Transpose,
+  and a Reshape that only merges or splits axes (`_CAPACITY_VIEW_READERS`,
+  `ReshapeLoopNest`). A Reshape that regroups axes on both sides reads
+  through a flat view with dense strides and would read the wrong rows, so
+  it and other readers are rejected with an error. An op that only moves data (Transpose,
   Unsqueeze, Slice, ...) on the cache folds into the kernels that read it,
   which then read the buffer through a view instead of a copy of the cache.
   The emitter rejects a node function that declares the buffer without its

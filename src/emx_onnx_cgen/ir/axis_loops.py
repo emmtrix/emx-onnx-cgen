@@ -194,6 +194,137 @@ class ConcatPart:
         return "".join(f"[{var}]" for var in self.whole_subscripts)
 
 
+@dataclass(frozen=True)
+class ReshapeLoopNest:
+    """The loops of a Reshape that indexes its input and its output directly.
+
+    The axes of both shapes fall into groups of the same number of elements; a static axis
+    of extent 1 belongs to no group and gets the subscript `0`. A group of one axis on each
+    side shares a loop. A group of one input axis and several output axes (a split) loops
+    over the output axes and computes the input subscript from them (`input[i1 * 8 + i2]`); a
+    group of several input axes and one output axis (a merge) loops over the input axes
+    `j<axis>` and computes the output subscript. A group with several axes on both sides
+    (`[6, 4]` to `[4, 6]`) needs a division, so `between` returns `None`; so it does for
+    dynamic axes that do not match by name and for empty tensors.
+    """
+
+    loop_vars: tuple[str, ...]
+    loop_sizes: tuple[str | int, ...]
+    input_subscripts: tuple[str, ...]
+    output_subscripts: tuple[str, ...]
+
+    @staticmethod
+    def between(
+        input_dims: Sequence[str | int], output_dims: Sequence[str | int]
+    ) -> "ReshapeLoopNest | None":
+        # A negative dim is an unnamed dynamic one, which matches no axis.
+        if any(
+            isinstance(dim, int) and dim <= 0 for dim in (*input_dims, *output_dims)
+        ):
+            return None
+        input_axes = [
+            axis for axis, dim in enumerate(input_dims) if not _is_unit_extent(dim)
+        ]
+        output_axes = [
+            axis for axis, dim in enumerate(output_dims) if not _is_unit_extent(dim)
+        ]
+        # A rank-0 tensor is a `[1]` array in a Reshape kernel.
+        input_subscripts = ["0"] * max(len(input_dims), 1)
+        output_subscripts = ["0"] * max(len(output_dims), 1)
+        loop_vars: list[str] = []
+        loop_sizes: list[str | int] = []
+        groups = _reshape_groups(input_dims, input_axes, output_dims, output_axes)
+        if groups is None:
+            return None
+        for group_inputs, group_outputs in groups:
+            if len(group_inputs) == 1:
+                vars_ = [f"i{axis}" for axis in group_outputs]
+                sizes = [output_dims[axis] for axis in group_outputs]
+                for axis, var in zip(group_outputs, vars_):
+                    output_subscripts[axis] = var
+                input_subscripts[group_inputs[0]] = _row_major_subscript(vars_, sizes)
+            else:
+                vars_ = [f"j{axis}" for axis in group_inputs]
+                sizes = [input_dims[axis] for axis in group_inputs]
+                for axis, var in zip(group_inputs, vars_):
+                    input_subscripts[axis] = var
+                output_subscripts[group_outputs[0]] = _row_major_subscript(vars_, sizes)
+            loop_vars.extend(vars_)
+            loop_sizes.extend(sizes)
+        return ReshapeLoopNest(
+            loop_vars=tuple(loop_vars),
+            loop_sizes=tuple(loop_sizes),
+            input_subscripts=tuple(input_subscripts),
+            output_subscripts=tuple(output_subscripts),
+        )
+
+    @property
+    def input_index(self) -> str:
+        return "".join(f"[{var}]" for var in self.input_subscripts)
+
+    @property
+    def output_index(self) -> str:
+        return "".join(f"[{var}]" for var in self.output_subscripts)
+
+
+def _reshape_groups(
+    input_dims: Sequence[str | int],
+    input_axes: Sequence[int],
+    output_dims: Sequence[str | int],
+    output_axes: Sequence[int],
+) -> list[tuple[list[int], list[int]]] | None:
+    """The groups of `ReshapeLoopNest`, or `None` if a group has several axes on both
+    sides or the axes do not group."""
+    groups: list[tuple[list[int], list[int]]] = []
+    next_input = next_output = 0
+    while next_input < len(input_axes) and next_output < len(output_axes):
+        group_inputs = [input_axes[next_input]]
+        group_outputs = [output_axes[next_output]]
+        next_input += 1
+        next_output += 1
+        input_count = input_dims[group_inputs[0]]
+        output_count = output_dims[group_outputs[0]]
+        if str(input_count) != str(output_count):
+            if not isinstance(input_count, int) or not isinstance(output_count, int):
+                return None
+            while input_count != output_count:
+                if input_count < output_count:
+                    if next_input == len(input_axes):
+                        return None
+                    dim = input_dims[input_axes[next_input]]
+                    if not isinstance(dim, int):
+                        return None
+                    group_inputs.append(input_axes[next_input])
+                    input_count *= dim
+                    next_input += 1
+                else:
+                    if next_output == len(output_axes):
+                        return None
+                    dim = output_dims[output_axes[next_output]]
+                    if not isinstance(dim, int):
+                        return None
+                    group_outputs.append(output_axes[next_output])
+                    output_count *= dim
+                    next_output += 1
+            if len(group_inputs) > 1 and len(group_outputs) > 1:
+                return None
+        groups.append((group_inputs, group_outputs))
+    if next_input != len(input_axes) or next_output != len(output_axes):
+        return None
+    return groups
+
+
+def _row_major_subscript(vars_: Sequence[str], sizes: Sequence[str | int]) -> str:
+    """The subscript of an axis that the axes `vars_` of extents `sizes` merge into, e.g.
+    `(i1 * 4 + i2) * 8 + i3`."""
+    subscript = vars_[0]
+    for var, size in zip(vars_[1:], sizes[1:]):
+        if " + " in subscript:
+            subscript = f"({subscript})"
+        subscript = f"{subscript} * {size} + {var}"
+    return subscript
+
+
 def _offset_expr(var: str, offset: str) -> str:
     if offset == "0":
         return var
