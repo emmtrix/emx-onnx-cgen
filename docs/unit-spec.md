@@ -153,8 +153,10 @@ so that a typo does not silently drop a range.
 
 - Model (`ModelProto.metadata_props`): `id_prefix`, `title`, `class_labels`,
   `reference_tolerance_abs` (adds the requirement `REQ-<P>-API-002` on
-  numerical equivalence), `satisfies` (comma-separated IDs of system
-  requirements, the link field of `REQ-<P>-API-001`).
+  numerical equivalence; `--reference-vectors PATH` names the file of
+  [reference vectors](reference-vectors.md) to test it with), `satisfies`
+  (comma-separated IDs of system requirements, the link field of
+  `REQ-<P>-API-001`).
 - Graph input/output (`ValueInfoProto.metadata_props`, IR >= 10): `range`
   (`[lo..hi]`), `classes` (`[a..b], [c..d]`: ordered, disjoint, inside the
   range), `class_names`, `units`, `precondition`, `range_rationale`,
@@ -193,8 +195,10 @@ scalar helpers), `source_model` (`<file> sha256:<hash>` of the ONNX file,
 then of each external data file, as the model names it; the import reads
 external data relative to the working directory),
 `range_source`, `class_names`, `precondition` and
-`postcondition` (of a function's `req`), the link fields `links` (a `spec`
-to the `req` of its function) and `satisfies`, and the tags
+`postcondition` (of a function's `req`), `reference_vectors` (on
+`REQ-<P>-API-002`, the path given with `--reference-vectors`), the link
+fields `links` (a `spec` to the `req` of its function) and `satisfies`, and
+the tags
 `generated, emx-onnx-cgen` (plus `generic-template` on requirements without
 a template).
 Free text from the model is escaped for RST.
@@ -781,8 +785,6 @@ Not planned:
 
 - Constraints as Doxygen `@param` comments in the C file: a second copy
   that has to stay in sync with the spec; only if users ask for it.
-- Reference vectors (inputs with expected outputs, chosen to detect
-  faults): planned in [`plans/reference-vectors.md`](plans/reference-vectors.md).
 
 Open questions:
 

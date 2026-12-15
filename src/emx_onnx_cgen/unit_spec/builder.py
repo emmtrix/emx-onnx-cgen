@@ -78,6 +78,8 @@ class SpecOptions:
     source_model: str | None = None
     # --spec-id-prefix; before the model metadata key and the model name.
     id_prefix: str | None = None
+    # --reference-vectors: the vector file of REQ-<P>-API-002, as given.
+    reference_vectors: str | None = None
 
 
 @dataclass(frozen=True)
@@ -285,19 +287,35 @@ class SpecBuilder:
             )
         ]
         tolerance = meta.get("reference_tolerance_abs")
+        vectors = self._options.reference_vectors
+        if vectors and not tolerance:
+            raise UnitSpecError(
+                f"--reference-vectors {vectors}: the model has no "
+                f"{SPEC_PREFIX}reference_tolerance_abs, so the spec has no "
+                f"requirement {self._req_id('API', 2)} for the vectors. Hint: "
+                "add the key to the model metadata"
+            )
         if tolerance:
+            content = (
+                f"For all inputs within their constraints, each element of "
+                f"{_names(outputs)} shall match the ONNX reference "
+                "evaluation of the model within an absolute tolerance of "
+                f"{rst_escape(tolerance)}."
+            )
+            if vectors:
+                content += (
+                    f" The file {rst_escape(vectors)} lists inputs with their "
+                    "expected outputs to test it with."
+                )
             needs.append(
                 Need(
                     kind="req",
                     id=self._req_id("API", 2),
                     title="Numerical equivalence with the ONNX reference",
-                    content=(
-                        f"For all inputs within their constraints, each element of "
-                        f"{_names(outputs)} shall match the ONNX reference "
-                        "evaluation of the model within an absolute tolerance of "
-                        f"{rst_escape(tolerance)}."
+                    content=content,
+                    fields=self._fields(
+                        name, semantics_source="onnx", reference_vectors=vectors
                     ),
-                    fields=self._fields(name, semantics_source="onnx"),
                 )
             )
         for param in function.params:

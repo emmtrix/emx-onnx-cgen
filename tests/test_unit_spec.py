@@ -669,6 +669,69 @@ def test_cli_writes_spec_files(tmp_path: Path) -> None:
     assert (tmp_path / "spec" / "mlp_unit.rst").is_file()
 
 
+def test_reference_vectors_name_the_file_on_the_equivalence_requirement() -> None:
+    _, binding, _ = _unit_spec(_mlp_model(), "mlp")
+    spec = build_unit_spec(
+        _mlp_model(),
+        binding,
+        SpecOptions(model_name="mlp", reference_vectors="vectors/mlp_vectors.json"),
+    )
+    needs = json.loads(spec.to_json())["versions"]["1.0"]
+    assert "reference_vectors" in needs["needs_schema"]["properties"]
+    equivalence = needs["needs"]["REQ-MLP-API-002"]
+    assert equivalence["reference_vectors"] == "vectors/mlp_vectors.json"
+    assert "vectors/mlp_vectors.json" in equivalence["content"]
+    assert needs["needs"]["REQ-MLP-API-001"]["reference_vectors"] is None
+    assert ":reference_vectors: vectors/mlp_vectors.json" in spec.to_rst()
+
+
+def test_reference_vectors_need_a_tolerance() -> None:
+    model = _shared_model()
+    _, binding, _ = _unit_spec(model, "shared", tensor_views="single-write")
+    with pytest.raises(UnitSpecError, match="reference_tolerance_abs"):
+        build_unit_spec(
+            model,
+            binding,
+            SpecOptions(model_name="shared", reference_vectors="v.json"),
+        )
+
+
+def test_cli_reference_vectors_require_spec_out(tmp_path: Path) -> None:
+    model_path = tmp_path / "mlp.onnx"
+    onnx.save_model(_mlp_model(), model_path)
+    with pytest.raises(SystemExit):
+        cli.main(
+            [
+                "compile",
+                str(model_path),
+                str(tmp_path / "mlp.c"),
+                "--reference-vectors",
+                "v.json",
+            ]
+        )
+
+
+def test_cli_writes_reference_vectors_into_the_spec(tmp_path: Path) -> None:
+    model_path = tmp_path / "mlp.onnx"
+    onnx.save_model(_mlp_model(), model_path)
+    base = tmp_path / "mlp_unit"
+    exit_code = cli.main(
+        [
+            "compile",
+            str(model_path),
+            str(tmp_path / "mlp.c"),
+            "--spec-out",
+            str(base),
+            "--reference-vectors",
+            "mlp_vectors.json",
+        ]
+    )
+    assert exit_code == 0
+    needs = json.loads((tmp_path / "mlp_unit.json").read_text("utf-8"))
+    equivalence = needs["versions"]["1.0"]["needs"]["REQ-MLP-API-002"]
+    assert equivalence["reference_vectors"] == "mlp_vectors.json"
+
+
 def test_source_model_names_the_external_data_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
