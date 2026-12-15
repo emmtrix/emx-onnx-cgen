@@ -102,8 +102,9 @@ model names its classes (`com.emmtrix.spec.class_labels`, `0=rest,
 - **Boundaries.** For each pair of classes that the candidates decide
   clearly, the first candidates of the two classes span a segment inside
   the range; bisection (30 steps) finds the point where the decision leaves
-  the first class. These candidates (`BOUNDARY-<n>`) are near ties, where a
-  wrong kernel or a wrong conversion most easily flips the class.
+  the first class; at most `--count` pairs, in the order of the classes.
+  These candidates (`BOUNDARY-<n>`) are near ties, where a wrong kernel or
+  a wrong conversion most easily flips the class.
 - **Goals.** Every class that a candidate decides clearly, and the numeric
   edges of the probabilities (a subnormal probability, a zero probability,
   a near tie, a margin of at most twice the tolerance), are further goals

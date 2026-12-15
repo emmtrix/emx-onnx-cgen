@@ -591,6 +591,68 @@ def test_model_without_class_labels_is_no_classifier(tmp_path: Path) -> None:
         assert not vector["id"].startswith("BOUNDARY-")
 
 
+@pytest.mark.parametrize(
+    ("shape", "axis", "opset", "classifier"),
+    [
+        ([1, 3], None, 17, True),
+        ([3], 0, 17, True),
+        ([1, 1, 3], 1, 17, False),
+        ([1, 1, 3], -1, 17, True),
+        ([1, 1, 3], 1, 11, True),
+        ([1, 3], 0, 17, False),
+    ],
+)
+def test_softmax_over_the_last_axis(
+    shape: list[int], axis: int | None, opset: int, classifier: bool
+) -> None:
+    from emx_onnx_cgen.vector_classifier import find_classifier
+
+    attributes = {} if axis is None else {"axis": axis}
+    model = helper.make_model(
+        helper.make_graph(
+            [helper.make_node("Softmax", ["x"], ["p"], **attributes)],
+            "softmax",
+            [helper.make_tensor_value_info("x", TensorProto.FLOAT, shape)],
+            [helper.make_tensor_value_info("p", TensorProto.FLOAT, shape)],
+        ),
+        opset_imports=[helper.make_operatorsetid("", opset)],
+    )
+    _meta(model, class_labels="0=a, 1=b, 2=c")
+    assert (find_classifier(model, 1e-5) is not None) == classifier
+
+
+def test_boundaries_are_limited() -> None:
+    from emx_onnx_cgen.vector_classifier import Classifier, boundaries
+
+    classifier = Classifier(0, "p", 3, {}, 2e-5)
+
+    def probabilities(values: np.ndarray) -> np.ndarray:
+        logits = np.array([-abs(values[0] - c) for c in (0.0, 1.0, 2.0)])
+        return np.exp(logits * 50) / np.exp(logits * 50).sum()
+
+    candidates = [
+        (f"C{c}", np.array([c], np.float32), probabilities(np.array([c])))
+        for c in (0.0, 1.0, 2.0)
+    ]
+    low, high = np.float32(0.0), np.float32(2.0)
+    found = boundaries(classifier, candidates, probabilities, low, high, 10)
+    assert len(found) == 3
+    assert abs(float(found[0].values[0]) - 0.5) < 1e-6
+    limited = boundaries(classifier, candidates, probabilities, low, high, 2)
+    assert [b.reason for b in limited] == [b.reason for b in found[:2]]
+
+
+@pytest.mark.parametrize("labels", ["--1=a", "1.5=a", "0="])
+def test_malformed_class_labels(tmp_path: Path, labels: str) -> None:
+    from emx_onnx_cgen.errors import UnitSpecError
+
+    model = _classifier(classes=2, labels=labels)
+    with pytest.raises(UnitSpecError, match="is no label"):
+        build_reference_vectors(
+            _save(model, tmp_path), VectorOptions(model_name="mlp", count=2)
+        )
+
+
 def test_class_labels_outside_the_output(tmp_path: Path) -> None:
     model = _classifier(classes=2, labels="0=rest, 2=fall")
     with pytest.raises(ReferenceVectorError, match="names the index 2"):

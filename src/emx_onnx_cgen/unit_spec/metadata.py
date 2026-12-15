@@ -124,7 +124,7 @@ def parse_class_labels(text: str) -> tuple[tuple[int, str], ...]:
     labels = []
     for entry in (item.strip() for item in text.split(",")):
         number, _, label = entry.partition("=")
-        if not number.strip().lstrip("-").isdigit() or not label.strip():
+        if not re.fullmatch(r"-?\d+", number.strip()) or not label.strip():
             raise UnitSpecError(
                 f"Spec metadata {SPEC_PREFIX}class_labels: {entry!r} is no "
                 "label. Hint: write index=name pairs, e.g. 0=rest, 1=motion"

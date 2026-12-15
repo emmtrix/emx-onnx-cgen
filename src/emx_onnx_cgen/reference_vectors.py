@@ -139,6 +139,7 @@ def build_reference_vectors(
             _candidates(graph_input, options),
             classifier,
             _selection_options(options, float(tolerance)),
+            options.count,
         ),
     )
     candidates, outputs, selection = pool.candidates, pool.outputs, pool.selection
@@ -278,8 +279,10 @@ def _pool(
     candidates: list[_Candidate],
     classifier: Classifier | None,
     options: SelectionOptions,
+    boundary_limit: int,
 ) -> _Pool:
-    """The candidates with their outputs and the selection from them."""
+    """The candidates with their outputs and the selection from them; at
+    most ``boundary_limit`` boundary candidates of a classifier."""
     input_name = graph_input.value.name
     outputs = _run(runtime, model, input_name, candidates)
     saturated = added = 0
@@ -295,7 +298,7 @@ def _pool(
         candidates = [candidates[position] for position in keep]
         outputs = [outputs[position] for position in keep]
         extra = _boundary_candidates(
-            runtime, model, graph_input, classifier, candidates, outputs
+            runtime, model, graph_input, classifier, candidates, outputs, boundary_limit
         )
         added = len(extra)
         candidates = [*candidates, *extra]
@@ -327,6 +330,7 @@ def _boundary_candidates(
     classifier: Classifier,
     candidates: list[_Candidate],
     outputs: list[list[np.ndarray]],
+    limit: int,
 ) -> list[_Candidate]:
     full_range = graph_input.value_range
     input_name = graph_input.value.name
@@ -345,6 +349,7 @@ def _boundary_candidates(
             probabilities,
             _inside(full_range.low, full_range.low, full_range.high),
             _inside(full_range.high, full_range.low, full_range.high),
+            limit,
         )
     return [
         _Candidate(

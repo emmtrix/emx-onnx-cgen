@@ -547,7 +547,7 @@ def _vector_finds(
     selected: np.ndarray,
 ) -> VectorFinds:
     only: list[str] = []
-    for goals in (faults, states, *([classifier] if classifier else [])):
+    for goals in (faults, states, *([classifier] if classifier is not None else [])):
         mine = goals.hits[:, index]
         others = goals.hits[:, selected].sum(axis=1) - mine
         only.extend(

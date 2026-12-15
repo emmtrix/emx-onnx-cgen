@@ -119,14 +119,16 @@ def find_classifier(model: onnx.ModelProto, tolerance: float) -> Classifier | No
             or model_labels
         )
         node = producers.get(value.name)
-        if not labels or node is None or not _softmax_over_last_axis(node, opset):
-            continue
         dims = value.type.tensor_type.shape.dim
-        if not dims or any(not dim.HasField("dim_value") for dim in dims):
+        if not labels or node is None or not dims:
+            continue
+        if any(not dim.HasField("dim_value") for dim in dims):
             continue
         shape = [dim.dim_value for dim in dims]
         classes = shape[-1]
         if classes < 2 or int(np.prod(shape[:-1])) != 1:
+            continue
+        if not _softmax_over_last_axis(node, opset, shape):
             continue
         parsed = dict(parse_class_labels(labels))
         outside = [number for number in parsed if not 0 <= number < classes]
@@ -146,16 +148,22 @@ def find_classifier(model: onnx.ModelProto, tolerance: float) -> Classifier | No
     return None
 
 
-def _softmax_over_last_axis(node: onnx.NodeProto, opset: int) -> bool:
+def _softmax_over_last_axis(node: onnx.NodeProto, opset: int, shape: list[int]) -> bool:
     if node.op_type != "Softmax" or node.domain not in ("", "ai.onnx"):
         return False
+    rank = len(shape)
     axis = next(
         (attr.i for attr in node.attribute if attr.name == "axis"),
         -1 if opset >= 13 else 1,
     )
-    # Before opset 13 Softmax flattens the axes from `axis` on; with one
-    # sample per call, axis 1 and -1 both mean the classes.
-    return axis in (-1, 1)
+    axis = axis + rank if axis < 0 else axis
+    if not 0 <= axis < rank:
+        return False
+    if opset >= 13:
+        return axis == rank - 1
+    # Before opset 13 Softmax runs over the axes from `axis` on, flattened:
+    # over the classes only if the axes between have extent 1.
+    return all(dim == 1 for dim in shape[axis:-1])
 
 
 @dataclass(frozen=True)
@@ -170,10 +178,12 @@ def boundaries(
     probabilities: Callable[[np.ndarray], np.ndarray],
     low: np.float32,
     high: np.float32,
+    limit: int,
 ) -> list[Boundary]:
     """Per pair of classes, the point where the decision leaves the first
     class on the segment between the first candidates (``id, values,
-    probabilities``) with a clear decision for each of them.
+    probabilities``) with a clear decision for each of them; at most
+    ``limit`` pairs, in the order of the classes.
     ``probabilities(values)`` runs the model."""
     first: dict[int, tuple[str, np.ndarray]] = {}
     for candidate_id, values, output in candidates:
@@ -185,6 +195,8 @@ def boundaries(
         for other in sorted(first):
             if other <= one:
                 continue
+            if len(found) == limit:
+                return found
             (one_id, start), (other_id, end) = first[one], first[other]
             point = _bisect(classifier, one, start, end, probabilities, low, high)
             found.append(
