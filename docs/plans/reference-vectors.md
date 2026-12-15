@@ -106,16 +106,16 @@ code (as `verify` does) and the vector options. It runs:
    corrupted expected value must fail it), reproducibility with the same
    seed.
 3. **Selection by seeded faults.** Step 5 with `--max-faults`, `--min-hits`,
-   minimality and the hold-out report; `selected_for` per vector. Tests: on
-   the MLP every detectable fault is found by the selection, no selected
-   vector is removable, the same seed gives the same file.
+   minimality and the hold-out report; every Relu state (both signs per
+   element, up to a limit) as a further goal; `selected_for` per vector.
+   Tests: on the MLP every detectable fault is found by the selection, no
+   selected vector is removable, the same seed gives the same file.
 4. **Classifiers.** For a model whose output is a Softmax over
    `class_labels`: candidates on class boundaries (bisection between
    candidates of different classes), saturated candidates dropped, numeric
    edges (a subnormal and a zero probability, a near tie), every reachable
-   class and every Relu state (both signs per element, up to a limit) as
-   goals; `argmax` and the margin per vector, `argmax` only counted where the
-   margin exceeds twice the tolerance.
+   class as a goal; `argmax` and the margin per vector, `argmax` only counted
+   where the margin exceeds twice the tolerance.
 5. **Real inputs.** `--real FILE` (the format that `--calibration-data`
    will read, see open questions), per predicted class a number of real
    inputs with a clear decision as fixed vectors.
