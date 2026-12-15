@@ -781,8 +781,8 @@ Not planned:
 
 - Constraints as Doxygen `@param` comments in the C file: a second copy
   that has to stay in sync with the spec; only if users ask for it.
-- Reference vectors (inputs with expected outputs, per model function and
-  per node function, chosen to detect faults): needs its own design note.
+- Reference vectors (inputs with expected outputs, chosen to detect
+  faults): planned in [`plans/reference-vectors.md`](plans/reference-vectors.md).
 
 Open questions:
 
