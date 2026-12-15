@@ -371,6 +371,52 @@ def test_fault_sample(tmp_path: Path) -> None:
     assert report["relu_states"]["goals"] == 8
 
 
+def test_cli_passes_the_selection_options(tmp_path: Path) -> None:
+    model_path = _save(_mlp(), tmp_path)
+    exit_code = cli.main(
+        [
+            "vectors",
+            str(model_path),
+            "--model-name",
+            "mlp",
+            "--count",
+            "8",
+            "--max-faults",
+            "10",
+            "--min-hits",
+            "2",
+            "--fault-delta",
+            "0.05",
+        ]
+    )
+    assert exit_code == 0
+    document = json.loads((tmp_path / "mlp_vectors.json").read_text("utf-8"))
+    generator = document["generator"]
+    assert (generator["max_faults"], generator["min_hits"]) == (10, 2)
+    assert generator["fault_delta"] == 0.05
+    report = document["selection"]
+    assert report["min_hits"] == 2
+    assert report["faults"]["kind"] == "scaled by (1 + 0.05)"
+    assert report["faults"]["seeded"] == 10
+
+
+def test_selection_reports_a_model_it_cannot_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from emx_onnx_cgen import vector_selection
+
+    def broken(*args: object, **kwargs: object) -> onnx.ModelProto:
+        model = _mlp()
+        model.graph.node[0].op_type = "NoSuchOp"
+        return model
+
+    monkeypatch.setattr(vector_selection, "_probe_model", broken)
+    with pytest.raises(ReferenceVectorError, match="--max-faults 0"):
+        build_reference_vectors(
+            _save(_mlp(), tmp_path), VectorOptions(model_name="mlp", count=2)
+        )
+
+
 def test_selection_without_relu(tmp_path: Path) -> None:
     model = _mlp()
     model.graph.node[1].op_type = "Tanh"
@@ -394,6 +440,7 @@ def test_selection_without_relu(tmp_path: Path) -> None:
         ({"max_faults": -1}, "--max-faults -1 is negative"),
         ({"min_hits": 0}, "--min-hits 0 is less than 1"),
         ({"fault_delta": 0.0}, "--fault-delta 0 is no finite non-zero number"),
+        ({"seed": -1}, "--seed -1 is negative"),
     ],
 )
 def test_selection_option_errors(

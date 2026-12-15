@@ -112,6 +112,8 @@ def build_reference_vectors(
 ) -> ReferenceVectors:
     if options.count < 0:
         raise ReferenceVectorError(f"--count {options.count} is negative")
+    if options.seed < 0:
+        raise ReferenceVectorError(f"--seed {options.seed} is negative")
     check_selection_options(_selection_options(options, 0.0))
     model_bytes = model_path.read_bytes()
     # onnx.load reads external data relative to the model file.

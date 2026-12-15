@@ -204,6 +204,7 @@ class _Probe:
         self._input_name = input_name
         self._candidates = candidates
         self._weights = weights
+        self._outputs = [value.name for value in model.graph.output]
         self._model = _probe_model(model, input_name, weights, relu_inputs)
         self._session = session(self._model)
         self._run: ReferenceRun | None = None
@@ -211,37 +212,58 @@ class _Probe:
         self.nominal: list[np.ndarray] = []
 
     def __enter__(self) -> _Probe:
-        self._run = self._session.__enter__()
-        single = self._single(self._weights)
+        # The runtime has run the model already; what fails here is the
+        # model with its weights as inputs, and another runtime is no help.
+        try:
+            self._run = self._session.__enter__()
+        except Exception as exc:
+            raise self._error(exc) from exc
+        try:
+            single = self._single(self._weights)
+        except Exception as exc:
+            self._session.__exit__(None, None, None)
+            raise self._error(exc) from exc
         batched = self._batch(single)
         self._batched = batched is not None
         self.nominal = single if batched is None else batched
         return self
 
+    @staticmethod
+    def _error(exc: Exception) -> ReferenceVectorError:
+        return ReferenceVectorError(
+            "The selection cannot run the model with its float initializers "
+            f"as graph inputs: {exc}. Hint: --max-faults 0 writes the "
+            "vectors without a selection"
+        )
+
     def __exit__(self, *exc_info: Any) -> None:
         self._session.__exit__(*exc_info)
 
-    def run(self, weights: dict[str, np.ndarray]) -> list[np.ndarray]:
-        """The outputs for every candidate, stacked along a new leading
-        axis."""
+    def run_outputs(self, weights: dict[str, np.ndarray]) -> list[np.ndarray]:
+        """The model outputs for every candidate, stacked along a new
+        leading axis."""
         if not self._batched:
-            return self._single(weights)
-        return self._run_batch(weights)
+            return self._single(weights, self._outputs)
+        return self._run_batch(weights, self._outputs)
 
-    def _run_batch(self, weights: dict[str, np.ndarray]) -> list[np.ndarray]:
+    def _run_batch(
+        self, weights: dict[str, np.ndarray], names: list[str] | None = None
+    ) -> list[np.ndarray]:
         assert self._run is not None
         batch = self._candidates.reshape(
             (self._candidates.shape[0], *self._candidates.shape[2:])
         )
-        results = self._run(None, {self._input_name: batch, **weights})
+        results = self._run(names, {self._input_name: batch, **weights})
         return [np.expand_dims(np.asarray(result), 1) for result in results]
 
-    def _single(self, weights: dict[str, np.ndarray]) -> list[np.ndarray]:
+    def _single(
+        self, weights: dict[str, np.ndarray], names: list[str] | None = None
+    ) -> list[np.ndarray]:
         assert self._run is not None
         per_candidate = [
             [
                 np.asarray(result)
-                for result in self._run(None, {self._input_name: values, **weights})
+                for result in self._run(names, {self._input_name: values, **weights})
             ]
             for values in self._candidates
         ]
@@ -372,7 +394,7 @@ def _fault_goals(
         faulty = flat.copy()
         faulty[position.index] = faulty_value
         try:
-            outputs = probe.run(
+            outputs = probe.run_outputs(
                 {**weights, position.tensor: faulty.reshape(original.shape)}
             )
         except Exception:
