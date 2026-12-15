@@ -13,7 +13,7 @@ import math
 import re
 from dataclasses import dataclass, replace
 from decimal import Decimal
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from ..binding_manifest import (
     BindingManifest,
@@ -102,9 +102,8 @@ class SpecBuilder:
         self._spec = spec
         self._binding = binding
         self._options = options
-        meta = spec.model_metadata
-        self._prefix = _id_part(
-            options.id_prefix or meta.get("id_prefix") or options.model_name
+        self._prefix = id_prefix(
+            options.id_prefix, spec.model_metadata, options.model_name
         )
         self._warnings: list[str] = []
         self._spec_ids: dict[tuple[str, str], str] = {}
@@ -1266,6 +1265,14 @@ def _names(params: Sequence[ParamBinding]) -> str:
 
 def _split(value: str | None) -> tuple[str, ...]:
     return tuple(item.strip() for item in (value or "").split(",") if item.strip())
+
+
+def id_prefix(
+    option: str | None, model_metadata: Mapping[str, str], model_name: str
+) -> str:
+    """``<P>`` of the need IDs: --spec-id-prefix, else the model metadata
+    ``id_prefix``, else the model name."""
+    return _id_part(option or model_metadata.get("id_prefix") or model_name)
 
 
 def _id_part(text: str) -> str:

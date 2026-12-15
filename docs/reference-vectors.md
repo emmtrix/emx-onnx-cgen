@@ -16,8 +16,33 @@ requirement exists only if the model has the metadata
 error. Without the option the spec has no such field (`null` in the JSON).
 Give `PATH` as the test tool resolves it, usually relative to the spec.
 
-The command that writes the file (`emx-onnx-cgen vectors`) and the check of
-the C code against it (`verify --vectors FILE`) are planned in
+## Writing the file: `vectors`
+
+```bash
+emx-onnx-cgen vectors model.onnx --model-name mlp --count 16 --seed 0
+```
+
+writes `model_vectors.json` (`-o` for another path) from the ONNX model
+alone:
+
+1. It reads the spec metadata: the `range` and `classes` of the graph input
+   and the model's `reference_tolerance_abs`. A model without them needs
+   `--range [LOW..HIGH]` and `--tolerance`; an option that contradicts the
+   metadata is an error.
+2. It compiles the model in-process for the C names of the function and its
+   parameters (`--model-name`, as for `compile`); no C compiler runs.
+3. Edge vectors, every element the same value: 0 (or the midpoint of a
+   range without 0), the range bounds and the class bounds, each value
+   once (the nearest `float32` inside the range).
+4. `--count` random vectors, seeded with `--seed`: in turn uniform over the
+   range, uniform over each class and per element over a random class.
+5. The expected outputs come from the reference runtime of `verify`
+   (`--runtime`, default `auto`).
+
+For now the model needs one `float32` input with a static shape and
+`float32` outputs, and the vectors are not selected (`selection` is
+`null`). The selection, the check of the C code against the file
+(`verify --vectors FILE`) and further model shapes are planned in
 [`plans/reference-vectors.md`](plans/reference-vectors.md).
 
 ## Format
@@ -38,9 +63,10 @@ One JSON object (UTF-8):
     {"name": "probabilities", "direction": "out",
      "onnx_tensor": "probabilities", "dtype": "float32", "shape": [1, 2]}
   ],
-  "reference": {"runtime": "onnx.reference", "version": "1.20.0"},
+  "reference": {"runtime": "onnx-reference", "version": "1.23.2"},
   "tolerance": {"abs": "1e-5", "requirement": "REQ-MLP-API-002"},
-  "generator": {"program": "emx-onnx-cgen", "version": "…", "seed": 0},
+  "generator": {"program": "emx-onnx-cgen", "version": "…", "seed": 0,
+                "count": 16},
   "selection": null,
   "vectors": [
     {
@@ -71,13 +97,15 @@ One JSON object (UTF-8):
   each one carries, the element type and the shape. An input lists the
   `range` and `classes` of its spec metadata in the constraint notation of
   the spec (`null` without them); the vectors stay inside the range.
-- `reference`: the runtime that computed the expected outputs, the one that
-  `verify` uses (`onnx.reference`; ONNX Runtime only for models with custom
-  operators), and its version.
+- `reference`: the runtime that computed the expected outputs, as
+  `--runtime` names it: the one that `verify` uses (`onnx-reference`;
+  `onnxruntime` only for models with custom operators), and the version of
+  its package.
 - `tolerance`: the absolute tolerance (`reference_tolerance_abs`, as the
   model metadata writes it) and the ID of the requirement that states it.
-- `generator`: the program, its version and the seed of the random
-  candidates; the same program, model, options and seed give the same file.
+- `generator`: the program, its version, the seed and the number of the
+  random vectors; the same program, model, options and seed give the same
+  file.
 - `selection`: the report of the selection of the vectors; `null` while
   the vectors are not selected.
 - `vectors`: in a fixed order. `id` is unique in the file: `EDGE-<n>`

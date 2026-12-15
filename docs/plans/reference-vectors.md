@@ -1,6 +1,6 @@
 # Reference vectors for the model function
 
-**Status**: `planned`.
+**Status**: `in progress` (format and `--reference-vectors`: emmtrix/emx-onnx-cgen#949; `vectors` without selection: emmtrix/emx-onnx-cgen#950).
 
 ## Problem
 
@@ -29,7 +29,7 @@ A new subcommand `emx-onnx-cgen vectors` writes the vector file from the
 ONNX model alone: the expected outputs and the selection come from the
 reference runtime that `verify` uses (`--runtime`, default `auto`:
 `onnx.reference`, which is closer to the ONNX standard, and ONNX Runtime only
-for a model with custom operators), so it neither compiles nor runs C code.
+for a model with custom operators), so it runs no C compiler.
 It is not part of `compile`, which depends on neither runtime. `--spec-out` only gets the path of the
 file (`--reference-vectors PATH`), so the generated C and the spec stay
 independent of the vectors (compile/verify parity).
@@ -40,37 +40,26 @@ with its tolerance. The file thus does not depend on the C code or on the
 compiler that checks it, and a new C file needs no new vectors as long as the
 model is the same.
 
-`vectors` takes the model, the options that name the C function and its
-parameters (`--model-name`), `--spec-id-prefix` (for the requirement ID in
-the file), and the vector options. It runs:
+`vectors` ([`docs/reference-vectors.md`](../reference-vectors.md)) writes
+the file with edge vectors and random candidates, but selects nothing yet.
+Still to come:
 
-1. **Read the spec metadata** of the model input: `range`, `classes`,
-   `class_names`; of the model: `reference_tolerance_abs`, `class_labels`
-   (`unit_spec/metadata.py`). A model without them needs `--range` and
-   `--tolerance`.
-2. **Candidates** in the specified range: uniform over the range, uniform
-   per input class, per element mixed classes; with `--real FILE` also real
-   inputs (those outside the range are dropped). Seeded (`--seed`), so that
-   the file is reproducible.
-3. **Edge vectors** from the spec: zero or the midpoint, the range bounds,
-   the class bounds. They are always selected.
-4. **Candidate outputs** from the reference runtime on all candidates, in
-   one batch where the model allows a free batch dimension.
-5. **Selection** (classifiers and regressors alike): every element of every
-   float initializer is scaled by `1 + delta` one at a time (a random sample
-   above `--max-faults`); the initializers become graph inputs, so the
-   runtime loads the model once and runs it once per fault on the batch of
-   all candidates. Greedily take the candidate that finds most of the faults that
-   are still open, until every fault the pool finds is found by `--min-hits`
-   selected vectors; then drop every vector whose faults the others still
-   find (minimality). A hold-out check with fault kinds not used for the
-   selection (`× (1 + delta / 10)`, negated) goes into the report.
-6. **Write** `<model>_vectors.json` in the format of
-   [`docs/reference-vectors.md`](../reference-vectors.md): the inputs and
-   the expected outputs of step 4 under their C parameter names (from the
-   compiler in-process, as `--header-out` names them; no C compiler runs),
-   and per vector `selected_for` (the faults it finds and the ones only it
-   finds).
+- **Selection** (classifiers and regressors alike): every element of every
+  float initializer is scaled by `1 + delta` one at a time (a random sample
+  above `--max-faults`); the initializers become graph inputs, so the
+  runtime loads the model once and runs it once per fault on the batch of
+  all candidates. Greedily take the candidate that finds most of the faults
+  that are still open, until every fault the pool finds is found by
+  `--min-hits` selected vectors; then drop every vector whose faults the
+  others still find (minimality). The edge vectors are always selected. A
+  hold-out check with fault kinds not used for the selection
+  (`× (1 + delta / 10)`, negated) goes into the report (`selection`), and
+  `selected_for` names the faults a vector finds and the ones only it
+  finds.
+- **Candidate outputs in one batch** where the model allows a free batch
+  dimension, instead of one run per candidate.
+- **Real inputs** (`--real FILE`) as further candidates; those outside the
+  range are dropped.
 
 ### Options considered
 
@@ -112,30 +101,26 @@ the file), and the vector options. It runs:
 
 ## Steps
 
-1. **`vectors` without selection.** Steps 1–4 and 6 above with edge
-   vectors and `--count N` random candidates; one float input, float
-   outputs. Tests: a small MLP with spec metadata (hand-built in the test),
-   the file header, hex and decimal values, reproducibility with the same
-   seed.
-2. **`verify --vectors FILE`.** Runs the testbench on every vector and
+1. **`verify --vectors FILE`.** Runs the testbench on every vector and
    compares with the tolerance of the file; checks that the file belongs
-   to the model (sha256). Tests: the file of step 1 passes, a corrupted
+   to the model (sha256). Tests: a file of `vectors` passes, a corrupted
    expected value fails, a file of another model is rejected.
-3. **Selection by seeded faults.** Step 5 with `--max-faults`, `--min-hits`,
-   minimality and the hold-out report; every Relu state (both signs per
+2. **Selection by seeded faults.** The selection above with
+   `--max-faults`, `--min-hits`, minimality and the hold-out report, on the
+   candidate outputs in one batch; every Relu state (both signs per
    element, up to a limit) as a further goal; `selected_for` per vector.
    Tests: on the MLP every detectable fault is found by the selection, no
    selected vector is removable, the same seed gives the same file.
-4. **Classifiers.** For a model whose output is a Softmax over
+3. **Classifiers.** For a model whose output is a Softmax over
    `class_labels`: candidates on class boundaries (bisection between
    candidates of different classes), saturated candidates dropped, numeric
    edges (a subnormal and a zero probability, a near tie), every reachable
    class as a goal; `argmax` and the margin per vector, `argmax` only counted
    where the margin exceeds twice the tolerance.
-5. **Real inputs.** `--real FILE` (the format that `--calibration-data`
+4. **Real inputs.** `--real FILE` (the format that `--calibration-data`
    will read, see open questions), per predicted class a number of real
    inputs with a clear decision as fixed vectors.
-6. **More model shapes.** Several inputs, integer and quantized inputs
+5. **More model shapes.** Several inputs, integer and quantized inputs
    (ranges from scale and zero point), dynamic dims (`--input-dim`).
 
 Per node function (intermediate tensors under their C names, so that a test

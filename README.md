@@ -488,6 +488,29 @@ How verification works:
 5. **ORT unsupported models**: when using `onnxruntime`, if ORT reports
    `NOT_IMPLEMENTED`, verification is skipped with a warning (exit code 0).
 
+### `vectors`
+
+```bash
+emx-onnx-cgen vectors <model.onnx> [options]
+```
+
+Writes reference vectors for the model function: inputs in the range of the
+model's spec metadata with the outputs that the reference runtime of
+`verify` computes for them, as JSON for unit test tools. No C compiler runs;
+`--spec-out --reference-vectors PATH` names the file in the unit
+specification. For now the model needs one `float32` input with a static
+shape and `float32` outputs. See [`docs/reference-vectors.md`](docs/reference-vectors.md).
+
+Options:
+
+- `--output`, `-o`: Vector file (default: `<model stem>_vectors.json` next to the model).
+- `--model-name`: Name of the model function, as for `compile` (default: `model`).
+- `--spec-id-prefix`: Prefix of the need IDs, as for `--spec-out`; names the requirement that states the tolerance.
+- `--runtime`: Runtime that computes the expected outputs, as for `verify` (default: `auto`).
+- `--count`: Number of random vectors besides the edge vectors (default: `16`).
+- `--seed`: Seed of the random vectors (default: `0`).
+- `--range [LOW..HIGH]`, `--tolerance`: Input range and absolute tolerance for a model without `com.emmtrix.spec.range` on its input or without `com.emmtrix.spec.reference_tolerance_abs`.
+
 ## Troubleshooting
 
 Common problems and how to resolve them.
