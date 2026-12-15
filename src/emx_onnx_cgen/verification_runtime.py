@@ -9,10 +9,15 @@ Runtime is the reference there. ``auto`` follows that rule per model.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import Any
 
 import onnx
+
+from .determinism import deterministic_reference_runtime
+from .onnxruntime_utils import make_deterministic_session_options
 
 ONNX_RUNTIME = "onnxruntime"
 ONNX_REFERENCE = "onnx-reference"
@@ -101,3 +106,38 @@ def select_runtime(requested: str, model: onnx.ModelProto) -> RuntimeChoice:
             fallback=ONNX_RUNTIME,
         )
     return RuntimeChoice(ONNX_REFERENCE)
+
+
+# ``run(output_names, feed)`` as ``InferenceSession.run`` and
+# ``ReferenceEvaluator.run`` take it; None means every output.
+ReferenceRun = Callable[[Sequence[str] | None, dict[str, Any]], Sequence[Any]]
+
+
+@contextmanager
+def reference_session(runtime: str, model: onnx.ModelProto) -> Iterator[ReferenceRun]:
+    """A session of ``runtime`` (``onnxruntime`` or ``onnx-reference``) on
+    ``model``; ``onnx.reference`` runs single-threaded so that its sums are
+    reproducible."""
+    if runtime == ONNX_RUNTIME:
+        import onnxruntime as ort
+
+        session = ort.InferenceSession(
+            model.SerializeToString(),
+            sess_options=make_deterministic_session_options(ort),
+            providers=["CPUExecutionProvider"],
+        )
+        yield session.run
+        return
+    from onnx.reference import ReferenceEvaluator
+
+    with deterministic_reference_runtime():
+        yield ReferenceEvaluator(model).run
+
+
+def runtime_version(runtime: str) -> str:
+    """The version of the package that implements ``runtime``."""
+    if runtime == ONNX_RUNTIME:
+        import onnxruntime as ort
+
+        return ort.__version__
+    return onnx.__version__

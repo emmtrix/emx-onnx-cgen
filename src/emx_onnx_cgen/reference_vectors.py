@@ -1,0 +1,533 @@
+"""Reference vectors of the model function (``emx-onnx-cgen vectors``).
+
+Inputs of the model function in the specified range with the outputs that
+the reference runtime of ``verify`` computes for them. The file depends on
+the ONNX model only: the compiler runs in-process for the C names of the
+parameters, but no C compiler runs. Format: ``docs/reference-vectors.md``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import onnx
+
+from .binding_manifest import FunctionBinding, ParamBinding
+from .compiler import Compiler, CompilerOptions
+from .errors import ReferenceVectorError
+from .unit_spec.builder import id_prefix
+from .unit_spec.metadata import (
+    MODEL_KEYS,
+    SPEC_PREFIX,
+    VALUE_KEYS,
+    Interval,
+    ValueMetadata,
+    parse_interval,
+    spec_props,
+)
+from .verification_runtime import (
+    AUTO,
+    reference_session,
+    runtime_version,
+    select_runtime,
+)
+
+try:
+    from ._version import __version__
+except ImportError:  # a source checkout without setuptools-scm
+    __version__ = "unknown"
+
+FORMAT = "emx-onnx-cgen-reference-vectors"
+FORMAT_VERSION = 1
+
+
+@dataclass(frozen=True)
+class VectorOptions:
+    # C name of the model function, as compile --model-name.
+    model_name: str = "model"
+    # --spec-id-prefix, for the ID of the requirement that states the
+    # tolerance.
+    id_prefix: str | None = None
+    runtime: str = AUTO
+    # Number of random vectors besides the edge vectors.
+    count: int = 16
+    seed: int = 0
+    # --range and --tolerance, for a model without the spec metadata.
+    value_range: str | None = None
+    tolerance: str | None = None
+
+
+@dataclass(frozen=True)
+class ReferenceVectors:
+    document: dict[str, Any]
+    # Which runtime computed the outputs, and why (for the CLI).
+    notes: tuple[str, ...]
+
+    @property
+    def vector_count(self) -> int:
+        return len(self.document["vectors"])
+
+    def to_json(self) -> str:
+        return render_vector_file(self.document)
+
+
+@dataclass(frozen=True)
+class _Candidate:
+    id: str
+    reason: str
+    values: np.ndarray
+
+
+@dataclass(frozen=True)
+class _Input:
+    value: onnx.ValueInfoProto
+    shape: tuple[int, ...]
+    value_range: Interval
+    classes: tuple[Interval, ...]
+    class_names: tuple[str, ...]
+
+
+def build_reference_vectors(
+    model_path: Path, options: VectorOptions
+) -> ReferenceVectors:
+    if options.count < 0:
+        raise ReferenceVectorError(f"--count {options.count} is negative")
+    model_bytes = model_path.read_bytes()
+    # onnx.load reads external data relative to the model file.
+    model = onnx.load(str(model_path))
+    model_meta = spec_props(model.metadata_props, MODEL_KEYS, "the model")
+    tolerance, requirement = _tolerance(model_meta, options)
+    graph_input = _graph_input(model, options)
+    function = _model_function(model, options.model_name)
+    input_param = _param(function, "input", graph_input.value.name)
+    output_params = [
+        _param(function, "output", value.name) for value in model.graph.output
+    ]
+    _check_params(function, [input_param, *output_params])
+    candidates = _candidates(graph_input, options)
+    runtime, notes, outputs = _reference_outputs(
+        model, graph_input.value.name, candidates, options.runtime
+    )
+    output_shapes = _output_shapes(outputs)
+    document = {
+        "format": FORMAT,
+        "format_version": FORMAT_VERSION,
+        "model": {
+            "file": model_path.name,
+            "sha256": hashlib.sha256(model_bytes).hexdigest(),
+        },
+        "function": function.name,
+        "parameters": [
+            _input_entry(input_param, graph_input),
+            *(
+                _output_entry(param, shape)
+                for param, shape in zip(output_params, output_shapes)
+            ),
+        ],
+        "reference": {"runtime": runtime, "version": runtime_version(runtime)},
+        "tolerance": {"abs": tolerance, "requirement": requirement},
+        "generator": {
+            "program": "emx-onnx-cgen",
+            "version": __version__,
+            "seed": options.seed,
+            "count": options.count,
+        },
+        "selection": None,
+        "vectors": [
+            {
+                "id": candidate.id,
+                "selected_for": candidate.reason,
+                "inputs": {input_param.name: _values(candidate.values)},
+                "outputs": {
+                    param.name: _values(output)
+                    for param, output in zip(output_params, vector_outputs)
+                },
+            }
+            for candidate, vector_outputs in zip(candidates, outputs)
+        ],
+    }
+    return ReferenceVectors(document, notes)
+
+
+# -- spec metadata ------------------------------------------------------------
+
+
+def _tolerance(
+    model_meta: dict[str, str], options: VectorOptions
+) -> tuple[str, str | None]:
+    """The tolerance as written, and the requirement that states it."""
+    stated = model_meta.get("reference_tolerance_abs")
+    if stated and options.tolerance is not None:
+        raise ReferenceVectorError(
+            f"--tolerance {options.tolerance}: the model states "
+            f"{SPEC_PREFIX}reference_tolerance_abs = {stated}. Hint: drop "
+            "--tolerance, or change the model metadata"
+        )
+    text = stated or options.tolerance
+    if not text:
+        raise ReferenceVectorError(
+            f"The model has no {SPEC_PREFIX}reference_tolerance_abs. Hint: "
+            "add the key to the model metadata, or pass --tolerance"
+        )
+    try:
+        value = float(text)
+    except ValueError:
+        value = math.nan
+    if not math.isfinite(value) or value < 0:
+        raise ReferenceVectorError(
+            f"Tolerance {text!r} is no finite non-negative number. Hint: "
+            "write it as a decimal, e.g. 1e-4"
+        )
+    if not stated:
+        return text, None
+    prefix = id_prefix(options.id_prefix, model_meta, options.model_name)
+    return text, f"REQ-{prefix}-API-002"
+
+
+def _graph_input(model: onnx.ModelProto, options: VectorOptions) -> _Input:
+    initializers = {init.name for init in model.graph.initializer}
+    inputs = [value for value in model.graph.input if value.name not in initializers]
+    if len(inputs) != 1:
+        names = ", ".join(value.name for value in inputs) or "none"
+        raise ReferenceVectorError(
+            f"vectors supports models with one graph input for now; the model "
+            f"has {len(inputs)} ({names})"
+        )
+    value = inputs[0]
+    owner = f"graph input {value.name!r}"
+    tensor_type = value.type.tensor_type
+    if (
+        not value.type.HasField("tensor_type")
+        or tensor_type.elem_type != onnx.TensorProto.FLOAT
+    ):
+        raise ReferenceVectorError(
+            f"vectors supports float32 inputs for now; {owner} is not float32"
+        )
+    shape = _static_shape(value, owner)
+    meta = ValueMetadata.from_props(
+        spec_props(value.metadata_props, VALUE_KEYS, owner), owner
+    )
+    if meta.value_range is not None and options.value_range is not None:
+        raise ReferenceVectorError(
+            f"--range {options.value_range}: {owner} states "
+            f"{SPEC_PREFIX}range = {meta.value_range.text}. Hint: drop --range, "
+            "or change the model metadata"
+        )
+    if meta.value_range is not None:
+        value_range = meta.value_range
+    elif options.value_range is not None:
+        value_range = parse_interval(options.value_range, key="range", owner="--range")
+    else:
+        raise ReferenceVectorError(
+            f"{owner} has no {SPEC_PREFIX}range. Hint: add the key to the "
+            "graph input (IR version 10 or later), or pass --range [low..high]"
+        )
+    names = tuple(
+        name.strip() for name in (meta.class_names or "").split(",") if name.strip()
+    )
+    return _Input(
+        value=value,
+        shape=shape,
+        value_range=value_range,
+        classes=meta.classes,
+        class_names=names if len(names) == len(meta.classes) else (),
+    )
+
+
+def _static_shape(value: onnx.ValueInfoProto, owner: str) -> tuple[int, ...]:
+    dims = value.type.tensor_type.shape.dim
+    if not value.type.tensor_type.HasField("shape") or any(
+        not dim.HasField("dim_value") for dim in dims
+    ):
+        raise ReferenceVectorError(
+            f"vectors supports static shapes for now; {owner} has a dynamic "
+            "or unknown dimension. Hint: export the model with static shapes"
+        )
+    return tuple(dim.dim_value for dim in dims)
+
+
+# -- C names ------------------------------------------------------------------
+
+
+def _model_function(model: onnx.ModelProto, model_name: str) -> FunctionBinding:
+    compiled = Compiler(CompilerOptions(model_name=model_name)).compile_with_binding(
+        model
+    )
+    binding = compiled.binding
+    return binding.function(binding.model_function)
+
+
+def _param(function: FunctionBinding, role: str, tensor: str) -> ParamBinding:
+    for param in function.params:
+        if param.carries == "tensor" and param.role == role and param.tensor == tensor:
+            return param
+    raise ReferenceVectorError(
+        f"The model function {function.name} has no parameter for the graph "
+        f"{role} {tensor!r}"
+    )
+
+
+def _check_params(function: FunctionBinding, used: list[ParamBinding]) -> None:
+    others = [param.name for param in function.params if param not in used]
+    if others:
+        raise ReferenceVectorError(
+            f"vectors supports a model function with one input and its outputs "
+            f"for now; {function.name} also has {', '.join(others)}"
+        )
+
+
+# -- candidates ---------------------------------------------------------------
+
+
+def _inside(value: float, low: float, high: float) -> np.float32:
+    """The float32 nearest to ``value`` within ``[low, high]``."""
+    result = np.float32(value)
+    if result < low:
+        result = np.nextafter(result, np.float32(np.inf))
+    if result > high:
+        result = np.nextafter(result, np.float32(-np.inf))
+    return np.float32(result)
+
+
+def _uniform(
+    rng: np.random.Generator, interval: Interval, shape: tuple[int, ...]
+) -> np.ndarray:
+    low = _inside(interval.low, interval.low, interval.high)
+    high = _inside(interval.high, interval.low, interval.high)
+    values = rng.uniform(interval.low, interval.high, size=shape)
+    return np.clip(values.astype(np.float32), low, high)
+
+
+def _class_label(graph_input: _Input, index: int) -> str:
+    interval = graph_input.classes[index].text
+    if graph_input.class_names:
+        return f"class {graph_input.class_names[index]} {interval}"
+    return f"class {interval}"
+
+
+def _candidates(graph_input: _Input, options: VectorOptions) -> list[_Candidate]:
+    shape = graph_input.shape
+    full_range = graph_input.value_range
+    edges: list[tuple[float, str]] = []
+    if full_range.low <= 0.0 <= full_range.high:
+        edges.append((0.0, "edge: every element 0"))
+    else:
+        middle = (full_range.low + full_range.high) / 2
+        edges.append(
+            (middle, f"edge: every element at the midpoint of {full_range.text}")
+        )
+    edges.append(
+        (
+            full_range.low,
+            f"edge: every element at the lower bound of the range {full_range.text}",
+        )
+    )
+    edges.append(
+        (
+            full_range.high,
+            f"edge: every element at the upper bound of the range {full_range.text}",
+        )
+    )
+    for index, interval in enumerate(graph_input.classes):
+        label = _class_label(graph_input, index)
+        edges.append(
+            (interval.low, f"edge: every element at the lower bound of {label}")
+        )
+        edges.append(
+            (interval.high, f"edge: every element at the upper bound of {label}")
+        )
+    candidates: list[_Candidate] = []
+    seen: set[float] = set()
+    for value, reason in edges:
+        element = _inside(value, full_range.low, full_range.high)
+        if float(element) in seen:
+            continue
+        seen.add(float(element))
+        candidates.append(
+            _Candidate(
+                id=f"EDGE-{len(candidates) + 1:03d}",
+                reason=reason,
+                values=np.full(shape, element, dtype=np.float32),
+            )
+        )
+    rng = np.random.default_rng(options.seed)
+    # Uniform over the range, uniform over each class, and per element a
+    # random class, in turn.
+    kinds = ["range", *range(len(graph_input.classes))]
+    if graph_input.classes:
+        kinds.append("mixed")
+    for number in range(options.count):
+        kind = kinds[number % len(kinds)]
+        if kind == "range":
+            values = _uniform(rng, full_range, shape)
+            reason = f"random: every element uniform over the range {full_range.text}"
+        elif kind == "mixed":
+            values = _mixed(rng, graph_input)
+            reason = "random: every element uniform over a random class"
+        else:
+            values = _uniform(rng, graph_input.classes[kind], shape)
+            reason = (
+                f"random: every element uniform over {_class_label(graph_input, kind)}"
+            )
+        candidates.append(
+            _Candidate(id=f"GEN-{number + 1:03d}", reason=reason, values=values)
+        )
+    return candidates
+
+
+def _mixed(rng: np.random.Generator, graph_input: _Input) -> np.ndarray:
+    shape = graph_input.shape
+    choice = rng.integers(len(graph_input.classes), size=shape)
+    values = np.empty(shape, dtype=np.float32)
+    for index, interval in enumerate(graph_input.classes):
+        drawn = _uniform(rng, interval, shape)
+        values[choice == index] = drawn[choice == index]
+    return values
+
+
+# -- reference outputs ----------------------------------------------------------
+
+
+def _reference_outputs(
+    model: onnx.ModelProto,
+    input_name: str,
+    candidates: list[_Candidate],
+    requested: str,
+) -> tuple[str, tuple[str, ...], list[list[np.ndarray]]]:
+    choice = select_runtime(requested, model)
+    notes = [choice.note] if choice.note else []
+    runtime = choice.runtime
+    try:
+        return runtime, tuple(notes), _run(runtime, model, input_name, candidates)
+    except ReferenceVectorError:
+        raise
+    except Exception as exc:
+        if choice.fallback is None:
+            raise ReferenceVectorError(f"{runtime} failed on the model: {exc}") from exc
+        notes.append(f"Runtime: {runtime} failed, falling back to {choice.fallback}")
+        runtime = choice.fallback
+    try:
+        return runtime, tuple(notes), _run(runtime, model, input_name, candidates)
+    except ReferenceVectorError:
+        raise
+    except Exception as exc:
+        raise ReferenceVectorError(f"{runtime} failed on the model: {exc}") from exc
+
+
+def _run(
+    runtime: str,
+    model: onnx.ModelProto,
+    input_name: str,
+    candidates: list[_Candidate],
+) -> list[list[np.ndarray]]:
+    outputs = []
+    with reference_session(runtime, model) as run:
+        for candidate in candidates:
+            results = [
+                np.asarray(value) for value in run(None, {input_name: candidate.values})
+            ]
+            for value, result in zip(model.graph.output, results):
+                if result.dtype != np.float32:
+                    raise ReferenceVectorError(
+                        f"vectors supports float32 outputs for now; graph "
+                        f"output {value.name!r} is {result.dtype}"
+                    )
+            outputs.append(results)
+    return outputs
+
+
+def _output_shapes(outputs: list[list[np.ndarray]]) -> list[tuple[int, ...]]:
+    shapes = [tuple(result.shape) for result in outputs[0]] if outputs else []
+    for vector in outputs:
+        if [tuple(result.shape) for result in vector] != shapes:
+            raise ReferenceVectorError(
+                "The shapes of the outputs differ between vectors. Hint: export "
+                "the model with static shapes"
+            )
+    return shapes
+
+
+# -- the file -----------------------------------------------------------------
+
+
+def _input_entry(param: ParamBinding, graph_input: _Input) -> dict[str, Any]:
+    return {
+        "name": param.name,
+        "direction": "in",
+        "onnx_tensor": graph_input.value.name,
+        "dtype": "float32",
+        "shape": list(graph_input.shape),
+        "range": graph_input.value_range.text,
+        "classes": ", ".join(interval.text for interval in graph_input.classes) or None,
+    }
+
+
+def _output_entry(param: ParamBinding, shape: tuple[int, ...]) -> dict[str, Any]:
+    return {
+        "name": param.name,
+        "direction": "out",
+        "onnx_tensor": param.tensor,
+        "dtype": "float32",
+        "shape": list(shape),
+    }
+
+
+def float32_hex(value: float) -> str:
+    """The exact value as a C hexadecimal floating constant (without the
+    ``f`` suffix): ``0x1.99999ap-4``, ``-0x1p+0``, ``0x0p+0``."""
+    number = float(np.float32(value))
+    if math.isnan(number):
+        return "nan"
+    if math.isinf(number):
+        return "inf" if number > 0 else "-inf"
+    if number == 0.0:
+        return "-0x0p+0" if math.copysign(1.0, number) < 0 else "0x0p+0"
+    mantissa, exponent = number.hex().split("p")
+    mantissa = mantissa.rstrip("0").rstrip(".")
+    return f"{mantissa}p{exponent}"
+
+
+def float32_decimal(value: float) -> str:
+    """The value with 9 significant digits, enough to read back the same
+    float32."""
+    number = float(np.float32(value))
+    if math.isnan(number):
+        return "nan"
+    return f"{number:.9g}"
+
+
+def _values(array: np.ndarray) -> dict[str, list[str]]:
+    flat = np.asarray(array, dtype=np.float32).reshape(-1)
+    return {
+        "hex": [float32_hex(value) for value in flat],
+        "decimal": [float32_decimal(value) for value in flat],
+    }
+
+
+def render_vector_file(document: dict[str, Any]) -> str:
+    """The file as indented JSON, with each list of numbers or strings (the
+    values of a tensor, a shape) on one line."""
+    return _render(document, 0) + "\n"
+
+
+def _render(node: Any, depth: int) -> str:
+    inner = "  " * (depth + 1)
+    if isinstance(node, dict) and node:
+        items = (
+            f"{inner}{json.dumps(key, ensure_ascii=False)}: {_render(value, depth + 1)}"
+            for key, value in node.items()
+        )
+    elif isinstance(node, list) and any(
+        isinstance(value, (dict, list)) for value in node
+    ):
+        items = (f"{inner}{_render(value, depth + 1)}" for value in node)
+    else:
+        return json.dumps(node, ensure_ascii=False)
+    open_, close = ("{", "}") if isinstance(node, dict) else ("[", "]")
+    return f"{open_}\n" + ",\n".join(items) + f"\n{'  ' * depth}{close}"

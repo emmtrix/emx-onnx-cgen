@@ -57,13 +57,13 @@ from .codegen.image_decoder_libs import (
 from .binding_manifest import BindingManifest
 from .errors import (
     CodegenError,
+    CompilerError,
     ShapeInferenceError,
     UnitSpecError,
     UnsupportedOpError,
 )
 from .ir.model import SequenceType, TensorType
 from .onnx_import import import_onnx, prepare_onnx_model
-from .determinism import deterministic_reference_runtime
 from .input_dim_overrides import (
     AppliedInputDim,
     DynamicInputDim,
@@ -72,7 +72,7 @@ from .input_dim_overrides import (
     collect_dynamic_input_dims,
     parse_input_dim_overrides,
 )
-from .onnxruntime_utils import make_deterministic_session_options
+from .reference_vectors import VectorOptions, build_reference_vectors
 from .unit_spec import SpecOptions, UnitSpec, build_unit_spec
 from .unit_spec.header import HeaderOptions, build_api_header
 from .verification_runtime import (
@@ -80,6 +80,7 @@ from .verification_runtime import (
     ONNX_REFERENCE,
     ONNX_RUNTIME,
     RUNTIME_CHOICES,
+    reference_session,
     select_runtime,
 )
 from .sparse_inputs import coo_arrays, sparse_input_names
@@ -351,22 +352,8 @@ def _run_reference_runtime(
     steps: int,
 ) -> list[Any]:
     """Compute the reference outputs of ``model`` with ``runtime_name``."""
-    if runtime_name == ONNX_RUNTIME:
-        import onnxruntime as ort
-
-        sess = ort.InferenceSession(
-            model.SerializeToString(),
-            sess_options=make_deterministic_session_options(ort),
-            providers=["CPUExecutionProvider"],
-        )
-        return _run_reference_model(sess.run, inputs, output_names, state_pairs, steps)
-    from onnx.reference import ReferenceEvaluator
-
-    with deterministic_reference_runtime():
-        evaluator = ReferenceEvaluator(model)
-        return _run_reference_model(
-            evaluator.run, inputs, output_names, state_pairs, steps
-        )
+    with reference_session(runtime_name, model) as run:
+        return _run_reference_model(run, inputs, output_names, state_pairs, steps)
 
 
 def _env_flag(name: str) -> bool:
@@ -1042,6 +1029,10 @@ def run_cli_command(
     _apply_base_dir(args, parser)
     _check_spec_flags(args, parser)
 
+    if args.command == "vectors":
+        return CliResult(
+            exit_code=_handle_vectors(args), command_line=args.command_line
+        )
     try:
         if args.command != "compile":
             result_meta: dict[str, str] = {}
@@ -1557,7 +1548,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     verify_parser = subparsers.add_parser(
         "verify",
-        help="Compile an ONNX model and verify outputs against ONNX Runtime",
+        help="Compile an ONNX model and verify its outputs against a reference runtime",
     )
     add_color_flag(verify_parser)
     add_verbose_flag(verify_parser)
@@ -1751,6 +1742,87 @@ def _build_parser() -> argparse.ArgumentParser:
     add_image_decoder_libs_flag(verify_parser)
     add_state_pair_flags(verify_parser)
     add_spec_flags(verify_parser)
+
+    vectors_parser = subparsers.add_parser(
+        "vectors",
+        help=(
+            "Write reference vectors (inputs with the expected outputs of the "
+            "reference runtime) for the model function"
+        ),
+    )
+    add_color_flag(vectors_parser)
+    vectors_parser.add_argument(
+        "--model-base-dir",
+        "-B",
+        type=Path,
+        default=None,
+        help="Base directory for resolving the model path",
+    )
+    vectors_parser.add_argument("model", type=Path, help="Path to the ONNX model")
+    vectors_parser.add_argument(
+        "--output",
+        "-o",
+        type=Path,
+        default=None,
+        help="Vector file (default: <model stem>_vectors.json next to the model)",
+    )
+    vectors_parser.add_argument(
+        "--model-name",
+        type=str,
+        default="model",
+        help="Name of the model function, as for compile (default: model)",
+    )
+    vectors_parser.add_argument(
+        "--spec-id-prefix",
+        type=str,
+        default=None,
+        help=(
+            "Prefix of the need IDs, as for --spec-out (default: the model "
+            "metadata com.emmtrix.spec.id_prefix, else the model name)"
+        ),
+    )
+    vectors_parser.add_argument(
+        "--runtime",
+        choices=RUNTIME_CHOICES,
+        default=AUTO,
+        help=(
+            "Runtime that computes the expected outputs, as for verify "
+            "(default: auto: onnx-reference, onnxruntime for operators "
+            "outside the ONNX domains)"
+        ),
+    )
+    vectors_parser.add_argument(
+        "--count",
+        type=int,
+        default=16,
+        help="Number of random vectors besides the edge vectors (default: 16)",
+    )
+    vectors_parser.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+        help="Seed of the random vectors (default: 0)",
+    )
+    vectors_parser.add_argument(
+        "--range",
+        dest="value_range",
+        type=str,
+        default=None,
+        metavar="[LOW..HIGH]",
+        help=(
+            "Range of the input elements, for a model without "
+            "com.emmtrix.spec.range on its input"
+        ),
+    )
+    vectors_parser.add_argument(
+        "--tolerance",
+        type=str,
+        default=None,
+        help=(
+            "Absolute tolerance, for a model without "
+            "com.emmtrix.spec.reference_tolerance_abs"
+        ),
+    )
     return parser
 
 
@@ -1829,10 +1901,40 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "compile":
         return _handle_compile(args)
+    if args.command == "vectors":
+        return _handle_vectors(args)
     if args.command == "verify":
         return _handle_verify(args)
     parser.error(f"Unknown command {args.command}")
     return 1
+
+
+def _handle_vectors(args: argparse.Namespace) -> int:
+    reporter = _VerifyReporter(color_mode=args.color)
+    model_path: Path = args.model
+    output_path: Path = args.output or model_path.with_name(
+        f"{model_path.stem}_vectors.json"
+    )
+    options = VectorOptions(
+        model_name=args.model_name,
+        id_prefix=args.spec_id_prefix,
+        runtime=args.runtime,
+        count=args.count,
+        seed=args.seed,
+        value_range=args.value_range,
+        tolerance=args.tolerance,
+    )
+    try:
+        vectors = build_reference_vectors(model_path, options)
+    except (CompilerError, OSError) as exc:
+        reporter.result(str(exc), ok=False)
+        return 1
+    for note in vectors.notes:
+        reporter.note(note)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(vectors.to_json(), encoding="utf-8")
+    reporter.result(f"Wrote {vectors.vector_count} vectors to {output_path}", ok=True)
+    return 0
 
 
 def _handle_compile(args: argparse.Namespace) -> int:

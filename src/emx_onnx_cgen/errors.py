@@ -25,3 +25,7 @@ class CodegenError(CompilerError):
 
 class UnitSpecError(CompilerError):
     """Raised when the unit specification (--spec-out) cannot be written."""
+
+
+class ReferenceVectorError(CompilerError):
+    """Raised when the reference vector file (``vectors``) cannot be written."""
