@@ -147,6 +147,7 @@ def test_cli_writes_the_vector_file(tmp_path: Path) -> None:
         "max_faults": 0,
         "min_hits": 1,
         "fault_delta": 0.01,
+        "real": None,
     }
     assert document["selection"] is None
     ids = [vector["id"] for vector in document["vectors"]]
@@ -659,6 +660,167 @@ def test_class_labels_outside_the_output(tmp_path: Path) -> None:
         build_reference_vectors(
             _save(model, tmp_path), VectorOptions(model_name="mlp", count=2)
         )
+
+
+# -- real inputs ------------------------------------------------------------------
+
+
+def _real_file(tmp_path: Path, samples: np.ndarray, name: str = "features") -> Path:
+    path = tmp_path / "real.npz"
+    np.savez(path, **{name: samples})
+    return path
+
+
+def test_real_inputs_of_a_classifier(tmp_path: Path) -> None:
+    model_path = _save(_classifier(), tmp_path)
+    samples = np.random.default_rng(5).normal(0, 2.5, (40, 3)).astype(np.float32)
+    real_path = _real_file(tmp_path, samples)
+    document = build_reference_vectors(
+        model_path,
+        VectorOptions(model_name="mlp", count=8, real=real_path, real_count=100),
+    ).document
+    inside = np.all(np.abs(samples) <= 4.0, axis=1)
+    assert document["generator"]["real"] == {
+        "file": "real.npz",
+        "sha256": hashlib.sha256(real_path.read_bytes()).hexdigest(),
+        "count": 100,
+        "per_class": 1,
+    }
+    report = document["selection"]["real"]
+    assert report == {
+        "file": "real.npz",
+        "samples": 40,
+        "outside": int(np.count_nonzero(~inside)),
+        "used": int(np.count_nonzero(inside)),
+        "fixed": report["fixed"],
+    }
+    real = [v for v in document["vectors"] if v["id"].startswith("REAL-")]
+    for vector in real:
+        number = int(vector["id"].removeprefix("REAL-"))
+        assert inside[number - 1]
+        np.testing.assert_array_equal(
+            _array(vector["inputs"]["features"], [1, 3]), samples[number - 1 : number]
+        )
+    # Per class the first real input with a clear decision, in file order.
+    evaluator = ReferenceEvaluator(_classifier())
+    first: dict[int, int] = {}
+    for number, sample in enumerate(samples, 1):
+        if not inside[number - 1]:
+            continue
+        (probabilities,) = evaluator.run(None, {"features": sample[None]})
+        flat = np.sort(probabilities.reshape(-1))[::-1]
+        if np.float32(flat[0] - flat[1]) > 2e-5:
+            first.setdefault(int(np.argmax(probabilities)), number)
+    fixed = [
+        v for v in real if ", a real input with a clear decision" in v["selected_for"]
+    ]
+    assert sorted(int(v["id"].removeprefix("REAL-")) for v in fixed) == sorted(
+        first.values()
+    )
+    assert report["fixed"] == len(first) >= 2
+
+
+def test_real_inputs_without_selection(tmp_path: Path) -> None:
+    model_path = _save(_mlp(input_meta={"range": "[-4.0..0.1]"}), tmp_path)
+    samples = np.array(
+        [[0.0, 0.0, 0.0], [0.1, 0.0, 0.0], [np.nan, 0.0, 0.0], [-1.0, -2.0, 0.05]],
+        np.float32,
+    )
+    # A leading batch dimension of 1 may be kept or left out.
+    for array in (samples, samples[:, None, :]):
+        document = build_reference_vectors(
+            model_path,
+            VectorOptions(
+                model_name="mlp",
+                count=0,
+                max_faults=0,
+                real=_real_file(tmp_path, array, name="arr_0"),
+            ),
+        ).document
+        ids = [v["id"] for v in document["vectors"] if v["id"].startswith("REAL-")]
+        # 0.1f is above 0.1, NaN is outside every range.
+        assert ids == ["REAL-001", "REAL-004"]
+        assert (
+            document["vectors"][-1]["selected_for"] == "real: sample 4 of 4 in real.npz"
+        )
+
+
+def test_real_count_samples_in_file_order(tmp_path: Path) -> None:
+    samples = np.random.default_rng(1).uniform(-1, 1, (30, 3)).astype(np.float32)
+    document = build_reference_vectors(
+        _save(_mlp(), tmp_path),
+        VectorOptions(
+            model_name="mlp",
+            count=0,
+            max_faults=0,
+            real=_real_file(tmp_path, samples),
+            real_count=5,
+        ),
+    ).document
+    ids = [v["id"] for v in document["vectors"] if v["id"].startswith("REAL-")]
+    assert len(ids) == 5
+    assert ids == sorted(ids)
+
+
+@pytest.mark.parametrize(
+    ("arrays", "message"),
+    [
+        ({"a": np.zeros((2, 3)), "b": np.zeros((2, 3))}, "have no array 'features'"),
+        ({"features": np.zeros((2, 4))}, r"have the shape \(2, 4\)"),
+        ({"features": np.array([["a", "b", "c"]])}, "not numbers"),
+    ],
+)
+def test_real_input_errors(
+    tmp_path: Path, arrays: dict[str, np.ndarray], message: str
+) -> None:
+    path = tmp_path / "real.npz"
+    np.savez(path, **arrays)
+    with pytest.raises(ReferenceVectorError, match=message):
+        build_reference_vectors(
+            _save(_mlp(), tmp_path),
+            VectorOptions(model_name="mlp", count=0, real=path),
+        )
+
+
+def test_unreadable_real_inputs(tmp_path: Path) -> None:
+    path = tmp_path / "real.npz"
+    path.write_text("no archive", encoding="utf-8")
+    with pytest.raises(ReferenceVectorError, match="Cannot read the real inputs"):
+        build_reference_vectors(
+            _save(_mlp(), tmp_path),
+            VectorOptions(model_name="mlp", count=0, real=path),
+        )
+
+
+def test_cli_real_inputs(tmp_path: Path) -> None:
+    _save(_mlp(), tmp_path)
+    _real_file(tmp_path, np.zeros((3, 1, 3), np.float32) + 0.5)
+    exit_code = cli.main(
+        [
+            "vectors",
+            "-B",
+            str(tmp_path),
+            "mlp.onnx",
+            "--model-name",
+            "mlp",
+            "--count",
+            "2",
+            "--max-faults",
+            "0",
+            "--real",
+            "real.npz",
+            "--real-count",
+            "2",
+            "--real-per-class",
+            "0",
+        ]
+    )
+    assert exit_code == 0
+    document = json.loads((tmp_path / "mlp_vectors.json").read_text("utf-8"))
+    assert document["generator"]["real"]["count"] == 2
+    assert document["generator"]["real"]["per_class"] == 0
+    real = [v["id"] for v in document["vectors"] if v["id"].startswith("REAL-")]
+    assert len(real) == 2
 
 
 @pytest.mark.parametrize(
