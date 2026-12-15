@@ -41,7 +41,8 @@ compiler that checks it, and a new C file needs no new vectors as long as the
 model is the same.
 
 `vectors` takes the model, the options that name the C function and its
-parameters (`--model-name`), and the vector options. It runs:
+parameters (`--model-name`), `--spec-id-prefix` (for the requirement ID in
+the file), and the vector options. It runs:
 
 1. **Read the spec metadata** of the model input: `range`, `classes`,
    `class_names`; of the model: `reference_tolerance_abs`, `class_labels`
@@ -64,15 +65,12 @@ parameters (`--model-name`), and the vector options. It runs:
    selected vectors; then drop every vector whose faults the others still
    find (minimality). A hold-out check with fault kinds not used for the
    selection (`× (1 + delta / 10)`, negated) goes into the report.
-6. **Write** `<model>_vectors.json`: a header with the sha256 of the model,
-   the entry function, the reference runtime and its version, the tolerance
-   and the need it comes from, the input range and classes, the seed and
-   the selection report; per vector `id` (`EDGE-*`, `GEN-*`, `REAL-*`), the
-   input and the expected outputs of step 4 under their C parameter names (from the compiler in-process, as
-   `--header-out` names them; no C compiler runs), every value as
-   a float32 hex literal and as a decimal with 9 digits, and `selected_for`
-   (a deterministic sentence why the vector is in the file, the faults it
-   finds and the ones only it finds).
+6. **Write** `<model>_vectors.json` in the format of
+   [`docs/reference-vectors.md`](../reference-vectors.md): the inputs and
+   the expected outputs of step 4 under their C parameter names (from the
+   compiler in-process, as `--header-out` names them; no C compiler runs),
+   and per vector `selected_for` (the faults it finds and the ones only it
+   finds).
 
 ### Options considered
 
@@ -114,41 +112,35 @@ parameters (`--model-name`), and the vector options. It runs:
 
 ## Steps
 
-1. **File format and the spec field.** `docs/reference-vectors.md` with the
-   format of the vector file; `--reference-vectors PATH` for `--spec-out`
-   writes the field `reference_vectors` on `REQ-<P>-API-002` and declares it
-   in the needs schema. Without the option the spec is unchanged. Tests:
-   the field and its schema entry, the error without
-   `reference_tolerance_abs`.
-2. **`vectors` without selection.** Steps 1–4 and 6 above with edge
+1. **`vectors` without selection.** Steps 1–4 and 6 above with edge
    vectors and `--count N` random candidates; one float input, float
    outputs. Tests: a small MLP with spec metadata (hand-built in the test),
    the file header, hex and decimal values, reproducibility with the same
    seed.
-3. **`verify --vectors FILE`.** Runs the testbench on every vector and
+2. **`verify --vectors FILE`.** Runs the testbench on every vector and
    compares with the tolerance of the file; checks that the file belongs
-   to the model (sha256). Tests: the file of step 2 passes, a corrupted
+   to the model (sha256). Tests: the file of step 1 passes, a corrupted
    expected value fails, a file of another model is rejected.
-4. **Selection by seeded faults.** Step 5 with `--max-faults`, `--min-hits`,
+3. **Selection by seeded faults.** Step 5 with `--max-faults`, `--min-hits`,
    minimality and the hold-out report; every Relu state (both signs per
    element, up to a limit) as a further goal; `selected_for` per vector.
    Tests: on the MLP every detectable fault is found by the selection, no
    selected vector is removable, the same seed gives the same file.
-5. **Classifiers.** For a model whose output is a Softmax over
+4. **Classifiers.** For a model whose output is a Softmax over
    `class_labels`: candidates on class boundaries (bisection between
    candidates of different classes), saturated candidates dropped, numeric
    edges (a subnormal and a zero probability, a near tie), every reachable
    class as a goal; `argmax` and the margin per vector, `argmax` only counted
    where the margin exceeds twice the tolerance.
-6. **Real inputs.** `--real FILE` (the format that `--calibration-data`
+5. **Real inputs.** `--real FILE` (the format that `--calibration-data`
    will read, see open questions), per predicted class a number of real
    inputs with a clear decision as fixed vectors.
-7. **More model shapes.** Several inputs, integer and quantized inputs
+6. **More model shapes.** Several inputs, integer and quantized inputs
    (ranges from scale and zero point), dynamic dims (`--input-dim`).
 
 Per node function (intermediate tensors under their C names, so that a test
 tool can test each node function on its own) is a later extension of the
-file; the format of step 1 leaves room for it.
+file; the format leaves room for it.
 
 ## Open questions
 
@@ -170,6 +162,8 @@ file; the format of step 1 leaves room for it.
 ## References
 
 - [`docs/unit-spec.md`](../unit-spec.md): spec metadata, `REQ-<P>-API-002`.
+- [`docs/reference-vectors.md`](../reference-vectors.md): the file format and
+  `--reference-vectors`.
 - `verify` (`src/emx_onnx_cgen/cli.py`) and the testbench
   ([`docs/output-format.md`](../output-format.md)) for `verify --vectors`.
 - Design discussion of the unit spec: emmtrix/emx-onnx-cgen#871.

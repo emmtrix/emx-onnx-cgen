@@ -37,6 +37,7 @@ EXTRA_FIELDS = (
     "class_names",
     "precondition",
     "postcondition",
+    "reference_vectors",
 )
 LINK_FIELDS = ("links", "satisfies")
 TAGS = ("generated", "emx-onnx-cgen")

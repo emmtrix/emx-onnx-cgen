@@ -1040,6 +1040,7 @@ def run_cli_command(
     args = parser.parse_args(parse_argv)
     args.command_line = _format_command_line(raw_argv)
     _apply_base_dir(args, parser)
+    _check_spec_flags(args, parser)
 
     try:
         if args.command != "compile":
@@ -1312,6 +1313,18 @@ def _build_parser() -> argparse.ArgumentParser:
             help=(
                 "Prefix of the need IDs (default: the model metadata "
                 "com.emmtrix.spec.id_prefix, else the model name in upper case)"
+            ),
+        )
+        subparser.add_argument(
+            "--reference-vectors",
+            type=str,
+            default=None,
+            metavar="PATH",
+            help=(
+                "Name the reference vector file PATH (as given) in the "
+                "requirement on numerical equivalence of --spec-out; needs "
+                "com.emmtrix.spec.reference_tolerance_abs. See "
+                "docs/reference-vectors.md"
             ),
         )
 
@@ -1794,12 +1807,25 @@ def _apply_base_dir(args: argparse.Namespace, parser: argparse.ArgumentParser) -
         setattr(args, field, _resolve_with_base_dir(model_base_dir, value))
 
 
+def _check_spec_flags(
+    args: argparse.Namespace, parser: argparse.ArgumentParser
+) -> None:
+    vectors = getattr(args, "reference_vectors", None)
+    if vectors is None:
+        return
+    if getattr(args, "spec_out", None) is None:
+        parser.error("--reference-vectors requires --spec-out")
+    if not vectors.strip():
+        parser.error("--reference-vectors requires a non-empty PATH")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO)
     parser = _build_parser()
     args = parser.parse_args(argv)
     args.command_line = _format_command_line(argv)
     _apply_base_dir(args, parser)
+    _check_spec_flags(args, parser)
 
     if args.command == "compile":
         return _handle_compile(args)
@@ -2086,6 +2112,7 @@ def _build_unit_spec(
             model_name=model_name,
             source_model=_source_model(model, model_path, model_checksum),
             id_prefix=args.spec_id_prefix,
+            reference_vectors=args.reference_vectors,
         ),
     )
 
