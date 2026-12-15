@@ -1,4 +1,4 @@
-"""Verify models with named dynamic dimensions against ONNX Runtime."""
+"""Verify models with named dynamic dimensions against the reference runtime of ``verify``."""
 
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ def verify_for_dims(
     dim_sets: Sequence[Mapping[str, int]],
     extra_args: Sequence[str] = (),
 ) -> None:
-    """Run ``verify`` against ORT once per entry of ``dim_sets``."""
+    """Run ``verify`` once per entry of ``dim_sets``."""
 
     onnx.save(model, tmp_path / "model.onnx")
     rng = np.random.default_rng(0)

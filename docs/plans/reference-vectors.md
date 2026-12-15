@@ -26,9 +26,11 @@ and which parts are worth the effort; it is not code to copy.
 ## Decision
 
 A new subcommand `emx-onnx-cgen vectors` writes the vector file from the
-ONNX model alone: the expected outputs and the selection come from ONNX
-Runtime, so it neither compiles nor runs C code. It is not part of `compile`,
-which does not depend on ONNX Runtime. `--spec-out` only gets the path of the
+ONNX model alone: the expected outputs and the selection come from the
+reference runtime that `verify` uses (`--runtime`, default `auto`:
+`onnx.reference`, which is closer to the ONNX standard, and ONNX Runtime only
+for a model with custom operators), so it neither compiles nor runs C code.
+It is not part of `compile`, which depends on neither runtime. `--spec-out` only gets the path of the
 file (`--reference-vectors PATH`), so the generated C and the spec stay
 independent of the vectors (compile/verify parity).
 
@@ -51,21 +53,22 @@ parameters (`--model-name`), and the vector options. It runs:
    the file is reproducible.
 3. **Edge vectors** from the spec: zero or the midpoint, the range bounds,
    the class bounds. They are always selected.
-4. **Reference outputs** from ONNX Runtime on all candidates, in one batch
-   where the model allows a free batch dimension.
+4. **Candidate outputs** from the reference runtime on all candidates, in
+   one batch where the model allows a free batch dimension.
 5. **Selection** (classifiers and regressors alike): every element of every
    float initializer is scaled by `1 + delta` one at a time (a random sample
-   above `--max-faults`); the initializers are fed as inputs, so ORT loads the
-   model once. Greedily take the candidate that finds most of the faults that
+   above `--max-faults`); the initializers become graph inputs, so the
+   runtime loads the model once and runs it once per fault on the batch of
+   all candidates. Greedily take the candidate that finds most of the faults that
    are still open, until every fault the pool finds is found by `--min-hits`
    selected vectors; then drop every vector whose faults the others still
    find (minimality). A hold-out check with fault kinds not used for the
    selection (`× (1 + delta / 10)`, negated) goes into the report.
 6. **Write** `<model>_vectors.json`: a header with the sha256 of the model,
-   the entry function, the ORT version, the tolerance and the need it
-   comes from, the input range and classes, the seed and the selection
-   report; per vector `id` (`EDGE-*`, `GEN-*`, `REAL-*`), the input and the
-   outputs under their C parameter names (from the compiler in-process, as
+   the entry function, the reference runtime and its version, the tolerance
+   and the need it comes from, the input range and classes, the seed and
+   the selection report; per vector `id` (`EDGE-*`, `GEN-*`, `REAL-*`), the
+   input and the expected outputs of step 4 under their C parameter names (from the compiler in-process, as
    `--header-out` names them; no C compiler runs), every value as
    a float32 hex literal and as a decimal with 9 digits, and `selected_for`
    (a deterministic sentence why the vector is in the file, the faults it
@@ -83,9 +86,15 @@ parameters (`--model-name`), and the vector options. It runs:
 - **Seeded faults in the weights (chosen)**: a fault in a weight is what a
   wrong conversion or a wrong kernel shows as; the selection gives a small
   suite with a reason for each vector.
-- **Reference from `onnx.reference`** (the default of `verify`): far too
-  slow for thousands of candidates and faults. ORT computes the vectors;
-  `verify --vectors` checks the C against them with the tolerance anyway.
+- **Everything from ONNX Runtime** (as the prototype does): faster, but the
+  expected outputs would come from another runtime than `verify` uses, and
+  where ORT deviates from the standard, the file would ship its error.
+- **ORT for the selection, the reference runtime for the expected outputs**:
+  fast where `onnx.reference` is slow (large convolutions), but two runtimes
+  per run and ORT as a dependency for every model. Only if the selection
+  with `onnx.reference` turns out too slow (open question).
+- **The runtime of `verify` for everything (chosen)**: one runtime, the same
+  as `verify --vectors` compares against; ORT only for custom operators.
 - **`vectors` checks the C code itself** (as the prototype does): it would
   need a C compiler, duplicate the testbench path of `verify`, tie the file
   to one C file (its hash in the header) and report a result that holds only
@@ -93,9 +102,10 @@ parameters (`--model-name`), and the vector options. It runs:
 
 ### Consequences
 
-- `vectors` needs the `verify` extra (onnxruntime), but no C compiler.
-- The file is as deterministic as the seed and the ORT version are; its
-  header names both.
+- `vectors` needs the runtimes of `verify` (onnxruntime only for custom
+  operators), but no C compiler.
+- The file is as deterministic as the seed and the reference runtime are;
+  its header names both.
 - Before shipping, a second command checks the C code:
   `verify --vectors FILE`. It reports values outside the tolerance, the
   bit-identical values and the largest deviation for the compiler it runs.
@@ -149,6 +159,10 @@ file; the format of step 1 leaves room for it.
   prototype estimates 380 000 lines for 89 vectors of a keyword-spotting CNN
   (1970 values per test); a limit would cap `--max-vectors` or the
   intermediates.
+- **Speed of `onnx.reference`**: is the selection fast enough with it for
+  a CNN (the prototype runs 2000 faults on 300 candidates of a
+  keyword-spotting CNN with ORT in 12 minutes)? If not, ORT for the
+  selection only (see the options).
 - **Tolerance for CNNs**: with many summands the deviation of the C code
   comes close to `1e-4`; the model owner has to justify the tolerance,
   `verify --vectors` only reports the largest deviation.
