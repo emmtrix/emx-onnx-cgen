@@ -236,3 +236,93 @@ def test_cli_reports_errors(tmp_path: Path) -> None:
 def test_value_formats(value: float, hex_text: str, decimal: str) -> None:
     assert float32_hex(value) == hex_text
     assert float32_decimal(value) == decimal
+
+
+def _verify(model_path: Path, vector_path: Path, *extra: str) -> cli.CliResult:
+    return cli.run_cli_command(
+        ["verify", str(model_path), "--vectors", str(vector_path), *extra]
+    )
+
+
+def _write_vectors(model_path: Path, count: int = 4) -> Path:
+    vector_path = model_path.with_name("mlp_vectors.json")
+    vectors = build_reference_vectors(
+        model_path, VectorOptions(model_name="mlp", count=count)
+    )
+    vector_path.write_text(vectors.to_json(), encoding="utf-8")
+    return vector_path
+
+
+def test_verify_vectors_passes_for_the_generated_c(tmp_path: Path) -> None:
+    model_path = _save(_mlp(), tmp_path)
+    result = _verify(model_path, _write_vectors(model_path))
+    assert result.exit_code == 0, result.result
+    assert result.result.startswith("OK (vectors: 11, tolerance 1e-5")
+    assert result.verification_mode == "Data/Data"
+
+
+def test_verify_vectors_fails_for_a_wrong_expected_value(tmp_path: Path) -> None:
+    model_path = _save(_mlp(), tmp_path)
+    vector_path = _write_vectors(model_path)
+    document = json.loads(vector_path.read_text("utf-8"))
+    values = document["vectors"][3]["outputs"]["probabilities"]
+    wrong = np.float32(_float32(values["hex"][0]) + np.float32(1e-3))
+    values["hex"][0] = float32_hex(wrong)
+    values["decimal"][0] = float32_decimal(wrong)
+    vector_path.write_text(json.dumps(document), encoding="utf-8")
+    result = _verify(model_path, vector_path)
+    assert result.exit_code == 1
+    assert "1 of 22 values outside the tolerance 1e-5" in result.result
+    assert "EDGE-004 probabilities[0]" in result.result
+
+
+def test_verify_vectors_rejects_a_file_of_another_model(tmp_path: Path) -> None:
+    model_path = _save(_mlp(), tmp_path)
+    vector_path = _write_vectors(model_path)
+    other = _mlp(tolerance="1e-4")
+    onnx.save_model(other, model_path)
+    result = _verify(model_path, vector_path)
+    assert result.exit_code == 1
+    assert "belongs to another model" in result.result
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda document: document.update(format="other"), "format is 'other'"),
+        (
+            lambda document: document.update(format_version=2),
+            "format_version 2 is not supported",
+        ),
+        (
+            lambda document: document["vectors"][0]["inputs"]["features"][
+                "decimal"
+            ].__setitem__(0, "1"),
+            "hex and decimal values of features differ",
+        ),
+        (
+            lambda document: document["tolerance"].update(abs="-1"),
+            "tolerance '-1' is no finite number >= 0",
+        ),
+    ],
+)
+def test_verify_vectors_rejects_a_malformed_file(
+    tmp_path: Path, change, message: str
+) -> None:
+    model_path = _save(_mlp(), tmp_path)
+    vector_path = _write_vectors(model_path)
+    document = json.loads(vector_path.read_text("utf-8"))
+    change(document)
+    vector_path.write_text(json.dumps(document), encoding="utf-8")
+    result = _verify(model_path, vector_path)
+    assert result.exit_code == 1
+    assert message in result.result
+
+
+def test_verify_vectors_conflicts_with_test_data(tmp_path: Path) -> None:
+    model_path = _save(_mlp(), tmp_path)
+    result = _verify(
+        model_path, _write_vectors(model_path), "--test-data-dir", str(tmp_path)
+    )
+    assert result.exit_code == 1
+    assert "--vectors cannot be combined with --test-data-dir" in result.result

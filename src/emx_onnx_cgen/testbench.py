@@ -41,11 +41,14 @@ class FileTestbenchInput:
     values: np.ndarray
 
     @staticmethod
-    def suits(values: object) -> bool:
+    def suits(values: object, *, any_size: bool = False) -> bool:
+        """Whether the binary reads ``values`` from its input file: large
+        inputs, or every input of a supported dtype with ``any_size`` (one
+        binary for several input sets, ``verify --vectors``)."""
         return (
             isinstance(values, np.ndarray)
             and values.dtype in _FILE_INPUT_DTYPES
-            and values.size >= FILE_INPUT_MIN_ELEMENTS
+            and (any_size or values.size >= FILE_INPUT_MIN_ELEMENTS)
         )
 
     def payload(self) -> bytes:

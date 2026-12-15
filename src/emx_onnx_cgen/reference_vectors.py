@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -531,3 +531,154 @@ def _render(node: Any, depth: int) -> str:
         return json.dumps(node, ensure_ascii=False)
     open_, close = ("{", "}") if isinstance(node, dict) else ("[", "]")
     return f"{open_}\n" + ",\n".join(items) + f"\n{'  ' * depth}{close}"
+
+
+# -- reading the file and checking values against it (verify --vectors) ------
+
+
+@dataclass(frozen=True)
+class Vector:
+    id: str
+    # By ONNX tensor name, in the shape of the parameter.
+    inputs: dict[str, np.ndarray]
+    outputs: dict[str, np.ndarray]
+
+
+@dataclass(frozen=True)
+class VectorFile:
+    model_sha256: str
+    tolerance_text: str
+    tolerance: float
+    vectors: tuple[Vector, ...]
+
+
+def load_vector_file(path: Path) -> VectorFile:
+    """Read a vector file written by ``vectors``."""
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ReferenceVectorError(
+            f"Cannot read the vector file {path}: {exc}"
+        ) from exc
+    try:
+        return _vector_file(document)
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ReferenceVectorError(
+            f"The vector file {path} is malformed ({type(exc).__name__}: {exc}). "
+            "Hint: write it again with emx-onnx-cgen vectors"
+        ) from exc
+
+
+def _vector_file(document: dict[str, Any]) -> VectorFile:
+    if document.get("format") != FORMAT:
+        raise ValueError(f"format is {document.get('format')!r}, not {FORMAT!r}")
+    if document.get("format_version") != FORMAT_VERSION:
+        raise ValueError(
+            f"format_version {document.get('format_version')!r} is not supported "
+            f"(this version reads {FORMAT_VERSION})"
+        )
+    params = {param["name"]: param for param in document["parameters"]}
+    tolerance_text = str(document["tolerance"]["abs"])
+    vectors = []
+    for vector in document["vectors"]:
+        vectors.append(
+            Vector(
+                id=str(vector["id"]),
+                inputs=_tensors(vector["inputs"], params, "in"),
+                outputs=_tensors(vector["outputs"], params, "out"),
+            )
+        )
+    tolerance = float(tolerance_text)
+    if not math.isfinite(tolerance) or tolerance < 0:
+        raise ValueError(f"tolerance {tolerance_text!r} is no finite number >= 0")
+    return VectorFile(
+        model_sha256=str(document["model"]["sha256"]),
+        tolerance_text=tolerance_text,
+        tolerance=tolerance,
+        vectors=tuple(vectors),
+    )
+
+
+def _tensors(
+    values: dict[str, Any], params: dict[str, Any], direction: str
+) -> dict[str, np.ndarray]:
+    tensors = {}
+    for name, param in params.items():
+        if param["direction"] != direction:
+            continue
+        if param["dtype"] != "float32":
+            raise ValueError(f"parameter {name} has dtype {param['dtype']}")
+        entry = values[name]
+        exact = np.array([_parse_hex(text) for text in entry["hex"]], np.float32)
+        decimal = np.array([float(text) for text in entry["decimal"]], np.float32)
+        if not np.array_equal(exact, decimal, equal_nan=True):
+            raise ValueError(f"the hex and decimal values of {name} differ")
+        shape = tuple(int(dim) for dim in param["shape"])
+        tensors[str(param["onnx_tensor"])] = exact.reshape(shape)
+    return tensors
+
+
+def _parse_hex(text: str) -> float:
+    if text in ("inf", "-inf", "nan"):
+        return float(text)
+    return float.fromhex(text)
+
+
+@dataclass(frozen=True)
+class Deviation:
+    vector: str
+    tensor: str
+    index: int
+    expected: float
+    actual: float
+
+    @property
+    def diff(self) -> float:
+        return abs(self.actual - self.expected)
+
+    def format(self) -> str:
+        return (
+            f"{self.vector} {self.tensor}[{self.index}]: expected "
+            f"{float32_decimal(self.expected)}, got {float32_decimal(self.actual)}"
+        )
+
+
+@dataclass
+class VectorComparison:
+    """The values of the C code against the expected values of the file."""
+
+    tolerance: float
+    values: int = 0
+    bit_identical: int = 0
+    outside: list[Deviation] = field(default_factory=list)
+    worst: Deviation | None = None
+
+    def add(
+        self, vector: str, tensor: str, expected: np.ndarray, actual: np.ndarray
+    ) -> None:
+        expected_flat = expected.reshape(-1).astype(np.float32)
+        actual_flat = actual.reshape(-1).astype(np.float32)
+        for index, (want, got) in enumerate(zip(expected_flat, actual_flat)):
+            self.values += 1
+            same = want.tobytes() == got.tobytes() or (np.isnan(want) and np.isnan(got))
+            if same:
+                self.bit_identical += 1
+                continue
+            deviation = Deviation(vector, tensor, index, float(want), float(got))
+            diff = deviation.diff
+            # NaN or an infinity against another value never matches.
+            if math.isnan(diff) or diff == math.inf:
+                diff = math.inf
+            if self.worst is None or diff > self._diff(self.worst):
+                self.worst = deviation
+            if not diff <= self.tolerance:
+                self.outside.append(deviation)
+
+    @staticmethod
+    def _diff(deviation: Deviation) -> float:
+        diff = deviation.diff
+        return math.inf if math.isnan(diff) else diff
+
+    @property
+    def max_diff(self) -> float:
+        return 0.0 if self.worst is None else self._diff(self.worst)
