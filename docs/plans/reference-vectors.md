@@ -1,0 +1,149 @@
+# Reference vectors for the model function
+
+**Status**: `planned`.
+
+## Problem
+
+The unit specification (`--spec-out`, [`docs/unit-spec.md`](../unit-spec.md))
+states that the model function computes the ONNX model within
+`reference_tolerance_abs` (`REQ-<P>-API-002`). It names no inputs to test that
+with. A unit test tool that imports the spec has to make up the inputs and
+the expected outputs itself, and it cannot tell whether its tests would notice
+a wrong result.
+
+Reference vectors close that gap: inputs in the specified range with the
+expected outputs, chosen so that together they detect every fault of a given
+kind that the tolerance lets them detect, and checked against the generated C
+before they are shipped. The requirement names the vector file, and the test
+tool makes one test of the model function per vector.
+
+A standalone prototype exists outside this repository. It
+selects 30 vectors for a small MLP classifier (36 inputs, 4 classes) that
+find all 1773 detectable of 1780 seeded weight faults; the tests made from
+them pass in a commercial unit test tool. It shows that the procedure works
+and which parts are worth the effort; it is not code to copy.
+
+## Decision
+
+A new subcommand `emx-onnx-cgen vectors` writes the vector file. It is not
+part of `compile`: it needs ONNX Runtime and a C compiler, and the compile
+path does not shell out to external tools. `--spec-out` only gets the path of
+the file (`--reference-vectors PATH`), so the generated C and the spec stay
+independent of the vectors (compile/verify parity).
+
+`vectors` takes the model, the compile options that change the generated
+code (as `verify` does) and the vector options. It runs:
+
+1. **Read the spec metadata** of the model input: `range`, `classes`,
+   `class_names`; of the model: `reference_tolerance_abs`, `class_labels`
+   (`unit_spec/metadata.py`). A model without them needs `--range` and
+   `--tolerance`.
+2. **Candidates** in the specified range: uniform over the range, uniform
+   per input class, per element mixed classes; with `--real FILE` also real
+   inputs (those outside the range are dropped). Seeded (`--seed`), so that
+   the file is reproducible.
+3. **Edge vectors** from the spec: zero or the midpoint, the range bounds,
+   the class bounds. They are always selected.
+4. **Reference outputs** from ONNX Runtime on all candidates, in one batch
+   where the model allows a free batch dimension.
+5. **Selection** (classifiers and regressors alike): every element of every
+   float initializer is scaled by `1 + delta` one at a time (a random sample
+   above `--max-faults`); the initializers are fed as inputs, so ORT loads the
+   model once. Greedily take the candidate that finds most of the faults that
+   are still open, until every fault the pool finds is found by `--min-hits`
+   selected vectors; then drop every vector whose faults the others still
+   find (minimality). A hold-out check with fault kinds not used for the
+   selection (`× (1 + delta / 10)`, negated) goes into the report.
+6. **Check against the C code**: compile the model with the testbench, run
+   every selected vector, compare with the tolerance (the same path as
+   `verify`). A value outside the tolerance is an error.
+7. **Write** `<model>_vectors.json`: a header with the sha256 of model and C
+   file, the entry function, the ORT version, the tolerance and the need it
+   comes from, the input range and classes, the seed, the selection report
+   and the result of step 6; per vector `id` (`EDGE-*`, `GEN-*`, `REAL-*`),
+   the input and the outputs under their C parameter names, every value as
+   a float32 hex literal and as a decimal with 9 digits, and `selected_for`
+   (a deterministic sentence why the vector is in the file, the faults it
+   finds and the ones only it finds).
+
+### Options considered
+
+- **Random vectors only, no selection**: simple, but nothing says whether
+  they detect anything, and a suite large enough to be safe is too large for
+  a unit test tool (one test per vector, a test of a CNN has thousands of
+  values).
+- **Coverage of the C code as the goal**: most kernels are loops without
+  branches on the values, so full coverage is reached by any input and says
+  nothing about the numbers.
+- **Seeded faults in the weights (chosen)**: a fault in a weight is what a
+  wrong conversion or a wrong kernel shows as; the selection gives a small
+  suite with a reason for each vector.
+- **Reference from `onnx.reference`** (the default of `verify`): far too
+  slow for thousands of candidates and faults. ORT computes the vectors; step
+  6 checks the C against them with the tolerance anyway.
+
+### Consequences
+
+- `vectors` needs the `verify` extra (onnxruntime) and a C compiler, like
+  `verify`.
+- The file is as deterministic as the seed, the ORT version and the
+  compiler are; its header names all three.
+- The test tool needs no knowledge of the model: the spec names the file,
+  the file names the C parameters.
+
+## Steps
+
+1. **File format and the spec field.** `docs/reference-vectors.md` with the
+   format of the vector file; `--reference-vectors PATH` for `--spec-out`
+   writes the field `reference_vectors` on `REQ-<P>-API-002` and declares it
+   in the needs schema. Without the option the spec is unchanged. Tests:
+   the field and its schema entry, the error without
+   `reference_tolerance_abs`.
+2. **`vectors` without selection.** Steps 1–4, 6 and 7 above with edge
+   vectors and `--count N` random candidates; one float input, float
+   outputs. Tests: a small MLP with spec metadata (hand-built in the test),
+   the file header, hex and decimal values, the check against C (a
+   corrupted expected value must fail it), reproducibility with the same
+   seed.
+3. **Selection by seeded faults.** Step 5 with `--max-faults`, `--min-hits`,
+   minimality and the hold-out report; `selected_for` per vector. Tests: on
+   the MLP every detectable fault is found by the selection, no selected
+   vector is removable, the same seed gives the same file.
+4. **Classifiers.** For a model whose output is a Softmax over
+   `class_labels`: candidates on class boundaries (bisection between
+   candidates of different classes), saturated candidates dropped, numeric
+   edges (a subnormal and a zero probability, a near tie), every reachable
+   class and every Relu state (both signs per element, up to a limit) as
+   goals; `argmax` and the margin per vector, `argmax` only counted where the
+   margin exceeds twice the tolerance.
+5. **Real inputs.** `--real FILE` (the format that `--calibration-data`
+   will read, see open questions), per predicted class a number of real
+   inputs with a clear decision as fixed vectors.
+6. **More model shapes.** Several inputs, integer and quantized inputs
+   (ranges from scale and zero point), dynamic dims (`--input-dim`).
+
+Per node function (intermediate tensors under their C names, so that a test
+tool can test each node function on its own) is a later extension of the
+file; the format of step 1 leaves room for it.
+
+## Open questions
+
+- **Format of real data**: the same file as the calibration data of the
+  value ranges (`calibrated`, not implemented yet)? `.npz` with one array per
+  model input, or the `input_*.pb` sets that `verify --test-data-dir` reads?
+- **Size limits**: how large may a test script of the test tool get? The
+  prototype estimates 380 000 lines for 89 vectors of a keyword-spotting CNN
+  (1970 values per test); a limit would cap `--max-vectors` or the
+  intermediates.
+- **Tolerance for CNNs**: with many summands the deviation of the C code
+  comes close to `1e-4`; the model owner has to justify the tolerance, the
+  file only reports the largest deviation.
+- **Compiler of the check**: the host compiler (`CC`), or the one of the
+  test tool, named with `--cc`? The prototype uses the latter with `-O0`.
+
+## References
+
+- [`docs/unit-spec.md`](../unit-spec.md): spec metadata, `REQ-<P>-API-002`.
+- `verify` (`src/emx_onnx_cgen/cli.py`) and the testbench
+  ([`docs/output-format.md`](../output-format.md)) for step 6.
+- Design discussion of the unit spec: emmtrix/emx-onnx-cgen#871.
