@@ -41,9 +41,36 @@ alone:
 
 For now the model needs one `float32` input with a static shape and
 `float32` outputs, and the vectors are not selected (`selection` is
-`null`). The selection, the check of the C code against the file
-(`verify --vectors FILE`) and further model shapes are planned in
+`null`). The selection and further model shapes are planned in
 [`plans/reference-vectors.md`](plans/reference-vectors.md).
+
+## Checking the C code: `verify --vectors`
+
+```bash
+emx-onnx-cgen verify model.onnx --vectors model_vectors.json
+```
+
+checks the C code that `verify` generates (with its code generation
+options) against the file, before the file is shipped:
+
+1. The file must belong to the model: its `model.sha256` is the SHA-256 of
+   the ONNX file.
+2. The testbench is built once and reads its inputs from its input file;
+   it runs once per vector, without a reference runtime.
+3. Every output element is compared with its expected value: it passes if
+   the absolute difference is at most the tolerance of the file. NaN
+   matches NaN, an infinity only the same infinity.
+
+The result names the number of vectors, the tolerance, the largest absolute
+difference and how many values are bit-identical, e.g. `OK (vectors: 23,
+tolerance 1e-5, max abs diff 5.96e-08, bit-identical 34/46)`; on failure
+the values outside the tolerance, the worst first in the result. The check
+holds for the C compiler that `verify` uses (`--cc`), not for the one of
+the test tool.
+
+`--vectors` cannot be combined with `--test-data-dir`, state pairs,
+`--per-node-accuracy` or `--verification` other than `global`; the graph
+inputs must be `float32` tensors.
 
 ## Format
 

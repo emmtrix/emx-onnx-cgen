@@ -453,6 +453,7 @@ Options:
 - `--sanitize`: Enable sanitizer instrumentation when compiling the verification binary (`-fsanitize=address,undefined`). If `EMX_ENABLE_SANITIZE` is set, it overrides this flag.
 - `--per-node-accuracy`: Also compare intermediate tensor outputs and print max error per node. Failing rounding-sensitive nodes (quantization, rounding, comparisons) are listed separately: there a small input difference can change the result.
 - `--verification global|segmented|local`: `global` (default) compares the model outputs with the reference runtime. `segmented` runs the model in ONNX Runtime but takes the generated code's values at the outputs of rounding-sensitive nodes (e.g. `DynamicQuantizeLinear`), so a rounding that flips does not travel on; it compares the inputs of these nodes and the model outputs, and checks each such node on its own. `local` runs every node on its own in ONNX Runtime, fed with the values the generated code computed for its inputs, and compares only that node's outputs. A difference from earlier nodes does not count again, so an int8 rounding that flips early (common in quantized language models) no longer fails the whole model; an integer off by one at a rounding-sensitive node counts as a tie, and a float `MatMul` within the error bound of its sums as a different accumulation order. When a `global` comparison fails, verify names the rounding-sensitive nodes in front of the worst output. See [`docs/verification.md`](docs/verification.md).
+- `--vectors FILE`: Run the testbench on every vector of a reference vector file (written by `vectors`) and compare the outputs with its expected values within its absolute tolerance, instead of random inputs and a reference runtime. The file must belong to the model (SHA-256). See [`docs/reference-vectors.md`](docs/reference-vectors.md#checking-the-c-code-verify---vectors).
 - `--test-data-dir`: Seed verification inputs from `input_*.pb` files instead of generating random testbench inputs.
 - `--test-data-inputs-only`: Read only `input_*.pb` from `--test-data-dir` and still compare outputs against the selected runtime.
 - `--max-ulp`: Maximum allowed ULP distance for floating outputs (default: `100`).
@@ -498,7 +499,8 @@ Writes reference vectors for the model function: inputs in the range of the
 model's spec metadata with the outputs that the reference runtime of
 `verify` computes for them, as JSON for unit test tools. No C compiler runs;
 `--spec-out --reference-vectors PATH` names the file in the unit
-specification. For now the model needs one `float32` input with a static
+specification; `verify --vectors FILE` checks the generated C code against
+the file. For now the model needs one `float32` input with a static
 shape and `float32` outputs. See [`docs/reference-vectors.md`](docs/reference-vectors.md).
 
 Options:

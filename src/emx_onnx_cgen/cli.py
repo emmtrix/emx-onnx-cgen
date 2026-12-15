@@ -58,6 +58,7 @@ from .binding_manifest import BindingManifest
 from .errors import (
     CodegenError,
     CompilerError,
+    ReferenceVectorError,
     ShapeInferenceError,
     UnitSpecError,
     UnsupportedOpError,
@@ -72,7 +73,13 @@ from .input_dim_overrides import (
     collect_dynamic_input_dims,
     parse_input_dim_overrides,
 )
-from .reference_vectors import VectorOptions, build_reference_vectors
+from .reference_vectors import (
+    VectorComparison,
+    VectorFile,
+    VectorOptions,
+    build_reference_vectors,
+    load_vector_file,
+)
 from .unit_spec import SpecOptions, UnitSpec, build_unit_spec
 from .unit_spec.header import HeaderOptions, build_api_header
 from .verification_runtime import (
@@ -517,6 +524,9 @@ class _VerificationModeState:
         if args.test_data_dir is not None and not (
             _exposes_node_outputs(args) or args.test_data_inputs_only
         ):
+            reference_source = _VerificationReferenceSource.DATA
+        if getattr(args, "vectors", None) is not None:
+            input_source = _VerificationInputSource.DATA
             reference_source = _VerificationReferenceSource.DATA
         return cls(input_source=input_source, reference_source=reference_source)
 
@@ -1654,6 +1664,18 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     verify_parser.add_argument(
+        "--vectors",
+        type=Path,
+        default=None,
+        metavar="FILE",
+        help=(
+            "Run the testbench on every vector of the reference vector FILE "
+            "(emx-onnx-cgen vectors) and compare the outputs with its expected "
+            "values within its absolute tolerance, instead of random inputs "
+            "and a reference runtime; see docs/reference-vectors.md"
+        ),
+    )
+    verify_parser.add_argument(
         "--test-data-dir",
         type=Path,
         default=None,
@@ -1869,7 +1891,7 @@ def _apply_base_dir(args: argparse.Namespace, parser: argparse.ArgumentParser) -
         parser.error(
             f"--model-base-dir {model_base_dir} does not exist or is not a directory"
         )
-    path_fields = ("model", "test_data_dir")
+    path_fields = ("model", "test_data_dir", "vectors")
     for field in path_fields:
         value = getattr(args, field, None)
         if value is None:
@@ -3014,6 +3036,12 @@ def _verify_model(
         active_reporter.step_fail(str(exc))
         return None, str(exc), [], None, None
     active_reporter.step_ok(load_started)
+    vector_file = None
+    if args.vectors is not None:
+        try:
+            vector_file = _load_vectors_for(args, model_checksum)
+        except ReferenceVectorError as exc:
+            return None, str(exc), [], None, None
 
     runtime_choice = select_runtime(args.runtime, model)
     verification_mode = _VerificationModeState.from_args(args, runtime_choice.runtime)
@@ -3088,6 +3116,7 @@ def _verify_model(
             flag
             for flag, enabled in (
                 ("--test-data-dir", args.test_data_dir is not None),
+                ("--vectors", args.vectors is not None),
                 ("--per-node-accuracy", args.per_node_accuracy),
                 (
                     f"--verification {args.verification}",
@@ -3133,6 +3162,8 @@ def _verify_model(
             args.test_data_dir,
             sequence_element_shapes=sequence_element_shapes,
         )
+        if vector_file is not None:
+            testbench_inputs = _vector_testbench_inputs(vector_file, graph)
         if testbench_inputs is not None:
             model = _annotate_unranked_model_inputs(model, testbench_inputs)
         if args.test_data_dir is not None and testbench_inputs is None:
@@ -3187,7 +3218,11 @@ def _verify_model(
             weight_storage=args.weight_storage,
             large_weight_threshold=args.large_weight_threshold,
             testbench_inputs=(
-                None if state_pairs else _with_file_inputs(testbench_inputs, graph)
+                None
+                if state_pairs
+                else _with_file_inputs(
+                    testbench_inputs, graph, any_size=vector_file is not None
+                )
             ),
             testbench_outputs=testbench_outputs,
             testbench_optional_inputs=testbench_optional_inputs,
@@ -3381,7 +3416,9 @@ def _verify_model(
                         # non-constant sequence inputs from testbench_inputs.bin.
                         # Keep the file layout aligned with
                         # testbench_read_input_file().
-                        file_input = _file_input(input_data, value.type)
+                        file_input = _file_input(
+                            input_data, value.type, any_size=vector_file is not None
+                        )
                         if file_input is not None:
                             handle.write(file_input.payload())
                         continue
@@ -3510,7 +3547,11 @@ def _verify_model(
             active_reporter.step_ok(compile_started)
             active_reporter.info(f"  Compile command: {shlex.join(compile_cmd)}")
             active_reporter.info("")
-            if args.test_data_dir is not None:
+            if vector_file is not None:
+                active_reporter.info(
+                    f"Verifying using reference vectors: {args.vectors.name}"
+                )
+            elif args.test_data_dir is not None:
                 active_reporter.info(
                     f"Verifying using test data set: {args.test_data_dir.name}"
                 )
@@ -3523,6 +3564,21 @@ def _verify_model(
                 message = f"Failed to build testbench ({details})."
             active_reporter.step_fail(message)
             return None, message, operators, opset_version, generated_checksum
+        if vector_file is not None:
+            message, error = _check_vectors(
+                active_reporter,
+                vector_file,
+                exe_path=exe_path,
+                temp_path=temp_path,
+                # testbench_read_input_file() reads in the lowered input order.
+                input_names=[
+                    name
+                    for name in compile_ctx.lowered.input_names
+                    if name in vector_file.vectors[0].inputs
+                ],
+                describe_exit_code=describe_exit_code,
+            )
+            return message, error, operators, opset_version, generated_checksum
         try:
             run_started = active_reporter.start_step("  Running generated binary")
             run_cmd = [str(exe_path)]
@@ -4459,26 +4515,159 @@ def _sequence_element_shape_map(
     return parse_sequence_element_shape_hints(args.sequence_element_shape)
 
 
-def _file_input(values: object, value_type: object) -> FileTestbenchInput | None:
-    """A large tensor input, in the model's dtype, for the testbench input file."""
+def _load_vectors_for(args: argparse.Namespace, model_checksum: str) -> VectorFile:
+    """The vector file of ``verify --vectors``, checked against the model."""
+    conflicts = [
+        flag
+        for flag, used in (
+            ("--test-data-dir", args.test_data_dir is not None),
+            ("--per-node-accuracy", args.per_node_accuracy),
+            (f"--verification {args.verification}", args.verification != "global"),
+        )
+        if used
+    ]
+    if conflicts:
+        raise ReferenceVectorError(
+            f"--vectors cannot be combined with {', '.join(conflicts)}"
+        )
+    vector_file = load_vector_file(args.vectors)
+    if vector_file.model_sha256 != model_checksum:
+        raise ReferenceVectorError(
+            f"The vector file {args.vectors} belongs to another model (sha256 "
+            f"{vector_file.model_sha256}; {args.model.name} has "
+            f"{model_checksum}). Hint: write the vectors again with "
+            "emx-onnx-cgen vectors"
+        )
+    if not vector_file.vectors:
+        raise ReferenceVectorError(f"The vector file {args.vectors} has no vectors")
+    return vector_file
+
+
+def _vector_testbench_inputs(vector_file: VectorFile, graph: Any) -> dict[str, Any]:
+    """The inputs of the first vector; the binary reads every vector's inputs
+    from its input file (``_check_vectors``)."""
+    inputs = vector_file.vectors[0].inputs
+    for value in graph.inputs:
+        if value.name not in inputs:
+            raise CodegenError(
+                f"The vector file has no values for the graph input {value.name!r}"
+            )
+        if (
+            not isinstance(value.type, TensorType)
+            or value.type.is_optional
+            or value.type.dtype.np_dtype != np.float32
+        ):
+            raise CodegenError(
+                f"--vectors supports float32 tensor inputs; {value.name!r} is not one"
+            )
+    return dict(inputs)
+
+
+def _check_vectors(
+    reporter: Any,
+    vector_file: VectorFile,
+    *,
+    exe_path: Path,
+    temp_path: Path,
+    input_names: Sequence[str],
+    describe_exit_code: Callable[[int], str],
+) -> tuple[str | None, str | None]:
+    """Run the testbench on every vector and compare its outputs with the
+    expected values of the file within its tolerance."""
+    comparison = VectorComparison(vector_file.tolerance)
+    started = reporter.start_step(
+        f"  Running {len(vector_file.vectors)} reference vectors"
+    )
+    input_path = temp_path / "vector_inputs.bin"
+    for vector in vector_file.vectors:
+        with input_path.open("wb") as handle:
+            for name in input_names:
+                handle.write(np.ascontiguousarray(vector.inputs[name]).tobytes())
+        try:
+            result = subprocess.run(
+                [str(exe_path), str(input_path)],
+                check=True,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                cwd=temp_path,
+            )
+            payload = json.loads(result.stdout)
+        except subprocess.CalledProcessError as exc:
+            message = (
+                f"Testbench execution failed for vector {vector.id}: "
+                + describe_exit_code(exc.returncode)
+            )
+            reporter.step_fail(message)
+            return None, message
+        except json.JSONDecodeError as exc:
+            message = f"Failed to parse testbench JSON of vector {vector.id}: {exc}"
+            reporter.step_fail(message)
+            return None, message
+        outputs = payload.get("outputs", {})
+        for name, expected in vector.outputs.items():
+            entry = outputs.get(name)
+            actual = (
+                None
+                if entry is None
+                else decode_testbench_array(entry["data"], np.float32).reshape(-1)
+            )
+            if actual is None or actual.size != expected.size:
+                message = (
+                    f"The testbench output {name!r} of vector {vector.id} does "
+                    f"not have the {expected.size} values of the vector file"
+                )
+                reporter.step_fail(message)
+                return None, message
+            comparison.add(vector.id, name, expected, actual)
+    summary = (
+        f"vectors: {len(vector_file.vectors)}, tolerance "
+        f"{vector_file.tolerance_text}, max abs diff {comparison.max_diff:.3g}, "
+        f"bit-identical {comparison.bit_identical}/{comparison.values}"
+    )
+    if comparison.outside:
+        reporter.step_fail(summary)
+        for deviation in comparison.outside[:10]:
+            reporter.info(f"    {deviation.format()} (diff {deviation.diff:.3g})")
+        return None, (
+            f"{len(comparison.outside)} of {comparison.values} values outside "
+            f"the tolerance {vector_file.tolerance_text} ({summary}); worst "
+            f"{comparison.worst.format()}"
+        )
+    reporter.step_ok(started)
+    if comparison.worst is not None:
+        reporter.info(f"  Largest deviation: {comparison.worst.format()}")
+    return f"OK ({summary})", None
+
+
+def _file_input(
+    values: object, value_type: object, *, any_size: bool = False
+) -> FileTestbenchInput | None:
+    """A large tensor input, in the model's dtype, for the testbench input file;
+    with ``any_size`` every tensor input of a supported dtype."""
 
     if not isinstance(value_type, TensorType) or not isinstance(values, np.ndarray):
         return None
     if value_type.is_optional:
         return None  # the file would need its presence flag first
     values = values.astype(value_type.dtype.np_dtype, copy=False)
-    return FileTestbenchInput(values) if FileTestbenchInput.suits(values) else None
+    suits = FileTestbenchInput.suits(values, any_size=any_size)
+    return FileTestbenchInput(values) if suits else None
 
 
-def _with_file_inputs(testbench_inputs: dict[str, Any] | None, graph: Any):
-    """Testbench values for codegen; large tensors are marked to be read from file."""
+def _with_file_inputs(
+    testbench_inputs: dict[str, Any] | None, graph: Any, *, any_size: bool = False
+):
+    """Testbench values for codegen; large tensors (with ``any_size`` all
+    tensors) are marked to be read from file."""
 
     if testbench_inputs is None:
         return None
     types = {value.name: value.type for value in graph.inputs}
     marked: dict[str, Any] = {}
     for name, values in testbench_inputs.items():
-        file_input = _file_input(values, types.get(name))
+        file_input = _file_input(values, types.get(name), any_size=any_size)
         marked[name] = values if file_input is None else file_input
     return marked
 
