@@ -45,19 +45,26 @@ class VectorFinds:
     relu_states: int
     # The goals that no other selected vector reaches.
     only: tuple[str, ...]
+    # None for a model that is no classifier (vector_classifier.py).
+    classifier_goals: int | None = None
 
     def to_json(self) -> dict[str, Any]:
         return {
             "faults": self.faults,
             "relu_states": self.relu_states,
+            "classifier_goals": self.classifier_goals,
             "only": list(self.only),
         }
 
     def sentence(self) -> str:
-        return (
-            f"finds {self.faults} seeded faults and {self.relu_states} Relu "
-            f"states, {len(self.only)} of them no other vector finds"
-        )
+        if self.classifier_goals is None:
+            counts = f"{self.faults} seeded faults and {self.relu_states} Relu states"
+        else:
+            counts = (
+                f"{self.faults} seeded faults, {self.relu_states} Relu states and "
+                f"{self.classifier_goals} classifier goals"
+            )
+        return f"finds {counts}, {len(self.only)} of them no other vector finds"
 
 
 @dataclass(frozen=True)
@@ -98,7 +105,7 @@ class _Position:
 
 
 @dataclass(frozen=True)
-class _Goals:
+class Goals:
     names: list[str]
     # hits[goal, candidate]
     hits: np.ndarray
@@ -111,11 +118,12 @@ def select_vectors(
     edges: int,
     session: SessionFactory,
     options: SelectionOptions,
+    classifier: Goals | None = None,
 ) -> Selection:
     """Select from ``candidates`` (stacked along a new leading axis); the
     first ``edges`` of them are always selected. ``session(model)`` is a
     context manager that yields ``run(output_names, feed)`` of the reference
-    runtime."""
+    runtime. ``classifier`` are further goals of a classifier."""
     weights = {
         init.name: numpy_helper.to_array(init)
         for init in model.graph.initializer
@@ -156,9 +164,10 @@ def select_vectors(
     states, state_count = _relu_states(
         relu_inputs, nominal[outputs:], candidates.shape[0], options
     )
-    chosen = _greedy(
-        [fault_goals[0], states], candidates.shape[0], edges, options.min_hits
-    )
+    goal_sets = [fault_goals[0], states]
+    if classifier is not None:
+        goal_sets.append(classifier)
+    chosen = _greedy(goal_sets, candidates.shape[0], edges, options.min_hits)
     selected = np.zeros(candidates.shape[0], dtype=bool)
     selected[list(chosen)] = True
     report: dict[str, Any] = {
@@ -176,8 +185,17 @@ def select_vectors(
             for stats, goals in zip(fault_reports[1:], fault_goals[1:])
         ],
     }
+    if classifier is not None:
+        report["classifier_goals"] = [
+            {
+                "goal": name,
+                "reachable": bool(hits.any()),
+                "reached": bool(hits[selected].any()),
+            }
+            for name, hits in zip(classifier.names, classifier.hits)
+        ]
     finds = {
-        index: _vector_finds(index, fault_goals[0], states, selected)
+        index: _vector_finds(index, fault_goals[0], states, classifier, selected)
         for index in chosen
     }
     return Selection(chosen=chosen, finds=finds, report=report)
@@ -380,7 +398,7 @@ def _fault_goals(
     kind: _FaultKind,
     nominal: list[np.ndarray],
     threshold: float,
-) -> tuple[_Goals, dict[str, Any]]:
+) -> tuple[Goals, dict[str, Any]]:
     names: list[str] = []
     rows: list[np.ndarray] = []
     unchanged = failed = 0
@@ -412,7 +430,7 @@ def _fault_goals(
         "unchanged": unchanged,
         "failed": failed,
     }
-    return _Goals(names, hits), stats
+    return Goals(names, hits), stats
 
 
 def _detected(
@@ -436,7 +454,7 @@ def _relu_states(
     probes: list[np.ndarray],
     candidates: int,
     options: SelectionOptions,
-) -> tuple[_Goals, int]:
+) -> tuple[Goals, int]:
     """Both signs of every element at the input of a Relu, a sample of at
     most ``max_faults``, and the number of all states."""
     # State 2 * k is element k > 0, 2 * k + 1 element k < 0, over the
@@ -456,7 +474,7 @@ def _relu_states(
         names.append(f"{name}{_subscript(index, shape)} {'<' if negative else '>'} 0")
         rows.append(flat[:, index] < 0 if negative else flat[:, index] > 0)
     hits = np.array(rows, dtype=bool).reshape(len(rows), candidates)
-    return _Goals(names, hits), total
+    return Goals(names, hits), total
 
 
 def _subscript(index: int, shape: tuple[int, ...]) -> str:
@@ -469,7 +487,7 @@ def _subscript(index: int, shape: tuple[int, ...]) -> str:
 
 
 def _greedy(
-    goal_sets: list[_Goals], count: int, edges: int, min_hits: int
+    goal_sets: list[Goals], count: int, edges: int, min_hits: int
 ) -> tuple[int, ...]:
     hits = np.concatenate(
         [goals.hits.reshape(-1, count) for goals in goal_sets], axis=0
@@ -501,9 +519,7 @@ def _greedy(
     return tuple(int(i) for i in np.flatnonzero(selected))
 
 
-def _found(
-    stats: dict[str, Any], goals: _Goals, selected: np.ndarray
-) -> dict[str, Any]:
+def _found(stats: dict[str, Any], goals: Goals, selected: np.ndarray) -> dict[str, Any]:
     detectable = goals.hits.any(axis=1)
     found = goals.hits[:, selected].any(axis=1)
     return {
@@ -513,7 +529,7 @@ def _found(
     }
 
 
-def _reached(goals: _Goals, selected: np.ndarray) -> dict[str, Any]:
+def _reached(goals: Goals, selected: np.ndarray) -> dict[str, Any]:
     reachable = goals.hits.any(axis=1)
     reached = goals.hits[:, selected].any(axis=1)
     return {
@@ -524,10 +540,14 @@ def _reached(goals: _Goals, selected: np.ndarray) -> dict[str, Any]:
 
 
 def _vector_finds(
-    index: int, faults: _Goals, states: _Goals, selected: np.ndarray
+    index: int,
+    faults: Goals,
+    states: Goals,
+    classifier: Goals | None,
+    selected: np.ndarray,
 ) -> VectorFinds:
     only: list[str] = []
-    for goals in (faults, states):
+    for goals in (faults, states, *([classifier] if classifier else [])):
         mine = goals.hits[:, index]
         others = goals.hits[:, selected].sum(axis=1) - mine
         only.extend(
@@ -539,6 +559,9 @@ def _vector_finds(
         faults=int(faults.hits[:, index].sum()),
         relu_states=int(states.hits[:, index].sum()),
         only=tuple(only),
+        classifier_goals=(
+            None if classifier is None else int(classifier.hits[:, index].sum())
+        ),
     )
 
 

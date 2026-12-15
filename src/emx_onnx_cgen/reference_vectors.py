@@ -31,6 +31,7 @@ from .unit_spec.metadata import (
     parse_interval,
     spec_props,
 )
+from .vector_classifier import Classifier, boundaries, find_classifier
 from .vector_selection import (
     Selection,
     SelectionOptions,
@@ -127,30 +128,35 @@ def build_reference_vectors(
         _param(function, "output", value.name) for value in model.graph.output
     ]
     _check_params(function, [input_param, *output_params])
-    candidates = _candidates(graph_input, options)
-    input_name = graph_input.value.name
-
-    def compute(runtime: str) -> tuple[list[list[np.ndarray]], Selection | None]:
-        outputs = _run(runtime, model, input_name, candidates)
-        if options.max_faults == 0:
-            return outputs, None
-        selection = select_vectors(
+    classifier = find_classifier(model, float(tolerance))
+    runtime, notes, pool = _with_runtime(
+        model,
+        options.runtime,
+        lambda runtime: _pool(
+            runtime,
             model,
-            input_name,
-            np.stack([candidate.values for candidate in candidates]),
-            sum(1 for candidate in candidates if candidate.id.startswith("EDGE-")),
-            lambda probe: reference_session(runtime, probe),
+            graph_input,
+            _candidates(graph_input, options),
+            classifier,
             _selection_options(options, float(tolerance)),
-        )
-        return outputs, selection
-
-    runtime, notes, (outputs, selection) = _with_runtime(
-        model, options.runtime, compute
+        ),
     )
+    candidates, outputs, selection = pool.candidates, pool.outputs, pool.selection
     output_shapes = _output_shapes(outputs)
     chosen = range(len(candidates)) if selection is None else selection.chosen
+    if classifier is not None:
+        classifier_param = output_params[classifier.output_index].name
+        notes = (*notes, pool.classifier_note(classifier, classifier_param))
     if selection is not None:
         notes = (*notes, selection.note())
+        if classifier is not None:
+            selection.report["classifier"] = {
+                "output": classifier_param,
+                "classes": classifier.classes,
+                "saturated": pool.saturated,
+                "boundaries": pool.boundaries,
+                "goals": selection.report.pop("classifier_goals"),
+            }
     document = {
         "format": FORMAT,
         "format_version": FORMAT_VERSION,
@@ -187,6 +193,13 @@ def build_reference_vectors(
                     param.name: output
                     for param, output in zip(output_params, outputs[index])
                 },
+                None
+                if classifier is None
+                else _classification(
+                    classifier,
+                    output_params[classifier.output_index].name,
+                    outputs[index][classifier.output_index],
+                ),
             )
             for index in chosen
         ],
@@ -209,6 +222,7 @@ def _vector_entry(
     finds: VectorFinds | None,
     inputs: dict[str, np.ndarray],
     outputs: dict[str, np.ndarray],
+    classification: dict[str, Any] | None,
 ) -> dict[str, Any]:
     reason = candidate.reason
     if finds is not None:
@@ -217,9 +231,127 @@ def _vector_entry(
         "id": candidate.id,
         "selected_for": reason,
         "finds": None if finds is None else finds.to_json(),
+        "classification": classification,
         "inputs": {name: _values(values) for name, values in inputs.items()},
         "outputs": {name: _values(values) for name, values in outputs.items()},
     }
+
+
+def _classification(
+    classifier: Classifier, param: str, probabilities: np.ndarray
+) -> dict[str, Any]:
+    decision = classifier.classify(probabilities)
+    return {
+        "output": param,
+        "argmax": decision.argmax,
+        "label": decision.label,
+        "margin": float32_decimal(decision.margin),
+        "clear": decision.clear,
+    }
+
+
+# -- the candidate pool ---------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Pool:
+    candidates: list[_Candidate]
+    outputs: list[list[np.ndarray]]
+    selection: Selection | None
+    # Random candidates of a classifier dropped as saturated, and the
+    # boundary candidates added.
+    saturated: int = 0
+    boundaries: int = 0
+
+    def classifier_note(self, classifier: Classifier, param: str) -> str:
+        return (
+            f"Classifier: {param} with {classifier.classes} classes; dropped "
+            f"{self.saturated} saturated candidates, added {self.boundaries} "
+            "boundary candidates"
+        )
+
+
+def _pool(
+    runtime: str,
+    model: onnx.ModelProto,
+    graph_input: _Input,
+    candidates: list[_Candidate],
+    classifier: Classifier | None,
+    options: SelectionOptions,
+) -> _Pool:
+    """The candidates with their outputs and the selection from them."""
+    input_name = graph_input.value.name
+    outputs = _run(runtime, model, input_name, candidates)
+    saturated = added = 0
+    if classifier is not None:
+        index = classifier.output_index
+        keep = [
+            position
+            for position, candidate in enumerate(candidates)
+            if candidate.id.startswith("EDGE-")
+            or not classifier.saturated(outputs[position][index])
+        ]
+        saturated = len(candidates) - len(keep)
+        candidates = [candidates[position] for position in keep]
+        outputs = [outputs[position] for position in keep]
+        extra = _boundary_candidates(
+            runtime, model, graph_input, classifier, candidates, outputs
+        )
+        added = len(extra)
+        candidates = [*candidates, *extra]
+        outputs = [*outputs, *_run(runtime, model, input_name, extra)]
+    selection = None
+    if options.max_faults:
+        selection = select_vectors(
+            model,
+            input_name,
+            np.stack([candidate.values for candidate in candidates]),
+            sum(1 for candidate in candidates if candidate.id.startswith("EDGE-")),
+            lambda probe: reference_session(runtime, probe),
+            options,
+            classifier=(
+                None
+                if classifier is None
+                else classifier.goals(
+                    [output[classifier.output_index] for output in outputs]
+                )
+            ),
+        )
+    return _Pool(candidates, outputs, selection, saturated, added)
+
+
+def _boundary_candidates(
+    runtime: str,
+    model: onnx.ModelProto,
+    graph_input: _Input,
+    classifier: Classifier,
+    candidates: list[_Candidate],
+    outputs: list[list[np.ndarray]],
+) -> list[_Candidate]:
+    full_range = graph_input.value_range
+    input_name = graph_input.value.name
+    with reference_session(runtime, model) as run:
+
+        def probabilities(values: np.ndarray) -> np.ndarray:
+            (result,) = run([classifier.output_name], {input_name: values})
+            return np.asarray(result)
+
+        found = boundaries(
+            classifier,
+            [
+                (candidate.id, candidate.values, output[classifier.output_index])
+                for candidate, output in zip(candidates, outputs)
+            ],
+            probabilities,
+            _inside(full_range.low, full_range.low, full_range.high),
+            _inside(full_range.high, full_range.low, full_range.high),
+        )
+    return [
+        _Candidate(
+            id=f"BOUNDARY-{number:03d}", reason=boundary.reason, values=boundary.values
+        )
+        for number, boundary in enumerate(found, 1)
+    ]
 
 
 # -- spec metadata ------------------------------------------------------------

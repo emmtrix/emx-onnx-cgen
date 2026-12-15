@@ -119,6 +119,20 @@ def parse_classes(
     return classes
 
 
+def parse_class_labels(text: str) -> tuple[tuple[int, str], ...]:
+    """``0=rest, 1=motion``: the output indices with their labels."""
+    labels = []
+    for entry in (item.strip() for item in text.split(",")):
+        number, _, label = entry.partition("=")
+        if not number.strip().lstrip("-").isdigit() or not label.strip():
+            raise UnitSpecError(
+                f"Spec metadata {SPEC_PREFIX}class_labels: {entry!r} is no "
+                "label. Hint: write index=name pairs, e.g. 0=rest, 1=motion"
+            )
+        labels.append((int(number), label.strip()))
+    return tuple(labels)
+
+
 @dataclass(frozen=True)
 class ValueMetadata:
     """The spec metadata of one graph input or output."""
