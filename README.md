@@ -497,7 +497,9 @@ emx-onnx-cgen vectors <model.onnx> [options]
 
 Writes reference vectors for the model function: inputs in the range of the
 model's spec metadata with the outputs that the reference runtime of
-`verify` computes for them, as JSON for unit test tools. No C compiler runs;
+`verify` computes for them, as JSON for unit test tools. The vectors are
+selected from random candidates so that they find every seeded weight fault
+that the candidates find. No C compiler runs;
 `--spec-out --reference-vectors PATH` names the file in the unit
 specification; `verify --vectors FILE` checks the generated C code against
 the file. For now the model needs one `float32` input with a static
@@ -509,8 +511,11 @@ Options:
 - `--model-name`: Name of the model function, as for `compile` (default: `model`).
 - `--spec-id-prefix`: Prefix of the need IDs, as for `--spec-out`; names the requirement that states the tolerance.
 - `--runtime`: Runtime that computes the expected outputs, as for `verify` (default: `auto`).
-- `--count`: Number of random vectors besides the edge vectors (default: `16`).
-- `--seed`: Seed of the random vectors (default: `0`).
+- `--count`: Number of random candidates besides the edge vectors, from which the vectors are selected (default: `64`).
+- `--seed`: Seed of the random candidates and of the fault sample (default: `0`).
+- `--max-faults`: Seeded weight faults (and Relu states) the selection uses at most, a seeded sample above; `0` writes every candidate without a selection (default: `2000`).
+- `--min-hits`: Selected vectors that find each fault the candidates find (default: `1`).
+- `--fault-delta`: A seeded fault scales one weight element by `1 + DELTA` (default: `0.01`).
 - `--range [LOW..HIGH]`, `--tolerance`: Input range and absolute tolerance for a model without `com.emmtrix.spec.range` on its input or without `com.emmtrix.spec.reference_tolerance_abs`.
 
 ## Troubleshooting

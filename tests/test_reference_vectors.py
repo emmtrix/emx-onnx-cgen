@@ -102,7 +102,16 @@ def _array(values: dict[str, list[str]], shape: list[int]) -> np.ndarray:
 def test_cli_writes_the_vector_file(tmp_path: Path) -> None:
     model_path = _save(_mlp(), tmp_path)
     exit_code = cli.main(
-        ["vectors", str(model_path), "--model-name", "mlp", "--count", "6"]
+        [
+            "vectors",
+            str(model_path),
+            "--model-name",
+            "mlp",
+            "--count",
+            "6",
+            "--max-faults",
+            "0",
+        ]
     )
     assert exit_code == 0
     document = json.loads((tmp_path / "mlp_vectors.json").read_text("utf-8"))
@@ -123,12 +132,21 @@ def test_cli_writes_the_vector_file(tmp_path: Path) -> None:
         "version": onnx.__version__,
     }
     assert document["tolerance"] == {"abs": "1e-5", "requirement": "REQ-MLP-API-002"}
-    assert document["generator"]["seed"] == 0
+    assert document["generator"] == {
+        "program": "emx-onnx-cgen",
+        "version": document["generator"]["version"],
+        "seed": 0,
+        "count": 6,
+        "max_faults": 0,
+        "min_hits": 1,
+        "fault_delta": 0.01,
+    }
     assert document["selection"] is None
     ids = [vector["id"] for vector in document["vectors"]]
     assert ids == [f"EDGE-{n:03d}" for n in range(1, 8)] + [
         f"GEN-{n:03d}" for n in range(1, 7)
     ]
+    assert all(vector["finds"] is None for vector in document["vectors"])
 
 
 def test_expected_outputs_are_the_reference_outputs(tmp_path: Path) -> None:
@@ -179,7 +197,9 @@ def test_range_and_tolerance_options_for_a_model_without_metadata(
     assert document["tolerance"] == {"abs": "1e-4", "requirement": None}
     assert document["parameters"][0]["classes"] is None
     first = document["vectors"][0]
-    assert first["selected_for"] == "edge: every element at the midpoint of [0.5..2.0]"
+    assert first["selected_for"].startswith(
+        "edge: every element at the midpoint of [0.5..2.0]; finds "
+    )
     for vector in document["vectors"]:
         features = _array(vector["inputs"]["features"], [1, 3])
         assert np.all((features >= 0.5) & (features <= 2.0))
@@ -219,6 +239,219 @@ def test_cli_reports_errors(tmp_path: Path) -> None:
     assert not (tmp_path / "mlp_vectors.json").exists()
 
 
+# -- selection by seeded faults ---------------------------------------------
+
+
+def _with_fixed_reshape(model: onnx.ModelProto) -> onnx.ModelProto:
+    """The MLP behind a Reshape to the fixed shape [1, 3]: the candidates
+    cannot run in one batch."""
+    model.graph.initializer.append(
+        numpy_helper.from_array(np.array([1, 3], np.int64), "shape13")
+    )
+    model.graph.node.insert(
+        0, helper.make_node("Reshape", ["features", "shape13"], ["reshaped"])
+    )
+    model.graph.node[1].input[0] = "reshaped"
+    return model
+
+
+def _goals(
+    model: onnx.ModelProto, vectors: list[dict], tolerance: float
+) -> dict[str, set[str]]:
+    """Per weight fault (scaled by 1.01) and Relu state of the MLP, the
+    vectors that find it, computed one vector at a time."""
+    inputs = {
+        vector["id"]: _array(vector["inputs"]["features"], [1, 3]) for vector in vectors
+    }
+    clean = ReferenceEvaluator(model)
+    goals: dict[str, set[str]] = {}
+    for vector_id, features in inputs.items():
+        (hidden,) = clean.run(["h"], {"features": features})
+        for index, value in enumerate(hidden.reshape(-1)):
+            if value != 0:
+                goal = f"h[0, {index}] {'>' if value > 0 else '<'} 0"
+                goals.setdefault(goal, set()).add(vector_id)
+    expected = {
+        vector["id"]: _array(vector["outputs"]["probabilities"], [1, 2])
+        for vector in vectors
+    }
+    for position, init in enumerate(model.graph.initializer):
+        weights = numpy_helper.to_array(init)
+        for index in range(weights.size):
+            faulty = weights.copy().reshape(-1)
+            faulty[index] *= np.float32(1.01)
+            changed = onnx.ModelProto()
+            changed.CopyFrom(model)
+            changed.graph.initializer[position].CopyFrom(
+                numpy_helper.from_array(faulty.reshape(weights.shape), init.name)
+            )
+            evaluator = ReferenceEvaluator(changed)
+            for vector_id, features in inputs.items():
+                (output,) = evaluator.run(None, {"features": features})
+                if np.max(np.abs(output - expected[vector_id])) > 2 * tolerance:
+                    goals.setdefault(f"{init.name}[{index}]", set()).add(vector_id)
+    return goals
+
+
+@pytest.mark.parametrize("batched", [True, False])
+@pytest.mark.parametrize("min_hits", [1, 2])
+def test_selection_finds_every_detectable_fault(
+    tmp_path: Path, batched: bool, min_hits: int
+) -> None:
+    model = _mlp() if batched else _with_fixed_reshape(_mlp())
+    model_path = _save(model, tmp_path)
+    pool = build_reference_vectors(
+        model_path, VectorOptions(model_name="mlp", count=24, max_faults=0)
+    ).document["vectors"]
+    document = build_reference_vectors(
+        model_path, VectorOptions(model_name="mlp", count=24, min_hits=min_hits)
+    ).document
+    selected = document["vectors"]
+    # The selected vectors are candidates of the pool, with their outputs.
+    by_id = {vector["id"]: vector for vector in pool}
+    for vector in selected:
+        assert vector["inputs"] == by_id[vector["id"]]["inputs"]
+        assert vector["outputs"] == by_id[vector["id"]]["outputs"]
+    assert [vector["id"] for vector in selected][:7] == [
+        f"EDGE-{n:03d}" for n in range(1, 8)
+    ]
+    pool_goals = _goals(model, pool, 1e-5)
+    selected_ids = {vector["id"] for vector in selected}
+    for goal, finders in pool_goals.items():
+        assert len(finders & selected_ids) >= min(min_hits, len(finders)), goal
+    # No random vector can be dropped: each one is needed for some goal.
+    for vector in selected[7:]:
+        others = selected_ids - {vector["id"]}
+        assert any(
+            vector["id"] in finders
+            and len(finders & others) < min(min_hits, len(finders))
+            for finders in pool_goals.values()
+        ), vector["id"]
+    report = document["selection"]
+    faults = sum(1 for goal in pool_goals if not goal.startswith("h["))
+    assert report["faults"]["positions"] == 26
+    assert report["faults"]["detectable"] == faults
+    assert report["faults"]["found"] == faults
+    assert report["relu_states"]["reached"] == len(pool_goals) - faults
+    assert report["candidates"] == len(pool)
+    assert report["selected"] == len(selected)
+    assert [entry["kind"] for entry in report["hold_out"]] == [
+        "scaled by (1 + 0.001)",
+        "negated",
+    ]
+    for entry in report["hold_out"]:
+        assert 0 <= entry["found"] <= entry["detectable"] <= entry["seeded"]
+
+
+def test_selected_for_names_what_a_vector_finds(tmp_path: Path) -> None:
+    document = build_reference_vectors(
+        _save(_mlp(), tmp_path), VectorOptions(model_name="mlp", count=24)
+    ).document
+    for vector in document["vectors"]:
+        finds = vector["finds"]
+        assert vector["selected_for"].endswith(
+            f"; finds {finds['faults']} seeded faults and {finds['relu_states']} "
+            f"Relu states, {len(finds['only'])} of them no other vector finds"
+        )
+    only = [name for vector in document["vectors"] for name in vector["finds"]["only"]]
+    assert len(only) == len(set(only))
+    # Every random vector is there for a goal that only it reaches.
+    assert all(vector["finds"]["only"] for vector in document["vectors"][7:])
+    assert any(name.endswith(" scaled by (1 + 0.01)") for name in only)
+
+
+def test_fault_sample(tmp_path: Path) -> None:
+    report = build_reference_vectors(
+        _save(_mlp(), tmp_path),
+        VectorOptions(model_name="mlp", count=8, max_faults=10),
+    ).document["selection"]
+    assert report["faults"]["positions"] == 26
+    assert report["faults"]["seeded"] == 10
+    assert report["relu_states"]["states"] == 8
+    assert report["relu_states"]["goals"] == 8
+
+
+def test_cli_passes_the_selection_options(tmp_path: Path) -> None:
+    model_path = _save(_mlp(), tmp_path)
+    exit_code = cli.main(
+        [
+            "vectors",
+            str(model_path),
+            "--model-name",
+            "mlp",
+            "--count",
+            "8",
+            "--max-faults",
+            "10",
+            "--min-hits",
+            "2",
+            "--fault-delta",
+            "0.05",
+        ]
+    )
+    assert exit_code == 0
+    document = json.loads((tmp_path / "mlp_vectors.json").read_text("utf-8"))
+    generator = document["generator"]
+    assert (generator["max_faults"], generator["min_hits"]) == (10, 2)
+    assert generator["fault_delta"] == 0.05
+    report = document["selection"]
+    assert report["min_hits"] == 2
+    assert report["faults"]["kind"] == "scaled by (1 + 0.05)"
+    assert report["faults"]["seeded"] == 10
+
+
+def test_selection_reports_a_model_it_cannot_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from emx_onnx_cgen import vector_selection
+
+    def broken(*args: object, **kwargs: object) -> onnx.ModelProto:
+        model = _mlp()
+        model.graph.node[0].op_type = "NoSuchOp"
+        return model
+
+    monkeypatch.setattr(vector_selection, "_probe_model", broken)
+    with pytest.raises(ReferenceVectorError, match="--max-faults 0"):
+        build_reference_vectors(
+            _save(_mlp(), tmp_path), VectorOptions(model_name="mlp", count=2)
+        )
+
+
+def test_selection_without_relu(tmp_path: Path) -> None:
+    model = _mlp()
+    model.graph.node[1].op_type = "Tanh"
+    document = build_reference_vectors(
+        _save(model, tmp_path), VectorOptions(model_name="mlp", count=8)
+    ).document
+    report = document["selection"]
+    assert report["relu_states"] == {
+        "states": 0,
+        "goals": 0,
+        "reachable": 0,
+        "reached": 0,
+    }
+    assert report["faults"]["found"] == report["faults"]["detectable"] > 0
+    assert all(vector["finds"]["relu_states"] == 0 for vector in document["vectors"])
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({"max_faults": -1}, "--max-faults -1 is negative"),
+        ({"min_hits": 0}, "--min-hits 0 is less than 1"),
+        ({"fault_delta": 0.0}, "--fault-delta 0 is no finite non-zero number"),
+        ({"seed": -1}, "--seed -1 is negative"),
+    ],
+)
+def test_selection_option_errors(
+    tmp_path: Path, options: dict[str, object], message: str
+) -> None:
+    with pytest.raises(ReferenceVectorError, match=message):
+        build_reference_vectors(
+            _save(_mlp(), tmp_path), VectorOptions(model_name="mlp", **options)
+        )
+
+
 @pytest.mark.parametrize(
     ("value", "hex_text", "decimal"),
     [
@@ -247,7 +480,7 @@ def _verify(model_path: Path, vector_path: Path, *extra: str) -> cli.CliResult:
 def _write_vectors(model_path: Path, count: int = 4) -> Path:
     vector_path = model_path.with_name("mlp_vectors.json")
     vectors = build_reference_vectors(
-        model_path, VectorOptions(model_name="mlp", count=count)
+        model_path, VectorOptions(model_name="mlp", count=count, max_faults=0)
     )
     vector_path.write_text(vectors.to_json(), encoding="utf-8")
     return vector_path

@@ -1,6 +1,6 @@
 # Reference vectors for the model function
 
-**Status**: `in progress` (format and `--reference-vectors`: emmtrix/emx-onnx-cgen#949; `vectors` without selection: emmtrix/emx-onnx-cgen#950; `verify --vectors`: emmtrix/emx-onnx-cgen#951).
+**Status**: `in progress` (format and `--reference-vectors`: emmtrix/emx-onnx-cgen#949; `vectors` without selection: emmtrix/emx-onnx-cgen#950; `verify --vectors`: emmtrix/emx-onnx-cgen#951; selection by seeded faults: emmtrix/emx-onnx-cgen#952).
 
 ## Problem
 
@@ -41,25 +41,10 @@ compiler that checks it, and a new C file needs no new vectors as long as the
 model is the same.
 
 `vectors` ([`docs/reference-vectors.md`](../reference-vectors.md)) writes
-the file with edge vectors and random candidates, but selects nothing yet.
-Still to come:
-
-- **Selection** (classifiers and regressors alike): every element of every
-  float initializer is scaled by `1 + delta` one at a time (a random sample
-  above `--max-faults`); the initializers become graph inputs, so the
-  runtime loads the model once and runs it once per fault on the batch of
-  all candidates. Greedily take the candidate that finds most of the faults
-  that are still open, until every fault the pool finds is found by
-  `--min-hits` selected vectors; then drop every vector whose faults the
-  others still find (minimality). The edge vectors are always selected. A
-  hold-out check with fault kinds not used for the selection
-  (`× (1 + delta / 10)`, negated) goes into the report (`selection`), and
-  `selected_for` names the faults a vector finds and the ones only it
-  finds.
-- **Candidate outputs in one batch** where the model allows a free batch
-  dimension, instead of one run per candidate.
-- **Real inputs** (`--real FILE`) as further candidates; those outside the
-  range are dropped.
+the file with edge vectors and random candidates and selects the vectors
+by seeded weight faults and Relu states. Still to come: **real inputs**
+(`--real FILE`) as further candidates; those outside the range are
+dropped.
 
 ### Options considered
 
@@ -101,22 +86,16 @@ Still to come:
 
 ## Steps
 
-1. **Selection by seeded faults.** The selection above with
-   `--max-faults`, `--min-hits`, minimality and the hold-out report, on the
-   candidate outputs in one batch; every Relu state (both signs per
-   element, up to a limit) as a further goal; `selected_for` per vector.
-   Tests: on the MLP every detectable fault is found by the selection, no
-   selected vector is removable, the same seed gives the same file.
-2. **Classifiers.** For a model whose output is a Softmax over
+1. **Classifiers.** For a model whose output is a Softmax over
    `class_labels`: candidates on class boundaries (bisection between
    candidates of different classes), saturated candidates dropped, numeric
    edges (a subnormal and a zero probability, a near tie), every reachable
    class as a goal; `argmax` and the margin per vector, `argmax` only counted
    where the margin exceeds twice the tolerance.
-3. **Real inputs.** `--real FILE` (the format that `--calibration-data`
+2. **Real inputs.** `--real FILE` (the format that `--calibration-data`
    will read, see open questions), per predicted class a number of real
    inputs with a clear decision as fixed vectors.
-4. **More model shapes.** Several inputs, integer and quantized inputs
+3. **More model shapes.** Several inputs, integer and quantized inputs
    (ranges from scale and zero point), dynamic dims (`--input-dim`).
 
 Per node function (intermediate tensors under their C names, so that a test
@@ -132,8 +111,9 @@ file; the format leaves room for it.
   prototype estimates 380 000 lines for 89 vectors of a keyword-spotting CNN
   (1970 values per test); a limit would cap `--max-vectors` or the
   intermediates.
-- **Speed of `onnx.reference`**: is the selection fast enough with it for
-  a CNN (the prototype runs 2000 faults on 300 candidates of a
+- **Speed of `onnx.reference`**: a small CNN (20 000 weights, 2000 faults
+  of each kind) takes a few seconds; is the selection fast enough with it for
+  a larger CNN (the prototype runs 2000 faults on 300 candidates of a
   keyword-spotting CNN with ORT in 12 minutes)? If not, ORT for the
   selection only (see the options).
 - **Tolerance for CNNs**: with many summands the deviation of the C code

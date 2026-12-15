@@ -1816,14 +1816,39 @@ def _build_parser() -> argparse.ArgumentParser:
     vectors_parser.add_argument(
         "--count",
         type=int,
-        default=16,
-        help="Number of random vectors besides the edge vectors (default: 16)",
+        default=64,
+        help=(
+            "Number of random candidates besides the edge vectors, from "
+            "which the vectors are selected (default: 64)"
+        ),
     )
     vectors_parser.add_argument(
         "--seed",
         type=int,
         default=0,
-        help="Seed of the random vectors (default: 0)",
+        help="Seed of the random candidates and of the fault sample (default: 0)",
+    )
+    vectors_parser.add_argument(
+        "--max-faults",
+        type=int,
+        default=2000,
+        help=(
+            "Seeded weight faults (and Relu states) the selection uses at most, "
+            "a seeded sample above; 0 writes every candidate without a "
+            "selection (default: 2000)"
+        ),
+    )
+    vectors_parser.add_argument(
+        "--min-hits",
+        type=int,
+        default=1,
+        help=("Selected vectors that find each fault the candidates find (default: 1)"),
+    )
+    vectors_parser.add_argument(
+        "--fault-delta",
+        type=float,
+        default=0.01,
+        help=("A seeded fault scales one weight element by 1 + DELTA (default: 0.01)"),
     )
     vectors_parser.add_argument(
         "--range",
@@ -1943,6 +1968,9 @@ def _handle_vectors(args: argparse.Namespace) -> int:
         runtime=args.runtime,
         count=args.count,
         seed=args.seed,
+        max_faults=args.max_faults,
+        min_hits=args.min_hits,
+        fault_delta=args.fault_delta,
         value_range=args.value_range,
         tolerance=args.tolerance,
     )
