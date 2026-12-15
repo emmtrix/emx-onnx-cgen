@@ -316,9 +316,11 @@ for (idx_t idx = 0; idx < N * 3 * 5; ++idx)
   one when you change it. Rank-0 temporaries on the stack and inline weights are C
   scalar variables too; the model function passes their value to a scalar parameter and
   their address (`&tmp`) to an array parameter, the type the `[1]` array decays to.
-* Exceptions only where ONNX itself defines a flattened view (e.g. the input of Reshape,
-  Compress/Unique without `axis`) or for sequence/string storage. Keep such a cast local and
-  comment why it is needed.
+* Exceptions only where ONNX itself defines a flattened view (e.g. Compress/Unique without
+  `axis`, or a Reshape that regroups axes on both sides, `[6, 4]` to `[4, 6]`) or for
+  sequence/string storage. Keep such a cast local and comment why it is needed. A Reshape
+  that merges or splits axes loops over the finer axes and computes the subscript of the
+  coarser one (`output[i0][j1 * 4 + j2] = input0[i0][j1][j2]`, `ReshapeLoopNest`).
 * Existing kernels with flat pointers are legacy: convert a kernel when you change it, in a
   separate commit with golden reference updates.
 

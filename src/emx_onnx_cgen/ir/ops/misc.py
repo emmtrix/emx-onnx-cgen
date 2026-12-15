@@ -15,7 +15,7 @@ from shared.scalar_types import ScalarType
 
 from ...errors import CodegenError, ShapeInferenceError, UnsupportedOpError
 from ..model import SequenceType
-from ..axis_loops import ConcatPart, ElementLoopNest
+from ..axis_loops import ConcatPart, ElementLoopNest, ReshapeLoopNest
 from ..tensor_param import TensorParam
 from ..tensor_view import (
     TensorView,
@@ -2403,45 +2403,38 @@ class ReshapeOp(RenderableOpBase):
                 (params["output"], c_type, output_suffix, False),
             ]
         )
-        loop_nest = ElementLoopNest.over(output_shape)
-        # Unsqueeze/Squeeze-like reshapes index the input directly; the
-        # generic kernel needs ONNX's flattened view of the input.
-        input_index = (
-            self.unit_axes_input_index(
+        direct_nest = (
+            None
+            if emitter.ctx_dtype(self.output) == ScalarType.STRING
+            else ReshapeLoopNest.between(
                 CEmitterCompat.shape_dim_exprs(input_shape, input_dim_names),
                 output_shape,
-                loop_nest.index_vars,
             )
-            if input_shape
-            and output_shape_raw
-            and emitter.ctx_dtype(self.output) != ScalarType.STRING
-            else None
         )
-        strided_input = any(dim.storage is not None for dim in input_dim_names.values())
-        if input_index is not None or strided_input:
-            if input_index is None:
-                # A view into a larger buffer (a growing state): the flat view
-                # of the generic kernel would use wrong strides.
-                raise CodegenError(
-                    f"{self.kind} {self.output}: reading a growing state buffer "
-                    f"(input shape {input_shape}) is only supported when the "
-                    "reshape only inserts or removes axes of size 1"
-                )
+        if direct_nest is not None:
             rendered = (
-                state.templates["reshape_unit_axes"]
+                state.templates["reshape"]
                 .render(
                     op_name=op_name,
                     input0=params["input0"],
                     output=params["output"],
                     params=param_decls,
-                    loop_nest=loop_nest,
-                    input_index=input_index,
+                    loop_nest=direct_nest,
                 )
                 .rstrip()
             )
             return emitter.with_node_comment(model, ctx.op_index, rendered)
+        if any(dim.storage is not None for dim in input_dim_names.values()):
+            # A view into a larger buffer (a growing state): the flat view
+            # of the fallback kernel would use wrong strides.
+            raise CodegenError(
+                f"{self.kind} {self.output}: reading a growing state buffer "
+                f"(input shape {input_shape}) is only supported when the "
+                "reshape only merges or splits axes"
+            )
+        loop_nest = ElementLoopNest.over(output_shape)
         rendered = (
-            state.templates["reshape"]
+            state.templates["reshape_flat"]
             .render(
                 model_name=model.name,
                 op_name=op_name,
@@ -2473,43 +2466,6 @@ class ReshapeOp(RenderableOpBase):
             else:
                 offset = f"({offset} * {dim} + {var})"
         return offset
-
-    @staticmethod
-    def unit_axes_input_index(
-        input_dims: tuple[int | str, ...],
-        output_dims: tuple[int | str, ...],
-        index_vars: tuple[str, ...],
-    ) -> str | None:
-        """Input subscript of a reshape that only adds or drops size-1 axes.
-
-        The axes that are not 1 must appear in the same order with the same
-        extent (dynamic ones by name); each takes the subscript of its
-        output axis, size-1 input axes take 0. ``None`` for other reshapes.
-        """
-
-        def unit(dim: int | str) -> bool:
-            return isinstance(dim, int) and dim == 1
-
-        # An unnamed dynamic dim (-1) cannot be matched to its output axis.
-        if any(isinstance(dim, int) and dim < 0 for dim in (*input_dims, *output_dims)):
-            return None
-        output_axes = [axis for axis, dim in enumerate(output_dims) if not unit(dim)]
-        subscripts: list[str] = []
-        next_output = 0
-        for dim in input_dims:
-            if unit(dim):
-                subscripts.append("[0]")
-                continue
-            if next_output >= len(output_axes):
-                return None
-            output_axis = output_axes[next_output]
-            if str(output_dims[output_axis]) != str(dim):
-                return None
-            subscripts.append(f"[{index_vars[output_axis]}]")
-            next_output += 1
-        if next_output != len(output_axes):
-            return None
-        return "".join(subscripts)
 
     def infer_shapes(self, ctx: OpContext) -> None:
         input_shape = ctx.shape(self.input0)
