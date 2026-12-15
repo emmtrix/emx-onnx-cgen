@@ -766,7 +766,10 @@ def test_real_count_samples_in_file_order(tmp_path: Path) -> None:
     ("arrays", "message"),
     [
         ({"a": np.zeros((2, 3)), "b": np.zeros((2, 3))}, "have no array 'features'"),
-        ({"features": np.zeros((2, 4))}, r"have the shape \(2, 4\)"),
+        (
+            {"features": np.zeros((2, 4))},
+            r"have the shape \(2, 4\), not \(samples, 1, 3\) or \(samples, 3\)",
+        ),
         ({"features": np.array([["a", "b", "c"]])}, "not numbers"),
     ],
 )
@@ -780,6 +783,17 @@ def test_real_input_errors(
             _save(_mlp(), tmp_path),
             VectorOptions(model_name="mlp", count=0, real=path),
         )
+
+
+def test_real_inputs_from_an_npy_file(tmp_path: Path) -> None:
+    path = tmp_path / "real.npy"
+    np.save(path, np.full((2, 3), 0.25, np.float32))
+    document = build_reference_vectors(
+        _save(_mlp(), tmp_path),
+        VectorOptions(model_name="mlp", count=0, max_faults=0, real=path),
+    ).document
+    assert [v["id"] for v in document["vectors"]][-2:] == ["REAL-001", "REAL-002"]
+    assert document["generator"]["real"]["file"] == "real.npy"
 
 
 def test_unreadable_real_inputs(tmp_path: Path) -> None:

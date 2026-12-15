@@ -1857,7 +1857,8 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help=(
             "Real inputs as further candidates: an .npz file with one array "
-            "for the graph input, the samples along its first axis; those "
+            "for the graph input (or a .npy file with it), the samples along "
+            "its first axis; those "
             "outside the range are dropped"
         ),
     )

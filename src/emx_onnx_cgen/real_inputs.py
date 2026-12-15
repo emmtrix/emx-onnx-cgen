@@ -1,7 +1,7 @@
 """Real inputs as candidates of the reference vectors (``vectors --real``).
 
-The file is a NumPy ``.npz`` archive with one array for the graph input:
-the samples along the first axis. Format and use:
+The file is a NumPy ``.npz`` archive with one array for the graph input (or
+a ``.npy`` file with that array): the samples along the first axis. Format and use:
 ``docs/reference-vectors.md``.
 """
 
@@ -57,8 +57,12 @@ def load_real_inputs(
     sample seeded with ``seed``, in the order of the file."""
     try:
         data = path.read_bytes()
-        with np.load(path, allow_pickle=False) as archive:
-            arrays = {name: archive[name] for name in archive.files}
+        loaded = np.load(path, allow_pickle=False)
+        if isinstance(loaded, np.ndarray):
+            arrays = {input_name: loaded}
+        else:
+            with loaded as archive:
+                arrays = {name: archive[name] for name in archive.files}
     except (OSError, ValueError, zipfile.BadZipFile) as exc:
         raise ReferenceVectorError(
             f"Cannot read the real inputs {path}: {exc}. Hint: write them with "
@@ -122,7 +126,7 @@ def _samples(
     if shape and shape[0] == 1:
         accepted.append(tuple(shape[1:]))
     if array.ndim < 1 or tuple(array.shape[1:]) not in accepted:
-        expected = " or ".join(f"(samples, {', '.join(map(str, s))})" for s in accepted)
+        expected = " or ".join(str(("samples", *s)).replace("'", "") for s in accepted)
         raise ReferenceVectorError(
             f"The real inputs {path} for {input_name!r} have the shape "
             f"{tuple(array.shape)}, not {expected}"

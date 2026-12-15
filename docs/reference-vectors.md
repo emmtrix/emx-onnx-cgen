@@ -91,7 +91,8 @@ small CNN with 20 000 weights a few seconds with `onnx.reference`.
 
 `--real FILE` adds real inputs as candidates: a NumPy `.npz` archive
 (`numpy.savez(FILE, features=samples)`) with one array for the graph
-input, named after it (or the only array of the file), the samples along
+input, named after it (or the only array of the file; a `.npy` file with
+the array works as well), the samples along
 its first axis: the shape `(S, *input shape)`, or without a leading batch
 dimension of 1 (`(S, 3)` for an input `[1, 3]`). The values are read as
 `float32`. A sample with an element outside the range (or not finite) is

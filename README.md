@@ -518,7 +518,7 @@ Options:
 - `--max-faults`: Seeded weight faults (and Relu states) the selection uses at most, a seeded sample above; `0` writes every candidate without a selection (default: `2000`).
 - `--min-hits`: Selected vectors that find each fault the candidates find (default: `1`).
 - `--fault-delta`: A seeded fault scales one weight element by `1 + DELTA` (default: `0.01`).
-- `--real FILE`: Real inputs as further candidates, an `.npz` archive with one array for the graph input (the samples along its first axis); samples outside the range are dropped.
+- `--real FILE`: Real inputs as further candidates, an `.npz` archive with one array for the graph input (or a `.npy` file with it) (the samples along its first axis); samples outside the range are dropped.
 - `--real-count`: Real inputs used at most, a seeded sample above (default: `64`).
 - `--real-per-class`: For a classifier, real inputs per class with a clear decision that are always selected (default: `1`).
 - `--range [LOW..HIGH]`, `--tolerance`: Input range and absolute tolerance for a model without `com.emmtrix.spec.range` on its input or without `com.emmtrix.spec.reference_tolerance_abs`.
