@@ -499,7 +499,9 @@ Writes reference vectors for the model function: inputs in the range of the
 model's spec metadata with the outputs that the reference runtime of
 `verify` computes for them, as JSON for unit test tools. The vectors are
 selected from random candidates so that they find every seeded weight fault
-that the candidates find. No C compiler runs;
+that the candidates find; for a classifier (a Softmax output with
+`com.emmtrix.spec.class_labels`) also every class, the class boundaries and
+the near ties. No C compiler runs;
 `--spec-out --reference-vectors PATH` names the file in the unit
 specification; `verify --vectors FILE` checks the generated C code against
 the file. For now the model needs one `float32` input with a static

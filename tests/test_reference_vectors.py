@@ -32,7 +32,10 @@ def _meta(container, **values: str) -> None:
 
 
 def _mlp(
-    *, input_meta: dict[str, str] | None = None, tolerance: str | None = "1e-5"
+    *,
+    input_meta: dict[str, str] | None = None,
+    tolerance: str | None = "1e-5",
+    classes: int = 2,
 ) -> onnx.ModelProto:
     """Gemm, Relu, Gemm and Softmax over three features and two classes."""
     rng = np.random.default_rng(0)
@@ -52,12 +55,16 @@ def _mlp(
             ],
             "mlp",
             [helper.make_tensor_value_info("features", TensorProto.FLOAT, [1, 3])],
-            [helper.make_tensor_value_info("probabilities", TensorProto.FLOAT, [1, 2])],
+            [
+                helper.make_tensor_value_info(
+                    "probabilities", TensorProto.FLOAT, [1, classes]
+                )
+            ],
             [
                 weight("w1", (4, 3)),
                 weight("b1", (4,)),
-                weight("w2", (2, 4)),
-                weight("b2", (2,)),
+                weight("w2", (classes, 4)),
+                weight("b2", (classes,)),
             ],
         ),
         opset_imports=[helper.make_operatorsetid("", 17)],
@@ -449,6 +456,208 @@ def test_selection_option_errors(
     with pytest.raises(ReferenceVectorError, match=message):
         build_reference_vectors(
             _save(_mlp(), tmp_path), VectorOptions(model_name="mlp", **options)
+        )
+
+
+# -- classifiers ----------------------------------------------------------------
+
+
+def _classifier(classes: int = 3, labels: str | None = None) -> onnx.ModelProto:
+    model = _mlp(classes=classes)
+    names = ["rest", "motion", "fall", "other"][:classes]
+    _meta(
+        model,
+        class_labels=labels
+        or ", ".join(f"{index}={name}" for index, name in enumerate(names)),
+    )
+    return model
+
+
+def test_classifier_vectors(tmp_path: Path) -> None:
+    model = _classifier()
+    document = build_reference_vectors(
+        _save(model, tmp_path), VectorOptions(model_name="mlp", count=24)
+    ).document
+    report = document["selection"]["classifier"]
+    assert {key: report[key] for key in ("output", "classes")} == {
+        "output": "probabilities",
+        "classes": 3,
+    }
+    goals = {goal["goal"]: goal for goal in report["goals"]}
+    assert list(goals) == [
+        "class rest",
+        "class motion",
+        "class fall",
+        "a subnormal probability",
+        "a zero probability",
+        "a near tie",
+    ]
+    reachable = [name for name, goal in goals.items() if goal["reachable"]]
+    assert all(goals[name]["reached"] for name in reachable)
+    classes = sum(1 for name in reachable if name.startswith("class "))
+    assert classes >= 2
+    # One boundary per pair of reachable classes.
+    assert report["boundaries"] == classes * (classes - 1) // 2
+    evaluator = ReferenceEvaluator(model)
+    labels = ["rest", "motion", "fall"]
+    for vector in document["vectors"]:
+        features = _array(vector["inputs"]["features"], [1, 3])
+        assert np.all((features >= -4.0) & (features <= 4.0))
+        (probabilities,) = evaluator.run(None, {"features": features})
+        flat = probabilities.reshape(-1)
+        top, second = np.sort(flat)[::-1][:2]
+        margin = np.float32(top - second)
+        assert vector["classification"] == {
+            "output": "probabilities",
+            "argmax": int(np.argmax(flat)),
+            "label": labels[int(np.argmax(flat))],
+            "margin": float32_decimal(margin),
+            "clear": bool(margin > 2e-5),
+        }
+        assert vector["finds"]["classifier_goals"] is not None
+        if vector["id"].startswith("BOUNDARY-"):
+            assert not vector["classification"]["clear"]
+            assert vector["selected_for"].startswith(
+                "boundary: where the decision leaves class "
+            )
+
+
+def test_saturated_candidates_are_dropped(tmp_path: Path) -> None:
+    model = _classifier(classes=2)
+    # Large logits: most random candidates give exactly 0 and 1.
+    for init in model.graph.initializer:
+        if init.name == "w2":
+            init.CopyFrom(
+                numpy_helper.from_array(numpy_helper.to_array(init) * 100, "w2")
+            )
+    document = build_reference_vectors(
+        _save(model, tmp_path),
+        VectorOptions(model_name="mlp", count=24, max_faults=0),
+    ).document
+    assert document["selection"] is None
+    random = [v for v in document["vectors"] if not v["id"].startswith("EDGE-")]
+    gen_ids = [v["id"] for v in random if v["id"].startswith("GEN-")]
+    assert len(gen_ids) < 24
+    for vector in random:
+        values = {float(text) for text in vector["outputs"]["probabilities"]["decimal"]}
+        assert not values <= {0.0, 1.0}, vector["id"]
+
+
+def test_classifier_goals_of_the_numeric_edges() -> None:
+    from emx_onnx_cgen.vector_classifier import Classifier
+
+    classifier = Classifier(
+        output_index=0,
+        output_name="p",
+        classes=3,
+        labels={0: "a", 2: "c"},
+        threshold=2e-5,
+    )
+    tiny = np.finfo(np.float32).tiny
+    probabilities = [
+        np.array([[0.7, 0.2, 0.1]], np.float32),
+        np.array([[1.0 - tiny, tiny / 2, 0.0]], np.float32),
+        np.array([[0.3, 0.3, 0.4 - 1e-6]], np.float32),
+    ]
+    goals = classifier.goals(probabilities)
+    assert goals.names == [
+        "class a",
+        "class 1",
+        "class c",
+        "a subnormal probability",
+        "a zero probability",
+        "a near tie",
+    ]
+    assert goals.hits.tolist() == [
+        [True, True, False],
+        [False, False, False],
+        [False, False, True],
+        [False, True, False],
+        [False, True, False],
+        [False, False, False],
+    ]
+    tie = classifier.goals([np.array([[0.5, 0.5, 0.0]], np.float32)])
+    assert tie.hits[:, 0].tolist() == [False, False, False, False, True, True]
+
+
+def test_model_without_class_labels_is_no_classifier(tmp_path: Path) -> None:
+    document = build_reference_vectors(
+        _save(_mlp(), tmp_path), VectorOptions(model_name="mlp", count=4)
+    ).document
+    assert "classifier" not in document["selection"]
+    for vector in document["vectors"]:
+        assert vector["classification"] is None
+        assert vector["finds"]["classifier_goals"] is None
+        assert not vector["id"].startswith("BOUNDARY-")
+
+
+@pytest.mark.parametrize(
+    ("shape", "axis", "opset", "classifier"),
+    [
+        ([1, 3], None, 17, True),
+        ([3], 0, 17, True),
+        ([1, 1, 3], 1, 17, False),
+        ([1, 1, 3], -1, 17, True),
+        ([1, 1, 3], 1, 11, True),
+        ([1, 3], 0, 17, False),
+    ],
+)
+def test_softmax_over_the_last_axis(
+    shape: list[int], axis: int | None, opset: int, classifier: bool
+) -> None:
+    from emx_onnx_cgen.vector_classifier import find_classifier
+
+    attributes = {} if axis is None else {"axis": axis}
+    model = helper.make_model(
+        helper.make_graph(
+            [helper.make_node("Softmax", ["x"], ["p"], **attributes)],
+            "softmax",
+            [helper.make_tensor_value_info("x", TensorProto.FLOAT, shape)],
+            [helper.make_tensor_value_info("p", TensorProto.FLOAT, shape)],
+        ),
+        opset_imports=[helper.make_operatorsetid("", opset)],
+    )
+    _meta(model, class_labels="0=a, 1=b, 2=c")
+    assert (find_classifier(model, 1e-5) is not None) == classifier
+
+
+def test_boundaries_are_limited() -> None:
+    from emx_onnx_cgen.vector_classifier import Classifier, boundaries
+
+    classifier = Classifier(0, "p", 3, {}, 2e-5)
+
+    def probabilities(values: np.ndarray) -> np.ndarray:
+        logits = np.array([-abs(values[0] - c) for c in (0.0, 1.0, 2.0)])
+        return np.exp(logits * 50) / np.exp(logits * 50).sum()
+
+    candidates = [
+        (f"C{c}", np.array([c], np.float32), probabilities(np.array([c])))
+        for c in (0.0, 1.0, 2.0)
+    ]
+    low, high = np.float32(0.0), np.float32(2.0)
+    found = boundaries(classifier, candidates, probabilities, low, high, 10)
+    assert len(found) == 3
+    assert abs(float(found[0].values[0]) - 0.5) < 1e-6
+    limited = boundaries(classifier, candidates, probabilities, low, high, 2)
+    assert [b.reason for b in limited] == [b.reason for b in found[:2]]
+
+
+@pytest.mark.parametrize("labels", ["--1=a", "1.5=a", "0="])
+def test_malformed_class_labels(tmp_path: Path, labels: str) -> None:
+    from emx_onnx_cgen.errors import UnitSpecError
+
+    model = _classifier(classes=2, labels=labels)
+    with pytest.raises(UnitSpecError, match="is no label"):
+        build_reference_vectors(
+            _save(model, tmp_path), VectorOptions(model_name="mlp", count=2)
+        )
+
+
+def test_class_labels_outside_the_output(tmp_path: Path) -> None:
+    model = _classifier(classes=2, labels="0=rest, 2=fall")
+    with pytest.raises(ReferenceVectorError, match="names the index 2"):
+        build_reference_vectors(
+            _save(model, tmp_path), VectorOptions(model_name="mlp", count=2)
         )
 
 

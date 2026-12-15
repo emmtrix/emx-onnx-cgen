@@ -1,6 +1,6 @@
 # Reference vectors for the model function
 
-**Status**: `in progress` (format and `--reference-vectors`: emmtrix/emx-onnx-cgen#949; `vectors` without selection: emmtrix/emx-onnx-cgen#950; `verify --vectors`: emmtrix/emx-onnx-cgen#951; selection by seeded faults: emmtrix/emx-onnx-cgen#952).
+**Status**: `in progress` (format and `--reference-vectors`: emmtrix/emx-onnx-cgen#949; `vectors` without selection: emmtrix/emx-onnx-cgen#950; `verify --vectors`: emmtrix/emx-onnx-cgen#951; selection by seeded faults: emmtrix/emx-onnx-cgen#952; classifiers: emmtrix/emx-onnx-cgen#953).
 
 ## Problem
 
@@ -42,7 +42,8 @@ model is the same.
 
 `vectors` ([`docs/reference-vectors.md`](../reference-vectors.md)) writes
 the file with edge vectors and random candidates and selects the vectors
-by seeded weight faults and Relu states. Still to come: **real inputs**
+by seeded weight faults, Relu states and, for a classifier, its classes
+and numeric edges. Still to come: **real inputs**
 (`--real FILE`) as further candidates; those outside the range are
 dropped.
 
@@ -86,16 +87,10 @@ dropped.
 
 ## Steps
 
-1. **Classifiers.** For a model whose output is a Softmax over
-   `class_labels`: candidates on class boundaries (bisection between
-   candidates of different classes), saturated candidates dropped, numeric
-   edges (a subnormal and a zero probability, a near tie), every reachable
-   class as a goal; `argmax` and the margin per vector, `argmax` only counted
-   where the margin exceeds twice the tolerance.
-2. **Real inputs.** `--real FILE` (the format that `--calibration-data`
+1. **Real inputs.** `--real FILE` (the format that `--calibration-data`
    will read, see open questions), per predicted class a number of real
    inputs with a clear decision as fixed vectors.
-3. **More model shapes.** Several inputs, integer and quantized inputs
+2. **More model shapes.** Several inputs, integer and quantized inputs
    (ranges from scale and zero point), dynamic dims (`--input-dim`).
 
 Per node function (intermediate tensors under their C names, so that a test

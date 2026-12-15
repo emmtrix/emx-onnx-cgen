@@ -21,7 +21,13 @@ import onnx
 from ..binding_manifest import BindingManifest, FunctionBinding, ParamBinding
 from ..own_types import OWN_TYPE_RE, own_type_definition
 from ..errors import UnitSpecError
-from .metadata import MODEL_KEYS, SPEC_PREFIX, VALUE_KEYS, spec_props
+from .metadata import (
+    MODEL_KEYS,
+    SPEC_PREFIX,
+    VALUE_KEYS,
+    parse_class_labels,
+    spec_props,
+)
 from .needs import Need
 
 _DEFINITION_RE = re.compile(
@@ -257,21 +263,15 @@ def _class_macros(model: onnx.ModelProto, prefix: str) -> list[str]:
         return []
     lines = []
     seen: dict[str, str] = {}
-    for entry in (item.strip() for item in labels.split(",")):
-        number, _, label = entry.partition("=")
-        if not number.strip().lstrip("-").isdigit() or not label.strip():
-            raise UnitSpecError(
-                f"Spec metadata {SPEC_PREFIX}class_labels: {entry!r} is no "
-                "label. Hint: write index=name pairs, e.g. 0=rest, 1=motion"
-            )
-        macro = f"{prefix}{_macro_part(label.strip())}"
+    for value, label in parse_class_labels(labels):
+        entry = f"{value}={label}"
+        macro = f"{prefix}{_macro_part(label)}"
         if macro in seen:
             raise UnitSpecError(
                 f"Spec metadata {SPEC_PREFIX}class_labels: {seen[macro]!r} and "
                 f"{entry!r} give the same macro {macro}. Hint: rename one label"
             )
         seen[macro] = entry
-        value = int(number)
         lines.append(f"#define {macro} {value if value >= 0 else f'({value})'}")
     return lines
 

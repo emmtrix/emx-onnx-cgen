@@ -38,7 +38,9 @@ alone:
    the range, uniform over each class and per element over a random class.
 5. The expected outputs come from the reference runtime of `verify`
    (`--runtime`, default `auto`).
-6. It selects the vectors from the candidates by seeded faults (below);
+6. For a classifier (below) it drops the saturated random candidates and
+   adds a candidate on the boundary of each pair of classes.
+7. It selects the vectors from the candidates by seeded faults (below);
    `--max-faults 0` writes every candidate instead.
 
 For now the model needs one `float32` input with a static shape and
@@ -83,6 +85,31 @@ and runs it once per fault on all candidates in one batch if the input has
 a leading dimension of 1 and the batch gives the outputs of the single
 runs (else once per candidate). A small MLP takes about a second, a
 small CNN with 20 000 weights a few seconds with `onnx.reference`.
+
+### Classifiers
+
+A model is a classifier if a graph output is computed by a `Softmax` over
+its last axis, holds one sample (`[1, K]` or `[K]`) and the output or the
+model names its classes (`com.emmtrix.spec.class_labels`, `0=rest,
+1=motion`). The first such output is the classifier output; for it:
+
+- **Clear decisions.** A vector decides clearly if its largest probability
+  exceeds the second one by more than twice the tolerance (the `margin`):
+  only then does the C code pick the same class whatever it rounds.
+- **Saturated candidates.** A random candidate whose probabilities are all
+  exactly 0 or 1 is dropped: it shows a fault only if the fault changes
+  the class. The edge vectors stay.
+- **Boundaries.** For each pair of classes that the candidates decide
+  clearly, the first candidates of the two classes span a segment inside
+  the range; bisection (30 steps) finds the point where the decision leaves
+  the first class; at most `--count` pairs, in the order of the classes.
+  These candidates (`BOUNDARY-<n>`) are near ties, where a wrong kernel or
+  a wrong conversion most easily flips the class.
+- **Goals.** Every class that a candidate decides clearly, and the numeric
+  edges of the probabilities (a subnormal probability, a zero probability,
+  a near tie, a margin of at most twice the tolerance), are further goals
+  of the selection, as the faults and the Relu states. The candidates do
+  not search for the numeric edges; the report says which ones they reach.
 
 ## Checking the C code: `verify --vectors`
 
@@ -153,7 +180,9 @@ One JSON object (UTF-8):
     {
       "id": "EDGE-001",
       "selected_for": "edge: every element 0; finds 2 seeded faults and 4 Relu states, 0 of them no other vector finds",
-      "finds": {"faults": 2, "relu_states": 4, "only": []},
+      "finds": {"faults": 2, "relu_states": 4, "classifier_goals": null,
+                "only": []},
+      "classification": null,
       "inputs": {
         "features": {"hex": ["0x0p+0", "0x0p+0", "0x0p+0"],
                      "decimal": ["0", "0", "0"]}
@@ -196,14 +225,25 @@ One JSON object (UTF-8):
   left out (`unchanged`, `failed`), those that a candidate finds
   (`detectable`) and those that a selected vector finds (`found`).
   `relu_states` counts the states, the sampled ones (`goals`), those that
-  a candidate reaches and those that a selected vector reaches.
+  a candidate reaches and those that a selected vector reaches. For a
+  classifier, `classifier` names the classifier output (its C name), the
+  number of classes, the saturated candidates dropped, the boundary
+  candidates added and per goal (`class rest`, `a near tie`) whether a
+  candidate reaches it and whether a selected vector does.
 - `vectors`: in a fixed order. `id` is unique in the file: `EDGE-<n>`
   (edges of the specified range), `GEN-<n>` (generated in the range),
-  `REAL-<n>` (real inputs). `selected_for` is a sentence why the vector is
-  in the file; for a selected vector it ends with what the vector finds.
-  `finds` (`null` without a selection) counts the faults it finds and the
-  Relu states it reaches, and names in `only` those that no other vector
-  of the file finds (`w1[0, 2] scaled by (1 + 0.01)`, `h[0, 3] > 0`).
+  `BOUNDARY-<n>` (on a class boundary of a classifier), `REAL-<n>` (real
+  inputs). `selected_for` is a sentence why the vector is in the file; for
+  a selected vector it ends with what the vector finds. `finds` (`null`
+  without a selection) counts the faults it finds, the Relu states and the
+  classifier goals it reaches (`null` for a model that is no classifier),
+  and names in `only` those that no other vector of the file finds
+  (`w1[0, 2] scaled by (1 + 0.01)`, `h[0, 3] > 0`, `class motion`).
+  `classification` (`null` for a model that is no classifier) gives the
+  classifier output, the index of the largest probability (`argmax`, the
+  first of equal ones), its `label`, the `margin` to the second largest
+  (a decimal string as the values) and whether the decision is `clear`;
+  a test checks the class only if it is.
   `inputs` holds every input parameter, `outputs` every output parameter.
 
 **Values.** Every tensor is a flat list of its elements in row-major
