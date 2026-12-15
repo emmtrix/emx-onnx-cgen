@@ -1704,9 +1704,7 @@ class CEmitter:
                 "tensor_scatter": self._env.get_template("tensor_scatter_op.c.j2"),
                 "transpose": self._env.get_template("transpose_op.c.j2"),
                 "reshape": self._env.get_template("reshape_op.c.j2"),
-                "reshape_unit_axes": self._env.get_template(
-                    "reshape_unit_axes_op.c.j2"
-                ),
+                "reshape_flat": self._env.get_template("reshape_flat_op.c.j2"),
                 "identity": self._env.get_template("identity_op.c.j2"),
                 "bernoulli": self._env.get_template("bernoulli_op.c.j2"),
                 "random_uniform": self._env.get_template("random_uniform_op.c.j2"),
