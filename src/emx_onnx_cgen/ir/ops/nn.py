@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -273,6 +274,16 @@ def _matmul_output_vars(
     return index_vars[:batch_rank], row_var, col_var
 
 
+def _source_c_type(
+    emitter: Emitter, name: str, view: TensorView | None, c_type: str
+) -> str:
+    """The C type of a parameter: that of its source if the kernel reads it
+    through a view that computes its elements."""
+    if view is None or view.value_map is None:
+        return c_type
+    return emitter.ctx_dtype(name).c_type
+
+
 @dataclass(frozen=True)
 class MatMulOp(MatMulLikeOpBase):
     input0: str
@@ -287,6 +298,19 @@ class MatMulOp(MatMulLikeOpBase):
 
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
         return ("input0", "input1")
+
+    def reads_value_view(self, field: str, view: TensorView, ctx: OpContext) -> bool:
+        """Only an input whose every element the kernel reads once: the right
+        matrix of a product with one row (decode), the left of one with one
+        column. With more rows each element would be dequantized per row."""
+        others = {"input0": "n", "input1": "m"}
+        if field not in others or int(ctx.require_derived(self, others[field])) != 1:
+            return False
+        batch = tuple(ctx.require_derived(self, "batch_shape"))
+        own = tuple(ctx.require_derived(self, f"{field}_batch_shape"))
+        if any(dim < 0 for dim in batch + own):
+            return False
+        return math.prod(batch) == math.prod(own)
 
     def infer_types(self, ctx: OpContext) -> None:
         input0_dtype = ctx.dtype(self.input0)
@@ -399,10 +423,25 @@ class MatMulOp(MatMulLikeOpBase):
         )
         acc_dtype = emitter.accumulation_dtype(emitter.ctx_dtype(self.output))
         acc_zero_literal = emitter.format_literal(acc_dtype, 0)
+        # A view that dequantizes reads the source in its own type.
+        if input0_view is not None:
+            input0_index_expr = input0_view.read(input0_index_expr)
+        if input1_view is not None:
+            input1_index_expr = input1_view.read(input1_index_expr)
         param_decls = emitter.build_param_decls(
             [
-                (params["input0"], c_type, input0_suffix, True),
-                (params["input1"], c_type, input1_suffix, True),
+                (
+                    params["input0"],
+                    _source_c_type(emitter, self.input0, input0_view, c_type),
+                    input0_suffix,
+                    True,
+                ),
+                (
+                    params["input1"],
+                    _source_c_type(emitter, self.input1, input1_view, c_type),
+                    input1_suffix,
+                    True,
+                ),
                 output_param.decl_spec(),
             ]
         )

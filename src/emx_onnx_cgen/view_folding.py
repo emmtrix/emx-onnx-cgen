@@ -195,13 +195,23 @@ def _views_through(
     if not fields:
         return None
     existing = input_views(op_ctx, consumer)
+    keys = view_keys(consumer, fields, name)
+    if view.value_map is not None and any(
+        key in existing and existing[key].value_map is not None for key in keys
+    ):
+        return None
     composed = {
-        key: view.then(existing[key]) if key in existing else view
-        for key in view_keys(consumer, fields, name)
+        key: view.then(existing[key]) if key in existing else view for key in keys
     }
     if any(not value.is_identity for value in composed.values()) and not set(
         fields
     ) <= set(consumer.view_input_fields(op_ctx)):
+        return None
+    if any(
+        value.value_map is not None
+        and not consumer.reads_value_view(key.partition("[")[0], value, op_ctx)
+        for key, value in composed.items()
+    ):
         return None
     return composed
 

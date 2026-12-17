@@ -19,6 +19,7 @@ from ..axis_loops import ConcatPart, ElementLoopNest, ReshapeLoopNest
 from ..tensor_param import TensorParam
 from ..tensor_view import (
     TensorView,
+    ValueMap,
     ViewAxis,
     input_views,
     output_views,
@@ -39,6 +40,7 @@ from ..op_base import (
     viewed_output,
 )
 from ..op_context import OpContext
+from ...ops import format_float_literal
 
 
 def _compute_strides(shape: tuple[int, ...]) -> tuple[int, ...]:
@@ -758,6 +760,35 @@ class DequantizeLinearOp(RenderableOpBase):
     def view_input_fields(self, ctx: OpContext) -> tuple[str, ...]:
         return _quant_view_fields(self.axis)
 
+    def output_views(self, ctx: OpContext) -> dict[str, tuple[str, TensorView]] | None:
+        """A view that computes its elements if the scale and the zero point
+        are constant scalars, the input an integer and the output float: the
+        kernels that read the output (`OpBase.reads_value_view`) dequantize
+        each element as they read it, with the arithmetic of this kernel."""
+        if (
+            self.block_size
+            or ctx.dtype(self.output) != ScalarType.F32
+            or ctx.dtype(self.scale) != ScalarType.F32
+            or ctx.dtype(self.input0) not in _VALUE_VIEW_INPUT_TYPES
+        ):
+            return None
+        scale = _constant_scalar(ctx, self.scale)
+        zero_point = (
+            0.0 if self.zero_point is None else _constant_scalar(ctx, self.zero_point)
+        )
+        if scale is None or zero_point is None or not math.isfinite(scale):
+            return None
+        # The kernel converts both to float before it computes.
+        scale = float(np.float32(scale))
+        zero_point = float(np.float32(zero_point))
+        value_map = ValueMap(
+            "float",
+            format_float_literal(zero_point, ScalarType.F32) if zero_point else None,
+            format_float_literal(scale, ScalarType.F32),
+        )
+        view = TensorView.identity(len(ctx.shape(self.output)))
+        return {self.output: ("input0", dataclasses.replace(view, value_map=value_map))}
+
     def c_op_inputs(
         self, emitter: "Emitter"
     ) -> tuple[tuple[str, tuple[int, ...]], ...]:
@@ -770,6 +801,20 @@ class DequantizeLinearOp(RenderableOpBase):
             self.axis,
             self.block_size,
         )
+
+
+# Input types whose conversion to float a value map can state.
+_VALUE_VIEW_INPUT_TYPES = frozenset(
+    {ScalarType.I8, ScalarType.U8, ScalarType.I16, ScalarType.U16, ScalarType.I32}
+)
+
+
+def _constant_scalar(ctx: OpContext, name: str) -> float | None:
+    """The value of a constant input with one element."""
+    initializer = ctx.initializer(name)
+    if initializer is None or initializer.data.size != 1:
+        return None
+    return float(initializer.data.reshape(()))
 
 
 @dataclass(frozen=True)
