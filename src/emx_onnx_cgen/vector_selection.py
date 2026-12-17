@@ -113,15 +113,15 @@ class Goals:
 
 def select_vectors(
     model: onnx.ModelProto,
-    input_name: str,
-    candidates: np.ndarray,
+    candidates: dict[str, np.ndarray],
     fixed: np.ndarray,
     session: SessionFactory,
     options: SelectionOptions,
     classifier: Goals | None = None,
 ) -> Selection:
-    """Select from ``candidates`` (stacked along a new leading axis); the
-    candidates where ``fixed`` is set are always selected. ``session(model)`` is a
+    """Select from ``candidates`` (the values of each graph input, stacked
+    along a new leading axis); the candidates where ``fixed`` is set are
+    always selected. ``session(model)`` is a
     context manager that yields ``run(output_names, feed)`` of the reference
     runtime. ``classifier`` are further goals of a classifier."""
     weights = {
@@ -130,7 +130,7 @@ def select_vectors(
         if init.data_type == onnx.TensorProto.FLOAT
     }
     relu_inputs = _relu_inputs(model)
-    probe = _Probe(model, input_name, candidates, weights, relu_inputs, session)
+    probe = _Probe(model, candidates, weights, relu_inputs, session)
     with probe:
         nominal = probe.nominal
         outputs = len(model.graph.output)
@@ -161,17 +161,16 @@ def select_vectors(
             stats = {"kind": kind.label, "positions": len(positions), **stats}
             fault_goals.append(goals)
             fault_reports.append(stats)
-    states, state_count = _relu_states(
-        relu_inputs, nominal[outputs:], candidates.shape[0], options
-    )
+    count = fixed.shape[0]
+    states, state_count = _relu_states(relu_inputs, nominal[outputs:], count, options)
     goal_sets = [fault_goals[0], states]
     if classifier is not None:
         goal_sets.append(classifier)
     chosen = _greedy(goal_sets, fixed, options.min_hits)
-    selected = np.zeros(candidates.shape[0], dtype=bool)
+    selected = np.zeros(count, dtype=bool)
     selected[list(chosen)] = True
     report: dict[str, Any] = {
-        "candidates": int(candidates.shape[0]),
+        "candidates": int(count),
         "selected": len(chosen),
         "min_hits": options.min_hits,
         "detection": (
@@ -207,23 +206,22 @@ def select_vectors(
 class _Probe:
     """The model with its float initializers as graph inputs and the inputs
     of its Relu nodes as further outputs, run on all candidates: in one
-    batch if the input has a leading dimension of 1 and the batch gives the
-    outputs of the single runs, else once per candidate."""
+    batch if every graph input has a leading dimension of 1 and the batch
+    gives the outputs of the single runs, else once per candidate."""
 
     def __init__(
         self,
         model: onnx.ModelProto,
-        input_name: str,
-        candidates: np.ndarray,
+        candidates: dict[str, np.ndarray],
         weights: dict[str, np.ndarray],
         relu_inputs: list[str],
         session: SessionFactory,
     ) -> None:
-        self._input_name = input_name
         self._candidates = candidates
+        self._count = next(iter(candidates.values())).shape[0]
         self._weights = weights
         self._outputs = [value.name for value in model.graph.output]
-        self._model = _probe_model(model, input_name, weights, relu_inputs)
+        self._model = _probe_model(model, list(candidates), weights, relu_inputs)
         self._session = session(self._model)
         self._run: ReferenceRun | None = None
         self._batched = False
@@ -268,10 +266,11 @@ class _Probe:
         self, weights: dict[str, np.ndarray], names: list[str] | None = None
     ) -> list[np.ndarray]:
         assert self._run is not None
-        batch = self._candidates.reshape(
-            (self._candidates.shape[0], *self._candidates.shape[2:])
-        )
-        results = self._run(names, {self._input_name: batch, **weights})
+        batch = {
+            name: values.reshape((values.shape[0], *values.shape[2:]))
+            for name, values in self._candidates.items()
+        }
+        results = self._run(names, {**batch, **weights})
         return [np.expand_dims(np.asarray(result), 1) for result in results]
 
     def _single(
@@ -281,16 +280,28 @@ class _Probe:
         per_candidate = [
             [
                 np.asarray(result)
-                for result in self._run(names, {self._input_name: values, **weights})
+                for result in self._run(
+                    names,
+                    {
+                        **{
+                            name: values[index]
+                            for name, values in self._candidates.items()
+                        },
+                        **weights,
+                    },
+                )
             ]
-            for values in self._candidates
+            for index in range(self._count)
         ]
         return [np.stack(results) for results in zip(*per_candidate)]
 
     def _batch(self, single: list[np.ndarray]) -> list[np.ndarray] | None:
         """The fault-free outputs of one batch run, if they are the outputs
         of the single runs."""
-        if self._candidates.ndim < 2 or self._candidates.shape[1] != 1:
+        if any(
+            values.ndim < 2 or values.shape[1] != 1
+            for values in self._candidates.values()
+        ):
             return None
         if any(result.ndim < 2 or result.shape[1] != 1 for result in single):
             return None
@@ -312,7 +323,7 @@ class _Probe:
 
 def _probe_model(
     model: onnx.ModelProto,
-    input_name: str,
+    input_names: list[str],
     weights: dict[str, np.ndarray],
     relu_inputs: list[str],
 ) -> onnx.ModelProto:
@@ -333,7 +344,7 @@ def _probe_model(
     # The leading dimension becomes free for the batch; the intermediate
     # shapes are stated for a batch of 1.
     for value in [
-        *(value for value in graph.input if value.name == input_name),
+        *(value for value in graph.input if value.name in input_names),
         *graph.output,
     ]:
         dims = value.type.tensor_type.shape.dim

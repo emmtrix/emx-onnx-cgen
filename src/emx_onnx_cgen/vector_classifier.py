@@ -166,26 +166,30 @@ def _softmax_over_last_axis(node: onnx.NodeProto, opset: int, shape: list[int]) 
     return all(dim == 1 for dim in shape[axis:-1])
 
 
+# The values of the graph inputs by name.
+Values = dict[str, np.ndarray]
+
+
 @dataclass(frozen=True)
 class Boundary:
-    values: np.ndarray
+    values: Values
     reason: str
 
 
 def boundaries(
     classifier: Classifier,
-    candidates: list[tuple[str, np.ndarray, np.ndarray]],
-    probabilities: Callable[[np.ndarray], np.ndarray],
-    low: np.float32,
-    high: np.float32,
+    candidates: list[tuple[str, Values, np.ndarray]],
+    probabilities: Callable[[Values], np.ndarray],
+    bounds: dict[str, tuple[np.float32, np.float32]],
     limit: int,
 ) -> list[Boundary]:
     """Per pair of classes, the point where the decision leaves the first
     class on the segment between the first candidates (``id, values,
     probabilities``) with a clear decision for each of them; at most
-    ``limit`` pairs, in the order of the classes.
-    ``probabilities(values)`` runs the model."""
-    first: dict[int, tuple[str, np.ndarray]] = {}
+    ``limit`` pairs, in the order of the classes. ``probabilities(values)``
+    runs the model; ``bounds`` are the lowest and highest value of each
+    input."""
+    first: dict[int, tuple[str, Values]] = {}
     for candidate_id, values, output in candidates:
         decision = classifier.classify(output)
         if decision.clear and decision.argmax not in first:
@@ -198,7 +202,7 @@ def boundaries(
             if len(found) == limit:
                 return found
             (one_id, start), (other_id, end) = first[one], first[other]
-            point = _bisect(classifier, one, start, end, probabilities, low, high)
+            point = _bisect(classifier, one, start, end, probabilities, bounds)
             found.append(
                 Boundary(
                     values=point,
@@ -216,15 +220,18 @@ def boundaries(
 def _bisect(
     classifier: Classifier,
     inside: int,
-    start: np.ndarray,
-    end: np.ndarray,
-    probabilities: Callable[[np.ndarray], np.ndarray],
-    low: np.float32,
-    high: np.float32,
-) -> np.ndarray:
-    def point(t: float) -> np.ndarray:
-        values = start.astype(np.float64) + t * (end.astype(np.float64) - start)
-        return np.clip(values.astype(np.float32), low, high)
+    start: Values,
+    end: Values,
+    probabilities: Callable[[Values], np.ndarray],
+    bounds: dict[str, tuple[np.float32, np.float32]],
+) -> Values:
+    def point(t: float) -> Values:
+        values = {}
+        for name, low_end in start.items():
+            wide = low_end.astype(np.float64)
+            moved = wide + t * (end[name].astype(np.float64) - wide)
+            values[name] = np.clip(moved.astype(np.float32), *bounds[name])
+        return values
 
     lower, upper = 0.0, 1.0
     for _ in range(BISECTION_STEPS):

@@ -504,8 +504,8 @@ that the candidates find; for a classifier (a Softmax output with
 the near ties. No C compiler runs;
 `--spec-out --reference-vectors PATH` names the file in the unit
 specification; `verify --vectors FILE` checks the generated C code against
-the file. For now the model needs one `float32` input with a static
-shape and `float32` outputs. See [`docs/reference-vectors.md`](docs/reference-vectors.md).
+the file. For now the model needs `float32` inputs with static shapes
+and `float32` outputs. See [`docs/reference-vectors.md`](docs/reference-vectors.md).
 
 Options:
 
@@ -518,10 +518,10 @@ Options:
 - `--max-faults`: Seeded weight faults (and Relu states) the selection uses at most, a seeded sample above; `0` writes every candidate without a selection (default: `2000`).
 - `--min-hits`: Selected vectors that find each fault the candidates find (default: `1`).
 - `--fault-delta`: A seeded fault scales one weight element by `1 + DELTA` (default: `0.01`).
-- `--real FILE`: Real inputs as further candidates, an `.npz` archive with one array for the graph input (or a `.npy` file with it) or an ONNX tensor file (`.pb`, `.pbtxt`), the samples along its first axis; or a directory of ONNX test data sets (`test_data_set_*/input_0.pb`), one sample per set. Samples outside the range are dropped.
+- `--real FILE`: Real inputs as further candidates, an `.npz` archive with one array per graph input (for one input also a `.npy` file or an ONNX tensor file, `.pb` or `.pbtxt`), the samples along the first axis; or a directory of ONNX test data sets (`test_data_set_*/input_<k>.pb`), one sample per set. Samples outside the range are dropped.
 - `--real-count`: Real inputs used at most, a seeded sample above (default: `64`).
 - `--real-per-class`: For a classifier, real inputs per class with a clear decision that are always selected (default: `1`).
-- `--range [LOW..HIGH]`, `--tolerance`: Input range and absolute tolerance for a model without `com.emmtrix.spec.range` on its input or without `com.emmtrix.spec.reference_tolerance_abs`.
+- `--range [LOW..HIGH]`, `--tolerance`: Input range for the graph inputs without `com.emmtrix.spec.range`, and absolute tolerance for a model without `com.emmtrix.spec.reference_tolerance_abs`.
 
 ## Troubleshooting
 
