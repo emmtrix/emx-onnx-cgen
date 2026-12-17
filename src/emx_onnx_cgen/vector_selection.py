@@ -115,13 +115,13 @@ def select_vectors(
     model: onnx.ModelProto,
     input_name: str,
     candidates: np.ndarray,
-    edges: int,
+    fixed: np.ndarray,
     session: SessionFactory,
     options: SelectionOptions,
     classifier: Goals | None = None,
 ) -> Selection:
     """Select from ``candidates`` (stacked along a new leading axis); the
-    first ``edges`` of them are always selected. ``session(model)`` is a
+    candidates where ``fixed`` is set are always selected. ``session(model)`` is a
     context manager that yields ``run(output_names, feed)`` of the reference
     runtime. ``classifier`` are further goals of a classifier."""
     weights = {
@@ -167,7 +167,7 @@ def select_vectors(
     goal_sets = [fault_goals[0], states]
     if classifier is not None:
         goal_sets.append(classifier)
-    chosen = _greedy(goal_sets, candidates.shape[0], edges, options.min_hits)
+    chosen = _greedy(goal_sets, fixed, options.min_hits)
     selected = np.zeros(candidates.shape[0], dtype=bool)
     selected[list(chosen)] = True
     report: dict[str, Any] = {
@@ -487,14 +487,15 @@ def _subscript(index: int, shape: tuple[int, ...]) -> str:
 
 
 def _greedy(
-    goal_sets: list[Goals], count: int, edges: int, min_hits: int
+    goal_sets: list[Goals], fixed: np.ndarray, min_hits: int
 ) -> tuple[int, ...]:
+    count = fixed.shape[0]
     hits = np.concatenate(
         [goals.hits.reshape(-1, count) for goals in goal_sets], axis=0
     )
     need = np.minimum(hits.sum(axis=1), min_hits)
     selected = np.zeros(count, dtype=bool)
-    selected[:edges] = True
+    selected |= fixed
     covered = hits[:, selected].sum(axis=1)
     picks: list[int] = []
     while True:

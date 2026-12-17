@@ -35,7 +35,8 @@ alone:
    range without 0), the range bounds and the class bounds, each value
    once (the nearest `float32` inside the range).
 4. `--count` random candidates, seeded with `--seed`: in turn uniform over
-   the range, uniform over each class and per element over a random class.
+   the range, uniform over each class and per element over a random class;
+   with `--real FILE` also real inputs (below).
 5. The expected outputs come from the reference runtime of `verify`
    (`--runtime`, default `auto`).
 6. For a classifier (below) it drops the saturated random candidates and
@@ -85,6 +86,28 @@ and runs it once per fault on all candidates in one batch if the input has
 a leading dimension of 1 and the batch gives the outputs of the single
 runs (else once per candidate). A small MLP takes about a second, a
 small CNN with 20 000 weights a few seconds with `onnx.reference`.
+
+### Real inputs
+
+`--real FILE` adds real inputs as candidates: a NumPy `.npz` archive
+(`numpy.savez(FILE, features=samples)`) with one array for the graph
+input, named after it (or the only array of the file; a `.npy` file with
+the array works as well), the samples along
+its first axis: the shape `(S, *input shape)`, or without a leading batch
+dimension of 1 (`(S, 3)` for an input `[1, 3]`). The values are read as
+`float32`. A sample with an element outside the range (or not finite) is
+dropped; of the others at most `--real-count` (default 64) are used, a
+sample seeded with `--seed`, in the order of the file. `REAL-<n>` is the
+`n`-th sample of the file, counted from 1.
+
+An `.npz` archive rather than the `input_*.pb` sets that `verify
+--test-data-dir` reads: one file holds any number of samples, and a data
+pipeline writes it with one call.
+
+For a classifier, per class the first `--real-per-class` (default 1) real
+inputs with a clear decision are always selected, as the edge vectors: the
+tests then hold a real case of every class the data covers. Otherwise the
+real inputs are candidates like the random ones.
 
 ### Classifiers
 
@@ -215,8 +238,10 @@ One JSON object (UTF-8):
 - `tolerance`: the absolute tolerance (`reference_tolerance_abs`, as the
   model metadata writes it) and the ID of the requirement that states it.
 - `generator`: the program, its version, the seed, the number of the
-  random candidates and the options of the selection; the same program,
-  model, options and seed give the same file.
+  random candidates, the options of the selection and of the real inputs
+  (`real`: their file with its SHA-256, `--real-count` and
+  `--real-per-class`; `null` without `--real`); the same program, model,
+  options, real inputs and seed give the same file.
 - `selection`: the report of the selection (`null` with `--max-faults
   0`): the number of candidates and of selected vectors, `min_hits`, when a
   vector finds a fault (`detection`), and per kind of fault (`faults` for
@@ -225,7 +250,9 @@ One JSON object (UTF-8):
   left out (`unchanged`, `failed`), those that a candidate finds
   (`detectable`) and those that a selected vector finds (`found`).
   `relu_states` counts the states, the sampled ones (`goals`), those that
-  a candidate reaches and those that a selected vector reaches. For a
+  a candidate reaches and those that a selected vector reaches. With
+  `--real`, `real` counts the samples of the file, those outside the range,
+  those used and those always selected. For a
   classifier, `classifier` names the classifier output (its C name), the
   number of classes, the saturated candidates dropped, the boundary
   candidates added and per goal (`class rest`, `a near tie`) whether a

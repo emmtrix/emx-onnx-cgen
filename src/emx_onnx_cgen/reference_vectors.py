@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, TypeVar
 
@@ -21,6 +21,7 @@ import onnx
 from .binding_manifest import FunctionBinding, ParamBinding
 from .compiler import Compiler, CompilerOptions
 from .errors import ReferenceVectorError
+from .real_inputs import RealInputs, load_real_inputs
 from .unit_spec.builder import id_prefix
 from .unit_spec.metadata import (
     MODEL_KEYS,
@@ -73,6 +74,12 @@ class VectorOptions:
     max_faults: int = 2000
     min_hits: int = 1
     fault_delta: float = 0.01
+    # --real: an .npz file of real inputs, of which at most real_count are
+    # candidates; per class of a classifier the first real_per_class with a
+    # clear decision are always selected.
+    real: Path | None = None
+    real_count: int = 64
+    real_per_class: int = 1
     # --range and --tolerance, for a model without the spec metadata.
     value_range: str | None = None
     tolerance: str | None = None
@@ -97,6 +104,8 @@ class _Candidate:
     id: str
     reason: str
     values: np.ndarray
+    # Always selected: the edge vectors and the real inputs per class.
+    fixed: bool = False
 
 
 @dataclass(frozen=True)
@@ -115,6 +124,12 @@ def build_reference_vectors(
         raise ReferenceVectorError(f"--count {options.count} is negative")
     if options.seed < 0:
         raise ReferenceVectorError(f"--seed {options.seed} is negative")
+    if options.real_count < 0:
+        raise ReferenceVectorError(f"--real-count {options.real_count} is negative")
+    if options.real_per_class < 0:
+        raise ReferenceVectorError(
+            f"--real-per-class {options.real_per_class} is negative"
+        )
     check_selection_options(_selection_options(options, 0.0))
     model_bytes = model_path.read_bytes()
     # onnx.load reads external data relative to the model file.
@@ -129,6 +144,19 @@ def build_reference_vectors(
     ]
     _check_params(function, [input_param, *output_params])
     classifier = find_classifier(model, float(tolerance))
+    real = (
+        None
+        if options.real is None
+        else load_real_inputs(
+            options.real,
+            graph_input.value.name,
+            graph_input.shape,
+            graph_input.value_range,
+            options.real_count,
+            options.seed,
+        )
+    )
+    candidates = [*_candidates(graph_input, options), *_real_candidates(real)]
     runtime, notes, pool = _with_runtime(
         model,
         options.runtime,
@@ -136,20 +164,30 @@ def build_reference_vectors(
             runtime,
             model,
             graph_input,
-            _candidates(graph_input, options),
+            candidates,
             classifier,
             _selection_options(options, float(tolerance)),
             options.count,
+            options.real_per_class,
         ),
     )
     candidates, outputs, selection = pool.candidates, pool.outputs, pool.selection
     output_shapes = _output_shapes(outputs)
     chosen = range(len(candidates)) if selection is None else selection.chosen
+    if real is not None:
+        notes = (
+            *notes,
+            f"Real inputs: {len(real.used)} of {real.samples} samples of "
+            f"{real.file} ({real.outside} outside the range), {pool.fixed_real} "
+            "always selected",
+        )
     if classifier is not None:
         classifier_param = output_params[classifier.output_index].name
         notes = (*notes, pool.classifier_note(classifier, classifier_param))
     if selection is not None:
         notes = (*notes, selection.note())
+        if real is not None:
+            selection.report["real"] = {**real.report(), "fixed": pool.fixed_real}
         if classifier is not None:
             selection.report["classifier"] = {
                 "output": classifier_param,
@@ -183,6 +221,14 @@ def build_reference_vectors(
             "max_faults": options.max_faults,
             "min_hits": options.min_hits,
             "fault_delta": options.fault_delta,
+            "real": None
+            if real is None
+            else {
+                "file": real.file,
+                "sha256": real.sha256,
+                "count": options.real_count,
+                "per_class": options.real_per_class,
+            },
         },
         "selection": None if selection is None else selection.report,
         "vectors": [
@@ -259,10 +305,11 @@ class _Pool:
     candidates: list[_Candidate]
     outputs: list[list[np.ndarray]]
     selection: Selection | None
-    # Random candidates of a classifier dropped as saturated, and the
-    # boundary candidates added.
+    # Random candidates of a classifier dropped as saturated, the boundary
+    # candidates added and the real inputs always selected.
     saturated: int = 0
     boundaries: int = 0
+    fixed_real: int = 0
 
     def classifier_note(self, classifier: Classifier, param: str) -> str:
         return (
@@ -280,23 +327,31 @@ def _pool(
     classifier: Classifier | None,
     options: SelectionOptions,
     boundary_limit: int,
+    real_per_class: int,
 ) -> _Pool:
-    """The candidates with their outputs and the selection from them; at
-    most ``boundary_limit`` boundary candidates of a classifier."""
+    """The candidates with their outputs and the selection from them; for a
+    classifier at most ``boundary_limit`` boundary candidates and per class
+    ``real_per_class`` real inputs always selected."""
     input_name = graph_input.value.name
     outputs = _run(runtime, model, input_name, candidates)
-    saturated = added = 0
+    saturated = added = fixed_real = 0
     if classifier is not None:
         index = classifier.output_index
         keep = [
             position
             for position, candidate in enumerate(candidates)
-            if candidate.id.startswith("EDGE-")
+            if not candidate.id.startswith("GEN-")
             or not classifier.saturated(outputs[position][index])
         ]
         saturated = len(candidates) - len(keep)
         candidates = [candidates[position] for position in keep]
         outputs = [outputs[position] for position in keep]
+        candidates = _fix_real(candidates, outputs, classifier, real_per_class)
+        fixed_real = sum(
+            1
+            for candidate in candidates
+            if candidate.fixed and candidate.id.startswith("REAL-")
+        )
         extra = _boundary_candidates(
             runtime, model, graph_input, classifier, candidates, outputs, boundary_limit
         )
@@ -309,7 +364,7 @@ def _pool(
             model,
             input_name,
             np.stack([candidate.values for candidate in candidates]),
-            sum(1 for candidate in candidates if candidate.id.startswith("EDGE-")),
+            np.array([candidate.fixed for candidate in candidates], dtype=bool),
             lambda probe: reference_session(runtime, probe),
             options,
             classifier=(
@@ -320,7 +375,50 @@ def _pool(
                 )
             ),
         )
-    return _Pool(candidates, outputs, selection, saturated, added)
+    return _Pool(candidates, outputs, selection, saturated, added, fixed_real)
+
+
+def _real_candidates(real: RealInputs | None) -> list[_Candidate]:
+    if real is None:
+        return []
+    return [
+        _Candidate(
+            id=f"REAL-{sample.number:03d}",
+            reason=f"real: sample {sample.number} of {real.samples} in {real.file}",
+            values=sample.values,
+        )
+        for sample in real.used
+    ]
+
+
+def _fix_real(
+    candidates: list[_Candidate],
+    outputs: list[list[np.ndarray]],
+    classifier: Classifier,
+    per_class: int,
+) -> list[_Candidate]:
+    """Per class, the first ``per_class`` real inputs with a clear decision
+    are always selected."""
+    taken: dict[int, int] = {}
+    fixed = []
+    for candidate, output in zip(candidates, outputs):
+        decision = classifier.classify(output[classifier.output_index])
+        if (
+            candidate.id.startswith("REAL-")
+            and decision.clear
+            and taken.get(decision.argmax, 0) < per_class
+        ):
+            taken[decision.argmax] = taken.get(decision.argmax, 0) + 1
+            candidate = replace(
+                candidate,
+                fixed=True,
+                reason=(
+                    f"{candidate.reason}, a real input with a clear decision "
+                    f"for class {classifier.class_name(decision.argmax)}"
+                ),
+            )
+        fixed.append(candidate)
+    return fixed
 
 
 def _boundary_candidates(
@@ -558,6 +656,7 @@ def _candidates(graph_input: _Input, options: VectorOptions) -> list[_Candidate]
                 id=f"EDGE-{len(candidates) + 1:03d}",
                 reason=reason,
                 values=np.full(shape, element, dtype=np.float32),
+                fixed=True,
             )
         )
     rng = np.random.default_rng(options.seed)

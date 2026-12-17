@@ -1,6 +1,6 @@
 # Reference vectors for the model function
 
-**Status**: `in progress` (format and `--reference-vectors`: emmtrix/emx-onnx-cgen#949; `vectors` without selection: emmtrix/emx-onnx-cgen#950; `verify --vectors`: emmtrix/emx-onnx-cgen#951; selection by seeded faults: emmtrix/emx-onnx-cgen#952; classifiers: emmtrix/emx-onnx-cgen#953).
+**Status**: `in progress` (format and `--reference-vectors`: emmtrix/emx-onnx-cgen#949; `vectors` without selection: emmtrix/emx-onnx-cgen#950; `verify --vectors`: emmtrix/emx-onnx-cgen#951; selection by seeded faults: emmtrix/emx-onnx-cgen#952; classifiers: emmtrix/emx-onnx-cgen#953; real inputs: emmtrix/emx-onnx-cgen#954).
 
 ## Problem
 
@@ -43,9 +43,8 @@ model is the same.
 `vectors` ([`docs/reference-vectors.md`](../reference-vectors.md)) writes
 the file with edge vectors and random candidates and selects the vectors
 by seeded weight faults, Relu states and, for a classifier, its classes
-and numeric edges. Still to come: **real inputs**
-(`--real FILE`) as further candidates; those outside the range are
-dropped.
+and numeric edges, with real inputs (`--real FILE`) as further
+candidates. Still to come: more model shapes (steps below).
 
 ### Options considered
 
@@ -87,10 +86,7 @@ dropped.
 
 ## Steps
 
-1. **Real inputs.** `--real FILE` (the format that `--calibration-data`
-   will read, see open questions), per predicted class a number of real
-   inputs with a clear decision as fixed vectors.
-2. **More model shapes.** Several inputs, integer and quantized inputs
+1. **More model shapes.** Several inputs, integer and quantized inputs
    (ranges from scale and zero point), dynamic dims (`--input-dim`).
 
 Per node function (intermediate tensors under their C names, so that a test
@@ -99,9 +95,6 @@ file; the format leaves room for it.
 
 ## Open questions
 
-- **Format of real data**: the same file as the calibration data of the
-  value ranges (`calibrated`, not implemented yet)? `.npz` with one array per
-  model input, or the `input_*.pb` sets that `verify --test-data-dir` reads?
 - **Size limits**: how large may a test script of the test tool get? The
   prototype estimates 380 000 lines for 89 vectors of a keyword-spotting CNN
   (1970 values per test); a limit would cap `--max-vectors` or the

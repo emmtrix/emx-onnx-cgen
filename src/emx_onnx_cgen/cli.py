@@ -1851,6 +1851,33 @@ def _build_parser() -> argparse.ArgumentParser:
         help=("A seeded fault scales one weight element by 1 + DELTA (default: 0.01)"),
     )
     vectors_parser.add_argument(
+        "--real",
+        type=Path,
+        default=None,
+        metavar="FILE",
+        help=(
+            "Real inputs as further candidates: an .npz file with one array "
+            "for the graph input (or a .npy file with it), the samples along "
+            "its first axis; those "
+            "outside the range are dropped"
+        ),
+    )
+    vectors_parser.add_argument(
+        "--real-count",
+        type=int,
+        default=64,
+        help="Real inputs used at most, a seeded sample above (default: 64)",
+    )
+    vectors_parser.add_argument(
+        "--real-per-class",
+        type=int,
+        default=1,
+        help=(
+            "For a classifier, real inputs per class with a clear decision "
+            "that are always selected (default: 1)"
+        ),
+    )
+    vectors_parser.add_argument(
         "--range",
         dest="value_range",
         type=str,
@@ -1916,7 +1943,7 @@ def _apply_base_dir(args: argparse.Namespace, parser: argparse.ArgumentParser) -
         parser.error(
             f"--model-base-dir {model_base_dir} does not exist or is not a directory"
         )
-    path_fields = ("model", "test_data_dir", "vectors")
+    path_fields = ("model", "test_data_dir", "vectors", "real")
     for field in path_fields:
         value = getattr(args, field, None)
         if value is None:
@@ -1971,6 +1998,9 @@ def _handle_vectors(args: argparse.Namespace) -> int:
         max_faults=args.max_faults,
         min_hits=args.min_hits,
         fault_delta=args.fault_delta,
+        real=args.real,
+        real_count=args.real_count,
+        real_per_class=args.real_per_class,
         value_range=args.value_range,
         tolerance=args.tolerance,
     )
