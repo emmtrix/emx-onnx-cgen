@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -148,6 +150,7 @@ def test_cli_writes_the_vector_file(tmp_path: Path) -> None:
         "max_faults": 0,
         "min_hits": 1,
         "fault_delta": 0.01,
+        "input_dim": [],
         "real": None,
     }
     assert document["selection"] is None
@@ -1405,3 +1408,70 @@ def test_verify_vectors_with_integer_values(tmp_path: Path) -> None:
     assert result.exit_code == 1
     vector_id = document["vectors"][0]["id"]
     assert f"{vector_id} label[0]: expected {label[0]}, got " in result.result
+
+
+# -- dynamic dimensions ---------------------------------------------------------------
+
+
+def _dynamic_mlp(model: onnx.ModelProto | None = None) -> onnx.ModelProto:
+    model = _mlp() if model is None else model
+    for value in (model.graph.input[0], model.graph.output[0]):
+        value.type.tensor_type.shape.dim[0].dim_param = "N"
+    return model
+
+
+def test_input_dim_pins_a_dynamic_input(tmp_path: Path) -> None:
+    options = VectorOptions(model_name="mlp", count=6)
+    static = build_reference_vectors(_save(_mlp(), tmp_path), options).document
+    pinned = build_reference_vectors(
+        _save(_dynamic_mlp(), tmp_path), replace(options, input_dims=("N=1",))
+    ).document
+    assert pinned["generator"]["input_dim"] == ["N=1"]
+    assert static["generator"]["input_dim"] == []
+    assert pinned["parameters"] == static["parameters"]
+    assert pinned["vectors"] == static["vectors"]
+
+
+def test_input_dim_keeps_a_classifier(tmp_path: Path) -> None:
+    document = build_reference_vectors(
+        _save(_dynamic_mlp(_classifier()), tmp_path),
+        VectorOptions(model_name="mlp", count=6, input_dims=("N=1",)),
+    ).document
+    assert document["selection"]["classifier"]["classes"] == 3
+    assert all(vector["classification"] for vector in document["vectors"])
+
+
+@pytest.mark.parametrize(
+    ("input_dims", "message"),
+    [
+        ((), "has a dynamic or unknown dimension. Hint: pin it with --input-dim"),
+        (("N<=4",), "has a dynamic or unknown dimension"),
+        (("N",), "Invalid --input-dim 'N'"),
+        (("M=1",), "--input-dim M=1: no dynamic input dimension uses the parameter"),
+    ],
+)
+def test_input_dim_errors(
+    tmp_path: Path, input_dims: tuple[str, ...], message: str
+) -> None:
+    with pytest.raises(ReferenceVectorError, match=re.escape(message)):
+        build_reference_vectors(
+            _save(_dynamic_mlp(), tmp_path),
+            VectorOptions(model_name="mlp", input_dims=input_dims),
+        )
+
+
+def test_verify_vectors_with_input_dim(tmp_path: Path) -> None:
+    model_path = _save(_dynamic_mlp(), tmp_path)
+    vector_path = tmp_path / "mlp_vectors.json"
+    vectors = build_reference_vectors(
+        model_path,
+        VectorOptions(model_name="model", count=4, max_faults=0, input_dims=("N=1",)),
+    )
+    vector_path.write_text(vectors.to_json(), encoding="utf-8")
+    result = _verify(model_path, vector_path, "--input-dim", "N=1")
+    assert result.exit_code == 0, result.result
+    result = _verify(model_path, vector_path)
+    assert result.exit_code == 1
+    assert "has the shape ('N', 3). Hint: pass the --input-dim options" in (
+        result.result
+    )

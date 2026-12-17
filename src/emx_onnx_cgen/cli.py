@@ -1899,6 +1899,18 @@ def _build_parser() -> argparse.ArgumentParser:
             "com.emmtrix.spec.reference_tolerance_abs"
         ),
     )
+    vectors_parser.add_argument(
+        "--input-dim",
+        action="append",
+        default=[],
+        type=_parse_input_dim_arg,
+        help=(
+            "Pin a dynamic input dimension, as for compile (--input-dim batch=1, "
+            "--input-dim images:0=1); the vectors hold for the C code compiled "
+            "with the same options. Every input dimension must end up fixed. "
+            "Repeatable."
+        ),
+    )
     return parser
 
 
@@ -2005,6 +2017,7 @@ def _handle_vectors(args: argparse.Namespace) -> int:
         real_per_class=args.real_per_class,
         value_range=args.value_range,
         tolerance=args.tolerance,
+        input_dims=tuple(args.input_dim),
     )
     try:
         vectors = build_reference_vectors(model_path, options)
@@ -4620,6 +4633,17 @@ def _vector_testbench_inputs(vector_file: VectorFile, graph: Any) -> dict[str, A
             raise CodegenError(
                 f"The vector file gives {inputs[value.name].dtype} values for the "
                 f"graph input {value.name!r}, which is not a tensor of that type"
+            )
+        shape = tuple(inputs[value.name].shape)
+        if any(value.type.dim_params) or tuple(value.type.shape) != shape:
+            stated = tuple(
+                param or dim
+                for param, dim in zip(value.type.dim_params, value.type.shape)
+            )
+            raise CodegenError(
+                f"The vector file gives values of the shape {shape} for the graph "
+                f"input {value.name!r}, which has the shape {stated}. Hint: pass "
+                "the --input-dim options of the vector file (generator.input_dim)"
             )
     return dict(inputs)
 

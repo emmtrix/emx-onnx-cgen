@@ -21,6 +21,7 @@ import onnx
 from .binding_manifest import FunctionBinding, ParamBinding
 from .compiler import Compiler, CompilerOptions
 from .errors import ReferenceVectorError
+from .input_dim_overrides import apply_input_dim_overrides, parse_input_dim_overrides
 from .real_inputs import RealInputs, load_real_inputs
 from .unit_spec.builder import id_prefix
 from .unit_spec.metadata import MODEL_KEYS, SPEC_PREFIX, spec_props
@@ -76,6 +77,8 @@ class VectorOptions:
     # --range and --tolerance, for a model without the spec metadata.
     value_range: str | None = None
     tolerance: str | None = None
+    # --input-dim, as compile takes it: pins the dynamic input dimensions.
+    input_dims: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -121,14 +124,17 @@ def build_reference_vectors(
     model = onnx.load(str(model_path))
     model_meta = spec_props(model.metadata_props, MODEL_KEYS, "the model")
     tolerance, requirement = _tolerance(model_meta, options)
-    graph_inputs = vector_inputs(model, options.value_range)
-    function = _model_function(model, options.model_name)
+    # The C function and the shapes come from the pinned model; the reference
+    # runtime runs the model as it is, as in verify.
+    pinned = _pinned(model, options.input_dims)
+    graph_inputs = vector_inputs(pinned, options.value_range)
+    function = _model_function(pinned, options.model_name)
     input_params = [_param(function, "input", item.name) for item in graph_inputs]
     output_params = [
         _param(function, "output", value.name) for value in model.graph.output
     ]
     _check_params(function, [*input_params, *output_params])
-    classifier = find_classifier(model, float(tolerance))
+    classifier = find_classifier(pinned, float(tolerance))
     real = (
         None
         if options.real is None
@@ -213,6 +219,7 @@ def build_reference_vectors(
             "max_faults": options.max_faults,
             "min_hits": options.min_hits,
             "fault_delta": options.fault_delta,
+            "input_dim": list(options.input_dims),
             "real": None
             if real is None
             else {
@@ -494,6 +501,18 @@ def _tolerance(
 
 
 # -- C names ------------------------------------------------------------------
+
+
+def _pinned(model: onnx.ModelProto, specs: tuple[str, ...]) -> onnx.ModelProto:
+    if not specs:
+        return model
+    pinned = onnx.ModelProto()
+    pinned.CopyFrom(model)
+    try:
+        apply_input_dim_overrides(pinned, parse_input_dim_overrides(list(specs)))
+    except ValueError as exc:
+        raise ReferenceVectorError(str(exc)) from exc
+    return pinned
 
 
 def _model_function(model: onnx.ModelProto, model_name: str) -> FunctionBinding:
