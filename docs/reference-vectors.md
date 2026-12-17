@@ -51,8 +51,14 @@ alone:
 
 For now the model needs `float32` or integer inputs (`int8` to `int64`,
 `uint8` to `uint64`) with static shapes and `float32` or integer outputs,
-and the model function no parameters besides them. Further model shapes
-are planned in [`plans/reference-vectors.md`](plans/reference-vectors.md).
+and the model function no parameters besides them (no dimension
+parameters, no state). A dynamic input dimension is pinned with
+`--input-dim`, as for `compile` (`--input-dim batch=1`, `--input-dim
+images:0=1`): the C function and the shapes of the file come from the
+pinned model, the expected outputs from the model as it is (as in
+`verify`). Every input dimension must end up fixed; a bound
+(`batch<=4`) keeps it dynamic and is an error. The vectors hold for the C
+code compiled with the same `--input-dim` options.
 
 ### Input ranges
 
@@ -204,8 +210,9 @@ the test tool.
 
 `--vectors` cannot be combined with `--test-data-dir`, state pairs,
 `--per-node-accuracy` or `--verification` other than `global`; each graph
-input must be a tensor of the type the file gives for it. Integer outputs
-are compared as integers.
+input must be a tensor of the type and the static shape the file gives
+for it, so `verify` takes the `--input-dim` options of the file
+(`generator.input_dim`). Integer outputs are compared as integers.
 
 ## Format
 
@@ -229,7 +236,7 @@ One JSON object (UTF-8):
   "tolerance": {"abs": "1e-5", "requirement": "REQ-MLP-API-002"},
   "generator": {"program": "emx-onnx-cgen", "version": "…", "seed": 0,
                 "count": 64, "max_faults": 2000, "min_hits": 1,
-                "fault_delta": 0.01},
+                "fault_delta": 0.01, "input_dim": [], "real": null},
   "selection": {
     "candidates": 71, "selected": 8, "min_hits": 1,
     "detection": "an output element differs from the fault-free output by more than twice the tolerance",
@@ -285,7 +292,8 @@ One JSON object (UTF-8):
 - `tolerance`: the absolute tolerance (`reference_tolerance_abs`, as the
   model metadata writes it) and the ID of the requirement that states it.
 - `generator`: the program, its version, the seed, the number of the
-  random candidates, the options of the selection and of the real inputs
+  random candidates, the options of the selection, the `--input-dim`
+  options (`input_dim`, as given) and the options of the real inputs
   (`real`: their file with its SHA-256, `--real-count` and
   `--real-per-class`; `null` without `--real`); the same program, model,
   options, real inputs and seed give the same file.
@@ -335,3 +343,64 @@ Both lists write infinities and NaN as `inf`, `-inf` and `nan`. For now
 the file holds `float32` and integer tensors with static shapes only;
 other element types and dynamic dimensions come with later format
 versions. A reader checks `dtype` before it reads the values.
+
+## Design
+
+**Problem.** The unit specification states that the model function
+computes the ONNX model within `reference_tolerance_abs`
+(`REQ-<P>-API-002`), but names no inputs to test that with. A unit test
+tool would have to make up inputs and expected outputs itself, and could
+not tell whether its tests notice a wrong result. Reference vectors close
+that gap: inputs in the specified range with the expected outputs, chosen
+so that together they detect every fault of a given kind that the
+tolerance lets them detect, and checked against the generated C before
+they are shipped.
+
+**Decision.**
+
+- A command of its own, `vectors`, writes the file from the ONNX model
+  alone. It is not part of `compile`, which depends on no runtime;
+  `--spec-out` only gets the path (`--reference-vectors`), so the C code
+  and the spec stay independent of the vectors (compile/verify parity).
+- The expected outputs and the selection come from the runtime of
+  `verify` (`onnx.reference`, closer to the ONNX standard; ONNX Runtime
+  only for custom operators): one runtime, the same that `verify
+  --vectors` compares against.
+- The vectors are selected by seeded weight faults: a fault in a weight is
+  what a wrong conversion or a wrong kernel shows as, and the selection
+  gives a small suite with a reason for each vector.
+- `verify --vectors` checks the C code. The file thus depends neither on
+  the C code nor on the compiler that checks it; a new C file needs no new
+  vectors as long as the model is the same.
+
+**Options considered.**
+
+- Random vectors only: nothing says whether they detect anything, and a
+  suite large enough to be safe is too large for a unit test tool (one
+  test per vector).
+- Coverage of the C code as the goal: most kernels are loops without
+  branches on the values; any input reaches full coverage.
+- Everything from ONNX Runtime: faster, but the expected outputs would come
+  from another runtime than `verify` uses, and the file would ship ORT's
+  deviations from the standard.
+- ORT for the selection only: fast where `onnx.reference` is slow (large
+  convolutions), but two runtimes per run. Only if the selection turns out
+  too slow (below).
+- `vectors` checks the C code itself: it would need a C compiler, duplicate
+  the testbench of `verify`, tie the file to one C file and report a result
+  that holds only for its own compiler.
+
+**Open questions.**
+
+- Size limits: how large may a test script of the test tool get? Tests of
+  a keyword-spotting CNN have about 2000 values each; a limit would cap the
+  number of vectors.
+- Speed of `onnx.reference` for the selection of a larger CNN (thousands of
+  faults on hundreds of candidates); if too slow, ORT for the selection
+  only.
+- Tolerance for CNNs: with many summands the deviation of the C code comes
+  close to `1e-4`; the model owner justifies the tolerance, `verify
+  --vectors` only reports the largest deviation.
+- Later extension: the intermediate tensors per node function, so that a
+  test tool can test each node function on its own; the format leaves room
+  for it.

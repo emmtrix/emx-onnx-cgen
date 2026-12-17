@@ -222,7 +222,8 @@ def _static_shape(value: onnx.ValueInfoProto, owner: str) -> tuple[int, ...]:
     ):
         raise ReferenceVectorError(
             f"vectors supports static shapes for now; {owner} has a dynamic "
-            "or unknown dimension. Hint: export the model with static shapes"
+            "or unknown dimension. Hint: pin it with --input-dim NAME=N (as for "
+            "compile), or export the model with static shapes"
         )
     return tuple(dim.dim_value for dim in dims)
 
