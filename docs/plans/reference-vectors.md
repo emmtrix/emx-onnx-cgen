@@ -1,6 +1,6 @@
 # Reference vectors for the model function
 
-**Status**: `in progress` (format and `--reference-vectors`: emmtrix/emx-onnx-cgen#949; `vectors` without selection: emmtrix/emx-onnx-cgen#950; `verify --vectors`: emmtrix/emx-onnx-cgen#951; selection by seeded faults: emmtrix/emx-onnx-cgen#952; classifiers: emmtrix/emx-onnx-cgen#953; real inputs: emmtrix/emx-onnx-cgen#954, emmtrix/emx-onnx-cgen#955; several inputs: emmtrix/emx-onnx-cgen#956).
+**Status**: `in progress` (format and `--reference-vectors`: emmtrix/emx-onnx-cgen#949; `vectors` without selection: emmtrix/emx-onnx-cgen#950; `verify --vectors`: emmtrix/emx-onnx-cgen#951; selection by seeded faults: emmtrix/emx-onnx-cgen#952; classifiers: emmtrix/emx-onnx-cgen#953; real inputs: emmtrix/emx-onnx-cgen#954, emmtrix/emx-onnx-cgen#955; several inputs: emmtrix/emx-onnx-cgen#956; integer and quantized inputs: emmtrix/emx-onnx-cgen#957).
 
 ## Problem
 
@@ -44,8 +44,8 @@ model is the same.
 the file with edge vectors and random candidates and selects the vectors
 by seeded weight faults, Relu states and, for a classifier, its classes
 and numeric edges, with real inputs (`--real FILE`) as further
-candidates, for models with several inputs. Still to come: more model
-shapes (steps below).
+candidates, for models with several, integer and quantized inputs. Still
+to come: more model shapes (steps below).
 
 ### Options considered
 
@@ -87,8 +87,7 @@ shapes (steps below).
 
 ## Steps
 
-1. **More model shapes.** Integer and quantized inputs (ranges from scale
-   and zero point), dynamic dims (`--input-dim`).
+1. **More model shapes.** Dynamic dims (`--input-dim`).
 
 Per node function (intermediate tensors under their C names, so that a test
 tool can test each node function on its own) is a later extension of the

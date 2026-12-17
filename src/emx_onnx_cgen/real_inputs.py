@@ -32,6 +32,8 @@ class GraphInput:
     # Static.
     shape: tuple[int, ...]
     value_range: Interval
+    # float32 or an integer type.
+    dtype: np.dtype = np.dtype(np.float32)
 
 
 @dataclass(frozen=True)
@@ -113,7 +115,12 @@ def load_real_inputs(
         used=tuple(
             RealSample(
                 position + 1,
-                {name: array[position] for name, array in samples.items()},
+                {
+                    graph_input.name: samples[graph_input.name][position].astype(
+                        graph_input.dtype
+                    )
+                    for graph_input in inputs
+                },
             )
             for position in positions
         ),
@@ -283,4 +290,15 @@ def _samples(array: np.ndarray, graph_input: GraphInput, path: Path) -> np.ndarr
             f"The real inputs {path} for {input_name!r} have the shape "
             f"{tuple(array.shape)}, not {expected}"
         )
+    if np.issubdtype(graph_input.dtype, np.integer):
+        # Kept as read: the range check drops what the type cannot hold.
+        if np.issubdtype(array.dtype, np.floating):
+            with np.errstate(invalid="ignore"):
+                fraction = np.isfinite(array) & (array != np.floor(array))
+            if fraction.any():
+                raise ReferenceVectorError(
+                    f"The real inputs {path} hold values with a fraction for "
+                    f"{input_name!r}, which is {graph_input.dtype.name}"
+                )
+        return array.reshape((array.shape[0], *shape))
     return array.astype(np.float32).reshape((array.shape[0], *shape))

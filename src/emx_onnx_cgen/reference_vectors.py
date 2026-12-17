@@ -21,17 +21,9 @@ import onnx
 from .binding_manifest import FunctionBinding, ParamBinding
 from .compiler import Compiler, CompilerOptions
 from .errors import ReferenceVectorError
-from .real_inputs import GraphInput, RealInputs, load_real_inputs
+from .real_inputs import RealInputs, load_real_inputs
 from .unit_spec.builder import id_prefix
-from .unit_spec.metadata import (
-    MODEL_KEYS,
-    SPEC_PREFIX,
-    VALUE_KEYS,
-    Interval,
-    ValueMetadata,
-    parse_interval,
-    spec_props,
-)
+from .unit_spec.metadata import MODEL_KEYS, SPEC_PREFIX, spec_props
 from .vector_classifier import Classifier, Values, boundaries, find_classifier
 from .vector_selection import (
     Selection,
@@ -40,6 +32,7 @@ from .vector_selection import (
     check_selection_options,
     select_vectors,
 )
+from .vector_inputs import VectorInput, vector_inputs
 from .verification_runtime import (
     AUTO,
     reference_session,
@@ -109,27 +102,6 @@ class _Candidate:
     fixed: bool = False
 
 
-@dataclass(frozen=True)
-class _Input:
-    value: onnx.ValueInfoProto
-    shape: tuple[int, ...]
-    value_range: Interval
-    classes: tuple[Interval, ...]
-    class_names: tuple[str, ...]
-
-    @property
-    def name(self) -> str:
-        return self.value.name
-
-    def spec(self) -> GraphInput:
-        return GraphInput(self.name, self.shape, self.value_range)
-
-    def bounds(self) -> tuple[np.float32, np.float32]:
-        """The lowest and highest float32 inside the range."""
-        low, high = self.value_range.low, self.value_range.high
-        return _inside(low, low, high), _inside(high, low, high)
-
-
 def build_reference_vectors(
     model_path: Path, options: VectorOptions
 ) -> ReferenceVectors:
@@ -149,7 +121,7 @@ def build_reference_vectors(
     model = onnx.load(str(model_path))
     model_meta = spec_props(model.metadata_props, MODEL_KEYS, "the model")
     tolerance, requirement = _tolerance(model_meta, options)
-    graph_inputs = _graph_inputs(model, options)
+    graph_inputs = vector_inputs(model, options.value_range)
     function = _model_function(model, options.model_name)
     input_params = [_param(function, "input", item.name) for item in graph_inputs]
     output_params = [
@@ -221,8 +193,14 @@ def build_reference_vectors(
                 for param, item in zip(input_params, graph_inputs)
             ),
             *(
-                _output_entry(param, shape)
-                for param, shape in zip(output_params, output_shapes)
+                _output_entry(param, shape, dtype)
+                for param, shape, dtype in zip(
+                    output_params,
+                    output_shapes,
+                    [result.dtype for result in outputs[0]]
+                    if outputs
+                    else [np.dtype(np.float32)] * len(output_params),
+                )
             ),
         ],
         "reference": {"runtime": runtime, "version": runtime_version(runtime)},
@@ -339,7 +317,7 @@ class _Pool:
 def _pool(
     runtime: str,
     model: onnx.ModelProto,
-    graph_inputs: list[_Input],
+    graph_inputs: list[VectorInput],
     candidates: list[_Candidate],
     classifier: Classifier | None,
     options: SelectionOptions,
@@ -450,7 +428,7 @@ def _fix_real(
 def _boundary_candidates(
     runtime: str,
     model: onnx.ModelProto,
-    graph_inputs: list[_Input],
+    graph_inputs: list[VectorInput],
     classifier: Classifier,
     candidates: list[_Candidate],
     outputs: list[list[np.ndarray]],
@@ -515,83 +493,6 @@ def _tolerance(
     return text, f"REQ-{prefix}-API-002"
 
 
-def _graph_inputs(model: onnx.ModelProto, options: VectorOptions) -> list[_Input]:
-    """The graph inputs without a value; ``--range`` is the range of those
-    that state none."""
-    initializers = {init.name for init in model.graph.initializer}
-    values = [value for value in model.graph.input if value.name not in initializers]
-    if not values:
-        raise ReferenceVectorError("The model has no graph input to give values to")
-    stated = [_stated_range(value) for value in values]
-    if options.value_range is not None and all(stated):
-        if len(values) == 1:
-            raise ReferenceVectorError(
-                f"--range {options.value_range}: graph input {values[0].name!r} "
-                f"states {SPEC_PREFIX}range = {stated[0]}. Hint: drop --range, "
-                "or change the model metadata"
-            )
-        raise ReferenceVectorError(
-            f"--range {options.value_range}: every graph input states its "
-            f"{SPEC_PREFIX}range. Hint: drop --range, or change the model metadata"
-        )
-    return [_graph_input(value, options) for value in values]
-
-
-def _stated_range(value: onnx.ValueInfoProto) -> str | None:
-    owner = f"graph input {value.name!r}"
-    meta = ValueMetadata.from_props(
-        spec_props(value.metadata_props, VALUE_KEYS, owner), owner
-    )
-    return None if meta.value_range is None else meta.value_range.text
-
-
-def _graph_input(value: onnx.ValueInfoProto, options: VectorOptions) -> _Input:
-    owner = f"graph input {value.name!r}"
-    tensor_type = value.type.tensor_type
-    if (
-        not value.type.HasField("tensor_type")
-        or tensor_type.elem_type != onnx.TensorProto.FLOAT
-    ):
-        raise ReferenceVectorError(
-            f"vectors supports float32 inputs for now; {owner} is not float32"
-        )
-    shape = _static_shape(value, owner)
-    meta = ValueMetadata.from_props(
-        spec_props(value.metadata_props, VALUE_KEYS, owner), owner
-    )
-    if meta.value_range is not None:
-        value_range = meta.value_range
-    elif options.value_range is not None:
-        value_range = parse_interval(options.value_range, key="range", owner="--range")
-    else:
-        raise ReferenceVectorError(
-            f"{owner} has no {SPEC_PREFIX}range. Hint: add the key to the "
-            "graph input (IR version 10 or later), or pass --range [low..high]"
-        )
-    names = tuple(
-        name.strip() for name in (meta.class_names or "").split(",") if name.strip()
-    )
-    return _Input(
-        value=value,
-        shape=shape,
-        value_range=value_range,
-        classes=meta.classes,
-        class_names=names if len(names) == len(meta.classes) else (),
-    )
-
-
-def _static_shape(value: onnx.ValueInfoProto, owner: str) -> tuple[int, ...]:
-    dims = value.type.tensor_type.shape.dim
-    if not value.type.tensor_type.HasField("shape") or any(
-        not dim.HasField("dim_value") for dim in dims
-    ):
-        raise ReferenceVectorError(
-            f"vectors supports static shapes for now; {owner} has a dynamic "
-            "or unknown dimension. Hint: export the model with static shapes"
-        )
-    return tuple(dim.dim_value for dim in dims)
-
-
 # -- C names ------------------------------------------------------------------
 
 
@@ -626,33 +527,7 @@ def _check_params(function: FunctionBinding, used: list[ParamBinding]) -> None:
 # -- candidates ---------------------------------------------------------------
 
 
-def _inside(value: float, low: float, high: float) -> np.float32:
-    """The float32 nearest to ``value`` within ``[low, high]``."""
-    result = np.float32(value)
-    if result < low:
-        result = np.nextafter(result, np.float32(np.inf))
-    if result > high:
-        result = np.nextafter(result, np.float32(-np.inf))
-    return np.float32(result)
-
-
-def _uniform(
-    rng: np.random.Generator, interval: Interval, shape: tuple[int, ...]
-) -> np.ndarray:
-    low = _inside(interval.low, interval.low, interval.high)
-    high = _inside(interval.high, interval.low, interval.high)
-    values = rng.uniform(interval.low, interval.high, size=shape)
-    return np.clip(values.astype(np.float32), low, high)
-
-
-def _class_label(graph_input: _Input, index: int) -> str:
-    interval = graph_input.classes[index].text
-    if graph_input.class_names:
-        return f"class {graph_input.class_names[index]} {interval}"
-    return f"class {interval}"
-
-
-def _candidates(inputs: list[_Input], options: VectorOptions) -> list[_Candidate]:
+def _candidates(inputs: list[VectorInput], options: VectorOptions) -> list[_Candidate]:
     """The edge vectors, then ``options.count`` random candidates."""
     candidates: list[_Candidate] = []
     seen: set[tuple[float, ...]] = set()
@@ -666,7 +541,7 @@ def _candidates(inputs: list[_Input], options: VectorOptions) -> list[_Candidate
                 id=f"EDGE-{len(candidates) + 1:03d}",
                 reason=reason,
                 values={
-                    item.name: np.full(item.shape, elements[item.name], np.float32)
+                    item.name: np.full(item.shape, elements[item.name], item.dtype)
                     for item in inputs
                 },
                 fixed=True,
@@ -691,14 +566,14 @@ def _candidates(inputs: list[_Input], options: VectorOptions) -> list[_Candidate
             kind = kinds[item.name][number % len(kinds[item.name])]
             every = _every(item, single)
             if kind == "range":
-                values[item.name] = _uniform(rng, item.value_range, item.shape)
+                values[item.name] = item.uniform(rng, item.value_range)
                 parts.append(f"{every} uniform over the range {item.value_range.text}")
             elif kind == "mixed":
-                values[item.name] = _mixed(rng, item)
+                values[item.name] = item.mixed(rng)
                 parts.append(f"{every} uniform over a random class")
             else:
-                values[item.name] = _uniform(rng, item.classes[kind], item.shape)
-                parts.append(f"{every} uniform over {_class_label(item, kind)}")
+                values[item.name] = item.uniform(rng, item.classes[kind])
+                parts.append(f"{every} uniform over {item.class_label(kind)}")
         candidates.append(
             _Candidate(
                 id=f"GEN-{number + 1:03d}",
@@ -709,25 +584,25 @@ def _candidates(inputs: list[_Input], options: VectorOptions) -> list[_Candidate
     return candidates
 
 
-def _every(item: _Input, single: bool) -> str:
+def _every(item: VectorInput, single: bool) -> str:
     return "every element" if single else f"every element of {item.name}"
 
 
-def _edges(inputs: list[_Input]) -> list[tuple[dict[str, np.float32], str]]:
+def _edges(inputs: list[VectorInput]) -> list[tuple[dict[str, np.generic], str]]:
     """The element of each input per edge vector, and why: every input at 0
     (or the midpoint of its range), at the lower and at the upper bound of
     its range; then one input at the bounds of each of its classes, the
     others as in the first edge."""
     single = len(inputs) == 1
-    base: dict[str, np.float32] = {}
+    base: dict[str, np.generic] = {}
     parts = []
     for item in inputs:
         low, high = item.value_range.low, item.value_range.high
         if low <= 0.0 <= high:
-            base[item.name] = _inside(0.0, low, high)
+            base[item.name] = item.element(0.0)
             parts.append(f"{_every(item, single)} 0")
         else:
-            base[item.name] = _inside((low + high) / 2, low, high)
+            base[item.name] = item.element((low + high) / 2)
             parts.append(
                 f"{_every(item, single)} at the midpoint of {item.value_range.text}"
             )
@@ -749,28 +624,20 @@ def _edges(inputs: list[_Input]) -> list[tuple[dict[str, np.float32], str]]:
         )
     others = "" if single else ", the other inputs as in EDGE-001"
     for item in inputs:
-        low, high = item.value_range.low, item.value_range.high
         for index, interval in enumerate(item.classes):
-            label = _class_label(item, index)
-            for side, bound in (("lower", interval.low), ("upper", interval.high)):
+            label = item.class_label(index)
+            for side, bound, rounding in (
+                ("lower", interval.low, "up"),
+                ("upper", interval.high, "down"),
+            ):
                 edges.append(
                     (
-                        {**base, item.name: _inside(bound, low, high)},
+                        {**base, item.name: item.element(bound, rounding)},
                         f"edge: {_every(item, single)} at the {side} bound of "
                         f"{label}{others}",
                     )
                 )
     return edges
-
-
-def _mixed(rng: np.random.Generator, graph_input: _Input) -> np.ndarray:
-    shape = graph_input.shape
-    choice = rng.integers(len(graph_input.classes), size=shape)
-    values = np.empty(shape, dtype=np.float32)
-    for index, interval in enumerate(graph_input.classes):
-        drawn = _uniform(rng, interval, shape)
-        values[choice == index] = drawn[choice == index]
-    return values
 
 
 # -- reference outputs ----------------------------------------------------------
@@ -809,13 +676,17 @@ def _run(
         for candidate in candidates:
             results = [np.asarray(value) for value in run(None, candidate.values)]
             for value, result in zip(model.graph.output, results):
-                if result.dtype != np.float32:
+                if not _supported(result.dtype):
                     raise ReferenceVectorError(
-                        f"vectors supports float32 outputs for now; graph "
-                        f"output {value.name!r} is {result.dtype}"
+                        f"vectors supports float32 and integer outputs for now; "
+                        f"graph output {value.name!r} is {result.dtype}"
                     )
             outputs.append(results)
     return outputs
+
+
+def _supported(dtype: np.dtype) -> bool:
+    return dtype == np.float32 or dtype.kind in "iu"
 
 
 def _output_shapes(outputs: list[list[np.ndarray]]) -> list[tuple[int, ...]]:
@@ -832,24 +703,27 @@ def _output_shapes(outputs: list[list[np.ndarray]]) -> list[tuple[int, ...]]:
 # -- the file -----------------------------------------------------------------
 
 
-def _input_entry(param: ParamBinding, graph_input: _Input) -> dict[str, Any]:
+def _input_entry(param: ParamBinding, graph_input: VectorInput) -> dict[str, Any]:
     return {
         "name": param.name,
         "direction": "in",
         "onnx_tensor": graph_input.name,
-        "dtype": "float32",
+        "dtype": graph_input.dtype.name,
         "shape": list(graph_input.shape),
         "range": graph_input.value_range.text,
+        "range_source": graph_input.range_source,
         "classes": ", ".join(interval.text for interval in graph_input.classes) or None,
     }
 
 
-def _output_entry(param: ParamBinding, shape: tuple[int, ...]) -> dict[str, Any]:
+def _output_entry(
+    param: ParamBinding, shape: tuple[int, ...], dtype: np.dtype
+) -> dict[str, Any]:
     return {
         "name": param.name,
         "direction": "out",
         "onnx_tensor": param.tensor,
-        "dtype": "float32",
+        "dtype": dtype.name,
         "shape": list(shape),
     }
 
@@ -879,6 +753,9 @@ def float32_decimal(value: float) -> str:
 
 
 def _values(array: np.ndarray) -> dict[str, list[str]]:
+    """Integers in decimal; float32 values as hex and decimal."""
+    if array.dtype.kind in "iu":
+        return {"decimal": [str(int(value)) for value in array.reshape(-1)]}
     flat = np.asarray(array, dtype=np.float32).reshape(-1)
     return {
         "hex": [float32_hex(value) for value in flat],
@@ -982,13 +859,19 @@ def _tensors(
     for name, param in params.items():
         if param["direction"] != direction:
             continue
-        if param["dtype"] != "float32":
-            raise ValueError(f"parameter {name} has dtype {param['dtype']}")
+        dtype = np.dtype(param["dtype"])
         entry = values[name]
-        exact = np.array([_parse_hex(text) for text in entry["hex"]], np.float32)
-        decimal = np.array([float(text) for text in entry["decimal"]], np.float32)
-        if not np.array_equal(exact, decimal, equal_nan=True):
-            raise ValueError(f"the hex and decimal values of {name} differ")
+        if dtype.kind in "iu":
+            # int() rejects a fraction; the array rejects a value the type
+            # cannot hold.
+            exact = np.array([int(text) for text in entry["decimal"]], dtype)
+        elif dtype == np.float32:
+            exact = np.array([_parse_hex(text) for text in entry["hex"]], np.float32)
+            decimal = np.array([float(text) for text in entry["decimal"]], np.float32)
+            if not np.array_equal(exact, decimal, equal_nan=True):
+                raise ValueError(f"the hex and decimal values of {name} differ")
+        else:
+            raise ValueError(f"parameter {name} has dtype {param['dtype']}")
         shape = tuple(int(dim) for dim in param["shape"])
         tensors[str(param["onnx_tensor"])] = exact.reshape(shape)
     return tensors
@@ -1005,18 +888,23 @@ class Deviation:
     vector: str
     tensor: str
     index: int
-    expected: float
-    actual: float
+    # int for an integer output.
+    expected: float | int
+    actual: float | int
 
     @property
     def diff(self) -> float:
-        return abs(self.actual - self.expected)
+        return float(abs(self.actual - self.expected))
 
     def format(self) -> str:
         return (
             f"{self.vector} {self.tensor}[{self.index}]: expected "
-            f"{float32_decimal(self.expected)}, got {float32_decimal(self.actual)}"
+            f"{_number(self.expected)}, got {_number(self.actual)}"
         )
+
+
+def _number(value: float | int) -> str:
+    return str(value) if isinstance(value, int) else float32_decimal(value)
 
 
 @dataclass
@@ -1032,6 +920,9 @@ class VectorComparison:
     def add(
         self, vector: str, tensor: str, expected: np.ndarray, actual: np.ndarray
     ) -> None:
+        if expected.dtype.kind in "iu":
+            self._add_integers(vector, tensor, expected, actual)
+            return
         expected_flat = expected.reshape(-1).astype(np.float32)
         actual_flat = actual.reshape(-1).astype(np.float32)
         for index, (want, got) in enumerate(zip(expected_flat, actual_flat)):
@@ -1048,6 +939,23 @@ class VectorComparison:
             if self.worst is None or diff > self._diff(self.worst):
                 self.worst = deviation
             if not diff <= self.tolerance:
+                self.outside.append(deviation)
+
+    def _add_integers(
+        self, vector: str, tensor: str, expected: np.ndarray, actual: np.ndarray
+    ) -> None:
+        # As Python integers: a float would round 64-bit values.
+        for index, (want, got) in enumerate(
+            zip(expected.reshape(-1).tolist(), actual.reshape(-1).tolist())
+        ):
+            self.values += 1
+            if want == got:
+                self.bit_identical += 1
+                continue
+            deviation = Deviation(vector, tensor, index, want, got)
+            if self.worst is None or deviation.diff > self._diff(self.worst):
+                self.worst = deviation
+            if not deviation.diff <= self.tolerance:
                 self.outside.append(deviation)
 
     @staticmethod

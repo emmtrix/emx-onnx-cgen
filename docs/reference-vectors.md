@@ -29,13 +29,16 @@ alone:
    and the model's `reference_tolerance_abs`. A model without them needs
    `--range [LOW..HIGH]` (the range of every input that states none) and
    `--tolerance`; an option that contradicts the metadata is an error.
+   Without both, an input takes a range of its own (below, "Input
+   ranges") if it has one.
 2. It compiles the model in-process for the C names of the function and its
    parameters (`--model-name`, as for `compile`); no C compiler runs.
 3. Edge vectors, every element of an input the same value: every input at
    0 (or the midpoint of a range without 0), at the lower and at the upper
    bound of its range; then one input at each class bound, the others as
    in the first edge vector. Each vector once; a value is the nearest
-   `float32` inside the range.
+   `float32` inside the range, for an integer input the nearest integer
+   (a lower bound rounds up, an upper one down).
 4. `--count` random candidates, seeded with `--seed`: per input in turn
    uniform over the range, uniform over each class and per element over a
    random class; with `--real FILE` also real inputs (below).
@@ -46,9 +49,30 @@ alone:
 7. It selects the vectors from the candidates by seeded faults (below);
    `--max-faults 0` writes every candidate instead.
 
-For now the model needs `float32` inputs with static shapes and
-`float32` outputs, and the model function no parameters besides them. Further model shapes are planned in
-[`plans/reference-vectors.md`](plans/reference-vectors.md).
+For now the model needs `float32` or integer inputs (`int8` to `int64`,
+`uint8` to `uint64`) with static shapes and `float32` or integer outputs,
+and the model function no parameters besides them. Further model shapes
+are planned in [`plans/reference-vectors.md`](plans/reference-vectors.md).
+
+### Input ranges
+
+The range of an input, in the order the first one applies
+(`range_source` in the file):
+
+- `specified`: its `com.emmtrix.spec.range`;
+- `option`: `--range`;
+- `type`: for an 8- or 16-bit integer input, every value of its type
+  (`[0..255]` for `uint8`). Wider integer inputs (indices, token IDs) rarely
+  take every value of their type and need a stated range;
+- `quantization`: for a `float32` input that only QuantizeLinear nodes
+  read, with a constant positive scale and zero point per tensor, the
+  values they represent: `scale * (qmin - zero_point)` to
+  `scale * (qmax - zero_point)` (the float32 nearest to each, the hull over
+  all of them), with `qmin` and `qmax` the limits of the quantized type.
+  Beyond, they saturate.
+
+Else the input needs one of the first two. The range of an integer input
+lies within its type, and it and each of its classes holds an integer.
 
 ### Selection by seeded faults
 
@@ -109,7 +133,8 @@ or without a leading batch dimension of 1 (`(S, 3)` for an input
   only one of the set (for one input), else `input_<k>` for the `k`-th
   graph input. A directory that holds the input files itself is one set.
 
-The values are read as `float32`. A sample with an element of some input
+The values are read as `float32`, for an integer input as integers (a
+value with a fraction is an error). A sample with an element of some input
 outside the range of that input (or not finite) is dropped; of the others at most `--real-count`
 (default 64) are used, a sample seeded with `--seed`, in the order of the
 file. `REAL-<n>` is the `n`-th sample of the file (or set of the
@@ -178,8 +203,9 @@ holds for the C compiler that `verify` uses (`--cc`), not for the one of
 the test tool.
 
 `--vectors` cannot be combined with `--test-data-dir`, state pairs,
-`--per-node-accuracy` or `--verification` other than `global`; the graph
-inputs must be `float32` tensors.
+`--per-node-accuracy` or `--verification` other than `global`; each graph
+input must be a tensor of the type the file gives for it. Integer outputs
+are compared as integers.
 
 ## Format
 
@@ -194,7 +220,7 @@ One JSON object (UTF-8):
   "parameters": [
     {"name": "features", "direction": "in", "onnx_tensor": "features",
      "dtype": "float32", "shape": [1, 3],
-     "range": "[-4.0..4.0]",
+     "range": "[-4.0..4.0]", "range_source": "specified",
      "classes": "[-4.0..-3.1], [-3.0..3.0], [3.1..4.0]"},
     {"name": "probabilities", "direction": "out",
      "onnx_tensor": "probabilities", "dtype": "float32", "shape": [1, 2]}
@@ -247,9 +273,11 @@ One JSON object (UTF-8):
 - `function`: the C name of the model function.
 - `parameters`: its tensor parameters in the order of the C signature,
   under their C names (as the API header names them), with the ONNX tensor
-  each one carries, the element type and the shape. An input lists the
-  `range` and `classes` of its spec metadata in the constraint notation of
-  the spec (`null` without them); the vectors stay inside the range.
+  each one carries, the element type (`float32`, `int8`, …, `uint64`) and
+  the shape. An input lists its `range` (in the constraint notation of the
+  spec), where it comes from (`range_source`, see "Input ranges") and the
+  `classes` of its spec metadata (`null` without them); the vectors stay
+  inside the range.
 - `reference`: the runtime that computed the expected outputs, as
   `--runtime` names it: the one that `verify` uses (`onnx-reference`;
   `onnxruntime` only for models with custom operators), and the version of
@@ -293,8 +321,9 @@ One JSON object (UTF-8):
   `inputs` holds every input parameter, `outputs` every output parameter.
 
 **Values.** Every tensor is a flat list of its elements in row-major
-(C) order, as the parameter's array holds them. Each value comes twice, as
-strings:
+(C) order, as the parameter's array holds them, as strings. An integer
+tensor has only `decimal`, its values as integers (`-128`, `255`). A
+`float32` value comes twice:
 
 - `hex`: the exact value as a hexadecimal floating constant
   (`0x1.2e8ba2p-2`, `-0x1p+0`, `0x0p+0`); a C file reads it exactly, with
@@ -303,5 +332,6 @@ strings:
   to the same `float32`.
 
 Both lists write infinities and NaN as `inf`, `-inf` and `nan`. For now
-the file holds `float32` tensors with static shapes only; other element
-types and dynamic dimensions come with later format versions.
+the file holds `float32` and integer tensors with static shapes only;
+other element types and dynamic dimensions come with later format
+versions. A reader checks `dtype` before it reads the values.
