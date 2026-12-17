@@ -1857,9 +1857,10 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help=(
             "Real inputs as further candidates: an .npz file with one array "
-            "for the graph input (or a .npy file with it), the samples along "
-            "its first axis; those "
-            "outside the range are dropped"
+            "for the graph input (or a .npy file with it) or an ONNX tensor "
+            "file (.pb, .pbtxt), the samples along its first axis; or a "
+            "directory of ONNX test data sets (test_data_set_*/input_0.pb), "
+            "one sample per set; those outside the range are dropped"
         ),
     )
     vectors_parser.add_argument(

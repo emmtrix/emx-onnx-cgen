@@ -74,7 +74,7 @@ class VectorOptions:
     max_faults: int = 2000
     min_hits: int = 1
     fault_delta: float = 0.01
-    # --real: an .npz file of real inputs, of which at most real_count are
+    # --real: a file or directory of real inputs, of which at most real_count are
     # candidates; per class of a classifier the first real_per_class with a
     # clear decision are always selected.
     real: Path | None = None
