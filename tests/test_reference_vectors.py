@@ -1232,3 +1232,176 @@ def test_verify_vectors_with_several_inputs(tmp_path: Path) -> None:
     result = _verify(model_path, vector_path)
     assert result.exit_code == 0, result.result
     assert result.result.startswith("OK (vectors: ")
+
+
+# -- integer and quantized inputs -------------------------------------------------
+
+
+def _quantized(*, input_type: int = TensorProto.UINT8) -> onnx.ModelProto:
+    """An integer input `q` [1, 4], dequantized, and a float input `x` [1, 4]
+    that only a QuantizeLinear reads (scale 0.05, zero point 3, int8); the
+    outputs are float scores and their ArgMax (int64)."""
+    rng = np.random.default_rng(2)
+    integer_zero = np.array(128 if input_type == TensorProto.UINT8 else 0)
+    model = helper.make_model(
+        helper.make_graph(
+            [
+                helper.make_node("DequantizeLinear", ["q", "qs", "qz"], ["dq"]),
+                helper.make_node("QuantizeLinear", ["x", "xs", "xz"], ["xq"]),
+                helper.make_node("DequantizeLinear", ["xq", "xs", "xz"], ["dx"]),
+                helper.make_node("Add", ["dq", "dx"], ["s"]),
+                helper.make_node("Relu", ["s"], ["r"]),
+                helper.make_node("MatMul", ["r", "w"], ["scores"]),
+                helper.make_node("ArgMax", ["scores"], ["label"], axis=1),
+            ],
+            "quantized",
+            [
+                helper.make_tensor_value_info("q", input_type, [1, 4]),
+                helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 4]),
+            ],
+            [
+                helper.make_tensor_value_info("scores", TensorProto.FLOAT, [1, 3]),
+                helper.make_tensor_value_info("label", TensorProto.INT64, [1, 1]),
+            ],
+            [
+                numpy_helper.from_array(np.array(0.1, np.float32), "qs"),
+                numpy_helper.from_array(
+                    integer_zero.astype(helper.tensor_dtype_to_np_dtype(input_type)),
+                    "qz",
+                ),
+                numpy_helper.from_array(np.array(0.05, np.float32), "xs"),
+                numpy_helper.from_array(np.array(3, np.int8), "xz"),
+                numpy_helper.from_array(
+                    rng.standard_normal((4, 3)).astype(np.float32), "w"
+                ),
+            ],
+        ),
+        opset_imports=[helper.make_operatorsetid("", 19)],
+        ir_version=10,
+    )
+    _meta(model, id_prefix="Q", reference_tolerance_abs="1e-5")
+    return model
+
+
+def test_integer_and_quantized_inputs(tmp_path: Path) -> None:
+    model = _quantized()
+    document = build_reference_vectors(
+        _save(model, tmp_path), VectorOptions(model_name="q", count=6)
+    ).document
+    params = {p["name"]: p for p in document["parameters"]}
+    assert (params["q"]["dtype"], params["q"]["range"]) == ("uint8", "[0..255]")
+    assert params["q"]["range_source"] == "type"
+    # 0.05 * (-128 - 3) to 0.05 * (127 - 3), the float32 nearest to them.
+    assert (params["x"]["range"], params["x"]["range_source"]) == (
+        "[-6.55..6.2000003]",
+        "quantization",
+    )
+    assert params["label"]["dtype"] == "int64"
+    reference = ReferenceEvaluator(model)
+    for vector in document["vectors"]:
+        values = vector["inputs"]["q"]
+        assert set(values) == {"decimal"}
+        q = np.array([int(text) for text in values["decimal"]], np.uint8)
+        x = _array(vector["inputs"]["x"], [1, 4])
+        wide = x.astype(np.float64)
+        assert np.all(wide >= -6.55) and np.all(wide <= 6.2000003)
+        scores, label = reference.run(None, {"q": q.reshape(1, 4), "x": x})
+        np.testing.assert_array_equal(
+            _array(vector["outputs"]["scores"], [1, 3]), scores
+        )
+        assert vector["outputs"]["label"] == {"decimal": [str(int(label[0, 0]))]}
+    edges = build_reference_vectors(
+        _save(model, tmp_path), VectorOptions(model_name="q", count=0, max_faults=0)
+    ).document["vectors"]
+    # q at 0 (also its lower bound) and at 255; x at 0 and at the float32
+    # nearest to -6.55 and 6.2000003 inside the range.
+    assert [
+        (v["inputs"]["q"]["decimal"][0], v["inputs"]["x"]["decimal"][0]) for v in edges
+    ] == [("0", "0"), ("0", "-6.54999971"), ("255", "6.20000029")]
+
+
+def test_integer_class_edges_round_inward(tmp_path: Path) -> None:
+    model = _quantized(input_type=TensorProto.INT8)
+    _meta(model.graph.input[0], range="[-100..100]", classes="[-100..-0.5], [0.5..100]")
+    _meta(model.graph.input[1], range="[-1.0..1.0]")
+    edges = build_reference_vectors(
+        _save(model, tmp_path), VectorOptions(model_name="q", count=0, max_faults=0)
+    ).document["vectors"]
+    firsts = {
+        v["selected_for"].split(" of q ")[-1].split(",")[0]: v["inputs"]["q"][
+            "decimal"
+        ][0]
+        for v in edges
+        if "class" in v["selected_for"]
+    }
+    assert firsts == {
+        "at the lower bound of class [-100..-0.5]": "-100",
+        "at the upper bound of class [-100..-0.5]": "-1",
+        "at the lower bound of class [0.5..100]": "1",
+        "at the upper bound of class [0.5..100]": "100",
+    }
+
+
+@pytest.mark.parametrize(
+    ("input_type", "meta", "message"),
+    [
+        (TensorProto.INT32, {}, "has no com.emmtrix.spec.range"),
+        (TensorProto.INT8, {"range": "[-200..0]"}, "exceeds its type int8"),
+        (
+            TensorProto.INT8,
+            {"range": "[-10..10]", "classes": "[0.2..0.8], [1..10]"},
+            r"\[0.2..0.8\] of graph input 'q' holds no integer",
+        ),
+    ],
+)
+def test_integer_input_errors(
+    tmp_path: Path, input_type: int, meta: dict[str, str], message: str
+) -> None:
+    model = _quantized(input_type=input_type)
+    _meta(model.graph.input[0], **meta)
+    with pytest.raises(ReferenceVectorError, match=message):
+        build_reference_vectors(
+            _save(model, tmp_path), VectorOptions(model_name="q", count=0)
+        )
+
+
+def test_real_integer_inputs(tmp_path: Path) -> None:
+    path = tmp_path / "real.npz"
+    np.savez(
+        path,
+        q=np.array([[1, 2, 3, 4], [300, 0, 0, 0], [5, 6, 7, 8]], np.int32),
+        x=np.zeros((3, 4), np.float32),
+    )
+    document = build_reference_vectors(
+        _save(_quantized(), tmp_path),
+        VectorOptions(model_name="q", count=0, max_faults=0, real=path),
+    ).document
+    real = [v for v in document["vectors"] if v["id"].startswith("REAL-")]
+    # 300 does not fit uint8 [0..255].
+    assert [v["id"] for v in real] == ["REAL-001", "REAL-003"]
+    assert real[1]["inputs"]["q"] == {"decimal": ["5", "6", "7", "8"]}
+    np.savez(path, q=np.full((1, 4), 1.5), x=np.zeros((1, 4), np.float32))
+    with pytest.raises(ReferenceVectorError, match="values with a fraction for 'q'"):
+        build_reference_vectors(
+            _save(_quantized(), tmp_path),
+            VectorOptions(model_name="q", count=0, real=path),
+        )
+
+
+def test_verify_vectors_with_integer_values(tmp_path: Path) -> None:
+    model_path = _save(_quantized(), tmp_path)
+    vector_path = tmp_path / "q_vectors.json"
+    vectors = build_reference_vectors(
+        model_path, VectorOptions(model_name="model", count=4)
+    )
+    vector_path.write_text(vectors.to_json(), encoding="utf-8")
+    result = _verify(model_path, vector_path)
+    assert result.exit_code == 0, result.result
+    document = json.loads(vector_path.read_text("utf-8"))
+    label = document["vectors"][0]["outputs"]["label"]["decimal"]
+    label[0] = str(int(label[0]) + 1)
+    vector_path.write_text(json.dumps(document), encoding="utf-8")
+    result = _verify(model_path, vector_path)
+    assert result.exit_code == 1
+    vector_id = document["vectors"][0]["id"]
+    assert f"{vector_id} label[0]: expected {label[0]}, got " in result.result

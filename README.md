@@ -504,8 +504,10 @@ that the candidates find; for a classifier (a Softmax output with
 the near ties. No C compiler runs;
 `--spec-out --reference-vectors PATH` names the file in the unit
 specification; `verify --vectors FILE` checks the generated C code against
-the file. For now the model needs `float32` inputs with static shapes
-and `float32` outputs. See [`docs/reference-vectors.md`](docs/reference-vectors.md).
+the file. For now the model needs `float32` or integer inputs with static
+shapes and `float32` or integer outputs; 8- and 16-bit integer inputs and
+`float32` inputs read only by QuantizeLinear take a range from their type
+or their quantization if no range is stated. See [`docs/reference-vectors.md`](docs/reference-vectors.md).
 
 Options:
 

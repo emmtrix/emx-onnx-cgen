@@ -4615,10 +4615,11 @@ def _vector_testbench_inputs(vector_file: VectorFile, graph: Any) -> dict[str, A
         if (
             not isinstance(value.type, TensorType)
             or value.type.is_optional
-            or value.type.dtype.np_dtype != np.float32
+            or value.type.dtype.np_dtype != inputs[value.name].dtype
         ):
             raise CodegenError(
-                f"--vectors supports float32 tensor inputs; {value.name!r} is not one"
+                f"The vector file gives {inputs[value.name].dtype} values for the "
+                f"graph input {value.name!r}, which is not a tensor of that type"
             )
     return dict(inputs)
 
@@ -4671,7 +4672,7 @@ def _check_vectors(
             actual = (
                 None
                 if entry is None
-                else decode_testbench_array(entry["data"], np.float32).reshape(-1)
+                else decode_testbench_array(entry["data"], expected.dtype).reshape(-1)
             )
             if actual is None or actual.size != expected.size:
                 message = (

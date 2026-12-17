@@ -180,7 +180,7 @@ def boundaries(
     classifier: Classifier,
     candidates: list[tuple[str, Values, np.ndarray]],
     probabilities: Callable[[Values], np.ndarray],
-    bounds: dict[str, tuple[np.float32, np.float32]],
+    bounds: dict[str, tuple[np.generic, np.generic]],
     limit: int,
 ) -> list[Boundary]:
     """Per pair of classes, the point where the decision leaves the first
@@ -223,14 +223,18 @@ def _bisect(
     start: Values,
     end: Values,
     probabilities: Callable[[Values], np.ndarray],
-    bounds: dict[str, tuple[np.float32, np.float32]],
+    bounds: dict[str, tuple[np.generic, np.generic]],
 ) -> Values:
     def point(t: float) -> Values:
         values = {}
         for name, low_end in start.items():
             wide = low_end.astype(np.float64)
             moved = wide + t * (end[name].astype(np.float64) - wide)
-            values[name] = np.clip(moved.astype(np.float32), *bounds[name])
+            if low_end.dtype.kind in "iu":
+                low, high = bounds[name]
+                values[name] = np.clip(np.rint(moved), low, high).astype(low_end.dtype)
+            else:
+                values[name] = np.clip(moved.astype(np.float32), *bounds[name])
         return values
 
     lower, upper = 0.0, 1.0
