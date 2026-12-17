@@ -628,19 +628,19 @@ def test_boundaries_are_limited() -> None:
 
     classifier = Classifier(0, "p", 3, {}, 2e-5)
 
-    def probabilities(values: np.ndarray) -> np.ndarray:
-        logits = np.array([-abs(values[0] - c) for c in (0.0, 1.0, 2.0)])
+    def probabilities(values: dict[str, np.ndarray]) -> np.ndarray:
+        logits = np.array([-abs(values["x"][0] - c) for c in (0.0, 1.0, 2.0)])
         return np.exp(logits * 50) / np.exp(logits * 50).sum()
 
     candidates = [
-        (f"C{c}", np.array([c], np.float32), probabilities(np.array([c])))
-        for c in (0.0, 1.0, 2.0)
+        (f"C{c}", {"x": np.array([c], np.float32)}, None) for c in (0.0, 1.0, 2.0)
     ]
-    low, high = np.float32(0.0), np.float32(2.0)
-    found = boundaries(classifier, candidates, probabilities, low, high, 10)
+    candidates = [(i, v, probabilities(v)) for i, v, _ in candidates]
+    bounds = {"x": (np.float32(0.0), np.float32(2.0))}
+    found = boundaries(classifier, candidates, probabilities, bounds, 10)
     assert len(found) == 3
-    assert abs(float(found[0].values[0]) - 0.5) < 1e-6
-    limited = boundaries(classifier, candidates, probabilities, low, high, 2)
+    assert abs(float(found[0].values["x"][0]) - 0.5) < 1e-6
+    limited = boundaries(classifier, candidates, probabilities, bounds, 2)
     assert [b.reason for b in limited] == [b.reason for b in found[:2]]
 
 
@@ -1048,3 +1048,187 @@ def test_verify_vectors_conflicts_with_test_data(tmp_path: Path) -> None:
     )
     assert result.exit_code == 1
     assert "--vectors cannot be combined with --test-data-dir" in result.result
+
+
+# -- several graph inputs -------------------------------------------------------
+
+
+def _two_inputs(*, gain_meta: bool = True) -> onnx.ModelProto:
+    """A classifier over two inputs: features [1, 3] with classes and gain
+    [1, 2] in [0.5..2.0]."""
+    rng = np.random.default_rng(1)
+
+    def weight(name: str, shape: tuple[int, ...]) -> onnx.TensorProto:
+        return numpy_helper.from_array(
+            rng.standard_normal(shape).astype(np.float32), name
+        )
+
+    model = helper.make_model(
+        helper.make_graph(
+            [
+                helper.make_node("Gemm", ["features", "w1", "b1"], ["h"], transB=1),
+                helper.make_node("MatMul", ["gain", "w3"], ["g"]),
+                helper.make_node("Add", ["h", "g"], ["s"]),
+                helper.make_node("Relu", ["s"], ["r"]),
+                helper.make_node("Gemm", ["r", "w2", "b2"], ["logits"], transB=1),
+                helper.make_node("Softmax", ["logits"], ["probabilities"]),
+            ],
+            "two_inputs",
+            [
+                helper.make_tensor_value_info("features", TensorProto.FLOAT, [1, 3]),
+                helper.make_tensor_value_info("gain", TensorProto.FLOAT, [1, 2]),
+            ],
+            [helper.make_tensor_value_info("probabilities", TensorProto.FLOAT, [1, 2])],
+            [
+                weight("w1", (4, 3)),
+                weight("b1", (4,)),
+                weight("w3", (2, 4)),
+                weight("w2", (2, 4)),
+                weight("b2", (2,)),
+            ],
+        ),
+        opset_imports=[helper.make_operatorsetid("", 17)],
+        ir_version=10,
+    )
+    _meta(
+        model,
+        id_prefix="TWO",
+        reference_tolerance_abs="1e-5",
+        class_labels="0=rest, 1=motion",
+    )
+    _meta(
+        model.graph.input[0],
+        range="[-4.0..4.0]",
+        classes="[-4.0..-0.1], [0.0..4.0]",
+    )
+    if gain_meta:
+        _meta(model.graph.input[1], range="[0.5..2.0]")
+    return model
+
+
+def _input_values(vector: dict, shapes: dict[str, list[int]]) -> dict[str, np.ndarray]:
+    return {
+        name: _array(vector["inputs"][name], shape) for name, shape in shapes.items()
+    }
+
+
+def test_several_inputs(tmp_path: Path) -> None:
+    model = _two_inputs()
+    document = build_reference_vectors(
+        _save(model, tmp_path), VectorOptions(model_name="two", count=8)
+    ).document
+    params = [
+        (p["name"], p["direction"], p.get("range")) for p in document["parameters"]
+    ]
+    assert params[:2] == [
+        ("features", "in", "[-4.0..4.0]"),
+        ("gain", "in", "[0.5..2.0]"),
+    ]
+    shapes = {"features": [1, 3], "gain": [1, 2]}
+    reference = ReferenceEvaluator(model)
+    for vector in document["vectors"]:
+        inputs = _input_values(vector, shapes)
+        assert np.all(inputs["gain"] >= 0.5) and np.all(inputs["gain"] <= 2.0)
+        (expected,) = reference.run(None, inputs)
+        np.testing.assert_array_equal(
+            _array(vector["outputs"]["probabilities"], [1, 2]), expected
+        )
+    edges = build_reference_vectors(
+        _save(model, tmp_path),
+        VectorOptions(model_name="two", count=0, max_faults=0),
+    ).document["vectors"]
+    reasons = {vector["id"]: vector["selected_for"] for vector in edges}
+    assert reasons["EDGE-001"] == (
+        "edge: every element of features 0, every element of gain at the "
+        "midpoint of [0.5..2.0]"
+    )
+    assert reasons["EDGE-002"] == (
+        "edge: every element of features at the lower bound of the range "
+        "[-4.0..4.0], every element of gain at the lower bound of the range "
+        "[0.5..2.0]"
+    )
+    class_edge = next(
+        v for v in edges if "bound of class [-4.0..-0.1]" in v["selected_for"]
+    )
+    assert class_edge["selected_for"].endswith("the other inputs as in EDGE-001")
+    assert _input_values(class_edge, shapes)["gain"].tolist() == [[1.25, 1.25]]
+
+
+def test_range_option_for_inputs_without_a_range(tmp_path: Path) -> None:
+    document = build_reference_vectors(
+        _save(_two_inputs(gain_meta=False), tmp_path),
+        VectorOptions(model_name="two", count=2, max_faults=0, value_range="[0..1]"),
+    ).document
+    assert [p["range"] for p in document["parameters"][:2]] == [
+        "[-4.0..4.0]",
+        "[0..1]",
+    ]
+    with pytest.raises(ReferenceVectorError, match="every graph input states"):
+        build_reference_vectors(
+            _save(_two_inputs(), tmp_path),
+            VectorOptions(model_name="two", value_range="[0..1]"),
+        )
+
+
+def test_real_inputs_for_several_inputs(tmp_path: Path) -> None:
+    features = np.full((3, 1, 3), 0.5, np.float32)
+    gain = np.array([[1.0, 1.0], [3.0, 1.0], [0.5, 2.0]], np.float32)
+    path = tmp_path / "real.npz"
+    np.savez(path, features=features, gain=gain)
+    document = build_reference_vectors(
+        _save(_two_inputs(), tmp_path),
+        VectorOptions(model_name="two", count=0, max_faults=0, real=path),
+    ).document
+    real = [v for v in document["vectors"] if v["id"].startswith("REAL-")]
+    # Sample 2 has a gain outside [0.5..2.0].
+    assert [v["id"] for v in real] == ["REAL-001", "REAL-003"]
+    assert real[1]["inputs"]["gain"]["decimal"] == ["0.5", "2"]
+
+    data = tmp_path / "data"
+    for number in range(2):
+        data_set = data / f"test_data_set_{number}"
+        data_set.mkdir(parents=True)
+        for index, array in enumerate((features[number], gain[number])):
+            tensor = numpy_helper.from_array(array)
+            (data_set / f"input_{index}.pb").write_bytes(tensor.SerializeToString())
+    document = build_reference_vectors(
+        _save(_two_inputs(), tmp_path),
+        VectorOptions(model_name="two", count=0, max_faults=0, real=data),
+    ).document
+    assert [v["id"] for v in document["vectors"] if v["id"].startswith("REAL-")] == [
+        "REAL-001"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("arrays", "message"),
+    [
+        ({"features": np.zeros((2, 3))}, "have no array 'gain'"),
+        (
+            {"features": np.zeros((2, 3)), "gain": np.ones((3, 2))},
+            r"different numbers of samples per graph input \(features: 2, gain: 3\)",
+        ),
+    ],
+)
+def test_real_input_errors_for_several_inputs(
+    tmp_path: Path, arrays: dict[str, np.ndarray], message: str
+) -> None:
+    path = tmp_path / "real.npz"
+    np.savez(path, **arrays)
+    with pytest.raises(ReferenceVectorError, match=message):
+        build_reference_vectors(
+            _save(_two_inputs(), tmp_path),
+            VectorOptions(model_name="two", count=0, real=path),
+        )
+
+
+def test_verify_vectors_with_several_inputs(tmp_path: Path) -> None:
+    model_path = _save(_two_inputs(), tmp_path)
+    vector_path = tmp_path / "two_vectors.json"
+    vectors = build_reference_vectors(
+        model_path, VectorOptions(model_name="model", count=4)
+    )
+    vector_path.write_text(vectors.to_json(), encoding="utf-8")
+    result = _verify(model_path, vector_path)
+    assert result.exit_code == 0, result.result
+    assert result.result.startswith("OK (vectors: ")

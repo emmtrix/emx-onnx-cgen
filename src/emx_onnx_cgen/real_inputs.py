@@ -1,16 +1,18 @@
 """Real inputs as candidates of the reference vectors (``vectors --real``).
 
-The samples come from a NumPy ``.npz`` archive with one array for the graph
-input (or a ``.npy`` file with that array), an ONNX ``TensorProto`` file
-(``.pb`` binary, ``.pbtxt`` text), the samples along the first axis; or from
-a directory of ONNX test data sets (``test_data_set_*/input_0.pb``), one
-sample per set. Formats and use: ``docs/reference-vectors.md``.
+The samples come from a NumPy ``.npz`` archive with one array per graph
+input, named after it (for one input also a ``.npy`` file or an ONNX
+``TensorProto`` file, ``.pb`` binary or ``.pbtxt`` text), the samples along
+the first axis; or from a directory of ONNX test data sets
+(``test_data_set_*/input_<k>.pb``), one sample per set. Formats and use:
+``docs/reference-vectors.md``.
 """
 
 from __future__ import annotations
 
 import hashlib
 import zipfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,10 +27,19 @@ from .unit_spec.metadata import Interval
 
 
 @dataclass(frozen=True)
+class GraphInput:
+    name: str
+    # Static.
+    shape: tuple[int, ...]
+    value_range: Interval
+
+
+@dataclass(frozen=True)
 class RealSample:
     # Position in the file, from 1.
     number: int
-    values: np.ndarray
+    # By graph input name.
+    values: dict[str, np.ndarray]
 
 
 @dataclass(frozen=True)
@@ -51,30 +62,42 @@ class RealInputs:
 
 
 def load_real_inputs(
-    path: Path,
-    input_name: str,
-    shape: tuple[int, ...],
-    value_range: Interval,
-    limit: int,
-    seed: int,
+    path: Path, inputs: Sequence[GraphInput], limit: int, seed: int
 ) -> RealInputs:
-    """The samples of ``path`` for the graph input ``input_name`` (static
-    ``shape``) that lie inside ``value_range``; at most ``limit`` of them, a
-    sample seeded with ``seed``, in the order of the file."""
+    """The samples of ``path`` for the graph ``inputs`` whose elements all
+    lie inside the range of their input; at most ``limit`` of them, a sample
+    seeded with ``seed``, in the order of the file."""
     if path.is_dir():
-        samples, sha256 = _test_data_sets(path, input_name, shape)
+        samples, sha256 = _test_data_sets(path, inputs)
     else:
-        arrays, sha256 = _read_file(path, input_name)
-        samples = _array(arrays, input_name, path)
-    samples = _samples(samples, shape, input_name, path)
-    # In float64: the bounds are decimal numbers, a float32 just above one
-    # is outside.
-    wide = samples.astype(np.float64)
-    with np.errstate(invalid="ignore"):
-        inside = np.all(
-            np.isfinite(wide) & (wide >= value_range.low) & (wide <= value_range.high),
-            axis=tuple(range(1, samples.ndim)),
+        arrays, sha256 = _read_file(path, inputs)
+        samples = {
+            graph_input.name: _samples(
+                _array(arrays, graph_input.name, path, len(inputs) == 1),
+                graph_input,
+                path,
+            )
+            for graph_input in inputs
+        }
+    counts = {name: array.shape[0] for name, array in samples.items()}
+    if len(set(counts.values())) > 1:
+        listed = ", ".join(f"{name}: {count}" for name, count in counts.items())
+        raise ReferenceVectorError(
+            f"The real inputs {path} hold different numbers of samples per graph "
+            f"input ({listed})"
         )
+    count = next(iter(counts.values()))
+    inside = np.ones(count, dtype=bool)
+    for graph_input in inputs:
+        # In float64: the bounds are decimal numbers, a float32 just above
+        # one is outside.
+        wide = samples[graph_input.name].astype(np.float64)
+        low, high = graph_input.value_range.low, graph_input.value_range.high
+        with np.errstate(invalid="ignore"):
+            inside &= np.all(
+                np.isfinite(wide) & (wide >= low) & (wide <= high),
+                axis=tuple(range(1, wide.ndim)),
+            )
     positions = [int(i) for i in np.flatnonzero(inside)]
     if len(positions) > limit:
         rng = np.random.default_rng([seed, 3])
@@ -85,10 +108,13 @@ def load_real_inputs(
     return RealInputs(
         file=path.name,
         sha256=sha256,
-        samples=int(samples.shape[0]),
-        outside=int(samples.shape[0] - np.count_nonzero(inside)),
+        samples=count,
+        outside=int(count - np.count_nonzero(inside)),
         used=tuple(
-            RealSample(position + 1, samples[position].reshape(shape))
+            RealSample(
+                position + 1,
+                {name: array[position] for name, array in samples.items()},
+            )
             for position in positions
         ),
     )
@@ -97,22 +123,25 @@ def load_real_inputs(
 _TENSOR_SUFFIXES = (".pb", ".pbtxt")
 
 
-def _read_file(path: Path, input_name: str) -> tuple[dict[str, np.ndarray], str]:
+def _read_file(
+    path: Path, inputs: Sequence[GraphInput]
+) -> tuple[dict[str, np.ndarray], str]:
+    first = inputs[0].name
     if path.suffix in _TENSOR_SUFFIXES:
         name, array, data = _read_tensor(path)
-        return {name or input_name: array}, hashlib.sha256(data).hexdigest()
+        return {name or first: array}, hashlib.sha256(data).hexdigest()
     try:
         data = path.read_bytes()
         loaded = np.load(path, allow_pickle=False)
         if isinstance(loaded, np.ndarray):
-            arrays = {input_name: loaded}
+            arrays = {first: loaded}
         else:
             with loaded as archive:
                 arrays = {name: archive[name] for name in archive.files}
     except (OSError, ValueError, zipfile.BadZipFile) as exc:
         raise ReferenceVectorError(
             f"Cannot read the real inputs {path}: {exc}. Hint: write them with "
-            f"numpy.savez(path, {input_name}=samples), or as an ONNX tensor "
+            f"numpy.savez(path, {first}=samples), or as an ONNX tensor "
             "(.pb, .pbtxt)"
         ) from exc
     return arrays, hashlib.sha256(data).hexdigest()
@@ -150,15 +179,17 @@ def _read_tensor(path: Path) -> tuple[str, np.ndarray, bytes]:
 
 
 def _test_data_sets(
-    path: Path, input_name: str, shape: tuple[int, ...]
-) -> tuple[np.ndarray, str]:
+    path: Path, inputs: Sequence[GraphInput]
+) -> tuple[dict[str, np.ndarray], str]:
     """The samples of a directory of ONNX test data sets, one per set (the
     directory itself if it holds the input files), and the SHA-256 over the
-    relative paths and contents of the files read."""
+    relative paths and contents of the files read. In a set, the tensor of
+    a graph input is the one named after it, else the only one (for one
+    input), else ``input_<k>`` for the ``k``-th graph input."""
     sets = sorted(path.glob("test_data_set_*"), key=_set_order)
     sets = [s for s in sets if s.is_dir()] or [path]
     digest = hashlib.sha256()
-    samples = []
+    samples: dict[str, list[np.ndarray]] = {item.name: [] for item in inputs}
     for data_set in sets:
         files = sorted(
             f for f in data_set.glob("input_*") if f.suffix in _TENSOR_SUFFIXES
@@ -169,23 +200,41 @@ def _test_data_sets(
                 f"{data_set}. Hint: give a directory of test_data_set_* "
                 "directories, as onnx backend tests have"
             )
-        arrays = {}
+        by_name: dict[str, np.ndarray] = {}
+        by_stem: dict[str, np.ndarray] = {}
         for file in files:
             name, array, data = _read_tensor(file)
-            arrays[name or file.stem] = array
+            by_name[name or file.stem] = array
+            by_stem[file.stem] = array
             digest.update(file.relative_to(path).as_posix().encode() + b"\0")
             digest.update(data)
-        sample = _array(arrays, input_name, data_set)
-        accepted = _sample_shapes(shape)
-        if tuple(sample.shape) not in accepted:
-            raise ReferenceVectorError(
-                f"The real input {data_set} for {input_name!r} has the shape "
-                f"{tuple(sample.shape)}, not "
-                f"{' or '.join(str(s) for s in accepted)}: a test data set "
-                "holds one sample"
-            )
-        samples.append(sample.reshape(shape))
-    return np.stack(samples), digest.hexdigest()
+        for position, graph_input in enumerate(inputs):
+            if graph_input.name in by_name:
+                sample = by_name[graph_input.name]
+            elif len(inputs) == 1 and len(files) == 1:
+                sample = next(iter(by_stem.values()))
+            elif f"input_{position}" in by_stem:
+                sample = by_stem[f"input_{position}"]
+            else:
+                raise ReferenceVectorError(
+                    f"The real inputs {path} have no tensor {graph_input.name!r} "
+                    f"and no input_{position} in {data_set}"
+                )
+            accepted = _sample_shapes(graph_input.shape)
+            if tuple(sample.shape) not in accepted:
+                raise ReferenceVectorError(
+                    f"The real input {data_set} for {graph_input.name!r} has the "
+                    f"shape {tuple(sample.shape)}, not "
+                    f"{' or '.join(str(s) for s in accepted)}: a test data set "
+                    "holds one sample"
+                )
+            samples[graph_input.name].append(sample.reshape(graph_input.shape))
+    return {
+        graph_input.name: _samples(
+            np.stack(samples[graph_input.name]), graph_input, path
+        )
+        for graph_input in inputs
+    }, digest.hexdigest()
 
 
 def _sample_shapes(shape: tuple[int, ...]) -> list[tuple[int, ...]]:
@@ -201,21 +250,23 @@ def _set_order(data_set: Path) -> tuple[int, str]:
     return (int(number) if number.isdigit() else 1 << 62, data_set.name)
 
 
-def _array(arrays: dict[str, np.ndarray], input_name: str, path: Path) -> np.ndarray:
+def _array(
+    arrays: dict[str, np.ndarray], input_name: str, path: Path, single: bool
+) -> np.ndarray:
     if input_name in arrays:
         return arrays[input_name]
-    if len(arrays) == 1:
+    if single and len(arrays) == 1:
         return next(iter(arrays.values()))
     raise ReferenceVectorError(
         f"The real inputs {path} have no array {input_name!r} (arrays: "
         f"{', '.join(sorted(arrays)) or 'none'}). Hint: name the array after "
-        "the graph input"
+        "the graph input; for several graph inputs, an .npz file with one array "
+        "per input or a directory of test data sets"
     )
 
 
-def _samples(
-    array: np.ndarray, shape: tuple[int, ...], input_name: str, path: Path
-) -> np.ndarray:
+def _samples(array: np.ndarray, graph_input: GraphInput, path: Path) -> np.ndarray:
+    input_name, shape = graph_input.name, graph_input.shape
     if not (
         np.issubdtype(array.dtype, np.floating)
         or np.issubdtype(array.dtype, np.integer)

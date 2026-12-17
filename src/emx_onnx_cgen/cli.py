@@ -1857,10 +1857,11 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help=(
             "Real inputs as further candidates: an .npz file with one array "
-            "for the graph input (or a .npy file with it) or an ONNX tensor "
-            "file (.pb, .pbtxt), the samples along its first axis; or a "
-            "directory of ONNX test data sets (test_data_set_*/input_0.pb), "
-            "one sample per set; those outside the range are dropped"
+            "per graph input (for one input also a .npy file or an ONNX "
+            "tensor file, .pb or .pbtxt), the samples along the first axis; "
+            "or a directory of ONNX test data sets "
+            "(test_data_set_*/input_<k>.pb), one sample per set; those "
+            "outside the range are dropped"
         ),
     )
     vectors_parser.add_argument(
@@ -1885,8 +1886,8 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="[LOW..HIGH]",
         help=(
-            "Range of the input elements, for a model without "
-            "com.emmtrix.spec.range on its input"
+            "Range of the input elements, for the graph inputs without "
+            "com.emmtrix.spec.range"
         ),
     )
     vectors_parser.add_argument(

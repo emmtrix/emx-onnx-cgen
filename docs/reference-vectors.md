@@ -25,18 +25,20 @@ emx-onnx-cgen vectors model.onnx --model-name mlp --count 64 --seed 0
 writes `model_vectors.json` (`-o` for another path) from the ONNX model
 alone:
 
-1. It reads the spec metadata: the `range` and `classes` of the graph input
+1. It reads the spec metadata: the `range` and `classes` of each graph input
    and the model's `reference_tolerance_abs`. A model without them needs
-   `--range [LOW..HIGH]` and `--tolerance`; an option that contradicts the
-   metadata is an error.
+   `--range [LOW..HIGH]` (the range of every input that states none) and
+   `--tolerance`; an option that contradicts the metadata is an error.
 2. It compiles the model in-process for the C names of the function and its
    parameters (`--model-name`, as for `compile`); no C compiler runs.
-3. Edge vectors, every element the same value: 0 (or the midpoint of a
-   range without 0), the range bounds and the class bounds, each value
-   once (the nearest `float32` inside the range).
-4. `--count` random candidates, seeded with `--seed`: in turn uniform over
-   the range, uniform over each class and per element over a random class;
-   with `--real FILE` also real inputs (below).
+3. Edge vectors, every element of an input the same value: every input at
+   0 (or the midpoint of a range without 0), at the lower and at the upper
+   bound of its range; then one input at each class bound, the others as
+   in the first edge vector. Each vector once; a value is the nearest
+   `float32` inside the range.
+4. `--count` random candidates, seeded with `--seed`: per input in turn
+   uniform over the range, uniform over each class and per element over a
+   random class; with `--real FILE` also real inputs (below).
 5. The expected outputs come from the reference runtime of `verify`
    (`--runtime`, default `auto`).
 6. For a classifier (below) it drops the saturated random candidates and
@@ -44,8 +46,8 @@ alone:
 7. It selects the vectors from the candidates by seeded faults (below);
    `--max-faults 0` writes every candidate instead.
 
-For now the model needs one `float32` input with a static shape and
-`float32` outputs. Further model shapes are planned in
+For now the model needs `float32` inputs with static shapes and
+`float32` outputs, and the model function no parameters besides them. Further model shapes are planned in
 [`plans/reference-vectors.md`](plans/reference-vectors.md).
 
 ### Selection by seeded faults
@@ -82,32 +84,33 @@ wrong conversion or a wrong kernel shows:
   selected vectors find other faults (`selection.hold_out`).
 
 The runtime loads the model once, with the initializers as graph inputs,
-and runs it once per fault on all candidates in one batch if the input has
-a leading dimension of 1 and the batch gives the outputs of the single
+and runs it once per fault on all candidates in one batch if every input
+has a leading dimension of 1 and the batch gives the outputs of the single
 runs (else once per candidate). A small MLP takes about a second, a
 small CNN with 20 000 weights a few seconds with `onnx.reference`.
 
 ### Real inputs
 
 `--real FILE` adds real inputs as candidates. The file holds the samples
-along its first axis: the shape `(S, *input shape)`, or without a leading
-batch dimension of 1 (`(S, 3)` for an input `[1, 3]`). It is
+of each graph input along the first axis: the shape `(S, *input shape)`,
+or without a leading batch dimension of 1 (`(S, 3)` for an input
+`[1, 3]`), the same `S` for every input. It is
 
 - a NumPy `.npz` archive (`numpy.savez(FILE, features=samples)`) with one
-  array for the graph input, named after it (or the only array of the
-  file), or a `.npy` file with the array;
-- an ONNX `TensorProto`, binary (`.pb`) or in the protobuf text format
-  (`.pbtxt`), as `onnx.numpy_helper.from_array(samples, "features")`
-  writes it;
+  array per graph input, named after it (for one input also the only
+  array of the file, or a `.npy` file with the array);
+- for one input, an ONNX `TensorProto`, binary (`.pb`) or in the protobuf
+  text format (`.pbtxt`), as `onnx.numpy_helper.from_array(samples,
+  "features")` writes it;
 - or a directory of ONNX test data sets, one sample per set, as the ONNX
   backend tests and `verify --test-data-dir` have them:
   `test_data_set_<n>/input_<k>.pb` (or `.pbtxt`), the sets in the order of
-  `<n>`; the file of the set whose tensor is named after the graph input,
-  or its only one. A directory that holds the input files itself is one
-  set.
+  `<n>`. The tensor of a graph input is the one named after it, else the
+  only one of the set (for one input), else `input_<k>` for the `k`-th
+  graph input. A directory that holds the input files itself is one set.
 
-The values are read as `float32`. A sample with an element outside the
-range (or not finite) is dropped; of the others at most `--real-count`
+The values are read as `float32`. A sample with an element of some input
+outside the range of that input (or not finite) is dropped; of the others at most `--real-count`
 (default 64) are used, a sample seeded with `--seed`, in the order of the
 file. `REAL-<n>` is the `n`-th sample of the file (or set of the
 directory), counted from 1. The SHA-256 in the report is that of the file;
@@ -115,9 +118,10 @@ for a directory, over the relative paths and contents of the files read.
 
 NumPy arrays and ONNX tensors are what other converters take as well; one
 file holds any number of samples, and a data pipeline writes it with one
-call. A tensor keeps its values in the file, not in an external one. Images need a preprocessing that
-depends on the model (size, layout, normalization) and are not read
-directly: write the preprocessed tensors into one of these files.
+call. A tensor keeps its values in the file, not in an external one.
+Images need a preprocessing that depends on the model (size, layout,
+normalization) and are not read directly: write the preprocessed tensors
+into one of these files.
 
 For a classifier, per class the first `--real-per-class` (default 1) real
 inputs with a clear decision are always selected, as the edge vectors: the

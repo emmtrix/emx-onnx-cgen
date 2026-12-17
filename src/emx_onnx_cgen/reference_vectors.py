@@ -21,7 +21,7 @@ import onnx
 from .binding_manifest import FunctionBinding, ParamBinding
 from .compiler import Compiler, CompilerOptions
 from .errors import ReferenceVectorError
-from .real_inputs import RealInputs, load_real_inputs
+from .real_inputs import GraphInput, RealInputs, load_real_inputs
 from .unit_spec.builder import id_prefix
 from .unit_spec.metadata import (
     MODEL_KEYS,
@@ -32,7 +32,7 @@ from .unit_spec.metadata import (
     parse_interval,
     spec_props,
 )
-from .vector_classifier import Classifier, boundaries, find_classifier
+from .vector_classifier import Classifier, Values, boundaries, find_classifier
 from .vector_selection import (
     Selection,
     SelectionOptions,
@@ -103,7 +103,8 @@ class ReferenceVectors:
 class _Candidate:
     id: str
     reason: str
-    values: np.ndarray
+    # By graph input name.
+    values: Values
     # Always selected: the edge vectors and the real inputs per class.
     fixed: bool = False
 
@@ -115,6 +116,18 @@ class _Input:
     value_range: Interval
     classes: tuple[Interval, ...]
     class_names: tuple[str, ...]
+
+    @property
+    def name(self) -> str:
+        return self.value.name
+
+    def spec(self) -> GraphInput:
+        return GraphInput(self.name, self.shape, self.value_range)
+
+    def bounds(self) -> tuple[np.float32, np.float32]:
+        """The lowest and highest float32 inside the range."""
+        low, high = self.value_range.low, self.value_range.high
+        return _inside(low, low, high), _inside(high, low, high)
 
 
 def build_reference_vectors(
@@ -136,34 +149,32 @@ def build_reference_vectors(
     model = onnx.load(str(model_path))
     model_meta = spec_props(model.metadata_props, MODEL_KEYS, "the model")
     tolerance, requirement = _tolerance(model_meta, options)
-    graph_input = _graph_input(model, options)
+    graph_inputs = _graph_inputs(model, options)
     function = _model_function(model, options.model_name)
-    input_param = _param(function, "input", graph_input.value.name)
+    input_params = [_param(function, "input", item.name) for item in graph_inputs]
     output_params = [
         _param(function, "output", value.name) for value in model.graph.output
     ]
-    _check_params(function, [input_param, *output_params])
+    _check_params(function, [*input_params, *output_params])
     classifier = find_classifier(model, float(tolerance))
     real = (
         None
         if options.real is None
         else load_real_inputs(
             options.real,
-            graph_input.value.name,
-            graph_input.shape,
-            graph_input.value_range,
+            [item.spec() for item in graph_inputs],
             options.real_count,
             options.seed,
         )
     )
-    candidates = [*_candidates(graph_input, options), *_real_candidates(real)]
+    candidates = [*_candidates(graph_inputs, options), *_real_candidates(real)]
     runtime, notes, pool = _with_runtime(
         model,
         options.runtime,
         lambda runtime: _pool(
             runtime,
             model,
-            graph_input,
+            graph_inputs,
             candidates,
             classifier,
             _selection_options(options, float(tolerance)),
@@ -205,7 +216,10 @@ def build_reference_vectors(
         },
         "function": function.name,
         "parameters": [
-            _input_entry(input_param, graph_input),
+            *(
+                _input_entry(param, item)
+                for param, item in zip(input_params, graph_inputs)
+            ),
             *(
                 _output_entry(param, shape)
                 for param, shape in zip(output_params, output_shapes)
@@ -235,7 +249,10 @@ def build_reference_vectors(
             _vector_entry(
                 candidates[index],
                 None if selection is None else selection.finds[index],
-                {input_param.name: candidates[index].values},
+                {
+                    param.name: candidates[index].values[item.name]
+                    for param, item in zip(input_params, graph_inputs)
+                },
                 {
                     param.name: output
                     for param, output in zip(output_params, outputs[index])
@@ -322,7 +339,7 @@ class _Pool:
 def _pool(
     runtime: str,
     model: onnx.ModelProto,
-    graph_input: _Input,
+    graph_inputs: list[_Input],
     candidates: list[_Candidate],
     classifier: Classifier | None,
     options: SelectionOptions,
@@ -332,8 +349,7 @@ def _pool(
     """The candidates with their outputs and the selection from them; for a
     classifier at most ``boundary_limit`` boundary candidates and per class
     ``real_per_class`` real inputs always selected."""
-    input_name = graph_input.value.name
-    outputs = _run(runtime, model, input_name, candidates)
+    outputs = _run(runtime, model, candidates)
     saturated = added = fixed_real = 0
     if classifier is not None:
         index = classifier.output_index
@@ -353,17 +369,27 @@ def _pool(
             if candidate.fixed and candidate.id.startswith("REAL-")
         )
         extra = _boundary_candidates(
-            runtime, model, graph_input, classifier, candidates, outputs, boundary_limit
+            runtime,
+            model,
+            graph_inputs,
+            classifier,
+            candidates,
+            outputs,
+            boundary_limit,
         )
         added = len(extra)
         candidates = [*candidates, *extra]
-        outputs = [*outputs, *_run(runtime, model, input_name, extra)]
+        outputs = [*outputs, *_run(runtime, model, extra)]
     selection = None
     if options.max_faults:
         selection = select_vectors(
             model,
-            input_name,
-            np.stack([candidate.values for candidate in candidates]),
+            {
+                item.name: np.stack(
+                    [candidate.values[item.name] for candidate in candidates]
+                )
+                for item in graph_inputs
+            },
             np.array([candidate.fixed for candidate in candidates], dtype=bool),
             lambda probe: reference_session(runtime, probe),
             options,
@@ -424,18 +450,16 @@ def _fix_real(
 def _boundary_candidates(
     runtime: str,
     model: onnx.ModelProto,
-    graph_input: _Input,
+    graph_inputs: list[_Input],
     classifier: Classifier,
     candidates: list[_Candidate],
     outputs: list[list[np.ndarray]],
     limit: int,
 ) -> list[_Candidate]:
-    full_range = graph_input.value_range
-    input_name = graph_input.value.name
     with reference_session(runtime, model) as run:
 
-        def probabilities(values: np.ndarray) -> np.ndarray:
-            (result,) = run([classifier.output_name], {input_name: values})
+        def probabilities(values: Values) -> np.ndarray:
+            (result,) = run([classifier.output_name], values)
             return np.asarray(result)
 
         found = boundaries(
@@ -445,8 +469,7 @@ def _boundary_candidates(
                 for candidate, output in zip(candidates, outputs)
             ],
             probabilities,
-            _inside(full_range.low, full_range.low, full_range.high),
-            _inside(full_range.high, full_range.low, full_range.high),
+            {item.name: item.bounds() for item in graph_inputs},
             limit,
         )
     return [
@@ -492,16 +515,37 @@ def _tolerance(
     return text, f"REQ-{prefix}-API-002"
 
 
-def _graph_input(model: onnx.ModelProto, options: VectorOptions) -> _Input:
+def _graph_inputs(model: onnx.ModelProto, options: VectorOptions) -> list[_Input]:
+    """The graph inputs without a value; ``--range`` is the range of those
+    that state none."""
     initializers = {init.name for init in model.graph.initializer}
-    inputs = [value for value in model.graph.input if value.name not in initializers]
-    if len(inputs) != 1:
-        names = ", ".join(value.name for value in inputs) or "none"
+    values = [value for value in model.graph.input if value.name not in initializers]
+    if not values:
+        raise ReferenceVectorError("The model has no graph input to give values to")
+    stated = [_stated_range(value) for value in values]
+    if options.value_range is not None and all(stated):
+        if len(values) == 1:
+            raise ReferenceVectorError(
+                f"--range {options.value_range}: graph input {values[0].name!r} "
+                f"states {SPEC_PREFIX}range = {stated[0]}. Hint: drop --range, "
+                "or change the model metadata"
+            )
         raise ReferenceVectorError(
-            f"vectors supports models with one graph input for now; the model "
-            f"has {len(inputs)} ({names})"
+            f"--range {options.value_range}: every graph input states its "
+            f"{SPEC_PREFIX}range. Hint: drop --range, or change the model metadata"
         )
-    value = inputs[0]
+    return [_graph_input(value, options) for value in values]
+
+
+def _stated_range(value: onnx.ValueInfoProto) -> str | None:
+    owner = f"graph input {value.name!r}"
+    meta = ValueMetadata.from_props(
+        spec_props(value.metadata_props, VALUE_KEYS, owner), owner
+    )
+    return None if meta.value_range is None else meta.value_range.text
+
+
+def _graph_input(value: onnx.ValueInfoProto, options: VectorOptions) -> _Input:
     owner = f"graph input {value.name!r}"
     tensor_type = value.type.tensor_type
     if (
@@ -515,12 +559,6 @@ def _graph_input(model: onnx.ModelProto, options: VectorOptions) -> _Input:
     meta = ValueMetadata.from_props(
         spec_props(value.metadata_props, VALUE_KEYS, owner), owner
     )
-    if meta.value_range is not None and options.value_range is not None:
-        raise ReferenceVectorError(
-            f"--range {options.value_range}: {owner} states "
-            f"{SPEC_PREFIX}range = {meta.value_range.text}. Hint: drop --range, "
-            "or change the model metadata"
-        )
     if meta.value_range is not None:
         value_range = meta.value_range
     elif options.value_range is not None:
@@ -579,8 +617,9 @@ def _check_params(function: FunctionBinding, used: list[ParamBinding]) -> None:
     others = [param.name for param in function.params if param not in used]
     if others:
         raise ReferenceVectorError(
-            f"vectors supports a model function with one input and its outputs "
-            f"for now; {function.name} also has {', '.join(others)}"
+            f"vectors supports a model function with only its graph inputs and "
+            f"outputs as parameters for now; {function.name} also has "
+            f"{', '.join(others)}"
         )
 
 
@@ -613,75 +652,115 @@ def _class_label(graph_input: _Input, index: int) -> str:
     return f"class {interval}"
 
 
-def _candidates(graph_input: _Input, options: VectorOptions) -> list[_Candidate]:
-    shape = graph_input.shape
-    full_range = graph_input.value_range
-    edges: list[tuple[float, str]] = []
-    if full_range.low <= 0.0 <= full_range.high:
-        edges.append((0.0, "edge: every element 0"))
-    else:
-        middle = (full_range.low + full_range.high) / 2
-        edges.append(
-            (middle, f"edge: every element at the midpoint of {full_range.text}")
-        )
-    edges.append(
-        (
-            full_range.low,
-            f"edge: every element at the lower bound of the range {full_range.text}",
-        )
-    )
-    edges.append(
-        (
-            full_range.high,
-            f"edge: every element at the upper bound of the range {full_range.text}",
-        )
-    )
-    for index, interval in enumerate(graph_input.classes):
-        label = _class_label(graph_input, index)
-        edges.append(
-            (interval.low, f"edge: every element at the lower bound of {label}")
-        )
-        edges.append(
-            (interval.high, f"edge: every element at the upper bound of {label}")
-        )
+def _candidates(inputs: list[_Input], options: VectorOptions) -> list[_Candidate]:
+    """The edge vectors, then ``options.count`` random candidates."""
     candidates: list[_Candidate] = []
-    seen: set[float] = set()
-    for value, reason in edges:
-        element = _inside(value, full_range.low, full_range.high)
-        if float(element) in seen:
+    seen: set[tuple[float, ...]] = set()
+    for elements, reason in _edges(inputs):
+        key = tuple(float(elements[item.name]) for item in inputs)
+        if key in seen:
             continue
-        seen.add(float(element))
+        seen.add(key)
         candidates.append(
             _Candidate(
                 id=f"EDGE-{len(candidates) + 1:03d}",
                 reason=reason,
-                values=np.full(shape, element, dtype=np.float32),
+                values={
+                    item.name: np.full(item.shape, elements[item.name], np.float32)
+                    for item in inputs
+                },
                 fixed=True,
             )
         )
     rng = np.random.default_rng(options.seed)
-    # Uniform over the range, uniform over each class, and per element a
-    # random class, in turn.
-    kinds = ["range", *range(len(graph_input.classes))]
-    if graph_input.classes:
-        kinds.append("mixed")
+    # Per input: uniform over the range, uniform over each class, and per
+    # element a random class, in turn.
+    kinds = {
+        item.name: [
+            "range",
+            *range(len(item.classes)),
+            *(["mixed"] if item.classes else []),
+        ]
+        for item in inputs
+    }
+    single = len(inputs) == 1
     for number in range(options.count):
-        kind = kinds[number % len(kinds)]
-        if kind == "range":
-            values = _uniform(rng, full_range, shape)
-            reason = f"random: every element uniform over the range {full_range.text}"
-        elif kind == "mixed":
-            values = _mixed(rng, graph_input)
-            reason = "random: every element uniform over a random class"
-        else:
-            values = _uniform(rng, graph_input.classes[kind], shape)
-            reason = (
-                f"random: every element uniform over {_class_label(graph_input, kind)}"
-            )
+        values: Values = {}
+        parts = []
+        for item in inputs:
+            kind = kinds[item.name][number % len(kinds[item.name])]
+            every = _every(item, single)
+            if kind == "range":
+                values[item.name] = _uniform(rng, item.value_range, item.shape)
+                parts.append(f"{every} uniform over the range {item.value_range.text}")
+            elif kind == "mixed":
+                values[item.name] = _mixed(rng, item)
+                parts.append(f"{every} uniform over a random class")
+            else:
+                values[item.name] = _uniform(rng, item.classes[kind], item.shape)
+                parts.append(f"{every} uniform over {_class_label(item, kind)}")
         candidates.append(
-            _Candidate(id=f"GEN-{number + 1:03d}", reason=reason, values=values)
+            _Candidate(
+                id=f"GEN-{number + 1:03d}",
+                reason="random: " + ", ".join(parts),
+                values=values,
+            )
         )
     return candidates
+
+
+def _every(item: _Input, single: bool) -> str:
+    return "every element" if single else f"every element of {item.name}"
+
+
+def _edges(inputs: list[_Input]) -> list[tuple[dict[str, np.float32], str]]:
+    """The element of each input per edge vector, and why: every input at 0
+    (or the midpoint of its range), at the lower and at the upper bound of
+    its range; then one input at the bounds of each of its classes, the
+    others as in the first edge."""
+    single = len(inputs) == 1
+    base: dict[str, np.float32] = {}
+    parts = []
+    for item in inputs:
+        low, high = item.value_range.low, item.value_range.high
+        if low <= 0.0 <= high:
+            base[item.name] = _inside(0.0, low, high)
+            parts.append(f"{_every(item, single)} 0")
+        else:
+            base[item.name] = _inside((low + high) / 2, low, high)
+            parts.append(
+                f"{_every(item, single)} at the midpoint of {item.value_range.text}"
+            )
+    edges = [(base, "edge: " + ", ".join(parts))]
+    for side in ("lower", "upper"):
+        edges.append(
+            (
+                {
+                    item.name: item.bounds()[0 if side == "lower" else 1]
+                    for item in inputs
+                },
+                "edge: "
+                + ", ".join(
+                    f"{_every(item, single)} at the {side} bound of the range "
+                    f"{item.value_range.text}"
+                    for item in inputs
+                ),
+            )
+        )
+    others = "" if single else ", the other inputs as in EDGE-001"
+    for item in inputs:
+        low, high = item.value_range.low, item.value_range.high
+        for index, interval in enumerate(item.classes):
+            label = _class_label(item, index)
+            for side, bound in (("lower", interval.low), ("upper", interval.high)):
+                edges.append(
+                    (
+                        {**base, item.name: _inside(bound, low, high)},
+                        f"edge: {_every(item, single)} at the {side} bound of "
+                        f"{label}{others}",
+                    )
+                )
+    return edges
 
 
 def _mixed(rng: np.random.Generator, graph_input: _Input) -> np.ndarray:
@@ -723,17 +802,12 @@ def _with_runtime(
 
 
 def _run(
-    runtime: str,
-    model: onnx.ModelProto,
-    input_name: str,
-    candidates: list[_Candidate],
+    runtime: str, model: onnx.ModelProto, candidates: list[_Candidate]
 ) -> list[list[np.ndarray]]:
     outputs = []
     with reference_session(runtime, model) as run:
         for candidate in candidates:
-            results = [
-                np.asarray(value) for value in run(None, {input_name: candidate.values})
-            ]
+            results = [np.asarray(value) for value in run(None, candidate.values)]
             for value, result in zip(model.graph.output, results):
                 if result.dtype != np.float32:
                     raise ReferenceVectorError(
@@ -762,7 +836,7 @@ def _input_entry(param: ParamBinding, graph_input: _Input) -> dict[str, Any]:
     return {
         "name": param.name,
         "direction": "in",
-        "onnx_tensor": graph_input.value.name,
+        "onnx_tensor": graph_input.name,
         "dtype": "float32",
         "shape": list(graph_input.shape),
         "range": graph_input.value_range.text,
