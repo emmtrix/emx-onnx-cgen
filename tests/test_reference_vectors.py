@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 import onnx
 import pytest
+from google.protobuf import text_format
 from onnx import TensorProto, helper, numpy_helper
 from onnx.reference import ReferenceEvaluator
 
@@ -803,6 +804,109 @@ def test_unreadable_real_inputs(tmp_path: Path) -> None:
         build_reference_vectors(
             _save(_mlp(), tmp_path),
             VectorOptions(model_name="mlp", count=0, real=path),
+        )
+
+
+@pytest.mark.parametrize("suffix", [".pb", ".pbtxt"])
+def test_real_inputs_from_an_onnx_tensor(tmp_path: Path, suffix: str) -> None:
+    tensor = numpy_helper.from_array(
+        np.array([[0.25, 0.5, 0.75], [9.0, 0.0, 0.0]], np.float32), "features"
+    )
+    path = tmp_path / f"real{suffix}"
+    if suffix == ".pb":
+        path.write_bytes(tensor.SerializeToString())
+    else:
+        path.write_text(text_format.MessageToString(tensor), encoding="utf-8")
+    document = build_reference_vectors(
+        _save(_mlp(), tmp_path),
+        VectorOptions(model_name="mlp", count=0, max_faults=0, real=path),
+    ).document
+    real = [v for v in document["vectors"] if v["id"].startswith("REAL-")]
+    # The second sample is outside the range [-1..1].
+    assert [v["id"] for v in real] == ["REAL-001"]
+    assert real[0]["inputs"]["features"]["decimal"] == ["0.25", "0.5", "0.75"]
+    assert document["generator"]["real"]["file"] == f"real{suffix}"
+    assert (
+        document["generator"]["real"]["sha256"]
+        == hashlib.sha256(path.read_bytes()).hexdigest()
+    )
+
+
+def test_real_inputs_from_test_data_sets(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    for number, value in ((10, 0.5), (2, 0.25)):
+        data_set = data / f"test_data_set_{number}"
+        data_set.mkdir(parents=True)
+        tensor = numpy_helper.from_array(np.full((1, 3), value, np.float32), "features")
+        (data_set / "input_0.pb").write_bytes(tensor.SerializeToString())
+    (data / "test_data_set_2" / "output_0.pb").write_bytes(b"ignored")
+    document = build_reference_vectors(
+        _save(_mlp(), tmp_path),
+        VectorOptions(model_name="mlp", count=0, max_faults=0, real=data),
+    ).document
+    real = [v for v in document["vectors"] if v["id"].startswith("REAL-")]
+    # The sets in the order of their numbers: 2 before 10.
+    assert [v["inputs"]["features"]["decimal"][0] for v in real] == ["0.25", "0.5"]
+    assert real[1]["selected_for"] == "real: sample 2 of 2 in data"
+
+
+def test_real_inputs_from_one_test_data_set(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    tensor = numpy_helper.from_array(np.full((3,), 0.5, np.float32), "x")
+    (data / "input_0.pbtxt").write_text(
+        text_format.MessageToString(tensor), encoding="utf-8"
+    )
+    document = build_reference_vectors(
+        _save(_mlp(), tmp_path),
+        VectorOptions(model_name="mlp", count=0, max_faults=0, real=data),
+    ).document
+    assert document["vectors"][-1]["selected_for"] == "real: sample 1 of 1 in data"
+
+
+@pytest.mark.parametrize(
+    ("write", "message"),
+    [
+        (
+            lambda d: (d / "x.txt").write_text("", encoding="utf-8"),
+            "have no input_\\*.pb or input_\\*.pbtxt",
+        ),
+        (
+            lambda d: (d / "input_0.pbtxt").write_text("dims: x", encoding="utf-8"),
+            "Cannot read the real inputs .* as an ONNX tensor",
+        ),
+        (
+            lambda d: (d / "input_0.pbtxt").write_text(
+                "dims: 3 data_type: 99", encoding="utf-8"
+            ),
+            "Cannot read the real inputs .* as an ONNX tensor",
+        ),
+        (
+            lambda d: (d / "input_0.pbtxt").write_text(
+                "dims: 3 data_type: 1 data_location: EXTERNAL "
+                'external_data { key: "location" value: "values.bin" }',
+                encoding="utf-8",
+            ),
+            "the values are in an external file",
+        ),
+        (
+            lambda d: (d / "input_0.pb").write_bytes(
+                numpy_helper.from_array(
+                    np.zeros((2, 3), np.float32), "features"
+                ).SerializeToString()
+            ),
+            r"has the shape \(2, 3\), not \(1, 3\) or \(3,\)",
+        ),
+    ],
+)
+def test_real_test_data_errors(tmp_path: Path, write, message: str) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    write(data)
+    with pytest.raises(ReferenceVectorError, match=message):
+        build_reference_vectors(
+            _save(_mlp(), tmp_path),
+            VectorOptions(model_name="mlp", count=0, real=data),
         )
 
 

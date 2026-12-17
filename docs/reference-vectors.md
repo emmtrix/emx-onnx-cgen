@@ -89,20 +89,35 @@ small CNN with 20 000 weights a few seconds with `onnx.reference`.
 
 ### Real inputs
 
-`--real FILE` adds real inputs as candidates: a NumPy `.npz` archive
-(`numpy.savez(FILE, features=samples)`) with one array for the graph
-input, named after it (or the only array of the file; a `.npy` file with
-the array works as well), the samples along
-its first axis: the shape `(S, *input shape)`, or without a leading batch
-dimension of 1 (`(S, 3)` for an input `[1, 3]`). The values are read as
-`float32`. A sample with an element outside the range (or not finite) is
-dropped; of the others at most `--real-count` (default 64) are used, a
-sample seeded with `--seed`, in the order of the file. `REAL-<n>` is the
-`n`-th sample of the file, counted from 1.
+`--real FILE` adds real inputs as candidates. The file holds the samples
+along its first axis: the shape `(S, *input shape)`, or without a leading
+batch dimension of 1 (`(S, 3)` for an input `[1, 3]`). It is
 
-An `.npz` archive rather than the `input_*.pb` sets that `verify
---test-data-dir` reads: one file holds any number of samples, and a data
-pipeline writes it with one call.
+- a NumPy `.npz` archive (`numpy.savez(FILE, features=samples)`) with one
+  array for the graph input, named after it (or the only array of the
+  file), or a `.npy` file with the array;
+- an ONNX `TensorProto`, binary (`.pb`) or in the protobuf text format
+  (`.pbtxt`), as `onnx.numpy_helper.from_array(samples, "features")`
+  writes it;
+- or a directory of ONNX test data sets, one sample per set, as the ONNX
+  backend tests and `verify --test-data-dir` have them:
+  `test_data_set_<n>/input_<k>.pb` (or `.pbtxt`), the sets in the order of
+  `<n>`; the file of the set whose tensor is named after the graph input,
+  or its only one. A directory that holds the input files itself is one
+  set.
+
+The values are read as `float32`. A sample with an element outside the
+range (or not finite) is dropped; of the others at most `--real-count`
+(default 64) are used, a sample seeded with `--seed`, in the order of the
+file. `REAL-<n>` is the `n`-th sample of the file (or set of the
+directory), counted from 1. The SHA-256 in the report is that of the file;
+for a directory, over the relative paths and contents of the files read.
+
+NumPy arrays and ONNX tensors are what other converters take as well; one
+file holds any number of samples, and a data pipeline writes it with one
+call. A tensor keeps its values in the file, not in an external one. Images need a preprocessing that
+depends on the model (size, layout, normalization) and are not read
+directly: write the preprocessed tensors into one of these files.
 
 For a classifier, per class the first `--real-per-class` (default 1) real
 inputs with a clear decision are always selected, as the edge vectors: the
