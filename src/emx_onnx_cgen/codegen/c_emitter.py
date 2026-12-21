@@ -6436,7 +6436,9 @@ class CEmitter:
             if len(shape) > 1:
                 row_sizes[const.dtype] = max(row_sizes.get(const.dtype, 0), shape[-1])
         for dtype, size in row_sizes.items():
-            lines.append(f"    static {dtype.c_type} {self._row_buffer(dtype)}[{size}];")
+            lines.append(
+                f"    static {dtype.c_type} {self._row_buffer(dtype)}[{size}];"
+            )
         for const in large_constants:
             shape = self._codegen_shape(const.shape)
             loop_vars = self._loop_vars(shape)
