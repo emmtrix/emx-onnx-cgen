@@ -6425,29 +6425,53 @@ class CEmitter:
         lines.extend(self._unload_lines(model, pool_plan))
         lines.append("")
         lines.append(f"static _Bool {model.name}_load_file(FILE *file) {{")
+        # A weight with several axes is read by row into a buffer and copied from
+        # there by element: one call per element made loading 617 MiB of weights
+        # take 27 s, while a row read straight into the array passes on the address
+        # of an element, which keeps the C code from being compiled with another
+        # layout of the array, e.g. permuted axes.
+        row_sizes: dict[ScalarType, int] = {}
         for const in large_constants:
-            # One call per row of the last axis: a call per element made
-            # loading 617 MiB of weights take 27 s.
             shape = self._codegen_shape(const.shape)
-            loop_vars = self._loop_vars(shape)[:-1]
-            for depth, var in enumerate(loop_vars):
+            if len(shape) > 1:
+                row_sizes[const.dtype] = max(row_sizes.get(const.dtype, 0), shape[-1])
+        for dtype, size in row_sizes.items():
+            lines.append(f"    static {dtype.c_type} {self._row_buffer(dtype)}[{size}];")
+        for const in large_constants:
+            shape = self._codegen_shape(const.shape)
+            loop_vars = self._loop_vars(shape)
+            for depth, var in enumerate(loop_vars[:-1]):
                 lines.append(
                     f"    for (idx_t {var} = 0; {var} < {shape[depth]}; ++{var}) {{"
                 )
-            row_expr = "".join(f"[{var}]" for var in loop_vars) + "[0]"
-            zero_index = "[0]" * len(shape)
             count = shape[-1]
-            lines.append(
-                f"        if (fread(&{const.name}{row_expr}, "
-                f"sizeof({const.name}{zero_index}), {count}, file) != {count}) {{"
+            row = self._row_buffer(const.dtype)
+            target = (
+                f"{row}, sizeof({row}[0])"
+                if len(shape) > 1
+                else f"&{const.name}[0], sizeof({const.name}[0])"
             )
+            lines.append(f"        if (fread({target}, {count}, file) != {count}) {{")
             lines.append("            return 0;")
             lines.append("        }")
-            for _ in loop_vars[::-1]:
+            if len(shape) > 1:
+                last = loop_vars[-1]
+                element = "".join(f"[{var}]" for var in loop_vars)
+                lines.append(
+                    f"        for (idx_t {last} = 0; {last} < {count}; ++{last}) {{"
+                )
+                lines.append(f"            {const.name}{element} = {row}[{last}];")
+                lines.append("        }")
+            for _ in loop_vars[:-1]:
                 lines.append("    }")
         lines.append("    return 1;")
         lines.append("}")
         return _format_c_indentation("\n".join(lines))
+
+    @staticmethod
+    def _row_buffer(dtype: ScalarType) -> str:
+        """The buffer of the weight loader for the rows of the weights of `dtype`."""
+        return f"row_{dtype.value}"
 
     def _temp_pool_definition_lines(
         self, model: LoweredModel, pool_plan: PoolPlan
