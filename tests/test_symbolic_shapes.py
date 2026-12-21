@@ -103,3 +103,40 @@ def test_reshape_zero_copies_the_input_dim_or_stays_unknown() -> None:
     assert zero_sized is not None and from_input is not None
     assert tuple(int(dim) for dim in zero_sized) == (0, 3, 1)
     assert tuple(int(dim) for dim in from_input) == (2, 3, 1)
+
+
+def test_negative_integer_division_in_shape_truncates_toward_zero() -> None:
+    # ONNX integer Div truncates toward zero: -5 / 2 = -2.
+    # Python floor division would incorrectly produce -3.
+    size = helper.make_tensor_value_info("size", TensorProto.INT64, [1])
+    y1 = helper.make_tensor_value_info("y1", TensorProto.FLOAT, [4])
+    y2 = helper.make_tensor_value_info("y2", TensorProto.FLOAT, [None])
+
+    initializers = [
+        helper.make_tensor("a", TensorProto.INT64, [1], [-5]),
+        helper.make_tensor("b", TensorProto.INT64, [1], [2]),
+        helper.make_tensor("c", TensorProto.INT64, [1], [5]),
+    ]
+
+    nodes = [
+        helper.make_node("Div", ["a", "b"], ["d"]),
+        helper.make_node("Add", ["d", "c"], ["offset"]),
+        helper.make_node("Add", ["size", "offset"], ["n"]),
+        helper.make_node("ConstantOfShape", ["size"], ["y1"]),
+        helper.make_node("ConstantOfShape", ["n"], ["y2"]),
+    ]
+
+    graph = helper.make_graph(
+        nodes, "negative_div_shape", [size], [y1, y2], initializer=initializers
+    )
+    model = helper.make_model(
+        graph, opset_imports=[helper.make_operatorsetid("", 18)]
+    )
+    model.ir_version = 10
+
+    model, changed = infer_symbolic_shapes(model)
+    assert changed
+
+    # size = 4, so the expected dimension is 4 + (-2 + 5) = 7.
+    actual = _dims(_value_info(model, "y2"))
+    assert actual == [7], f"Expected y2 shape [7], got {actual}"

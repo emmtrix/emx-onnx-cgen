@@ -345,7 +345,10 @@ class _SymbolicEvaluator:
 
         def divide(a, b):
             if a.is_Integer and b.is_Integer:
-                return sympy.Integer(int(a) // int(b))
+                # ONNX integer Div truncates toward zero.
+                x, y = int(a), int(b)
+                quotient = abs(x) // abs(y)
+                return sympy.Integer(-quotient if (x < 0) != (y < 0) else quotient)
             return a / b
 
         ops = {
