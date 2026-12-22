@@ -32,7 +32,8 @@ implement the fix ourselves.
 - Add a test that fails without your change.
 - Name every part that you took from another project, with its source and
   license.
-- Say so if a substantial part was generated with an AI tool.
+- Name the parts that were generated with an AI tool and that you did not
+  write or rework yourself.
 - Run `ruff check` and `ruff format`, and the tests that your change affects.
 
 [docs/development.md](docs/development.md) describes the local setup and the

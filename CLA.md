@@ -27,8 +27,8 @@ This summary is part of the agreement, so that nobody is surprised by it.
   successors.
 - **"You"** means the person who signs this agreement or, if it is signed on
   behalf of a company, that company.
-- **"Project"** means emx-onnx-cgen and every other project that emmtrix
-  publishes in the GitHub organization `emmtrix`.
+- **"Project"** means emx-onnx-cgen and every other project of emmtrix whose
+  contribution guide refers to this agreement.
 - **"Contribution"** means every work, such as source code, tests, templates,
   models or documentation, that You submit to a Project, for example in a pull
   request, an issue or an e-mail. This covers Contributions submitted **before
@@ -90,8 +90,8 @@ You confirm that:
    it themselves.
 3. Each Contribution is Your own work. You name every part that comes from a
    third party, with its source and license, when You submit it.
-4. You state in the pull request if a substantial part of a Contribution was
-   generated with an AI tool.
+4. You state in the pull request which parts of a Contribution were generated
+   with an AI tool and not written or reworked by You.
 
 You tell emmtrix if You learn that one of these statements is wrong.
 
@@ -122,6 +122,7 @@ is invalid, the others remain in force.
 | Full name | |
 | Company and position (if applicable) | |
 | GitHub accounts covered | |
+| Company only: persons whose Contributions are covered (the company reports changes to emmtrix) | |
 | E-mail | |
 | Country | |
 | Place, date | |
