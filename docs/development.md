@@ -415,6 +415,8 @@ python tools/generate_sbom.py bundle --workpath build/emx-onnx-cgen \
 
 ## Contribution guidelines (summary)
 
+External contributions need a signed Contributor License Agreement; see [`CONTRIBUTING.md`](../CONTRIBUTING.md).
+
 * Keep changes deterministic: stable naming/order and reproducible output.
 * Prefer small, focused PRs.
 * For changes that affect generated C output, update references and run verification-oriented tests.
