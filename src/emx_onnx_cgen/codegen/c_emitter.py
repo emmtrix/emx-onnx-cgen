@@ -6430,15 +6430,6 @@ class CEmitter:
         # take 27 s, while a row read straight into the array passes on the address
         # of an element, which keeps the C code from being compiled with another
         # layout of the array, e.g. permuted axes.
-        row_sizes: dict[ScalarType, int] = {}
-        for const in large_constants:
-            shape = self._codegen_shape(const.shape)
-            if len(shape) > 1:
-                row_sizes[const.dtype] = max(row_sizes.get(const.dtype, 0), shape[-1])
-        for dtype, size in row_sizes.items():
-            lines.append(
-                f"    static {dtype.c_type} {self._row_buffer(dtype)}[{size}];"
-            )
         for const in large_constants:
             shape = self._codegen_shape(const.shape)
             loop_vars = self._loop_vars(shape)
@@ -6447,12 +6438,15 @@ class CEmitter:
                     f"    for (idx_t {var} = 0; {var} < {shape[depth]}; ++{var}) {{"
                 )
             count = shape[-1]
-            row = self._row_buffer(const.dtype)
-            target = (
-                f"{row}, sizeof({row}[0])"
-                if len(shape) > 1
-                else f"&{const.name}[0], sizeof({const.name}[0])"
-            )
+            if len(shape) > 1:
+                lines.append(
+                    self._local_array_declaration(
+                        f"{const.dtype.c_type} row[{count}]", (count,), const.dtype
+                    )
+                )
+                target = "row, sizeof(row[0])"
+            else:
+                target = f"&{const.name}[0], sizeof({const.name}[0])"
             lines.append(f"        if (fread({target}, {count}, file) != {count}) {{")
             lines.append("            return 0;")
             lines.append("        }")
@@ -6462,18 +6456,13 @@ class CEmitter:
                 lines.append(
                     f"        for (idx_t {last} = 0; {last} < {count}; ++{last}) {{"
                 )
-                lines.append(f"            {const.name}{element} = {row}[{last}];")
+                lines.append(f"            {const.name}{element} = row[{last}];")
                 lines.append("        }")
             for _ in loop_vars[:-1]:
                 lines.append("    }")
         lines.append("    return 1;")
         lines.append("}")
         return _format_c_indentation("\n".join(lines))
-
-    @staticmethod
-    def _row_buffer(dtype: ScalarType) -> str:
-        """The buffer of the weight loader for the rows of the weights of `dtype`."""
-        return f"row_{dtype.value}"
 
     def _temp_pool_definition_lines(
         self, model: LoweredModel, pool_plan: PoolPlan

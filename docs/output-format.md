@@ -563,7 +563,7 @@ Implementation details:
 - The `.bin` layout is the deterministic concatenation of the selected weight
   tensors in the generator's stable order; the loader reads them back in the
   same order using `fread`.
-- A weight with several axes is read by row into a buffer (`row_<type>`) and copied
+- A weight with several axes is read by row into a local buffer (`row`) and copied
   from there by element. All accesses to the weight array then have one subscript per
   axis, so a tool that optimizes the generated C code can change its layout.
 
