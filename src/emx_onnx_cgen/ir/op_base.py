@@ -236,6 +236,18 @@ class OpBase(ABC):
         input_fields, _ = _io_field_names(type(self))
         return input_fields
 
+    def reads_value_view(self, field: str, view: TensorView, ctx: OpContext) -> bool:
+        """Return whether the kernel can read input field `field` through
+        `view`, a view that computes its elements (`TensorView.value_map`,
+        DequantizeLinear folded into the kernel).
+
+        The kernel then declares the parameter with the type of the source
+        and wraps every read in `TensorView.read`. It computes the value map
+        at every read, so a kernel that reads an element more than once may
+        decline and keep the computed tensor. No kernel does by default.
+        """
+        return False
+
     def view_output_fields(self, ctx: OpContext) -> tuple[str, ...]:
         """Return the output fields whose kernel can write a view
         (`--tensor-views multi-write`): the output is then a part of a larger

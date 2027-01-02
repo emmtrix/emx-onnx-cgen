@@ -106,7 +106,7 @@ UNARY_OP_TYPES = {
 }
 
 
-def _format_float_literal(value: float, dtype: ScalarType) -> str:
+def format_float_literal(value: float, dtype: ScalarType) -> str:
     formatted = f"{value:.9g}"
     if "e" not in formatted and "E" not in formatted and "." not in formatted:
         formatted = f"{formatted}.0"
@@ -281,14 +281,14 @@ BINARY_SPECS_INT = {
 
 def _mean_binary_spec(dtype: ScalarType) -> BinaryOpSpec:
     return BinaryOpSpec(
-        f"({{left}} + {{right}}) * {_format_float_literal(0.5, dtype)}",
+        f"({{left}} + {{right}}) * {format_float_literal(0.5, dtype)}",
         OperatorKind.EXPR,
         lambda left, right: (left + right) * 0.5,
     )
 
 
 def _prelu_binary_spec(dtype: ScalarType) -> BinaryOpSpec:
-    zero_literal = _format_float_literal(0.0, dtype)
+    zero_literal = format_float_literal(0.0, dtype)
     return BinaryOpSpec(
         f"({{left}} > {zero_literal} ? {{left}} : {{right}} * {{left}})",
         OperatorKind.EXPR,

@@ -8,6 +8,10 @@ subscript 0, axes without a source axis) and broadcasting (a view axis no
 source axis follows) without a copy. Kernels keep indexing a multi-dimensional
 array with one subscript per axis.
 
+A view may also compute the element from the source element (`ValueMap`):
+DequantizeLinear with a constant scalar scale and zero point. Only kernels
+that opt in (`OpBase.reads_value_view`) read such a view.
+
 `view_folding.py` folds ops that only move data into the kernels that read
 their output (docs/tensor-views.md); each such op states the view of its
 output (`OpBase.output_views`).
@@ -41,6 +45,25 @@ class DimOf:
     tensor: str
     axis: int
     spelling: str
+
+
+@dataclass(frozen=True)
+class ValueMap:
+    """How the element an op sees is computed from the source element:
+    `((compute_type)src - zero_point) * scale`, the arithmetic of the
+    DequantizeLinear kernel, with the constant scalar scale and zero point as
+    literals. It does not depend on the subscripts, so it composes with every
+    index map."""
+
+    compute_type: str
+    zero_point: str | None
+    scale: str
+
+    def apply(self, element: str) -> str:
+        value = f"({self.compute_type}){element}"
+        if self.zero_point is not None:
+            value = f"({value} - {self.zero_point})"
+        return f"({value} * {self.scale})"
 
 
 @dataclass(frozen=True)
@@ -103,6 +126,7 @@ class TensorView:
 
     source_axes: tuple[ViewAxis, ...]
     extents: tuple[int | None, ...]
+    value_map: ValueMap | None = None
 
     def __post_init__(self) -> None:
         for view_axis, extent in enumerate(self.extents):
@@ -197,11 +221,21 @@ class TensorView:
     @property
     def is_identity(self) -> bool:
         """Whether the view reads its source in place: one full source axis per
-        view axis, in order."""
-        return len(self.source_axes) == self.rank and all(
-            axis.is_full and axis.view_axis == index and extent is None
-            for index, (axis, extent) in enumerate(zip(self.source_axes, self.extents))
+        view axis, in order, and the element as it is."""
+        return (
+            self.value_map is None
+            and len(self.source_axes) == self.rank
+            and all(
+                axis.is_full and axis.view_axis == index and extent is None
+                for index, (axis, extent) in enumerate(
+                    zip(self.source_axes, self.extents)
+                )
+            )
         )
+
+    def read(self, element: str) -> str:
+        """The value the op sees, from the source element `element`."""
+        return element if self.value_map is None else self.value_map.apply(element)
 
     def describe(self, source: str, name: str) -> str:
         """`name[i0][i1]` in terms of `source`, for kernel comments."""
@@ -210,7 +244,7 @@ class TensorView:
         read = source + "".join(
             f"[{subscript}]" for subscript in self.source_subscripts(variables)
         )
-        return f"{seen} = {read}"
+        return f"{seen} = {self.read(read)}"
 
     def written_elements(self, target: str) -> str:
         """The elements of `target` that an op writes through the view
@@ -288,7 +322,9 @@ class TensorView:
             self.extents[view._full_source_axis(axis)] if extent is None else extent
             for axis, extent in enumerate(view.extents)
         )
-        return TensorView(tuple(composed), extents)
+        if self.value_map is not None and view.value_map is not None:
+            raise ValueError("Cannot compose two views that compute their elements")
+        return TensorView(tuple(composed), extents, self.value_map or view.value_map)
 
 
 class _DerivedLookup(Protocol):
