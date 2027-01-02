@@ -236,6 +236,8 @@ for how they are generated.
 
 For local setup, testing, and contributor workflows, see [`docs/development.md`](docs/development.md).
 
+To contribute, see [`CONTRIBUTING.md`](CONTRIBUTING.md): we merge a pull request only after its author has signed the [Contributor License Agreement](CLA.md).
+
 ## Quickstart
 
 Compile an ONNX model into a C source file:
