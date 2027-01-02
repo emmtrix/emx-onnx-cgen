@@ -203,8 +203,12 @@ void heap_weights_model_unload(void) {
 
 static _Bool heap_weights_model_load_file(FILE *file) {
     for (idx_t i0 = 0; i0 < 4; ++i0) {
-        if (fread(&weight1_w[i0][0], sizeof(weight1_w[0][0]), 3, file) != 3) {
+        float row[3];
+        if (fread(row, sizeof(row[0]), 3, file) != 3) {
             return 0;
+        }
+        for (idx_t i1 = 0; i1 < 3; ++i1) {
+            weight1_w[i0][i1] = row[i1];
         }
     }
     if (fread(&weight2_b[0], sizeof(weight2_b[0]), 3, file) != 3) {

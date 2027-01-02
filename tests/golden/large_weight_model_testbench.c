@@ -109,8 +109,12 @@ void large_weight_model_unload(void) {
 
 static _Bool large_weight_model_load_file(FILE *file) {
     for (idx_t i0 = 0; i0 < 2; ++i0) {
-        if (fread(&weight1_weight_large[i0][0], sizeof(weight1_weight_large[0][0]), 3, file) != 3) {
+        float row[3];
+        if (fread(row, sizeof(row[0]), 3, file) != 3) {
             return 0;
+        }
+        for (idx_t i1 = 0; i1 < 3; ++i1) {
+            weight1_weight_large[i0][i1] = row[i1];
         }
     }
     return 1;
